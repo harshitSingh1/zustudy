@@ -1,0 +1,94 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { renderRoute } from './renderRoute';
+
+describe('application shell', () => {
+  it('renders the sidebar with primary navigation links', async () => {
+    renderRoute('/app/dashboard');
+
+    // Sidebar landmarks
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+
+    // Primary nav items should be present as links
+    const dashboardLinks = screen.getAllByRole('link', { name: /Dashboard/i });
+    expect(dashboardLinks.length).toBeGreaterThanOrEqual(1);
+
+    const timetableLinks = screen.getAllByRole('link', { name: /Timetable/i });
+    expect(timetableLinks.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('marks the active navigation item with aria-current', async () => {
+    renderRoute('/app/timetable/week');
+
+    const links = await screen.findAllByRole('link', { name: /Timetable/i });
+    const active = links.filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(active.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('activates the Practice parent for child routes', async () => {
+    renderRoute('/app/practice/physics');
+
+    const links = await screen.findAllByRole('link', { name: /Practice/i });
+    const active = links.filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(active.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('activates the Subjects parent for subject detail routes', async () => {
+    renderRoute('/app/subjects/physics-101');
+
+    const links = await screen.findAllByRole('link', { name: /Subjects/i });
+    const active = links.filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(active.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders the profile menu with demo name', async () => {
+    renderRoute('/app/dashboard');
+
+    // Profile menu trigger button
+    const profileButton = await screen.findByRole('button', { name: /Profile menu/i });
+    expect(profileButton).toBeInTheDocument();
+  });
+
+  it('renders the language selector', async () => {
+    renderRoute('/app/dashboard');
+
+    const langButton = await screen.findByRole('button', { name: /Language/i });
+    expect(langButton).toBeInTheDocument();
+  });
+
+  it('renders the notifications button', async () => {
+    renderRoute('/app/dashboard');
+
+    const notifButton = await screen.findByRole('button', { name: /Notifications/i });
+    expect(notifButton).toBeInTheDocument();
+  });
+
+  it('renders the more menu button on mobile', async () => {
+    renderRoute('/app/dashboard');
+
+    const moreButton = await screen.findByRole('button', { name: /More menu/i });
+    expect(moreButton).toBeInTheDocument();
+  });
+
+  it('shows breadcrumbs for non-dashboard routes', async () => {
+    renderRoute('/app/practice');
+
+    // The breadcrumb should show "Home" then "Practice"
+    const homeLink = await screen.findByRole('link', { name: 'Home' });
+    expect(homeLink).toBeInTheDocument();
+  });
+
+  it('does not show a Home breadcrumb on the dashboard itself', async () => {
+    renderRoute('/app/dashboard');
+
+    // Dashboard is the home of the app, so no Home crumb
+    const homeLinks = screen.queryAllByRole('link', { name: 'Home' });
+    // Filter to breadcrumb links (sidebar also has "Dashboard" but not "Home")
+    expect(homeLinks.length).toBe(0);
+  });
+
+  it('preserves the landing page at root route', async () => {
+    renderRoute('/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your study life, finally in one place.' })).toBeInTheDocument();
+  });
+});
