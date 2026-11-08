@@ -1,0 +1,1294 @@
+# ZUSTUDY — Prompt 24: Complete Functional, Security, Accessibility & Performance Audit
+
+You are continuing development of the existing ZUSTUDY application.
+
+Implement **Prompt 24: Complete Functional, Security, Accessibility & Performance Audit**.
+
+This is a comprehensive quality-assurance, security-hardening, regression-testing, and stabilization phase.
+
+The objective is to inspect the entire application developed across Prompts 00–23, identify defects and incomplete implementations, fix verified issues, and establish an honest assessment of production readiness.
+
+**This is not a new feature-development phase.** Do not introduce major new functionality or redesign working modules. Focus on making the existing application reliable, secure, accessible, responsive, performant, and ready for final deployment.
+
+The application already includes:
+
+- Public landing page and branding.
+- Authentication and onboarding.
+- Personalized dashboard.
+- Subject management and workspaces.
+- Timetable and recurrence engine.
+- Intelligent planner.
+- Focus timer and session history.
+- Progress analytics.
+- Goals, missions, streaks, and consistency.
+- Question bank and Admin Studio.
+- Practice Arena and quiz engine.
+- Mistake Notebook and revision centre.
+- Gamification, achievements, and avatar personalization.
+- English, Hindi, and Hinglish localization.
+- Product tour and notification centre.
+- PWA, offline architecture, backup, and synchronization.
+- Supabase database and repository architecture.
+- Authentication, ownership, and RLS foundations.
+- Student community, study circles, group messaging, and collaborative focus rooms.
+
+Your responsibility is to audit all of these systems as one integrated product.
+
+---
+
+# 1. Mandatory inspection before changing code
+
+Do not begin by editing random files or running automated fixes across the entire project.
+
+First inspect the current application architecture and establish a baseline.
+
+Review:
+
+### Project and tooling
+
+- `package.json`
+- `vite.config.ts`
+- `tsconfig.json`
+- `eslint.config.js`
+- Tailwind configuration and CSS entry points.
+- React Router configuration.
+- Environment configuration.
+- Build scripts.
+- Test configuration.
+- PWA and service-worker configuration.
+
+### Application architecture
+
+- All route definitions and route metadata.
+- Shared layouts and navigation.
+- UI component library.
+- Zustand stores.
+- Domain types.
+- Zod schemas.
+- Repository interfaces.
+- Local repositories.
+- Supabase repositories.
+- Hooks and services.
+- Error handling.
+- Localization files.
+- Design tokens and theme configuration.
+
+### Database and security
+
+Inspect all migrations:
+
+- `20261107000001_initial_zustudy_schema.sql`
+- `20261107000002_rls_and_security_policies.sql`
+- `20261107000003_auth_profile_provisioning_and_rls_hardening.sql`
+- `20261107000004_community_circles_and_rooms_schema.sql`
+- `20261107000005_community_rls_and_realtime.sql`
+
+Inspect every table, index, constraint, trigger, function, grant, policy, and Realtime publication introduced by these migrations.
+
+### Documentation
+
+Review existing documentation under `docs/` and compare it against actual code.
+
+Documentation must describe implemented behavior, not aspirational architecture.
+
+### Existing tests
+
+Inspect the entire Vitest suite.
+
+Identify:
+
+- Missing test coverage.
+- Duplicate tests.
+- Weak assertions.
+- Tests that only verify mocked behavior.
+- Tests that pass without validating meaningful behavior.
+- Flaky tests.
+- Tests that rely on implementation details instead of user-visible behavior.
+
+Produce an initial audit plan and baseline report before major modifications.
+
+---
+
+# 2. Audit methodology and issue classification
+
+Use a structured audit methodology.
+
+Every discovered issue must be classified by severity.
+
+| Severity | Meaning | Examples |
+|---|---|---|
+| Critical | Data exposure, account compromise, destructive data loss, major security bypass | Cross-user data access, exposed service-role key |
+| High | Core feature broken, serious data corruption, authentication or sync failure | Incorrect migration ownership, broken quiz submission |
+| Medium | Important usability, accessibility, or functional defect | Broken mobile navigation, invalid analytics calculation |
+| Low | Minor visual or interaction defect | Inconsistent spacing, small translation issue |
+| Informational | Improvement opportunity without confirmed defect | Optional performance optimization |
+
+For every issue, record:
+
+- Unique issue ID.
+- Affected module.
+- Severity.
+- Reproduction steps.
+- Expected behavior.
+- Actual behavior.
+- Root cause.
+- Files affected.
+- Fix applied.
+- Regression test added.
+- Verification result.
+
+Do not label an issue fixed until it has been re-tested.
+
+### Audit execution rules
+
+1. Fix critical and high-severity issues first.
+2. Fix medium-severity issues where practical.
+3. Fix low-severity issues when they are safe and clearly scoped.
+4. Avoid unrelated refactoring.
+5. Preserve stable APIs and existing user data.
+6. Do not suppress lint rules or weaken tests merely to achieve a green report.
+7. Do not delete tests to make the suite pass.
+8. Do not hide runtime errors behind empty states.
+9. Do not replace real functionality with mock data.
+10. Maintain a checkpoint after each major audit stage.
+
+---
+
+# 3. Full functional audit
+
+Audit every major module from the perspective of a real student.
+
+Test actual user journeys rather than checking whether components merely render.
+
+## 3.1 Public landing page and branding
+
+Verify:
+
+- `/` loads correctly.
+- ZUSTUDY branding is consistent.
+- Official uploaded logo is used through the centralized `BrandLogo`.
+- Logo and wordmark remain legible.
+- Light theme is the default for new users.
+- Dark theme works and persists.
+- Theme switching does not cause flicker or broken layouts.
+- Navigation links point to valid destinations.
+- Landing page calls to action work.
+- Login and signup links work.
+- FAQ and other interactive elements work.
+- Mobile menu opens and closes correctly.
+- SEO metadata, title, description, and favicon are correct.
+- No old Studyverse branding remains in user-facing content.
+- No broken or missing assets exist.
+
+Do not recreate the logo or introduce a second branding implementation.
+
+## 3.2 Authentication and onboarding
+
+Verify:
+
+- Signup form validation.
+- Login validation.
+- Password visibility controls.
+- Email verification states.
+- OTP resend cooldown.
+- Google OAuth callback handling.
+- Password recovery.
+- Password reset.
+- Session restoration.
+- Session expiration.
+- Logout.
+- Protected route behavior.
+- Guest route behavior.
+- Safe internal redirect validation.
+- Account switching.
+- Profile provisioning.
+- Onboarding draft persistence.
+- Onboarding resume after refresh.
+- Onboarding completion and dashboard navigation.
+
+Test local-only mode separately from authenticated cloud mode.
+
+Never assume OAuth or email delivery is live if credentials and provider configuration are unavailable.
+
+## 3.3 Dashboard and profile
+
+Verify:
+
+- Personalized greeting.
+- Planned versus actual study time.
+- Remaining time calculations.
+- Completed and pending sessions.
+- Subject progress.
+- Daily and weekly goals.
+- Streak and activity summaries.
+- Recent study activity.
+- Empty states for new users.
+- Profile updates.
+- Academic profile persistence.
+- Theme and language preferences.
+- No fabricated study metrics.
+- No stale data after account switching.
+
+Ensure dashboard calculations match the underlying repositories and analytics engine.
+
+## 3.4 Subjects and learning workspaces
+
+Verify:
+
+- Create, edit, archive, restore, and delete subject behavior.
+- Subject story navigation.
+- Subject progress ring.
+- Topic creation and editing.
+- Topic reordering.
+- Topic completion status.
+- Topic notes and priority.
+- Difficulty and duration fields.
+- Workspace quick actions.
+- Planned versus actual subject metrics.
+- Archived subject history.
+- Onboarding subject synchronization.
+- Search, sorting, and filtering.
+- Card and list display modes.
+- Correct handling of deleted or missing references.
+
+## 3.5 Timetable and intelligent planner
+
+Verify:
+
+- Daily, weekly, and monthly calendar views.
+- Session creation and editing.
+- Session deletion and duplication.
+- Recurring timetable rules.
+- Recurrence exclusions and overrides.
+- Scoped edits and deletions.
+- Month-end and leap-year handling.
+- Timezone and daylight-saving edge cases where applicable.
+- Drag-and-drop.
+- Resize behavior.
+- Keyboard alternatives.
+- Conflict detection.
+- Fixed commitment handling.
+- Availability and sleep/wake constraints.
+- Planner preview before saving.
+- Locked session preservation.
+- Missed-session recovery.
+- Subject and topic allocation.
+- Schedule optimization.
+- Dashboard and subject workspace synchronization.
+
+Test date boundaries and overnight sessions carefully.
+
+Do not allow planner optimization to overwrite completed or protected historical records.
+
+## 3.6 Focus timer
+
+Verify:
+
+- Stopwatch.
+- Countdown presets.
+- Custom duration.
+- Pomodoro focus and break cycles.
+- Pause and resume.
+- Background tab behavior.
+- Browser refresh recovery.
+- Multi-tab behavior.
+- Clock anomaly handling.
+- Timer completion.
+- Session save.
+- Duplicate-save prevention.
+- Manual study logging.
+- Timer history.
+- Active focus banner.
+- Subject and timetable linking.
+- Break time exclusion.
+
+Use timestamp-based calculations. Do not rely solely on interval tick counts.
+
+Verify that shared community focus-room sessions never enter individual focus history automatically.
+
+## 3.7 Progress analytics
+
+Verify:
+
+- Total study time.
+- Daily average.
+- Session count.
+- Goal completion.
+- Timetable adherence.
+- Current and longest streak.
+- Daily and weekly charts.
+- Planned versus actual charts.
+- Subject distribution.
+- Activity heatmap.
+- Weekday and time-of-day analysis.
+- Custom date ranges.
+- Period comparisons.
+- Manual versus timer records.
+- Midnight-spanning sessions.
+- Archived subject history.
+- Deduplication of linked records.
+
+Check calculations against independently constructed test datasets.
+
+Ensure future, cancelled, paused, and break records are handled correctly.
+
+## 3.8 Goals, missions, streaks, and consistency
+
+Verify:
+
+- Goal creation and editing.
+- Pause/resume.
+- Archive and restore.
+- Daily missions.
+- Weekly challenges.
+- Mission progress.
+- Streak qualification.
+- Rest-day handling.
+- Milestone detection.
+- Comeback Mode.
+- Historical snapshots.
+- Duplicate event prevention.
+- Consistency calendar.
+
+Ensure all modules use the same authoritative streak calculation.
+
+## 3.9 Question bank and Admin Studio
+
+Verify:
+
+- Question creation and editing.
+- All six question types.
+- Stable question and option IDs.
+- Draft validation.
+- Publish validation.
+- Review workflow.
+- Taxonomy management.
+- CSV import.
+- JSON import.
+- Preview before import.
+- Duplicate detection.
+- Atomic import rollback.
+- CSV and JSON export.
+- Sample question seeding.
+- Sample data removal.
+- English/Hindi/bilingual question content.
+- Archived and unpublished question exclusion.
+- Search and filters.
+- Pagination where applicable.
+
+Ensure private drafts cannot enter public practice queries.
+
+## 3.10 Practice Arena
+
+Verify:
+
+- Quick practice.
+- Topic practice.
+- Exam practice.
+- Timed practice.
+- Mixed practice.
+- Weak-area practice.
+- All six question types.
+- Answer evaluation.
+- Negative marking.
+- Numerical tolerance.
+- Multiple-select exact-match behavior.
+- Fill-in-the-blank case sensitivity.
+- Short-answer manual review.
+- Timer expiration.
+- Auto-submit.
+- Pause behavior.
+- Quiz recovery after refresh.
+- Result generation.
+- Historical attempt snapshots.
+- Retry incorrect answers.
+- Practice history.
+
+Ensure historical results are immutable and practice time is not counted as individual focus time.
+
+## 3.11 Mistake Notebook and revision
+
+Verify:
+
+- Automatic mistake capture.
+- Manual mistake capture.
+- Duplicate prevention.
+- Saved questions.
+- Personal notes and tags.
+- Spaced-repetition intervals.
+- Review outcomes.
+- Snooze.
+- Mastery.
+- Reopen behavior.
+- Revision calendar.
+- Due question retrieval.
+- Historical mistake records.
+- Quiz and revision integration.
+
+Do not add correct, unanswered, or pending manual-review responses to the incorrect-answer notebook incorrectly.
+
+## 3.12 Gamification
+
+Verify:
+
+- XP ledger.
+- Idempotent XP awards.
+- Anti-farming rules.
+- Level calculations.
+- Rank progression.
+- Achievement unlocks.
+- Achievement progress.
+- Pinned achievements.
+- Cosmetic rewards.
+- Avatar customization.
+- Study environments.
+- Optional ambient audio.
+- Profile showcase.
+
+Ensure XP is never duplicated during synchronization or repeated event processing.
+
+## 3.13 Localization and notifications
+
+Verify all three languages:
+
+- English.
+- Hindi.
+- Hinglish.
+
+Check:
+
+- Navigation.
+- Forms.
+- Validation.
+- Empty states.
+- Modals.
+- Errors.
+- Notifications.
+- Product tour.
+- Help Centre.
+- Community.
+- Authentication.
+- Settings.
+
+Look for untranslated keys, broken interpolation, incorrect pluralization, text overflow, and language fallback defects.
+
+Verify notification categories, deduplication, quiet hours, preferences, reminders, and digest calculations.
+
+## 3.14 Community and collaborative focus rooms
+
+Verify:
+
+- Community profile privacy.
+- Friend requests.
+- Accept, decline, and cancel flows.
+- Blocking.
+- Study circle creation.
+- Discovery and visibility.
+- Join requests.
+- Invitations.
+- Membership roles.
+- Ownership transfer.
+- Group messages.
+- Message editing and moderation.
+- Shared goals.
+- Room creation.
+- Public/private access.
+- Room joining and leaving.
+- Host controls.
+- Shared timer accuracy.
+- Participant presence.
+- Reconnection behavior.
+- Realtime subscription cleanup.
+- Reports and moderation permissions.
+
+Verify that removing a member revokes access to restricted content according to the intended retention policy.
+
+Test concurrent operations and race conditions.
+
+---
+
+# 4. End-to-end user journey testing
+
+Build a set of realistic end-to-end user journeys.
+
+At minimum, test the following.
+
+### Journey A: New student
+
+1. Open the landing page.
+2. Navigate to signup.
+3. Create an account when Supabase is available.
+4. Complete email verification where configured.
+5. Complete onboarding.
+6. Add subjects.
+7. Create a timetable.
+8. Open the dashboard.
+9. Start a focus session.
+10. Complete and save the session.
+11. Verify dashboard and progress updates.
+
+### Journey B: Local-only student
+
+1. Open ZUSTUDY without Supabase credentials.
+2. Enter local-only mode.
+3. Complete onboarding.
+4. Create subjects and topics.
+5. Create a timetable.
+6. Start a focus session.
+7. Complete a practice quiz using locally available published questions.
+8. Review mistakes.
+9. Export a backup.
+10. Refresh the application.
+11. Verify local records remain intact.
+
+### Journey C: Returning authenticated student
+
+1. Open the application with an existing valid session.
+2. Restore the session.
+3. Open the dashboard.
+4. Edit a subject.
+5. Update a timetable block.
+6. Complete a quiz.
+7. Check progress analytics.
+8. Log out.
+9. Verify local records remain safe and private remote data is no longer displayed.
+
+### Journey D: Offline student
+
+1. Open the production application while online.
+2. Allow the service worker to install.
+3. Disconnect the network.
+4. Navigate between supported study modules.
+5. Use the focus timer.
+6. Access locally available practice questions.
+7. Update local goals.
+8. Refresh while offline.
+9. Reconnect.
+10. Verify data integrity and synchronization status.
+
+### Journey E: Two-student collaboration
+
+Where a real Supabase environment is available:
+
+1. Sign in as Student A.
+2. Sign in as Student B using a separate browser context.
+3. Set up discoverable community profiles.
+4. Send and accept a friend request.
+5. Create a study circle.
+6. Invite the second student.
+7. Join a study room.
+8. Start a shared focus session.
+9. Send group messages.
+10. Verify Realtime updates.
+11. Test unauthorized access.
+12. Verify individual analytics remain separate.
+
+If real backend access is unavailable, use controlled mocks for application-flow tests and clearly label this journey as simulated rather than live-verified.
+
+---
+
+# 5. Security audit
+
+This section is mandatory and must be treated as a release blocker for critical vulnerabilities.
+
+## 5.1 Authentication security
+
+Inspect:
+
+- Session initialization.
+- Token handling.
+- Session refresh.
+- OAuth callback validation.
+- Redirect validation.
+- Logout.
+- Account switching.
+- Recovery flows.
+- Email verification.
+- Profile provisioning.
+
+Look for:
+
+- Authentication bypass.
+- Open redirects.
+- Stale authenticated state.
+- Cross-account cache leakage.
+- Insecure token handling.
+- Sensitive values in logs.
+- Unprotected routes.
+- Unsafe recovery behavior.
+
+## 5.2 Database and RLS audit
+
+Inspect every migration and table.
+
+Create a complete table inventory showing:
+
+- Table name.
+- Contains private or public data.
+- RLS enabled.
+- SELECT policy.
+- INSERT policy.
+- UPDATE policy.
+- DELETE policy.
+- Ownership enforcement.
+- Cross-user relationship protection.
+- Security test coverage.
+
+Review all 16 private student tables and all 16 community tables, plus `admin_roles` and any other tables added by subsequent work.
+
+Check:
+
+- Every private table has RLS enabled.
+- Every policy restricts access appropriately.
+- `WITH CHECK` protects ownership on inserts and updates.
+- Users cannot change ownership IDs.
+- Cross-user foreign-key references are prevented.
+- Public question queries return only published content.
+- Unpublished questions are not exposed.
+- Community messages are restricted to authorized members.
+- Circle roles cannot be self-assigned.
+- Room timer controls are restricted to authorized hosts/moderators.
+- Reports are private.
+- Moderation actions are restricted.
+- Realtime subscriptions respect authorization.
+
+Inspect all `SECURITY DEFINER` functions.
+
+Verify:
+
+- Fixed and safe `search_path`.
+- Narrow execution privileges.
+- No unintended public execution.
+- Correct authorization checks.
+- No arbitrary user-ID impersonation.
+- No unsafe dynamic SQL.
+
+Create corrective migrations when required. Never silently modify an already-applied migration.
+
+## 5.3 Secrets and environment security
+
+Scan:
+
+- Source files.
+- `.env` files.
+- `.env.example`.
+- Build configuration.
+- Browser bundles.
+- Documentation.
+- Test fixtures.
+
+Verify:
+
+- No service-role key in frontend code.
+- No Google OAuth client secret in frontend code.
+- No private API keys in `VITE_*` variables.
+- No hardcoded passwords.
+- No JWTs or tokens in logs.
+- No secrets in backup files.
+- No secrets in URL query parameters.
+
+If a secret is exposed, report the required rotation. Removing it from the latest file is not sufficient if it was previously committed or deployed.
+
+## 5.4 Input validation and abuse prevention
+
+Review:
+
+- User input.
+- Search queries.
+- Question imports.
+- CSV parsing.
+- JSON parsing.
+- Messages.
+- Profile fields.
+- Room names.
+- Group descriptions.
+- URLs.
+- File handling.
+- Pagination parameters.
+
+Prevent:
+
+- XSS.
+- Unsafe HTML rendering.
+- Injection.
+- Malformed input crashes.
+- Unbounded queries.
+- Excessive message submission.
+- Unauthorized resource access.
+- Abuse of privileged operations.
+
+Use existing Zod schemas and safe rendering practices.
+
+Do not add broad security claims based only on frontend validation.
+
+---
+
+# 6. Accessibility audit
+
+Audit the entire application for WCAG 2.2 AA-aligned accessibility practices.
+
+Focus on meaningful user workflows, not just automated accessibility scores.
+
+Verify:
+
+### Keyboard navigation
+
+- All interactive elements can be reached by keyboard.
+- Focus order is logical.
+- Focus is visible.
+- Modals trap and restore focus correctly.
+- Dropdowns work with keyboard.
+- Tabs work with keyboard.
+- Calendar controls have keyboard alternatives.
+- Drag-and-drop interactions have alternatives.
+- Escape closes dismissible dialogs and menus.
+
+### Screen readers
+
+- Semantic landmarks exist.
+- Heading hierarchy is logical.
+- Inputs have labels.
+- Error messages are associated with inputs.
+- Buttons have meaningful accessible names.
+- Icons are not the only source of meaning.
+- Charts have textual summaries or accessible data alternatives.
+- Timer state changes are announced appropriately without excessive announcements.
+- Live presence and notifications use appropriate ARIA live regions.
+
+### Visual accessibility
+
+- Sufficient text and UI contrast.
+- Visible focus indicators.
+- Text resizing without content loss.
+- No color-only status indicators.
+- Touch targets are appropriately sized.
+- Reduced-motion preference is respected.
+- Light and dark themes remain accessible.
+
+### Forms and complex components
+
+Pay special attention to:
+
+- Authentication.
+- Onboarding.
+- Timetable editor.
+- Planner preview.
+- Quiz questions.
+- Modals.
+- Date pickers.
+- Focus timer.
+- Community chat.
+- Shared focus room controls.
+- Settings.
+
+Fix confirmed accessibility defects and add regression tests where appropriate.
+
+Do not claim WCAG certification from automated checks alone.
+
+---
+
+# 7. Responsive and cross-device audit
+
+Test the application across representative viewport sizes.
+
+At minimum:
+
+- Small mobile: 320–360 px.
+- Standard mobile: 375–430 px.
+- Large mobile: 430–480 px.
+- Tablet: 768 px.
+- Small laptop: 1024 px.
+- Desktop: 1280–1440 px.
+- Large desktop: 1920 px.
+
+Verify:
+
+- No unintended horizontal scrolling.
+- No clipped content.
+- No overlapping controls.
+- No broken navigation.
+- No unreadable text.
+- No oversized dialogs.
+- No inaccessible menus.
+- No broken charts.
+- No calendar layout overflow.
+- No room timer overflow.
+- No chat panel clipping.
+- No keyboard obstruction of important controls.
+- Safe-area handling on mobile.
+
+Check both light and dark themes.
+
+Check English, Hindi, and Hinglish because translated text may change layout dimensions.
+
+Do not solve responsive defects by hiding important functionality on mobile.
+
+---
+
+# 8. Performance audit and optimization
+
+Measure before optimizing.
+
+Inspect:
+
+- Production bundle.
+- Route chunk sizes.
+- Largest dependencies.
+- Duplicate packages.
+- Heavy chart rendering.
+- Large static assets.
+- Image dimensions and formats.
+- Font loading.
+- React rerenders.
+- Expensive derived calculations.
+- Large local datasets.
+- Supabase query patterns.
+- Realtime subscriptions.
+- Service-worker caches.
+
+### Performance requirements
+
+1. Use route-level lazy loading where appropriate.
+2. Avoid loading all feature modules on initial application startup.
+3. Optimize large assets.
+4. Avoid unnecessary font variants.
+5. Use responsive image sizing where supported.
+6. Reduce unnecessary component rerenders.
+7. Memoize expensive calculations only when justified.
+8. Avoid unbounded list rendering.
+9. Use pagination for large question banks and message histories.
+10. Avoid N+1 backend queries.
+11. Avoid repeated Supabase requests on navigation.
+12. Clean up timers, event listeners, subscriptions, and observers.
+13. Prevent memory leaks.
+14. Keep the Focus Timer accurate even when performance optimizations change rendering behavior.
+15. Keep community realtime subscriptions scoped to active views.
+
+### Data Saver mode
+
+Verify that Data Saver mode actually reduces unnecessary network usage and decorative effects.
+
+Do not disable essential feedback or accessibility features.
+
+### Performance measurements
+
+Where the environment supports measurement, collect:
+
+- Initial JavaScript bundle size.
+- Largest route chunk sizes.
+- First Contentful Paint.
+- Largest Contentful Paint.
+- Cumulative Layout Shift.
+- Interaction to Next Paint or an appropriate available interaction metric.
+- Lighthouse scores where Lighthouse is actually available.
+- Production build asset sizes.
+
+Report actual values and the environment used.
+
+Do not invent Lighthouse scores or claim that performance is excellent without measurement.
+
+---
+
+# 9. PWA, offline and storage audit
+
+Verify:
+
+### PWA
+
+- Valid manifest.
+- Correct application name.
+- Correct logo assets.
+- Standard and maskable icons.
+- Apple touch icon.
+- Install prompt behavior.
+- Installed-mode detection.
+- Service-worker registration.
+- Update lifecycle.
+- Cache versioning.
+- Old cache cleanup.
+- Navigation fallback.
+- Offline route loading.
+
+### Offline behavior
+
+Test actual production-build offline behavior.
+
+Verify:
+
+- Dashboard.
+- Subjects.
+- Timetable.
+- Planner.
+- Focus Timer.
+- Local practice question bank.
+- Revision.
+- Goals.
+- Gamification.
+- Help and product tour.
+- Settings.
+- Backup export/import.
+
+### Active-work safety
+
+Ensure updates do not destroy:
+
+- Active Focus Timer sessions.
+- Active quiz attempts.
+- Revision sessions.
+- Unsaved forms.
+- In-progress local edits.
+- Community room state.
+
+Do not claim community Realtime features work offline.
+
+### Storage
+
+Test:
+
+- Empty storage.
+- Large datasets.
+- Corrupted data.
+- Missing keys.
+- Old schema versions.
+- Quota exceeded.
+- Private browsing limitations where testable.
+- Backup export.
+- Backup restore.
+- Interrupted restore.
+- Migration recovery.
+
+Preserve user data at all times.
+
+---
+
+# 10. Data integrity and synchronization audit
+
+Inspect the complete local-first and cloud synchronization architecture.
+
+Verify:
+
+- Local repositories remain functional.
+- VersionedStore handles migrations safely.
+- Outbox operations are idempotent.
+- Duplicate operations are prevented.
+- Retry logic is bounded.
+- Parent-child ordering is correct.
+- Failed operations remain recoverable.
+- Account ownership is attached correctly.
+- Account switching quarantines unsafe operations.
+- Logout preserves local data.
+- Session expiry pauses authenticated sync.
+- Conflicts follow domain-specific rules.
+- Immutable practice and focus history remains immutable.
+- XP events are not duplicated.
+- Timetable locked states are preserved.
+- Backup and restore do not corrupt existing records.
+
+### Local-to-cloud migration
+
+Verify:
+
+- Authentication required.
+- User identity derived from the real session.
+- Ownership conflicts detected.
+- Migration preview accurate.
+- Partial migration resumes safely.
+- Duplicate migration prevented.
+- Local records retained.
+- Remote record verification works.
+
+Do not delete local records after migration.
+
+### Multi-account safety
+
+Test two distinct accounts where possible.
+
+Ensure User A's data is never:
+
+- Displayed to User B.
+- Uploaded under User B.
+- Included in User B's backup.
+- Included in User B's analytics.
+- Included in User B's community profile.
+
+---
+
+# 11. Community-specific security and reliability audit
+
+Community features need special attention because they cross individual account boundaries.
+
+Verify:
+
+- Friend requests cannot be forged.
+- Friendship cannot be created without authorization.
+- Block rules are enforced.
+- Private circles remain private.
+- Invitations cannot be reused improperly.
+- Membership roles cannot be escalated.
+- Circle owners cannot accidentally leave the circle without transferring ownership.
+- Removed members lose restricted access.
+- Group messages cannot be read by unauthorized users.
+- Moderation actions are audited.
+- Reports remain private.
+- Shared room controls are host-restricted.
+- Concurrent timer transitions do not corrupt room state.
+- Presence expires correctly.
+- Stale users are not shown as active indefinitely.
+- Realtime subscriptions are cleaned up.
+- Account switching does not leave old private channels active.
+- Room participation never inflates personal study metrics.
+
+Where live Supabase is unavailable, separate static SQL inspection and mocked tests from real database verification.
+
+---
+
+# 12. Test infrastructure improvements
+
+Review the existing test suite and improve its quality.
+
+Add missing tests for:
+
+- Critical business logic.
+- Repository behavior.
+- Authentication transitions.
+- Ownership boundaries.
+- Synchronization.
+- Migration.
+- Timetable recurrence.
+- Focus timer recovery.
+- Quiz evaluation.
+- Analytics calculations.
+- Gamification idempotency.
+- Community permissions.
+- Shared timer concurrency.
+- Localization.
+- Accessibility.
+- PWA update safety.
+
+Prefer deterministic tests.
+
+Avoid arbitrary timeouts and fragile timing dependencies.
+
+Mock network calls at clear service boundaries.
+
+Keep separate test categories where practical:
+
+- Unit tests.
+- Component tests.
+- Integration tests.
+- Database/RLS tests.
+- End-to-end tests.
+- Accessibility tests.
+
+If browser automation tooling is available, use it for critical end-to-end journeys.
+
+If it is unavailable, do not claim browser-level testing was completed. Provide the manual test procedures instead.
+
+---
+
+# 13. Documentation and audit reports
+
+Create a dedicated audit documentation section.
+
+Suggested files:
+
+- `docs/audit/00-audit-overview.md`
+- `docs/audit/01-functional-audit.md`
+- `docs/audit/02-security-audit.md`
+- `docs/audit/03-accessibility-audit.md`
+- `docs/audit/04-responsive-audit.md`
+- `docs/audit/05-performance-audit.md`
+- `docs/audit/06-pwa-offline-audit.md`
+- `docs/audit/07-data-integrity-audit.md`
+- `docs/audit/08-community-audit.md`
+- `docs/audit/09-regression-test-results.md`
+- `docs/audit/10-known-limitations.md`
+- `docs/audit/11-production-readiness.md`
+
+Include:
+
+1. Audit scope.
+2. Environment and tools used.
+3. Baseline results.
+4. Issues discovered.
+5. Severity classification.
+6. Fixes applied.
+7. Regression tests added.
+8. Final verification results.
+9. Unresolved issues.
+10. External configuration dependencies.
+11. Manual verification still required.
+12. Production blockers.
+
+Update existing documentation when actual behavior differs from the previous description.
+
+Do not leave contradictory or outdated setup instructions.
+
+---
+
+# 14. Production readiness gate
+
+Before declaring the application production-ready, evaluate the following gates.
+
+### Gate A: Functional integrity
+
+- Core study workflows work.
+- No critical or high-severity functional defects remain.
+- Data calculations are verified.
+- Existing routes work.
+- Major user journeys pass.
+
+### Gate B: Security
+
+- No known critical or high-severity security vulnerabilities remain.
+- Secrets are not exposed.
+- Ownership enforcement is correct.
+- RLS is enabled and appropriately configured.
+- Authentication boundaries are preserved.
+- Community access is restricted correctly.
+
+### Gate C: Accessibility
+
+- Major workflows are keyboard accessible.
+- Critical form and navigation accessibility defects are fixed.
+- Color contrast is checked.
+- Screen-reader labels and announcements are reviewed.
+
+### Gate D: Responsive quality
+
+- Mobile, tablet, and desktop layouts work.
+- No critical clipping or horizontal overflow.
+- Core interactions remain usable on small screens.
+
+### Gate E: Performance
+
+- Production bundle is measured.
+- Major route chunks are inspected.
+- Obvious performance bottlenecks are fixed.
+- No known major memory leaks remain.
+
+### Gate F: Offline and data safety
+
+- Production service worker is verified.
+- Core offline study workflows work.
+- Backup/restore is tested.
+- Local data survives refresh and reconnection.
+- Sync and account switching preserve ownership.
+
+### Gate G: Backend verification
+
+- Database migrations are valid.
+- RLS is tested where a real database is available.
+- Authentication is tested where credentials are available.
+- Realtime is tested where configured.
+
+A gate may be marked:
+
+- Passed.
+- Passed with limitations.
+- Not verified.
+- Failed.
+
+Do not mark a gate passed when the evidence is only a mocked test.
+
+---
+
+# 15. Strict scope boundaries
+
+Do not add major product features during this phase.
+
+Do not:
+
+- Redesign the application.
+- Change the official branding.
+- Replace the architecture.
+- Rewrite stable modules without a demonstrated defect.
+- Introduce another state-management system.
+- Introduce another database.
+- Replace the existing Supabase integration.
+- Add AI APIs.
+- Add payment features.
+- Add social features beyond Prompt 23.
+- Remove local-only functionality.
+- Delete user records.
+- Weaken security or validation to make tests pass.
+
+This phase is about stabilization, not feature expansion.
+
+---
+
+# 16. Final verification requirements
+
+Run the actual commands available in the project.
+
+At minimum:
+
+- TypeScript typecheck.
+- ESLint.
+- Full Vitest suite.
+- Production build.
+- Database migration validation.
+- SQL/RLS audit.
+- Secret scan or equivalent source/bundle inspection.
+- Production offline test.
+- Responsive checks.
+- Accessibility checks.
+- Performance measurements where supported.
+
+Report exact results:
+
+- Total files inspected.
+- Files modified.
+- Total issues discovered.
+- Issues by severity.
+- Issues fixed.
+- Issues unresolved.
+- Critical/high issues remaining.
+- Test files and exact passing/failing counts.
+- Typecheck result.
+- Lint result.
+- Build result.
+- Bundle size.
+- Performance measurements.
+- Accessibility findings.
+- Responsive findings.
+- PWA/offline findings.
+- Database and RLS findings.
+- Whether live Supabase testing was performed.
+- Whether two-user isolation was tested.
+- Whether Google OAuth was tested live.
+- Whether email delivery was tested live.
+- Whether Realtime was tested live.
+- Known limitations.
+- Manual tasks still required before release.
+
+Never invent a test result, benchmark, audit score, or security verification.
+
+If an operation is unavailable, state why and provide the precise command or manual procedure required to complete it later.
+
+If execution is interrupted, create a checkpoint containing completed audits, modified files, remaining issues, and the last successful verification. Resume from that checkpoint without repeating completed work.
+
+---
+
+# Definition of Done
+
+Prompt 24 is complete only when:
+
+1. The entire application has been systematically audited.
+2. All critical and high-severity issues have been fixed or explicitly documented as release blockers.
+3. Major functional user journeys have been tested.
+4. Existing study modules pass regression testing.
+5. Authentication and ownership boundaries have been reviewed.
+6. Database RLS and community permissions have been audited.
+7. Accessibility defects in critical workflows have been addressed.
+8. Responsive layouts have been checked.
+9. Performance has been measured and obvious bottlenecks addressed.
+10. PWA and offline behavior have been tested.
+11. Backup, migration, and synchronization safety have been verified.
+12. Community functionality has been tested without compromising personal data.
+13. Documentation accurately describes the current implementation.
+14. A production-readiness report clearly distinguishes verified capabilities from unverified external dependencies.
+
+**Final principle:** Do not optimize for a report that says everything passed. Optimize for an application that genuinely works, protects student data, performs reliably, and behaves correctly across real devices and network conditions.
+
+Begin with a full codebase inspection and baseline audit. Then fix issues systematically, run regression tests after each major stage, and finish with an evidence-based production-readiness report.

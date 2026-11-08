@@ -1,4 +1,4 @@
-# Studyverse Design System
+# ZUSTUDY Design System
 
 Visual direction: **Midnight Gaming Productivity**. Futuristic, friendly and motivating, with calm readable surfaces. Glow is a highlight, not a background.
 
@@ -6,8 +6,22 @@ All colours, radii and shadows are defined once in the Tailwind v4 `@theme` bloc
 
 ## 1. Colour tokens
 
-### 1.1 Foundation (dark theme only in MVP)
+### 1.1 Foundation (Light Mode default + Dark Mode midnight theme)
 
+Light mode (`data-theme="light"`, default for new users):
+| Token | Value | Use |
+|---|---|---|
+| background | #F8FAFC | App background |
+| surface | #FFFFFF | Cards, sidebar, bottom navigation |
+| surface-elevated | #F1F5F9 | Dialogs, sheets, popovers |
+| surface-hover | #E2E8F0 | Row and button hover |
+| border | rgba(15, 23, 42, 0.10) | Dividers and card borders |
+| border-strong | rgba(15, 23, 42, 0.20) | Inputs and focused containers |
+| text-primary | #0F172A | Headings and main body |
+| text-secondary | #475569 | Labels, helper text, metadata |
+| text-disabled | #64748B | Subtle/disabled text |
+
+Dark mode (`data-theme="dark"`, `.dark` class):
 | Token | Value | Use |
 |---|---|---|
 | background | #080D1B | App background |
@@ -141,7 +155,7 @@ Motion never blocks input. Animations are under 400 ms except one-time celebrati
 
 - Lucide React only. Icon sizes: 16px inline, 20px buttons, 24px navigation, 32 to 48px empty states.
 - Icons are paired with text in navigation and status. Icon-only buttons have `aria-label` and a tooltip.
-- Logo: a Lucide mark (for example `GraduationCap` or `Sparkles`) plus the Manrope wordmark "Studyverse". No raster logo in MVP.
+- Logo: the centralized `BrandLogo` / `ZustudyLogoSymbol` component (`src/components/layout/BrandLogo.tsx`) renders the official ZUSTUDY emblem asset (`/assets/aistudio/zustudy_8338b01b.png`) with `object-contain` aspect ratio preservation alongside the vertical divider, `ZU` (cyan) + `STUDY` (foreground) wordmark, and curved gradient underline swoosh matching `/assets/aistudio/zustudy_full_design_244f7a80.png`. Supports `logo-only` (`collapsed`) and `full` variants across light and dark modes.
 - Subject icons come from a fixed catalogue of about 24 Lucide icons mapped to `iconKey` values (book, calculator, globe, landmark, flask, code, pen, music, etc.).
 
 ## 9. Imagery

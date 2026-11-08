@@ -1,0 +1,917 @@
+# ZUSTUDY — Prompt 21: Supabase Backend, Database Architecture & Data Migration
+
+You are working on the existing, mature ZUSTUDY application. Implement **Prompt 21: Supabase Backend, Database Architecture & Data Migration**.
+
+The goal is to introduce a production-minded Supabase backend, a properly designed PostgreSQL schema, version-controlled database migrations, Supabase-backed repository implementations, a safe local-to-cloud migration framework, and the backend foundation for the question bank.
+
+This is an architectural extension of the existing application, NOT a new project or a rewrite.
+
+## 1. Mandatory instructions before implementation
+
+First inspect the current project thoroughly.
+
+Review at minimum:
+
+- `package.json` and `vite.config.ts`
+- Existing environment configuration and `src/vite-env.d.ts`
+- All domain types and Zod schemas
+- Repository interfaces and local implementations
+- `VersionedStore` and storage management
+- `syncEngine`, `syncQueue`, `conflictResolver`, `SyncRepository`, `localSyncRepository`, and `useSyncStore`
+- `backupEngine` and backup/import workflows
+- `usePreferenceStore` and other Zustand stores
+- Question bank types, taxonomy, import/export, repositories, and admin workflows
+- Onboarding, subjects, timetable, planner, focus, practice, revision, goals, progress, gamification, notifications, and profile modules
+- Existing documentation and tests
+
+Build a dependency map showing which existing repositories and entities need backend support.
+
+### Non-negotiable preservation rules
+
+1. Preserve all existing features and user data.
+2. Do not rewrite working modules simply to accommodate Supabase.
+3. Reuse existing domain types, repository interfaces, validation schemas, stores, and synchronization architecture.
+4. Do not create parallel stores or duplicate sources of truth.
+5. Do not introduce direct Supabase calls throughout UI components.
+6. Keep all database access behind repository/service abstractions.
+7. Preserve local-first operation. The application must continue working when Supabase is unavailable or the user is offline.
+8. Do not remove local repositories. They remain essential for offline operation, testing, and fallback.
+9. Do not introduce Firebase, a separate backend server, or another database.
+10. Do not implement the full authentication UI or OAuth/email login flows. Those belong to Prompt 22.
+11. Do not pretend that a Supabase project has been created or connected if external credentials or dashboard access are unavailable.
+12. Do not use mock responses and label them as real backend data.
+
+Work incrementally. After each major implementation stage, preserve a clear checkpoint so execution can resume without repeating or undoing completed work.
+
+---
+
+## 2. Supabase project integration and configuration
+
+Install and configure the official Supabase JavaScript client compatible with the existing React/Vite/TypeScript application.
+
+Create a centralized Supabase integration layer.
+
+Suggested structure (adapt to existing conventions):
+
+- `src/lib/supabase/client.ts`
+- `src/lib/supabase/config.ts`
+- `src/lib/supabase/database.types.ts`
+- `src/lib/supabase/errors.ts`
+- `src/services/supabase/`
+- `src/services/repositories/supabase/`
+
+Requirements:
+
+- Read configuration from environment variables.
+- Use `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` or the currently recommended Supabase publishable-key convention supported by the installed SDK.
+- Include a documented `.env.example` with placeholder values only.
+- Never place real credentials in source files.
+- Never expose the service-role key to the browser.
+- Never commit `.env` or secret files.
+- Validate configuration at startup without crashing the entire application.
+- Provide an explicit backend availability/configuration status.
+- Avoid initializing multiple independent Supabase clients.
+- Ensure tests can inject or mock the client cleanly.
+- Keep development and production configuration separate where appropriate.
+
+Create a typed configuration interface that distinguishes:
+
+- Not configured
+- Configured but not connected
+- Connected
+- Temporarily unavailable
+- Authentication required
+- Permission denied
+
+Do not report `Connected` simply because environment variables exist. Confirm connectivity through a real, safe health-check query.
+
+If credentials are unavailable, implement the integration correctly but report that external Supabase configuration and live verification remain pending.
+
+---
+
+## 3. PostgreSQL database architecture
+
+Design a normalized, scalable PostgreSQL schema that reflects the existing ZUSTUDY domain model.
+
+Before creating tables, map the existing TypeScript entities and relationships. Reuse existing naming and field semantics wherever possible.
+
+Create version-controlled SQL migrations in the conventional Supabase migrations directory, such as:
+
+`supabase/migrations/`
+
+Use timestamped migration filenames and document their purpose.
+
+### 3.1 User and academic profile domain
+
+Prepare tables for:
+
+- `profiles`
+- `academic_profiles`
+- `exam_preferences`
+- `study_preferences`
+- `user_availability`
+- `fixed_commitments`
+- `user_subjects`
+- `user_subject_topics`
+
+Do not duplicate information unnecessarily. If the current domain model combines these concepts, preserve its semantics and choose a sensible normalized representation.
+
+The `profiles` table should be designed around the future Supabase Auth user ID.
+
+Use UUID identifiers where appropriate and establish clear foreign-key relationships.
+
+### 3.2 Timetable and planner domain
+
+Create backend storage for:
+
+- Timetable blocks
+- Recurring timetable definitions
+- Recurrence exclusions and overrides
+- Locked schedule states
+- Planner preferences where applicable
+- Relevant completion and scheduling metadata
+
+Preserve recurrence semantics from Prompt 10, including:
+
+- Daily, weekday, weekly, custom-weekday, monthly, and interval recurrence
+- End dates and occurrence limits
+- Month-end and leap-year behavior
+- Scoped edits and deletions
+- Exceptions and overridden occurrences
+
+Do not flatten recurring schedules into thousands of unrelated records.
+
+Preserve stable identifiers so local and remote versions can be reconciled.
+
+### 3.3 Study sessions and focus history
+
+Create storage for:
+
+- Timer-based focus sessions
+- Manual study logs
+- Session metadata
+- Linked timetable block and subject/topic references
+- Focus duration and timestamps
+- Session completion state
+
+Important rules:
+
+- Store timestamps in UTC using PostgreSQL `timestamptz`.
+- Preserve the original timezone where needed for local-calendar reporting.
+- Preserve the distinction between timer sessions and manual logs.
+- Exclude breaks and paused time from actual focus duration.
+- Keep historical records immutable wherever possible.
+- Do not double-count sessions linked to timetable blocks.
+
+### 3.4 Goals, missions and consistency
+
+Prepare tables for:
+
+- Study goals
+- Goal history or version logs
+- Daily mission instances
+- Weekly challenge instances
+- Streak configuration and snapshots
+- Rest-day configuration
+- Consistency milestones
+- Comeback Mode state
+
+Do not create a second streak calculation system. Preserve the existing authoritative streak engine and its rules.
+
+Where a value is derived from source events, prefer recalculating it from authoritative records or maintaining a clearly defined snapshot strategy.
+
+### 3.5 Practice and quiz domain
+
+Create backend tables for:
+
+- Quiz attempts
+- Attempt question snapshots
+- Individual answer records
+- Attempt results
+- Manual-review status where applicable
+
+Preserve the existing six question types and answer-evaluation behavior.
+
+Important rules:
+
+- Historical attempt snapshots must remain immutable.
+- A later question-bank edit must never rewrite an existing attempt.
+- Preserve unanswered, incorrect, correct, and pending manual-review distinctions.
+- Keep practice time separate from focus-study time.
+- Preserve retry and historical-attempt behavior.
+- Use stable attempt IDs and operation IDs for idempotent migration and synchronization.
+
+### 3.6 Mistake notebook and revision
+
+Prepare tables for:
+
+- Mistake notebook entries
+- Mistake history
+- Saved questions
+- Personal notes and tags
+- Spaced-repetition schedules
+- Review outcomes
+- Snooze and mastery state
+
+Preserve the existing spaced-repetition intervals and outcome rules.
+
+Do not lose the distinction between saved questions and questions explicitly added to spaced repetition.
+
+### 3.7 Gamification
+
+Prepare tables for:
+
+- XP transactions
+- Achievement definitions or references
+- User achievement progress
+- Pinned achievements
+- Cosmetic rewards
+- Avatar configuration
+- Environment preferences
+- Level and rank snapshots, if required
+
+Preserve the event-driven XP ledger and anti-farming rules.
+
+Use stable event IDs and database uniqueness constraints to prevent duplicate XP awards.
+
+Never award XP again merely because a local record is synchronized more than once.
+
+### 3.8 Notifications and preferences
+
+Prepare storage for:
+
+- Notification preferences
+- Quiet hours
+- Notification category settings
+- In-app notification records
+- Digest preferences
+- User interface preferences
+- Theme and language preferences
+- Data Saver preferences
+
+Do not introduce Web Push or server-side notification delivery in this prompt.
+
+### 3.9 Question bank and taxonomy
+
+The question bank is a major part of ZUSTUDY and needs a properly designed backend foundation.
+
+Create normalized tables for:
+
+- Global exam taxonomy
+- Global subject taxonomy
+- Topic taxonomy
+- Subtopic taxonomy
+- Questions
+- Question options
+- Question tags
+- Question-language variants, if the existing model requires them
+- Question source/provenance metadata
+- Question review and publication status
+- Question revisions or version history where appropriate
+
+Support all six existing question types:
+
+1. Single choice
+2. Multiple select
+3. True/false
+4. Numerical
+5. Fill in the blank
+6. Short answer
+
+Preserve:
+
+- Stable question and option IDs
+- English, Hindi, and bilingual content
+- Difficulty, marks, negative marks, explanations, hints, tags, and source metadata
+- Draft, review, published, rejected, and archived states
+- Existing sample-question metadata
+- Duplicate-detection compatibility
+- Import/export compatibility
+- Immutable snapshots in quiz attempts
+
+Keep global question taxonomy separate from private student subjects.
+
+**Question access rules:**
+
+- Public/anonymous access may read only questions that are explicitly published and approved for public practice.
+- Draft, review, rejected, archived, and unpublished questions must never be exposed through public queries.
+- Do not expose admin-only operations through unrestricted client queries.
+- Do not create an insecure public write policy for the question bank.
+- Preserve the existing local Admin Studio workflow until secure authorization is implemented in Prompt 22 or a later admin-security phase.
+
+Do not publish sample questions automatically unless the existing publication rules explicitly allow it.
+
+---
+
+## 4. Database constraints, indexes and data integrity
+
+Implement appropriate:
+
+- Primary keys
+- Foreign keys
+- Unique constraints
+- Check constraints
+- Not-null constraints
+- Cascading or restricted delete behavior
+- Created/updated timestamps
+- Soft-delete/archive fields where required
+- Indexes for common query patterns
+
+Important integrity requirements:
+
+- User-owned entities must have explicit ownership relationships.
+- XP event IDs must be unique within the appropriate ownership scope.
+- Quiz attempts must have stable unique IDs.
+- Question option IDs must remain stable.
+- Recurrence exceptions must reference valid recurrence definitions.
+- Subject/topic references must not silently point to deleted records.
+- Historical study and practice records must not disappear when a subject is archived.
+- Use database constraints to protect critical invariants instead of relying exclusively on frontend validation.
+
+Review existing Zod schemas and implement compatible database validation where useful. Do not create incompatible field definitions.
+
+---
+
+## 5. Row Level Security and security foundations
+
+Enable Row Level Security on every user-owned table.
+
+Prepare ownership policies using the future authenticated Supabase user identity, generally `auth.uid()`.
+
+For private student records:
+
+- A user may read only their own records.
+- A user may insert records only with their own ownership ID.
+- A user may update only their own records.
+- A user may delete only their own records where deletion is permitted.
+- Ownership must not be changeable through an ordinary update.
+
+For public question content:
+
+- Anonymous and authenticated users may read only explicitly published content.
+- No anonymous question-bank writes.
+- Admin writes must remain denied until an actual secure authorization mechanism exists.
+
+For shared taxonomy:
+
+- Public read access is acceptable for approved global taxonomy.
+- Writes must be restricted to trusted administrative operations.
+
+Security requirements:
+
+- Enable RLS explicitly in migrations.
+- Do not rely on hidden UI controls as security.
+- Do not use service-role credentials in frontend code.
+- Do not create permissive `USING (true)` or `WITH CHECK (true)` policies for private tables.
+- Do not create a universal authenticated-user write policy without ownership checks.
+- Do not trust a client-supplied `user_id`.
+- Avoid security-definer functions unless genuinely required; document and restrict their execution privileges.
+- Review grants and default privileges.
+
+Since Prompt 22 implements real authentication, design policies now but do not invent a fake authenticated user or anonymous ownership model.
+
+Clearly distinguish between:
+1. Schema and RLS policies prepared.
+2. Real authenticated access tested.
+3. Full user-ownership security verified.
+
+These are not the same milestone.
+
+---
+
+## 6. Version-controlled Supabase migrations
+
+Create a clean, ordered migration history.
+
+Requirements:
+
+- Migrations must be repeatable in a clean Supabase/PostgreSQL environment.
+- Use explicit transaction boundaries where supported.
+- Do not edit previously applied migrations casually; create new corrective migrations.
+- Include indexes, constraints, RLS, and policies in the appropriate migrations.
+- Include safe rollback guidance where practical.
+- Avoid destructive migrations.
+- Do not drop or rename existing user data without a verified migration strategy.
+- Include seed data only when it is intentional, safe, and idempotent.
+
+Add or update scripts/documentation for:
+
+- Supabase local development
+- Database reset for development/test environments
+- Applying migrations
+- Generating TypeScript database types
+- Checking migration status
+
+Use the Supabase CLI if available and compatible. If it is unavailable, provide valid SQL migrations and document the exact CLI commands the developer must run later.
+
+Do not claim migrations were applied to a live project unless the operation actually succeeded.
+
+---
+
+## 7. Repository abstraction and Supabase implementations
+
+This is one of the most important requirements.
+
+The existing local repository layer must remain the application’s domain boundary.
+
+For each relevant existing repository interface, implement a compatible Supabase-backed implementation.
+
+Potential repositories include:
+
+- ProfileRepository
+- SubjectRepository
+- TimetableRepository
+- FocusSessionRepository
+- DashboardRepository
+- GoalRepository
+- Practice/QuizAttemptRepository
+- RevisionRepository
+- GamificationRepository
+- NotificationRepository
+- PreferenceRepository
+- QuestionRepository
+- QuestionTaxonomyRepository
+- SyncRepository
+
+Use the actual interfaces found in the project. Do not create unnecessary duplicate interfaces.
+
+Implementation rules:
+
+1. UI components must not import Supabase directly.
+2. Stores should continue to call repository/service abstractions.
+3. Repository method signatures should remain stable wherever possible.
+4. Add a centralized repository provider or factory that selects the correct implementation.
+5. Preserve local repositories for offline and fallback use.
+6. Preserve existing validation at repository boundaries.
+7. Map PostgreSQL rows to domain entities through explicit mapping functions.
+8. Handle nullable fields and database-generated values safely.
+9. Translate Supabase/PostgreSQL errors into consistent application-level errors.
+10. Implement pagination for potentially large datasets.
+11. Avoid fetching entire tables when a filtered query is possible.
+12. Avoid N+1 requests.
+13. Preserve sorting and filtering semantics.
+14. Use transactions or database RPCs when a multi-record operation must be atomic.
+15. Do not silently swallow backend errors.
+
+Create a repository strategy that can support:
+
+- Local-only mode
+- Backend-connected mode
+- Offline with queued changes
+- Reconnection and synchronization
+
+Do not switch every user to remote mode automatically just because configuration exists.
+
+A backend connection failure must not make the app unusable.
+
+---
+
+## 8. Extend the existing synchronization architecture
+
+Prompt 20 already created the synchronization foundation.
+
+Inspect and extend the existing:
+
+- `syncEngine`
+- `syncQueue`
+- `conflictResolver`
+- `SyncRepository`
+- `localSyncRepository`
+- `useSyncStore`
+
+Do not create a second sync engine.
+
+Connect the existing outbox to Supabase repositories.
+
+Requirements:
+
+- Process pending operations when a valid backend session is available.
+- Preserve the existing local-first write experience.
+- Use stable operation IDs and idempotency.
+- Handle create, update, delete, archive, and restore operations.
+- Coalesce repeated updates safely.
+- Preserve operation ordering where dependencies exist.
+- Retry transient failures with bounded exponential backoff.
+- Distinguish retryable errors from permanent validation/permission errors.
+- Do not retry indefinitely on authorization failures.
+- Preserve failed operations for user-visible recovery.
+- Never delete an outbox item before remote success is confirmed.
+- Prevent duplicate writes during repeated sync attempts.
+- Handle parent-child dependencies, such as subject before topic and quiz attempt before answer records.
+- Avoid overwriting newer local changes with older remote responses.
+
+Preserve the existing conflict policies:
+
+- Quiz attempts and focus-session history are immutable facts.
+- Timetable blocks retain locked-state protections and existing merge behavior.
+- XP events deduplicate by event ID.
+- User preferences follow a documented last-write or field-specific policy.
+- Revision outcomes preserve chronological history.
+- Historical records must not be silently discarded.
+
+Add a clear sync status model, for example:
+
+- Local only
+- Backend not configured
+- Waiting for authentication
+- Offline
+- Pending changes
+- Syncing
+- Synced
+- Sync failed
+- Conflict requires attention
+
+Do not display “Cloud Synced” unless the relevant remote operation has actually succeeded.
+
+### Important authentication boundary
+
+The sync engine may be prepared to accept a valid authenticated Supabase session, but do not implement a fake login or bypass authentication.
+
+Until Prompt 22 supplies real identity:
+
+- Keep user-specific writes local.
+- Keep private data out of shared or anonymous remote tables.
+- Do not assign all local data to one hardcoded account.
+- Do not upload private student records under a null, placeholder, or arbitrary owner ID.
+
+---
+
+## 9. Safe local-to-cloud data migration framework
+
+ZUSTUDY already has significant user data in its local repositories. Protecting this data is essential.
+
+Build a migration framework that can later transfer local records into the authenticated user's Supabase account.
+
+Suggested architecture:
+
+- `src/services/migration/localDataScanner.ts`
+- `src/services/migration/migrationPlanner.ts`
+- `src/services/migration/migrationExecutor.ts`
+- `src/services/migration/migrationValidator.ts`
+- `src/services/migration/migrationRepository.ts`
+
+Adapt these paths to the existing architecture.
+
+### 9.1 Scan and inventory
+
+Implement a read-only scanner that identifies locally stored user data, including:
+
+- Profile and onboarding data
+- Preferences
+- Subjects and topics
+- Timetable blocks and recurrence data
+- Focus sessions and manual study logs
+- Goals and mission history
+- Quiz attempts and answers
+- Mistake notebook and saved questions
+- Revision history
+- XP and achievement records
+- Avatar and environment preferences
+- Notification settings
+- Any other user-owned records found in the existing stores
+
+Produce an inventory with entity counts, data version, migration readiness, and any detected validation issues.
+
+Do not expose sensitive content unnecessarily in the UI or logs.
+
+### 9.2 Migration preview
+
+Before migration, show a preview:
+
+- Number of records by entity type
+- Records ready to migrate
+- Records requiring attention
+- Potential duplicate records
+- Unsupported or obsolete records
+- Estimated data size where practical
+
+The user must explicitly confirm before a migration is executed.
+
+### 9.3 Migration execution
+
+Prepare an idempotent migration process.
+
+Requirements:
+
+- Preserve original IDs wherever possible.
+- Preserve timestamps and historical order.
+- Preserve relationships and foreign keys.
+- Use stable migration IDs and source IDs.
+- Prevent duplicate inserts when the process is retried.
+- Support resumable batches.
+- Validate records before uploading.
+- Record per-entity migration progress.
+- Handle partial failure without corrupting the local data.
+- Verify remote record counts and important relationships after upload.
+- Keep the original local data intact until the migration is verified.
+- Provide a safe recovery path.
+
+Do not delete or reset local storage after a successful upload. Local data remains necessary for offline access.
+
+### 9.4 Authentication dependency
+
+Because real authentication is Prompt 22:
+
+- Implement the scanner, migration planner, preview, validation, progress tracking, and executor interface now.
+- Require a valid authenticated user identity before uploading private records.
+- If no authenticated identity exists, explain that migration is prepared but waiting for authentication.
+- Do not create an anonymous account or hardcode a user ID.
+- Do not silently start uploading as soon as Supabase is configured.
+- Make the migration executor accept an explicit authenticated identity from the future auth/session layer.
+
+If a safe end-to-end migration cannot be tested yet, test the framework with controlled repository mocks and document that live migration awaits Prompt 22.
+
+---
+
+## 10. Backend-connected question bank and API foundation
+
+The question bank must support both local operation and future cloud-backed content delivery.
+
+Create a clean question content service/repository layer that can:
+
+- Fetch published questions by exam, subject, topic, subtopic, difficulty, language, type, and tags.
+- Support pagination and deterministic ordering.
+- Retrieve a question by ID.
+- Retrieve taxonomy and available filters.
+- Fetch only questions that meet publication rules.
+- Preserve stable question and option IDs.
+- Support version-aware question updates.
+- Avoid downloading the entire question bank unnecessarily.
+- Support local caching for offline practice.
+
+Preserve the existing `getPublishedQuestionsForPractice` behavior and ensure it cannot accidentally expose drafts or unpublished questions.
+
+### Content synchronization
+
+Prepare a version-aware content update strategy:
+
+- Track question content version or updated timestamp.
+- Fetch only changed content where practical.
+- Support paginated initial downloads.
+- Handle archived or withdrawn questions safely.
+- Preserve quiz attempt snapshots even if a question is later changed or withdrawn.
+- Do not overwrite a locally authored draft with remote published content.
+- Do not automatically publish imported or sample questions.
+
+### Admin boundaries
+
+The existing Admin Studio should continue to work locally.
+
+Do not enable unrestricted remote admin writes.
+
+Create the repository/API interfaces needed for a future secure admin workflow, but document that authenticated admin roles and protected write operations require the security/authentication phase.
+
+Never put a service-role key into the frontend to make admin writes work.
+
+---
+
+## 11. Backend health and settings interface
+
+Integrate backend status into the existing Settings and synchronization UI.
+
+Provide a clear section showing:
+
+- Backend configuration status
+- Connection status
+- Local storage status
+- Pending synchronization count
+- Last successful synchronization, if available
+- Last error in understandable language
+- Migration readiness
+- Whether the current session is authenticated
+- Whether cloud features are available
+
+Actions may include:
+
+- Test connection
+- Retry synchronization
+- Review pending changes
+- View migration preview
+- Start migration when authenticated
+- Return to local-only mode where safe
+
+Do not display controls that imply an operation is available when it is not.
+
+Keep the interface consistent with ZUSTUDY's existing light/dark themes and EN/HI/Hinglish localization.
+
+---
+
+## 12. Error handling, reliability and performance
+
+Handle:
+
+- Missing Supabase configuration
+- Network failures
+- Database unavailable
+- Authentication required
+- RLS permission denied
+- Invalid data
+- Unique constraint violations
+- Foreign-key violations
+- Rate limits
+- Request timeouts
+- Partial batch failures
+- Expired sessions
+- Duplicate sync operations
+- Storage quota failures
+
+Requirements:
+
+- Use typed application-level errors.
+- Provide useful user-facing messages.
+- Preserve unsynchronized local changes.
+- Do not silently fall back in a way that misrepresents data freshness.
+- Avoid infinite retry loops.
+- Use sensible request timeouts and bounded retries.
+- Add pagination and selective field queries.
+- Avoid unnecessary requests during navigation.
+- Do not log passwords, access tokens, private question content, or sensitive student data.
+- Keep Supabase client initialization and queries centralized.
+
+---
+
+## 13. Testing requirements
+
+Add meaningful tests using the project's existing Vitest setup.
+
+At minimum, test:
+
+### Supabase configuration
+- Missing environment variables
+- Valid configuration
+- Invalid configuration
+- Connection failure
+- Backend status classification
+
+### Database/repository layer
+- Row-to-domain mapping
+- Domain-to-row mapping
+- CRUD operations
+- Pagination
+- Error translation
+- Permission-denied behavior
+- Local repository fallback
+
+### Synchronization
+- Successful remote write
+- Failed remote write
+- Retry behavior
+- Idempotency
+- Duplicate operation prevention
+- Parent-child ordering
+- Conflict handling
+- Outbox preservation on failure
+
+### Migration
+- Local inventory
+- Migration preview
+- Invalid records
+- Duplicate records
+- Resumable batches
+- Partial failure
+- Verification
+- No deletion of original local data
+- Refusal to migrate private data without authenticated identity
+
+### Question bank
+- Published-only reads
+- Draft exclusion
+- Filter and pagination behavior
+- Stable question IDs
+- Version-aware updates
+- Immutable attempt snapshots
+
+### Security
+- RLS migration definitions
+- Ownership policy definitions
+- No public writes to private data
+- No service-role key in frontend code
+- No hardcoded user IDs
+
+Use mocks for tests where a live Supabase instance is unavailable. Clearly distinguish mocked tests from actual database integration tests.
+
+If a local Supabase instance or credentials are available, run real migration and integration tests as well.
+
+---
+
+## 14. Documentation
+
+Create or update:
+
+- `docs/supabase-architecture.md`
+- `docs/database-schema.md`
+- `docs/database-migrations.md`
+- `docs/repository-strategy.md`
+- `docs/synchronization.md`
+- `docs/local-data-migration.md`
+- `docs/question-bank-backend.md`
+- `docs/supabase-security.md`
+- `.env.example`
+
+Document:
+
+1. How to create/configure a Supabase project.
+2. Which environment variables are required.
+3. How to apply database migrations.
+4. How to generate database TypeScript types.
+5. How to run local Supabase development.
+6. How repositories switch between local and remote implementations.
+7. How the synchronization outbox works.
+8. How local data migration will work after authentication is available.
+9. Which features are fully local, backend-ready, or actually connected.
+10. Which operations remain unavailable until Prompt 22.
+
+Include exact terminal commands where possible.
+
+---
+
+## 15. Explicitly out of scope for Prompt 21
+
+Do NOT implement:
+
+- Complete login/signup UI
+- Google OAuth
+- Email/password authentication flows
+- OTP verification
+- Password reset
+- Full user session management UI
+- Role-management UI
+- Admin dashboard authentication
+- Cross-device account onboarding
+- Community or social features
+- Supabase Edge Functions unless an essential, clearly justified database operation requires one
+- Web Push notifications
+- A separate backend server
+- Any paid third-party service
+
+These belong to later roadmap phases.
+
+Do not change existing auth prototype behavior beyond preparing the backend integration boundary.
+
+---
+
+## 16. Final verification and reporting
+
+After implementation, run the actual project commands available in this environment.
+
+At minimum:
+
+- TypeScript typecheck
+- ESLint
+- Full Vitest suite
+- Production build
+- SQL migration validation where available
+- Supabase type generation where available
+- Repository and synchronization tests
+
+Do not claim that a command passed unless it actually completed successfully.
+
+Report exact results:
+
+- Number of files created/modified
+- Supabase package and version
+- Database tables created
+- Migrations created
+- RLS-enabled tables and policy coverage
+- Repository implementations added
+- Sync engine changes
+- Migration framework capabilities
+- Question-bank backend capabilities
+- Test files and exact passing/failing test counts
+- Typecheck result
+- Lint result
+- Build result
+- Whether a live Supabase project was actually connected
+- Whether SQL migrations were actually applied
+- Whether real database integration tests were performed
+- Which operations still require Prompt 22 authentication
+
+If execution is interrupted by quota or service limits, stop safely and provide a precise checkpoint:
+
+- Completed files and components
+- Remaining implementation tasks
+- Last successful verification
+- Any incomplete or unverified work
+
+When continuing, resume from that checkpoint. Do not restart the project or duplicate completed work.
+
+## Definition of Done
+
+Prompt 21 is complete only when:
+
+1. Supabase client integration is centralized and environment-driven.
+2. A documented, version-controlled PostgreSQL schema and migration history exist.
+3. RLS and ownership policies are prepared for all private user-owned tables.
+4. Supabase repository implementations follow existing repository interfaces.
+5. The existing Prompt 20 outbox is extended rather than replaced.
+6. Local-first operation continues to work without Supabase.
+7. A safe, resumable local-data migration framework is implemented.
+8. Migration refuses to upload private records without a valid authenticated identity.
+9. The question bank has a secure published-content backend foundation.
+10. Tests cover repository, sync, migration, question access, and security behavior.
+11. Documentation explains how to configure and operate the backend.
+12. No existing student data or working feature is lost.
+
+**Final architectural principle:** ZUSTUDY must remain usable locally, even when the backend is unavailable. Supabase should add reliable persistence and synchronization, not become a single point of failure. Never claim that data is cloud-backed, migrated, or synchronized unless the corresponding remote operation has actually succeeded.
+
+Begin by inspecting the existing codebase and producing a concise implementation plan. Then implement the work in logical stages, preserving all existing functionality.

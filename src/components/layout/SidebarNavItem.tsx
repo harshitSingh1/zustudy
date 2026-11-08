@@ -18,13 +18,16 @@ export function SidebarNavItem({ item, collapsed }: SidebarNavItemProps) {
   const active = isNavItemActive(location.pathname, item);
   const label = t(item.labelKey);
 
-  const link = (
-    <NavLink
-      to={item.route}
-      aria-current={active ? 'page' : undefined}
-      className={cn(
-        'group relative flex min-h-11 items-center gap-3 rounded-lg text-sm font-medium transition-colors duration-micro ease-standard',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+    const tourAttr = item.route.replace('/app/', 'nav-').replace('/', '-');
+
+    const link = (
+      <NavLink
+        to={item.route}
+        data-tour={tourAttr}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'group relative flex min-h-11 items-center gap-3 rounded-lg text-sm font-medium transition-colors duration-micro ease-standard',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
         collapsed ? 'justify-center px-0' : 'px-3',
         active
           ? 'bg-primary/12 text-primary'

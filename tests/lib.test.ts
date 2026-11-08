@@ -42,9 +42,10 @@ describe('formatDate', () => {
 });
 
 describe('translate', () => {
-  it('returns the Hindi string for Hindi and the English string otherwise', () => {
-    expect(translate('en', 'app.name')).toBe('Studyverse');
-    expect(translate('hi', 'app.name')).not.toBe(enMessages['app.name']);
+  it('returns the Hindi string for Hindi and the English string otherwise while keeping ZUSTUDY brand name consistent', () => {
+    expect(translate('en', 'app.name')).toBe('ZUSTUDY');
+    expect(translate('hi', 'app.name')).toBe('ZUSTUDY');
+    expect(translate('hi', 'nav.dashboard')).not.toBe(enMessages['nav.dashboard']);
   });
 });
 

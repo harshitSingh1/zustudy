@@ -1,0 +1,1115 @@
+# ZUSTUDY — Prompt 16: Practice Arena, Subject Discovery & Interactive Quiz Engine
+
+Implement a complete, polished and interactive **Practice Arena, Subject Discovery and Quiz Engine** for ZUSTUDY.
+
+This is the student-facing learning experience powered by the Question Bank Management System implemented in Prompt 15.
+
+The objective is to let students discover available practice content, select exams and subjects, practice specific topics, take timed quizzes, navigate questions, submit answers, receive accurate scores and understand their performance.
+
+The Practice Arena should feel engaging and intuitive, similar to a modern competitive-exam preparation platform, while maintaining ZUSTUDY's existing design identity and architecture.
+
+This is a continuation of the existing application. Do not rebuild the project or replace existing functionality.
+
+---
+
+## 1. Mandatory Initial Audit
+
+Before implementation, inspect the existing codebase, especially:
+
+### Question Bank Foundation
+
+- `src/types/question.ts`
+- `src/types/questionTaxonomy.ts`
+- `src/types/questionImport.ts`
+- `src/services/questionBank/questionSearch.ts`
+- `src/services/questionBank/questionValidation.ts`
+- `src/services/questionBank/questionNormalizer.ts`
+- `src/services/repositories/interfaces/QuestionRepository.ts`
+- `src/services/repositories/interfaces/QuestionTaxonomyRepository.ts`
+- `src/services/repositories/local/localQuestionRepository.ts`
+- `src/services/repositories/local/localQuestionTaxonomyRepository.ts`
+- `src/store/useQuestionBankStore.ts`
+- Existing Question Bank tests and documentation.
+
+Inspect the actual interfaces and the exact behavior of:
+
+`getPublishedQuestionsForPractice`
+
+This is the authoritative entry point for student-facing question retrieval. Reuse it or its underlying repository/service implementation.
+
+### Existing Student Application
+
+Also inspect:
+
+- Subject and topic management.
+- Onboarding exam preferences.
+- Progress analytics.
+- Focus timer and timestamp-based timer engine.
+- Goals and missions.
+- Dashboard.
+- Existing routes, navigation and layout.
+- VersionedStore and repository abstractions.
+- English/Hindi localization.
+- Light/dark themes.
+- Existing UI components and tests.
+
+### Non-negotiable architecture rules
+
+1. Reuse the existing published question bank.
+2. Never hardcode the main question collection into the Practice Arena.
+3. Never expose draft, pending, rejected or archived questions to students.
+4. Do not create a second taxonomy system.
+5. Do not modify question-bank records when students submit answers.
+6. Keep quiz attempts and answers separate from question content.
+7. Preserve historical attempt snapshots.
+8. Use existing repository abstractions and VersionedStore.
+9. No direct `localStorage` access inside React components.
+10. No paid APIs, Supabase, Firebase or external services.
+11. Keep quiz calculations and scoring deterministic and independently testable.
+12. Do not claim that local browser storage provides secure server-side exam enforcement.
+
+---
+
+## 2. Practice Arena Landing Page — `/app/practice`
+
+Build a complete student-facing Practice Arena landing page.
+
+The page should immediately help students understand what they can practice and how to begin.
+
+### A. Hero Section
+
+Display:
+
+- Title: Practice Arena.
+- A motivating subtitle.
+- A prominent Start Practicing action.
+- Total available published questions.
+- Available subjects and exams.
+- Questions attempted by the student.
+- Recent practice activity, when available.
+
+All statistics must come from actual question-bank and attempt records.
+
+Do not fabricate activity for new students.
+
+### B. Practice Modes
+
+Provide clear entry points for:
+
+**1. Quick Practice**
+- Start a short practice session.
+- Choose a question count.
+- Select a subject or allow the student to choose one.
+- Optionally choose difficulty.
+- Immediate answer feedback.
+
+**2. Topic-Wise Practice**
+- Select subject.
+- Browse its topics and subtopics.
+- Choose a specific topic.
+- Practice questions from that topic.
+
+**3. Exam-Wise Practice**
+- Browse available competitive exams.
+- Select an exam.
+- Discover its available subjects and topics.
+- Start a relevant practice session.
+
+**4. Timed Quiz**
+- Choose a subject, topic or exam.
+- Select question count.
+- Configure quiz duration.
+- Answer questions under a countdown.
+- Review results after submission.
+
+**5. Mixed Practice**
+- Select multiple subjects or allow a balanced mix.
+- Configure difficulty.
+- Choose question count.
+- Practice a varied question set.
+
+**6. Weak-Area Practice**
+- Use the student's actual previous attempts.
+- Identify subjects/topics with lower accuracy or incomplete attempts.
+- Recommend available published questions from those areas.
+- Show this mode only when sufficient attempt history exists.
+
+Do not introduce AI-generated questions or external question APIs.
+
+### C. Recent Activity
+
+Display recent quiz attempts with:
+
+- Quiz title.
+- Subject or exam.
+- Date.
+- Question count.
+- Score.
+- Accuracy.
+- Duration.
+- Link to detailed results.
+
+Show a meaningful empty state for new students.
+
+---
+
+## 3. Subject and Exam Discovery
+
+Build a visually appealing content-discovery experience.
+
+### A. Exam Categories
+
+Use the existing global exam taxonomy.
+
+Support available categories such as:
+
+- SSC.
+- Banking.
+- Railway.
+- State Government.
+- Police.
+- Defence.
+- Teaching.
+- Civil Services.
+- Other Competitive Exams.
+
+Display only categories and exams that have relevant published questions.
+
+Do not present empty exam categories as fully available practice content.
+
+### B. Subject Discovery
+
+Show subjects from the existing Question Bank taxonomy.
+
+Examples include:
+
+- Mathematics.
+- Quantitative Aptitude.
+- Reasoning.
+- English.
+- Hindi.
+- General Awareness.
+- General Knowledge.
+- Computer Awareness.
+- General Science.
+- Physics.
+- Chemistry.
+- Biology.
+- History.
+- Geography.
+- Polity.
+- Economics.
+
+Each subject card should display:
+
+- Subject name.
+- Icon or visual identity where available.
+- Published question count.
+- Available topics.
+- Difficulty distribution.
+- Student's attempted question count when available.
+- Student's actual accuracy when sufficient attempts exist.
+
+Provide search and filtering.
+
+### C. Topic Discovery
+
+Within each subject, display:
+
+- Topic hierarchy.
+- Subtopics.
+- Published question count.
+- Available difficulty levels.
+- Student's previous attempts.
+- Topic accuracy when sufficient history exists.
+- Start Practice action.
+
+Use the global question taxonomy, optionally mapping to the student's existing subject workspace through the mapping established in Prompt 15.
+
+Do not create duplicate student subjects or topics.
+
+### D. Empty Content States
+
+If an exam, subject or topic has no published questions:
+
+- Explain that practice content is not available yet.
+- Do not show fabricated question counts.
+- Suggest another available subject or topic.
+- Keep the discovery interface functional.
+
+---
+
+## 4. Practice Session Setup
+
+Before a session begins, show a configurable setup screen.
+
+Allow the student to choose:
+
+### Content Filters
+
+- Exam.
+- Subject.
+- Topic.
+- Subtopic.
+- Difficulty: Easy, Medium, Hard or Mixed.
+- Question type.
+- Language.
+- Tags where supported.
+
+### Session Settings
+
+- Question count: 5, 10, 15, 20, 25, 30, 50 or custom within available content.
+- Untimed practice.
+- Timed quiz.
+- Immediate feedback or review-at-end mode.
+- Shuffle question order.
+- Shuffle answer options where appropriate.
+- Include or exclude previously attempted questions, when history supports it.
+
+### Validation
+
+- Never allow more questions than are available.
+- Explain when filters produce too few questions.
+- Disable unavailable combinations.
+- Show an accurate preview of the available question count.
+- Validate the selected duration.
+- Prevent starting a session with zero eligible questions.
+
+### Defaults
+
+Provide sensible defaults based on the selected practice mode.
+
+Do not require the student to configure every option before beginning.
+
+---
+
+## 5. Quiz Engine and Question Interface
+
+Build a reusable, well-structured question-taking interface.
+
+Recommended route:
+
+`/app/practice/session/:attemptId`
+
+Use the existing routing conventions.
+
+### A. Quiz Header
+
+Display:
+
+- Quiz title.
+- Current question number.
+- Total questions.
+- Progress indicator.
+- Subject or exam label.
+- Timer when the session is timed.
+- Pause/exit controls according to session mode.
+
+### B. Question Display
+
+Support all six question types from Prompt 15:
+
+1. Single choice.
+2. Multiple select.
+3. True/false.
+4. Numerical.
+5. Fill in the blank.
+6. Short answer.
+
+Render each question based on its structured question type.
+
+### C. Content Rendering
+
+Support existing question content fields, including:
+
+- Question statement.
+- Paragraphs.
+- Reading passages.
+- Lists.
+- Mathematical expressions and LaTeX.
+- Code blocks where supported.
+- Optional question images and alternative text.
+- Options and option-specific media.
+- Hints when the question supports them.
+
+Preserve the authored language of question content.
+
+Do not automatically translate question text when the application UI language changes.
+
+Ensure mathematical content and code remain readable on mobile screens.
+
+### D. Answer Selection
+
+**Single Choice**
+- Select exactly one option.
+- Allow changing the selection before submission.
+
+**Multiple Select**
+- Allow selecting multiple options.
+- Make it clear that all correct choices must be selected according to the scoring rule.
+
+**True/False**
+- Display two clear answer choices.
+
+**Numerical**
+- Accept numeric input.
+- Validate finite values.
+- Respect the question's configured tolerance.
+
+**Fill in the Blank**
+- Accept text input.
+- Respect case-sensitivity and accepted alternative answers.
+
+**Short Answer**
+- Accept text response.
+- Respect the question's manual-review requirement.
+
+### E. Question Actions
+
+Support:
+
+- Save Answer.
+- Clear Response.
+- Mark for Review.
+- Previous Question.
+- Next Question.
+- Open Question Navigator.
+- Submit Quiz.
+
+Answer changes must persist in the active attempt.
+
+The student should be able to navigate away from a question and return without losing the answer.
+
+### F. Question Navigator
+
+Create a compact question palette showing:
+
+- Not visited.
+- Visited but unanswered.
+- Answered.
+- Marked for review.
+- Answered and marked for review.
+
+Use accessible labels in addition to colors.
+
+Allow direct navigation to any question.
+
+Show unanswered question count before submission.
+
+### G. Feedback Modes
+
+**Immediate Feedback Mode**
+- After the student submits an answer to an individual question, display whether it was correct.
+- Show the explanation and option-specific feedback.
+- Allow the student to continue.
+
+**Review-at-End Mode**
+- Do not reveal correctness or correct answers before final submission.
+- Keep all answers available for review after submission.
+
+Hints should be hidden until the student explicitly requests them.
+
+Hints must not expose the correct answer.
+
+---
+
+## 6. Precision Timer and Timed Quiz Engine
+
+Implement reliable countdown timing for timed quizzes.
+
+Do not use an interval counter as the authoritative timer.
+
+### A. Timer Behavior
+
+Use timestamp-based calculations.
+
+Persist:
+
+- Attempt start timestamp.
+- Configured duration.
+- Current remaining duration or equivalent timing state.
+- Pause timestamps where pausing is permitted.
+- Submission timestamp.
+- Timer status.
+
+The displayed countdown may refresh using an interval, but remaining time must always be derived from timestamps.
+
+### B. Background and Reload Handling
+
+The quiz timer must remain accurate when:
+
+- The browser tab becomes inactive.
+- The user minimizes the window.
+- The page refreshes.
+- The application is reopened.
+- The device sleeps.
+- Multiple tabs are open.
+
+Use a suitable tab-coordination mechanism consistent with Prompt 12's focus timer implementation.
+
+Do not allow multiple tabs to independently modify the same active attempt.
+
+### C. Timer Expiry
+
+When the timer reaches zero:
+
+- Automatically submit the attempt.
+- Save the latest persisted answers.
+- Mark unanswered questions as unanswered.
+- Prevent additional answers.
+- Generate the result summary.
+- Show a clear time-expired message.
+
+Avoid duplicate submissions.
+
+### D. Pause Rules
+
+- Untimed practice does not need a pause timer.
+- Timed quizzes should use an explicit pause policy.
+- If pausing is enabled, exclude only the authorized paused interval.
+- If pause is disabled, leaving the page or refreshing must not stop the countdown.
+- Display the active timing rules before starting.
+
+Do not claim that browser-only timing can prevent determined cheating or device-clock manipulation.
+
+Handle implausible clock changes defensively and preserve attempt integrity as far as local storage permits.
+
+---
+
+## 7. Quiz Question Selection and Randomization
+
+Implement a reusable deterministic question-selection service.
+
+It must consume the published-question retrieval service from Prompt 15.
+
+### Selection Rules
+
+- Retrieve only published, valid questions.
+- Exclude questions under archived or inactive taxonomy.
+- Apply the requested exam, subject, topic and difficulty filters.
+- Respect question-type filters.
+- Respect the requested language.
+- Exclude previously attempted questions when requested and sufficient history exists.
+- Do not select duplicate questions in the same attempt.
+
+### Balanced Selection
+
+For mixed difficulty:
+
+- Use available question counts to create a balanced selection.
+- Do not promise an exact difficulty ratio when insufficient questions exist.
+- Explain any fallback.
+
+For mixed subjects:
+
+- Distribute questions across selected subjects where sufficient content exists.
+- Avoid disproportionately selecting one subject when balanced selection is possible.
+
+### Randomization Integrity
+
+- Store the selected question order in the attempt.
+- Store the option order used for that attempt.
+- Preserve the same order after reload.
+- Never reshuffle an active attempt unexpectedly.
+
+Option randomization must preserve stable option IDs and correct-answer mappings.
+
+---
+
+## 8. Scoring and Answer Evaluation Engine
+
+Build a dedicated deterministic scoring service.
+
+Suggested organization, adapted to the existing project:
+
+- `src/services/practice/answerEvaluator.ts`
+- `src/services/practice/questionSelector.ts`
+- `src/services/practice/scoringEngine.ts`
+- `src/services/practice/quizTimerEngine.ts`
+- `src/services/practice/quizAttemptEngine.ts`
+- `src/services/practice/quizResultBuilder.ts`
+
+### A. Single Choice
+
+- Correct selected option: full marks.
+- Incorrect selection: negative marks when configured.
+- Unanswered: zero marks.
+
+### B. Multiple Select
+
+Use exact-match scoring by default:
+
+- All correct options selected and no incorrect options selected: full marks.
+- Incomplete or incorrect selection: zero marks unless a question explicitly supports another scoring policy.
+
+Do not award accidental full marks for partial selections.
+
+### C. True/False
+
+Evaluate using the question's stable correct answer.
+
+### D. Numerical
+
+- Compare the submitted numeric answer against the expected answer.
+- Respect the configured tolerance.
+- Reject non-finite values.
+- Handle precision consistently.
+
+### E. Fill in the Blank
+
+- Compare against accepted answers.
+- Respect case sensitivity.
+- Apply safe normalization only where the question schema permits it.
+- Avoid aggressive text normalization that changes meaning.
+
+### F. Short Answer
+
+- If manual review is required, mark it as pending manual evaluation.
+- Do not pretend to have an accurate automatic score.
+- Do not award full or zero marks without a defined evaluation rule.
+
+### G. Marks and Negative Marks
+
+Use the marks and negative marks configured on each question.
+
+Calculate:
+
+- Total possible marks.
+- Marks earned.
+- Negative marks.
+- Net score.
+- Correct answers.
+- Incorrect answers.
+- Unanswered questions.
+- Pending manual-review answers.
+
+Ensure that the final score cannot silently exceed the possible score through duplicate evaluation.
+
+Clearly explain the scoring rules to the student before beginning a session.
+
+---
+
+## 9. Quiz Results and Performance Summary
+
+Recommended route:
+
+`/app/practice/results/:attemptId`
+
+Create a polished result page.
+
+### A. Result Overview
+
+Display:
+
+- Quiz title.
+- Completion status.
+- Total questions.
+- Attempted questions.
+- Correct answers.
+- Incorrect answers.
+- Unanswered questions.
+- Pending manual-review questions.
+- Total possible marks.
+- Marks earned.
+- Negative marks.
+- Net score.
+- Accuracy percentage.
+- Time taken.
+- Average time per attempted question.
+
+Clearly distinguish accuracy from marks percentage.
+
+If manual review is pending, clearly label the score as provisional.
+
+### B. Performance Breakdown
+
+Show:
+
+- Subject-wise performance.
+- Topic-wise performance.
+- Difficulty-wise performance.
+- Question-type performance.
+- Correct vs incorrect vs unanswered distribution.
+- Time distribution where available.
+
+Do not show meaningless breakdowns when there is insufficient data.
+
+### C. Question Review
+
+Allow the student to inspect every question after submission.
+
+For each question show:
+
+- Original question.
+- Student's answer.
+- Correct answer.
+- Explanation.
+- Option-specific feedback.
+- Marks earned.
+- Negative marks if applicable.
+- Time spent if reliably available.
+- Whether the question was marked for review.
+
+For short-answer questions requiring manual review, display the pending evaluation status rather than inventing correctness.
+
+### D. Next Actions
+
+Provide:
+
+- Practice Again.
+- Retry Incorrect Questions.
+- Practice This Topic.
+- Return to Practice Arena.
+- View Practice History.
+- Open Subject Workspace.
+
+Retry Incorrect Questions should create a new attempt using eligible published questions. Do not silently modify the completed historical attempt.
+
+---
+
+## 10. Practice History
+
+Create a dedicated practice history page.
+
+Recommended route:
+
+`/app/practice/history`
+
+Display:
+
+- Attempt date.
+- Quiz title.
+- Exam/subject/topic.
+- Question count.
+- Score.
+- Accuracy.
+- Time taken.
+- Completion status.
+
+Support:
+
+- Search.
+- Date filtering.
+- Subject filtering.
+- Exam filtering.
+- Sorting.
+- Pagination or incremental loading.
+
+Allow students to reopen completed results.
+
+For interrupted attempts, provide a clear resume or abandon action according to the persisted attempt state.
+
+Do not delete historical attempts when the original question is edited or archived.
+
+---
+
+## 11. Quiz Attempt Data Model and Historical Integrity
+
+Create a separate attempt model.
+
+Suggested organization:
+
+- `src/types/practice.ts`
+- `src/lib/validation/practice.ts`
+- `src/services/repositories/interfaces/QuizAttemptRepository.ts`
+- `src/services/repositories/local/localQuizAttemptRepository.ts`
+- `src/store/usePracticeStore.ts`
+- `src/features/practice/`
+
+Adapt these paths to existing conventions.
+
+### A. Quiz Attempt
+
+Each attempt should contain:
+
+- Stable attempt ID.
+- Attempt title.
+- Selected mode.
+- Selected exam and taxonomy filters.
+- Question IDs.
+- Question snapshots.
+- Option snapshots and their order.
+- Correct answer snapshots required for scoring.
+- Question-level answer records.
+- Marked-for-review state.
+- Start timestamp.
+- Submission timestamp.
+- Configured duration.
+- Timing state.
+- Attempt status.
+- Score summary.
+- Creation and update timestamps.
+
+### B. Question Snapshots
+
+This is critical.
+
+Once a quiz starts, store a snapshot of the question content and answer data needed for that attempt.
+
+If an administrator edits or archives the original question later:
+
+- Existing attempts must remain readable.
+- Historical answer evaluation must not silently change.
+- The result must reflect the question version that was presented during the attempt.
+
+Do not overwrite historical snapshots with the latest question-bank version.
+
+### C. Persistence
+
+Use existing VersionedStore and repository patterns.
+
+Persist active attempts frequently enough to avoid losing answers.
+
+Persist final results idempotently.
+
+Prevent duplicate submissions and duplicate result records.
+
+Handle corrupted or incomplete attempts gracefully.
+
+---
+
+## 12. Dashboard, Progress and Goals Integration
+
+Integrate the Practice Arena with the rest of ZUSTUDY.
+
+### Main Dashboard
+
+Add a compact practice overview:
+
+- Questions attempted today.
+- Recent quiz result.
+- Practice streak or consistency indicator only if supported by existing systems.
+- Quick Start Practice action.
+
+Do not overcrowd the dashboard.
+
+### Progress Analytics
+
+Integrate:
+
+- Total questions attempted.
+- Quiz completion count.
+- Average accuracy.
+- Recent score trend.
+- Subject/topic practice performance.
+
+Keep practice statistics distinct from study-time statistics.
+
+Do not treat quiz time as ordinary focused study time unless the existing product explicitly records it as a separate study activity.
+
+### Subject Workspace
+
+Add:
+
+- Available published questions for that subject.
+- Topic-wise practice entry points.
+- Student's actual practice accuracy where sufficient history exists.
+- Recent attempts.
+
+### Goals and Missions
+
+Integrate with existing goal and mission systems only where supported.
+
+If an existing goal or mission tracks completed focus sessions or study time, do not automatically count quiz attempts as focus sessions.
+
+If future practice-specific missions are added later, use separate, explicit practice activity metrics.
+
+### Navigation
+
+Ensure Practice is accessible from:
+
+- Desktop sidebar.
+- Mobile navigation.
+- Dashboard.
+- Subject workspace.
+- Exam discovery.
+
+Use existing route metadata and navigation conventions.
+
+---
+
+## 13. UI/UX and Visual Design
+
+Follow ZUSTUDY's established design identity.
+
+### Branding
+
+- Use the existing centralized `BrandLogo`.
+- Do not create another logo implementation.
+- Preserve official ZUSTUDY branding.
+
+### Theme
+
+- Light mode remains the default for new users.
+- Preserve dark mode.
+- Preserve the separate visible theme toggle.
+- Use semantic theme tokens.
+- Ensure charts, question cards, options, timer, dialogs and result views support both themes.
+
+### Visual Experience
+
+Build a premium, engaging student learning interface:
+
+- Attractive Practice Arena landing page.
+- Subject and exam discovery cards.
+- Clear difficulty indicators.
+- Interactive question cards.
+- Circular or linear quiz progress.
+- Clear timer visualization.
+- Distinct selected and correct/incorrect answer states.
+- Result score visualization.
+- Smooth but restrained transitions.
+
+Do not use alarming colors or flashing timer animations.
+
+### Responsive Behavior
+
+- Mobile-first.
+- Question interface must be comfortable on mobile.
+- Keep essential question actions accessible.
+- Make the question navigator responsive.
+- Ensure numerical and text answer inputs are usable on small screens.
+- Avoid horizontal overflow.
+- Use accessible touch targets.
+
+### Localization
+
+Provide complete English and Hindi translations for:
+
+- Practice landing page.
+- Exam and subject discovery.
+- Practice setup.
+- Question interface.
+- Timer and navigation.
+- Validation and errors.
+- Results.
+- Performance breakdown.
+- Practice history.
+- Empty states.
+
+Do not hardcode user-facing strings.
+
+Preserve the authored language of each question independently of the selected UI language.
+
+---
+
+## 14. Accuracy, Integrity and Edge Cases
+
+Handle and test at least:
+
+1. Empty question bank.
+2. No published questions.
+3. Archived taxonomy.
+4. Insufficient matching questions.
+5. Duplicate questions in source data.
+6. All supported question types.
+7. Numerical tolerance boundaries.
+8. Multiple-select partial answers.
+9. Case-sensitive fill-in answers.
+10. Short-answer manual evaluation.
+11. Negative marking.
+12. Zero attempted answers.
+13. Quiz submission with unanswered questions.
+14. Timer expiry.
+15. Refresh during an active attempt.
+16. Browser closure during an active attempt.
+17. Background tab timing.
+18. Device sleep.
+19. Multiple tabs modifying an attempt.
+20. Duplicate submission events.
+21. Question edited after attempt creation.
+22. Question archived after attempt creation.
+23. Taxonomy renamed after attempt creation.
+24. Question option randomization.
+25. Language filtering.
+26. Session with mixed subjects and difficulties.
+27. Invalid or future timestamps.
+28. Corrupted persisted attempt.
+29. Manual-review answers.
+30. Retry incorrect questions without modifying history.
+
+Do not allow a quiz attempt to silently change its question order, answer key or duration after it begins.
+
+---
+
+## 15. Testing Requirements
+
+Add comprehensive automated tests while preserving the complete existing test suite.
+
+### Question Selection
+- Published-only retrieval.
+- Exam filtering.
+- Subject/topic filtering.
+- Difficulty filtering.
+- Question-type filtering.
+- Language filtering.
+- Mixed subject distribution.
+- Mixed difficulty distribution.
+- Previously attempted exclusion.
+- Insufficient question handling.
+
+### Answer Evaluation
+- Single-choice scoring.
+- Multiple-select exact matching.
+- True/false evaluation.
+- Numerical tolerance.
+- Fill-blank alternatives.
+- Case sensitivity.
+- Short-answer manual review.
+- Negative marks.
+- Unanswered questions.
+
+### Quiz Timer
+- Countdown accuracy.
+- Background tab behavior.
+- Refresh recovery.
+- Expiry and automatic submission.
+- Pause policy.
+- Multiple-tab coordination.
+- Duplicate submission protection.
+
+### Attempt Persistence
+- Answer persistence.
+- Navigation persistence.
+- Mark-for-review persistence.
+- Question snapshot integrity.
+- Option order preservation.
+- Historical result integrity.
+- Recovery of interrupted attempts.
+
+### Results
+- Score calculations.
+- Accuracy calculations.
+- Subject/topic breakdowns.
+- Pending manual review.
+- Retry incorrect questions.
+- Historical result reopening.
+
+### UI and Integration
+- Practice landing page.
+- Subject/exam discovery.
+- Setup validation.
+- All question types.
+- Question navigation.
+- Immediate feedback.
+- Review-at-end mode.
+- Results page.
+- Practice history.
+- Dashboard and subject workspace integration.
+- English/Hindi localization.
+- Light/dark themes.
+- Responsive layouts.
+- Loading and empty states.
+
+Run the entire existing test suite.
+
+Do not remove or weaken existing tests to make new tests pass.
+
+---
+
+## 16. Documentation
+
+Update existing documentation where relevant:
+
+- `docs/PRODUCT_ARCHITECTURE.md`
+- `docs/DATA_MODEL.md`
+- `docs/COMPONENT_ARCHITECTURE.md`
+- `docs/TECHNICAL_ARCHITECTURE.md`
+- `docs/ROUTE_MAP.md`
+- `docs/DEVELOPMENT_ROADMAP.md`
+
+Document:
+
+- Practice modes.
+- Question retrieval rules.
+- Question selection and randomization.
+- Quiz attempt lifecycle.
+- Question snapshots.
+- Timer behavior.
+- Answer evaluation rules.
+- Negative marking.
+- Manual-review behavior.
+- Result calculations.
+- Practice history.
+- Known limitations.
+
+Clearly document the distinction between local browser-based quiz timing and secure server-enforced examination systems.
+
+Do not document unimplemented functionality as complete.
+
+---
+
+## 17. Scope Boundaries
+
+Implement the complete student-facing Practice Arena and interactive quiz engine.
+
+Do NOT implement:
+
+- Mistake Notebook.
+- Dedicated Saved Questions system.
+- Smart Revision Centre.
+- Spaced repetition scheduling.
+- Full mock-test analytics beyond the quiz result and attempt history described here.
+- AI-generated questions.
+- AI-generated explanations.
+- Public question bank API.
+- External question scraping.
+- Leaderboards.
+- Social challenges.
+- Paid exam subscriptions.
+- Backend migration.
+- Real administrator authentication or RBAC.
+
+These belong to later roadmap phases.
+
+Keep the attempt model extensible for the upcoming revision and mistake-management module.
+
+---
+
+## 18. Final Quality Assurance
+
+Before completing the implementation:
+
+1. Run TypeScript type checking.
+2. Run linting.
+3. Run the complete automated test suite.
+4. Run the production build.
+5. Resolve regressions introduced by this implementation.
+6. Verify every new route.
+7. Verify that only published questions are available to students.
+8. Verify all six question types.
+9. Verify scoring and negative marking.
+10. Verify timer accuracy and automatic submission.
+11. Verify that attempts survive refresh.
+12. Verify historical snapshots remain unchanged after question edits.
+13. Verify results and practice history.
+14. Verify dashboard and subject integrations.
+15. Verify English/Hindi localization.
+16. Verify light/dark themes.
+17. Verify mobile responsiveness.
+18. Confirm that quiz activity is not incorrectly added to focus-study duration or focus-session counts.
+
+Do not claim a command succeeded unless it actually completed.
+
+### Final Implementation Report
+
+Provide a detailed report covering:
+
+1. Files created and modified.
+2. New routes and navigation.
+3. Practice modes.
+4. Exam, subject and topic discovery.
+5. Question retrieval and selection.
+6. Support for all six question types.
+7. Quiz navigation and feedback modes.
+8. Timer accuracy and recovery.
+9. Scoring and negative marking.
+10. Result summaries and question review.
+11. Practice history.
+12. Question snapshot and historical integrity.
+13. Dashboard, subject and progress integrations.
+14. English/Hindi and light/dark support.
+15. Typecheck, lint, complete test count and production build results.
+16. Known limitations and deferred functionality.
+
+**Final instruction:** Build the Practice Arena as a complete, reliable learning experience powered by the existing published Question Bank. Every question, answer, timer, score and historical result must be accurate. Prioritize learning value, usability, data integrity and maintainability over superficial visual effects.

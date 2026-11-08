@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GraduationCap, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
+import { BrandLogo } from '@/components/layout/BrandLogo';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { notify } from '@/components/ui/notify';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -20,12 +22,11 @@ export const NAV_LINKS = [
 export function BrandMark() {
   const { t } = useTranslation();
   return (
-    <Link to={ROUTES.home} aria-label={t('landing.nav.homeLabel')} className="inline-flex items-center gap-2.5 rounded-md">
-      <span className="flex size-9 items-center justify-center rounded-lg bg-gradient-focus text-background shadow-glow-primary">
-        <GraduationCap aria-hidden="true" className="size-5" />
-      </span>
-      <span className="text-base font-bold tracking-tight">{t('app.name')}</span>
-    </Link>
+    <BrandLogo
+      to={ROUTES.home}
+      showSubtitle={false}
+      ariaLabel={t('landing.nav.homeLabel')}
+    />
   );
 }
 
@@ -73,6 +74,7 @@ export function LandingHeader() {
         </nav>
 
         <div className="hidden items-center gap-3 lg:flex">
+          <ThemeToggle />
           <LanguageToggle />
           <Link to={ROUTES.login} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
             {t('landing.nav.signIn')}
@@ -82,41 +84,44 @@ export function LandingHeader() {
           </Link>
         </div>
 
-        <Drawer open={menuOpen} onOpenChange={setMenuOpen}>
-          <DrawerTrigger asChild>
-            <Button variant="outline" size="icon" aria-label={t('landing.nav.openMenu')} className="lg:hidden">
-              <Menu aria-hidden="true" className="size-5" />
-            </Button>
-          </DrawerTrigger>
-          <DrawerContent side="right" className={cn('gap-6 p-6')}>
-            <DrawerTitle className="text-lg font-bold">{t('landing.nav.menuTitle')}</DrawerTitle>
-            <DrawerDescription className="text-sm text-foreground-soft">
-              {t('landing.nav.menuDescription')}
-            </DrawerDescription>
-            <nav aria-label={t('landing.nav.mainLabel')} className="flex flex-col gap-1">
-              {NAV_LINKS.map((link) => (
-                <DrawerClose asChild key={link.href}>
-                  <a href={link.href} className="rounded-md px-3 py-3 text-base font-medium hover:bg-surface-hover">
-                    {t(link.labelKey)}
-                  </a>
+        <div className="flex items-center gap-2 lg:hidden">
+          <ThemeToggle />
+          <Drawer open={menuOpen} onOpenChange={setMenuOpen}>
+            <DrawerTrigger asChild>
+              <Button variant="outline" size="icon" aria-label={t('landing.nav.openMenu')}>
+                <Menu aria-hidden="true" className="size-5" />
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent side="right" className={cn('gap-6 p-6')}>
+              <DrawerTitle className="text-lg font-bold">{t('landing.nav.menuTitle')}</DrawerTitle>
+              <DrawerDescription className="text-sm text-foreground-soft">
+                {t('landing.nav.menuDescription')}
+              </DrawerDescription>
+              <nav aria-label={t('landing.nav.mainLabel')} className="flex flex-col gap-1">
+                {NAV_LINKS.map((link) => (
+                  <DrawerClose asChild key={link.href}>
+                    <a href={link.href} className="rounded-md px-3 py-3 text-base font-medium hover:bg-surface-hover">
+                      {t(link.labelKey)}
+                    </a>
+                  </DrawerClose>
+                ))}
+              </nav>
+              <LanguageToggle />
+              <div className="mt-auto flex flex-col gap-3">
+                <DrawerClose asChild>
+                  <Link to={ROUTES.login} className={buttonVariants({ variant: 'outline', fullWidth: true })}>
+                    {t('landing.nav.signIn')}
+                  </Link>
                 </DrawerClose>
-              ))}
-            </nav>
-            <LanguageToggle />
-            <div className="mt-auto flex flex-col gap-3">
-              <DrawerClose asChild>
-                <Link to={ROUTES.login} className={buttonVariants({ variant: 'outline', fullWidth: true })}>
-                  {t('landing.nav.signIn')}
-                </Link>
-              </DrawerClose>
-              <DrawerClose asChild>
-                <Link to={ROUTES.signup} className={buttonVariants({ fullWidth: true })}>
-                  {t('landing.nav.getStarted')}
-                </Link>
-              </DrawerClose>
-            </div>
-          </DrawerContent>
-        </Drawer>
+                <DrawerClose asChild>
+                  <Link to={ROUTES.signup} className={buttonVariants({ fullWidth: true })}>
+                    {t('landing.nav.getStarted')}
+                  </Link>
+                </DrawerClose>
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </div>
       </div>
     </header>
   );

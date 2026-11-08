@@ -1,174 +1,826 @@
-import { screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSupabaseClientForTesting } from '@/lib/supabase/client';
+import { clearAuthRateLimitsForTesting } from '@/services/auth/authService';
+import {
+  isUnsafeRawErrorMessage,
+  maskEmailAddress,
+  resolveLocalizedAuthErrorMessage,
+  translateAuthError,
+} from '@/services/auth/authErrorHandler';
+import { signupSchema } from '@/features/auth/schemas/authSchemas';
+import { getCurrentSession } from '@/features/auth/services/session';
+import { useAuthStore } from '@/store/useAuthStore';
+import { enMessages } from '@/i18n/locales/en/common';
+import { hiMessages } from '@/i18n/locales/hi/common';
+import { hinglishMessages } from '@/i18n/locales/hinglish/common';
 import { renderRoute } from './renderRoute';
 
-describe('authentication pages', () => {
-  it('renders the login page with heading', async () => {
-    renderRoute('/login');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back to your study space.' })).toBeInTheDocument();
+describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP Verification, Recovery & Friendly Error Handling', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    clearAuthRateLimitsForTesting();
+    setSupabaseClientForTesting(null);
+    useAuthStore.getState().resetForTesting();
   });
 
-  it('renders the signup page with heading', async () => {
-    renderRoute('/signup');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your study journey starts here.' })).toBeInTheDocument();
+  describe('1. Authentication Page Rendering & Navigation Links', () => {
+    it('renders the login page with heading and without any Email OTP sign-in tab', async () => {
+      renderRoute('/login');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Welcome back to your study space.',
+        }),
+      ).toBeInTheDocument();
+
+      // Verify Email OTP sign-in option is completely removed
+      expect(
+        screen.queryByRole('radio', { name: /Sign in with email OTP/i }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/Sign in with email OTP/i),
+      ).not.toBeInTheDocument();
+    });
+
+    it('renders the signup page with heading', async () => {
+      renderRoute('/signup');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Your study journey starts here.',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('renders the forgot password page with heading', async () => {
+      renderRoute('/forgot-password');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Forgot your password?',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('renders the verify email page with heading and 6 OTP digit inputs', async () => {
+      useAuthStore.setState({
+        status: 'email_verification_required',
+        pendingVerificationEmail: 'student@example.com',
+      });
+      renderRoute('/verify');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Verify your email.',
+        }),
+      ).toBeInTheDocument();
+      const inputs = await screen.findAllByRole('textbox');
+      expect(inputs).toHaveLength(6);
+      expect(screen.getByTestId('masked-destination-email')).toHaveTextContent(
+        's***t@example.com',
+      );
+    });
+
+    it('renders the reset password page with heading', async () => {
+      renderRoute('/reset-password');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Set a new password.',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('provides navigation links between login, signup, forgot password, and reset password', async () => {
+      const loginView = renderRoute('/login');
+      expect(
+        await screen.findByRole('link', { name: 'Create an account' }),
+      ).toHaveAttribute('href', '/signup');
+      expect(
+        screen.getByRole('link', { name: 'Forgot password?' }),
+      ).toHaveAttribute('href', '/forgot-password');
+      loginView.unmount();
+
+      const signupView = renderRoute('/signup');
+      expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute(
+        'href',
+        '/login',
+      );
+      signupView.unmount();
+
+      const forgotView = renderRoute('/forgot-password');
+      expect(
+        await screen.findByRole('link', { name: 'Back to sign in' }),
+      ).toHaveAttribute('href', '/login');
+      forgotView.unmount();
+
+      const resetView = renderRoute('/reset-password');
+      expect(
+        await screen.findByRole('link', { name: 'Back to sign in' }),
+      ).toHaveAttribute('href', '/login');
+      resetView.unmount();
+    });
   });
 
-  it('renders the forgot password page with heading', async () => {
-    renderRoute('/forgot-password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Forgot your password?' })).toBeInTheDocument();
+  describe('2. Signup Checkbox Boolean Validation & Schema Enforcement', () => {
+    it('rejects string values ("on", "true") in signupSchema and accepts only boolean true', () => {
+      const withStringOn = signupSchema.safeParse({
+        fullName: 'Aarav Sharma',
+        email: 'aarav@example.com',
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        termsAccepted: 'on',
+      });
+      expect(withStringOn.success).toBe(false);
+      if (!withStringOn.success) {
+        expect(withStringOn.error.issues[0]?.message).toBe(
+          'auth.validation.termsRequired',
+        );
+      }
+
+      const withBooleanFalse = signupSchema.safeParse({
+        fullName: 'Aarav Sharma',
+        email: 'aarav@example.com',
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        termsAccepted: false,
+      });
+      expect(withBooleanFalse.success).toBe(false);
+
+      const withBooleanTrue = signupSchema.safeParse({
+        fullName: 'Aarav Sharma',
+        email: 'aarav@example.com',
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        termsAccepted: true,
+      });
+      expect(withBooleanTrue.success).toBe(true);
+    });
+
+    it('blocks signup with a friendly message when Terms checkbox is unchecked, and submits a real boolean when checked', async () => {
+      const mockSignUp = vi.fn().mockResolvedValue({
+        data: {
+          user: {
+            id: 'uuid-signup-1',
+            email: 'aarav.sharma@example.com',
+            email_confirmed_at: null,
+            confirmed_at: null,
+          },
+          session: null,
+        },
+        error: null,
+      });
+
+      setSupabaseClientForTesting({
+        auth: { signUp: mockSignUp },
+      } as never);
+
+      renderRoute('/signup');
+
+      fireEvent.change(await screen.findByLabelText('Full name'), {
+        target: { value: 'Aarav Sharma' },
+      });
+      fireEvent.change(screen.getByLabelText('Email address'), {
+        target: { value: 'aarav.sharma@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Password'), {
+        target: { value: 'StrongPassword123!' },
+      });
+      fireEvent.change(screen.getByLabelText('Confirm password'), {
+        target: { value: 'StrongPassword123!' },
+      });
+
+      // Submit while Terms checkbox is unchecked
+      const createBtn = screen.getByRole('button', { name: 'Create account' });
+      fireEvent.click(createBtn);
+
+      expect(
+        await screen.findByText(
+          'Please accept the Terms and Privacy Policy to continue.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/expected boolean, received string/i),
+      ).not.toBeInTheDocument();
+      expect(mockSignUp).not.toHaveBeenCalled();
+
+      // Check the Terms checkbox (produces boolean true) and submit
+      const termsCheckbox = screen.getByRole('checkbox');
+      fireEvent.click(termsCheckbox);
+      expect(termsCheckbox).toHaveAttribute('aria-checked', 'true');
+
+      fireEvent.click(createBtn);
+
+      // Navigates to Verify Email page with masked email
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Verify your email.',
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('masked-destination-email')).toHaveTextContent(
+        'a***a@example.com',
+      );
+      expect(mockSignUp).toHaveBeenCalledTimes(1);
+    });
+
+    it('validates email, name, and password mismatch fields on signup', async () => {
+      renderRoute('/signup');
+
+      const nameInput = await screen.findByLabelText('Full name');
+      fireEvent.change(nameInput, { target: { value: 'A' } });
+      fireEvent.blur(nameInput);
+      expect(
+        await screen.findByText('Name must be at least 2 characters.'),
+      ).toBeInTheDocument();
+
+      const emailInput = screen.getByLabelText('Email address');
+      fireEvent.change(emailInput, { target: { value: 'not-an-email' } });
+      fireEvent.blur(emailInput);
+      expect(
+        await screen.findByText('Please enter a valid email address.'),
+      ).toBeInTheDocument();
+    });
   });
 
-  it('renders the verify email page with heading', async () => {
-    renderRoute('/verify');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Verify your email.' })).toBeInTheDocument();
+  describe('3. Password Visibility, Unverified Login Handling & Google OAuth Disabled Error', () => {
+    it('toggles password visibility on the login page', async () => {
+      renderRoute('/login');
+
+      const passwordInput = await screen.findByLabelText('Password');
+      expect(passwordInput).toHaveAttribute('type', 'password');
+
+      fireEvent.click(screen.getByLabelText('Show password'));
+      expect(passwordInput).toHaveAttribute('type', 'text');
+
+      fireEvent.click(screen.getByLabelText('Hide password'));
+      expect(passwordInput).toHaveAttribute('type', 'password');
+    });
+
+    it('renders a friendly message and never raw JSON when Google OAuth provider is disabled in Supabase', async () => {
+      const mockSignInWithOAuth = vi.fn().mockResolvedValue({
+        data: { url: null },
+        error: {
+          message:
+            '{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}',
+        },
+      });
+
+      setSupabaseClientForTesting({
+        auth: { signInWithOAuth: mockSignInWithOAuth },
+      } as never);
+
+      renderRoute('/login');
+
+      const googleBtn = await screen.findByRole('button', {
+        name: 'Continue with Google',
+      });
+      fireEvent.click(googleBtn);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Google sign-in is not available at the moment. Please use email and password.',
+      );
+      expect(alert.textContent).not.toContain('validation_failed');
+      expect(alert.textContent).not.toContain('Unsupported provider');
+      expect(alert.textContent).not.toContain('{');
+    });
+
+    it('catches disabled Google OAuth provider during signup and displays message on the same page instead of redirecting', async () => {
+      const mockSignInWithOAuth = vi.fn().mockResolvedValue({
+        data: { url: 'https://test-project.supabase.co/auth/v1/authorize?provider=google' },
+        error: null,
+      });
+
+      const originalFetch = window.fetch;
+      window.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        if (String(input).includes('authorize?provider=google')) {
+          return {
+            ok: false,
+            status: 400,
+            text: async () =>
+              '{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}',
+          } as unknown as Response;
+        }
+        return originalFetch(input);
+      });
+
+      setSupabaseClientForTesting({
+        auth: { signInWithOAuth: mockSignInWithOAuth },
+      } as never);
+
+      try {
+        renderRoute('/signup');
+
+        const googleBtn = await screen.findByRole('button', {
+          name: 'Continue with Google',
+        });
+        fireEvent.click(googleBtn);
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(
+          'Google sign-in is not available at the moment. Please use email and password.',
+        );
+        expect(alert.textContent).not.toContain('validation_failed');
+        expect(alert.textContent).not.toContain('Unsupported provider');
+      } finally {
+        window.fetch = originalFetch;
+      }
+    });
+
+    it('offers email verification and code resend when an unverified user tries to sign in', async () => {
+      const mockSignIn = vi.fn().mockResolvedValue({
+        data: { user: null, session: null },
+        error: {
+          code: 'email_not_confirmed',
+          message: 'Email not confirmed',
+        },
+      });
+      const mockResend = vi.fn().mockResolvedValue({ data: {}, error: null });
+
+      setSupabaseClientForTesting({
+        auth: {
+          signInWithPassword: mockSignIn,
+          resend: mockResend,
+        },
+      } as never);
+
+      renderRoute('/login');
+
+      fireEvent.change(await screen.findByLabelText('Email address'), {
+        target: { value: 'pending.student@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Password'), {
+        target: { value: 'StrongPassword123!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      expect(
+        await screen.findByText(/Please verify your email address before signing in/i),
+      ).toBeInTheDocument();
+
+      const verifyActionBtn = screen.getByRole('button', {
+        name: 'Verify email or resend code',
+      });
+      fireEvent.click(verifyActionBtn);
+
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Verify your email.',
+        }),
+      ).toBeInTheDocument();
+      expect(mockResend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'signup',
+          email: 'pending.student@example.com',
+        }),
+      );
+    });
   });
 
-  it('renders the reset password page with heading', async () => {
-    renderRoute('/reset-password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Set a new password.' })).toBeInTheDocument();
+  describe('4. Forgot Password: Email OTP Verification + Set New Password Flow', () => {
+    it('completes Step A (request recovery code), Step B (verify recovery OTP without logging into workspace), and Step C (set new password and return to sign-in)', async () => {
+      let recoverySessionEstablished = false;
+      const mockResetPasswordForEmail = vi
+        .fn()
+        .mockResolvedValue({ data: {}, error: null });
+      const mockVerifyOtp = vi.fn().mockImplementation(async () => {
+        recoverySessionEstablished = true;
+        return {
+          data: {
+            user: {
+              id: 'uuid-recovery-1',
+              email: 'student.recover@example.com',
+              email_confirmed_at: '2026-11-07T00:00:00Z',
+            },
+            session: {
+              user: {
+                id: 'uuid-recovery-1',
+                email: 'student.recover@example.com',
+              },
+            },
+          },
+          error: null,
+        };
+      });
+      const mockUpdateUser = vi.fn().mockResolvedValue({
+        data: {
+          user: {
+            id: 'uuid-recovery-1',
+            email: 'student.recover@example.com',
+          },
+        },
+        error: null,
+      });
+      const mockSignOut = vi.fn().mockImplementation(async () => {
+        recoverySessionEstablished = false;
+        return { error: null };
+      });
+
+      setSupabaseClientForTesting({
+        auth: {
+          resetPasswordForEmail: mockResetPasswordForEmail,
+          verifyOtp: mockVerifyOtp,
+          getSession: vi.fn().mockImplementation(async () => ({
+            data: {
+              session: recoverySessionEstablished
+                ? {
+                    user: {
+                      id: 'uuid-recovery-1',
+                      email: 'student.recover@example.com',
+                    },
+                  }
+                : null,
+            },
+            error: null,
+          })),
+          updateUser: mockUpdateUser,
+          signOut: mockSignOut,
+        },
+      } as never);
+
+      renderRoute('/forgot-password');
+
+      // Step A: Request recovery code
+      fireEvent.change(await screen.findByLabelText('Email address'), {
+        target: { value: 'student.recover@example.com' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Send recovery code' }),
+      );
+
+      // Step B: Verify recovery OTP screen
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Verify password recovery code.',
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Password Recovery Mode — Verifying this code lets you set a new password/i),
+      ).toBeInTheDocument();
+
+      // Enter 6-digit recovery OTP via paste on first digit box
+      const digitInputs = screen.getAllByRole('textbox');
+      expect(digitInputs).toHaveLength(6);
+      fireEvent.paste(digitInputs[0]!, {
+        clipboardData: { getData: () => '654321' },
+      });
+
+      clearAuthRateLimitsForTesting();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Verify recovery code' }),
+      );
+
+      await waitFor(() => {
+        expect(mockVerifyOtp).toHaveBeenCalledWith({
+          email: 'student.recover@example.com',
+          token: '654321',
+          type: 'recovery',
+        });
+      });
+
+      // Recovery OTP verification must NOT sign the user into the normal workspace
+      expect(useAuthStore.getState().isPasswordRecoveryMode).toBe(true);
+      expect(getCurrentSession()).toBeNull();
+
+      // Step C: Set new password screen
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Set a new password.',
+        }),
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('New password'), {
+        target: { value: 'NewStrongPassword99!' },
+      });
+      fireEvent.change(screen.getByLabelText('Confirm new password'), {
+        target: { value: 'NewStrongPassword99!' },
+      });
+
+      clearAuthRateLimitsForTesting();
+      fireEvent.click(screen.getByRole('button', { name: 'Save new password' }));
+
+      await waitFor(() => {
+        expect(mockUpdateUser).toHaveBeenCalledWith({
+          password: 'NewStrongPassword99!',
+        });
+      });
+
+      // Returns user to normal sign-in screen and clears recovery mode
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Welcome back to your study space.',
+        }),
+      ).toBeInTheDocument();
+      expect(useAuthStore.getState().isPasswordRecoveryMode).toBe(false);
+    });
+
+    it('blocks password update on /reset-password when recovery OTP was not verified', async () => {
+      setSupabaseClientForTesting({
+        auth: {
+          getSession: vi
+            .fn()
+            .mockResolvedValue({ data: { session: null }, error: null }),
+          updateUser: vi.fn(),
+        },
+      } as never);
+
+      renderRoute('/reset-password');
+
+      expect(
+        await screen.findByText(
+          'Please verify your email recovery code first before setting a new password.',
+        ),
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('New password'), {
+        target: { value: 'NewStrongPassword99!' },
+      });
+      fireEvent.change(screen.getByLabelText('Confirm new password'), {
+        target: { value: 'NewStrongPassword99!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save new password' }));
+
+      expect(
+        await screen.findByRole('alert'),
+      ).toHaveTextContent(
+        'Your password recovery session has expired or was not verified. Please request a new recovery code.',
+      );
+    });
   });
-});
 
-describe('signup validation', () => {
-  it('shows a validation error when email is empty', async () => {
-    renderRoute('/signup');
+  describe('5. Centralized Error Handler, Email Masking & Multi-Locale Translation', () => {
+    it('masks email addresses in a privacy-conscious manner', () => {
+      expect(maskEmailAddress('aarav.sharma@example.com')).toBe(
+        'a***a@example.com',
+      );
+      expect(maskEmailAddress('ab@example.com')).toBe('a***@example.com');
+    });
 
-    const emailInput = await screen.findByLabelText('Email address');
-    fireEvent.blur(emailInput);
+    it('never exposes raw JSON, SQL/RLS errors, or Zod internal messages in English, Hindi, or Hinglish', () => {
+      const rawProviderJson =
+        '{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}';
+      const rawZodBoolean = 'Invalid input: expected boolean, received string';
+      const rawSqlError =
+        'new row violates row-level security policy for table "user_subjects"';
 
-    expect(await screen.findByText('Please enter your email address.')).toBeInTheDocument();
+      expect(isUnsafeRawErrorMessage(rawProviderJson)).toBe(true);
+      expect(isUnsafeRawErrorMessage(rawZodBoolean)).toBe(true);
+      expect(isUnsafeRawErrorMessage(rawSqlError)).toBe(true);
+
+      const enMsg = resolveLocalizedAuthErrorMessage(
+        rawProviderJson,
+        (key) => enMessages[key],
+      );
+      const hiMsg = resolveLocalizedAuthErrorMessage(
+        rawProviderJson,
+        (key) => hiMessages[key],
+      );
+      const hinglishMsg = resolveLocalizedAuthErrorMessage(
+        rawProviderJson,
+        (key) => hinglishMessages[key],
+      );
+
+      expect(enMsg).toBe(
+        'Google sign-in is not available at the moment. Please use email and password.',
+      );
+      expect(hiMsg).toContain('Google साइन-इन');
+      expect(hinglishMsg).toContain('Google sign-in abhi available nahi hai');
+
+      const sqlMapped = translateAuthError(new Error(rawSqlError));
+      expect(sqlMapped.code).toBe('UNKNOWN_AUTH_ERROR');
+      expect(sqlMapped.message).toBe(
+        'We could not complete your request right now. Please try again.',
+      );
+    });
   });
 
-  it('shows a validation error for invalid email format', async () => {
-    renderRoute('/signup');
+  describe('6. Prompt 24.2 — Fix Signup OTP Verification & Supabase Auth Error Diagnosis', () => {
+    it('uses type: email for signup OTP verification and preserves leading zeros as strings', async () => {
+      const mockVerifyOtp = vi.fn().mockResolvedValue({
+        data: {
+          user: {
+            id: 'uuid-leading-zero',
+            email: 'student.zero@example.com',
+            email_confirmed_at: '2026-11-07T12:00:00Z',
+            confirmed_at: '2026-11-07T12:00:00Z',
+          },
+          session: {
+            user: {
+              id: 'uuid-leading-zero',
+              email: 'student.zero@example.com',
+            },
+          },
+        },
+        error: null,
+      });
 
-    const emailInput = await screen.findByLabelText('Email address');
-    fireEvent.change(emailInput, { target: { value: 'not-an-email' } });
-    fireEvent.blur(emailInput);
+      setSupabaseClientForTesting({
+        auth: { verifyOtp: mockVerifyOtp },
+        from: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'uuid-leading-zero' },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as never);
 
-    expect(await screen.findByText('Please enter a valid email address.')).toBeInTheDocument();
-  });
+      useAuthStore.setState({
+        status: 'email_verification_required',
+        pendingVerificationEmail: 'student.zero@example.com',
+      });
 
-  it('shows a name validation error for very short names', async () => {
-    renderRoute('/signup');
+      renderRoute('/verify');
 
-    const nameInput = await screen.findByLabelText('Full name');
-    fireEvent.change(nameInput, { target: { value: 'A' } });
-    fireEvent.blur(nameInput);
+      // Verify masked email displays the pending signup email
+      expect(screen.getByTestId('masked-destination-email')).toHaveTextContent(
+        's***o@example.com',
+      );
 
-    expect(await screen.findByText('Name must be at least 2 characters.')).toBeInTheDocument();
-  });
-});
+      // Input 6-digit OTP with leading zeros: "012345"
+      const digitInputs = screen.getAllByRole('textbox');
+      expect(digitInputs).toHaveLength(6);
+      fireEvent.change(digitInputs[0]!, { target: { value: '0' } });
+      fireEvent.change(digitInputs[1]!, { target: { value: '1' } });
+      fireEvent.change(digitInputs[2]!, { target: { value: '2' } });
+      fireEvent.change(digitInputs[3]!, { target: { value: '3' } });
+      fireEvent.change(digitInputs[4]!, { target: { value: '4' } });
+      fireEvent.change(digitInputs[5]!, { target: { value: '5' } });
 
-describe('login validation', () => {
-  it('shows a validation error when password is empty', async () => {
-    renderRoute('/login');
+      clearAuthRateLimitsForTesting();
+      fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
 
-    const emailInput = await screen.findByLabelText('Email address');
-    fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
-    fireEvent.blur(emailInput);
+      await waitFor(() => {
+        expect(mockVerifyOtp).toHaveBeenCalledWith({
+          email: 'student.zero@example.com',
+          token: '012345',
+          type: 'email', // CRITICAL: Must be 'email', NOT deprecated 'signup'
+        });
+      });
 
-    const passwordInput = screen.getByLabelText('Password');
-    fireEvent.blur(passwordInput);
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(useAuthStore.getState().user?.email).toBe('student.zero@example.com');
+    });
 
-    expect(await screen.findByText('Please enter a password.')).toBeInTheDocument();
-  });
+    it('distinguishes GoTrue composite error ("Token has expired or is invalid") as invalid OTP rather than expired', () => {
+      // Real Supabase GoTrue response when token comparison fails
+      const rawGoTrueComposite = {
+        code: 400,
+        error_code: 'otp_expired',
+        msg: 'Token has expired or is invalid',
+      };
 
-  it('shows a validation error for empty email', async () => {
-    renderRoute('/login');
+      const translated = translateAuthError(rawGoTrueComposite, {
+        flow: 'signup_otp',
+      });
 
-    const emailInput = await screen.findByLabelText('Email address');
-    fireEvent.blur(emailInput);
+      expect(translated.code).toBe('INVALID_OTP');
+      expect(translated.message).toBe(
+        'That verification code is invalid or has already been used. Please check the 6 digits and try again.',
+      );
+      expect(translated.messageKey).toBe('auth.errors.invalidSignupOtp');
+    });
 
-    expect(await screen.findByText('Please enter your email address.')).toBeInTheDocument();
-  });
-});
+    it('identifies genuine OTP expiry when explicitly expired without "or is invalid"', () => {
+      const genuineExpiredError = {
+        code: 400,
+        error_code: 'otp_expired',
+        msg: 'Token has expired',
+      };
 
-describe('password visibility toggle', () => {
-  it('toggles password visibility on the login page', async () => {
-    renderRoute('/login');
+      const translated = translateAuthError(genuineExpiredError, {
+        flow: 'signup_otp',
+      });
 
-    const passwordInput = await screen.findByLabelText('Password');
-    expect(passwordInput).toHaveAttribute('type', 'password');
+      expect(translated.code).toBe('OTP_EXPIRED');
+      expect(translated.message).toBe(
+        'This verification code has expired. Please request a new 6-digit code.',
+      );
+      expect(translated.messageKey).toBe('auth.errors.expiredSignupOtp');
+    });
 
-    const toggleButton = screen.getByLabelText('Show password');
-    fireEvent.click(toggleButton);
+    it('identifies already confirmed email and displays friendly guidance to sign in', () => {
+      const alreadyConfirmedError = {
+        code: 400,
+        error_code: 'email_already_confirmed',
+        msg: 'Email is already confirmed',
+      };
 
-    expect(passwordInput).toHaveAttribute('type', 'text');
+      const translated = translateAuthError(alreadyConfirmedError, {
+        flow: 'signup_otp',
+      });
 
-    const hideButton = screen.getByLabelText('Hide password');
-    fireEvent.click(hideButton);
+      expect(translated.code).toBe('EMAIL_ALREADY_CONFIRMED');
+      expect(translated.message).toBe(
+        'This email has already been verified. Please sign in with your password.',
+      );
+      expect(translated.messageKey).toBe('auth.errors.emailAlreadyConfirmed');
+    });
 
-    expect(passwordInput).toHaveAttribute('type', 'password');
-  });
-});
+    it('clears previous OTP value and shows invalidation notice when resending verification code', async () => {
+      const mockResend = vi.fn().mockResolvedValue({ data: {}, error: null });
 
-describe('auth navigation links', () => {
-  it('has a link from login to signup', async () => {
-    renderRoute('/login');
-    const link = await screen.findByRole('link', { name: 'Create an account' });
-    expect(link).toHaveAttribute('href', '/signup');
-  });
+      setSupabaseClientForTesting({
+        auth: { resend: mockResend },
+      } as never);
 
-  it('has a link from signup to login', async () => {
-    renderRoute('/signup');
-    const link = await screen.findByRole('link', { name: 'Sign in' });
-    expect(link).toHaveAttribute('href', '/login');
-  });
+      useAuthStore.setState({
+        status: 'email_verification_required',
+        pendingVerificationEmail: 'resend.test@example.com',
+      });
 
-  it('has a link from login to forgot password', async () => {
-    renderRoute('/login');
-    const link = await screen.findByRole('link', { name: 'Forgot password?' });
-    expect(link).toHaveAttribute('href', '/forgot-password');
-  });
+      renderRoute('/verify');
 
-  it('has a back to login link on forgot password', async () => {
-    renderRoute('/forgot-password');
-    const link = await screen.findByRole('link', { name: 'Back to sign in' });
-    expect(link).toHaveAttribute('href', '/login');
-  });
+      // Student typed an old or wrong 6-digit code
+      const digitInputs = screen.getAllByRole('textbox');
+      fireEvent.change(digitInputs[0]!, { target: { value: '9' } });
+      expect(digitInputs[0]).toHaveValue('9');
 
-  it('has a back to login link on reset password', async () => {
-    renderRoute('/reset-password');
-    const link = await screen.findByRole('link', { name: 'Back to sign in' });
-    expect(link).toHaveAttribute('href', '/login');
-  });
-});
+      // Click resend after cooldown
+      clearAuthRateLimitsForTesting();
+      const resendBtn = screen.getByRole('button', { name: 'Resend code' });
+      fireEvent.click(resendBtn);
 
-describe('Google sign-in button', () => {
-  it('renders the Google sign-in button on the login page', async () => {
-    renderRoute('/login');
-    const button = await screen.findByRole('button', { name: 'Continue with Google' });
-    expect(button).toBeInTheDocument();
-  });
+      await waitFor(() => {
+        expect(mockResend).toHaveBeenCalledWith(
+          expect.objectContaining({
+            email: 'resend.test@example.com',
+            type: 'signup',
+          }),
+        );
+      });
 
-  it('renders the Google sign-in button on the signup page', async () => {
-    renderRoute('/signup');
-    const button = await screen.findByRole('button', { name: 'Continue with Google' });
-    expect(button).toBeInTheDocument();
-  });
-});
+      // OTP inputs should be cleared so the student enters the fresh code
+      expect(digitInputs[0]).toHaveValue('');
 
-describe('OTP input', () => {
-  it('renders six digit inputs on the verify page', async () => {
-    renderRoute('/verify');
-    const inputs = await screen.findAllByRole('textbox');
-    expect(inputs).toHaveLength(6);
-  });
-});
+      // Notice should inform student that previous codes are invalidated
+      expect(
+        await screen.findByText(
+          /If you requested multiple codes, please enter the code from the most recent email/i,
+        ),
+      ).toBeInTheDocument();
+    });
 
-describe('login mode switching', () => {
-  it('switches between password and OTP modes', async () => {
-    renderRoute('/login');
+    it('blocks submission and guides the user when no pending email is associated with verification', async () => {
+      useAuthStore.setState({
+        status: 'unauthenticated',
+        pendingVerificationEmail: null,
+      });
 
-    // Initially in password mode
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+      renderRoute('/verify');
 
-    // Switch to OTP mode
-    const otpTab = screen.getByRole('radio', { name: 'Sign in with email OTP' });
-    fireEvent.click(otpTab);
+      expect(
+        screen.getByText(
+          'No pending verification email found. Please sign up or sign in to continue.',
+        ),
+      ).toBeInTheDocument();
 
-    // Password field should be gone, continue button should be present
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      const digitInputs = screen.getAllByRole('textbox');
+      fireEvent.change(digitInputs[0]!, { target: { value: '1' } });
+      fireEvent.change(digitInputs[1]!, { target: { value: '2' } });
+      fireEvent.change(digitInputs[2]!, { target: { value: '3' } });
+      fireEvent.change(digitInputs[3]!, { target: { value: '4' } });
+      fireEvent.change(digitInputs[4]!, { target: { value: '5' } });
+      fireEvent.change(digitInputs[5]!, { target: { value: '6' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+
+      // Alert displays friendly message, no unhandled crash or mock fallback call
+      expect(
+        await screen.findByRole('alert'),
+      ).toHaveTextContent(
+        'No pending verification email found. Please sign up or sign in to continue.',
+      );
+    });
+
+    it('distributes pasted or autofilled multi-digit string with leading zeros correctly in OTPInput', async () => {
+      useAuthStore.setState({
+        status: 'email_verification_required',
+        pendingVerificationEmail: 'autofill@example.com',
+      });
+
+      renderRoute('/verify');
+
+      const digitInputs = screen.getAllByRole('textbox');
+      // Simulate mobile browser autofill inserting 6 digits into the first box
+      fireEvent.change(digitInputs[0]!, { target: { value: '007890' } });
+
+      expect(digitInputs[0]).toHaveValue('0');
+      expect(digitInputs[1]).toHaveValue('0');
+      expect(digitInputs[2]).toHaveValue('7');
+      expect(digitInputs[3]).toHaveValue('8');
+      expect(digitInputs[4]).toHaveValue('9');
+      expect(digitInputs[5]).toHaveValue('0');
+    });
   });
 });

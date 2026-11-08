@@ -1,172 +1,332 @@
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-import { Mail } from 'lucide-react';
+import { AlertCircle, MailCheck } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
-import { Button } from '@/components/ui/button';
-import { InputGroup } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
-import { FormMessage } from '@/components/ui/form-message';
-import { PasswordInput } from '@/components/ui/password-input';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { GoogleAuthButton } from '@/features/auth/components/GoogleAuthButton';
-import { AuthDivider } from '@/features/auth/components/AuthDivider';
-import { AuthPrototypeNotice } from '@/features/auth/components/AuthPrototypeNotice';
-import { AuthPageFooter } from '@/features/auth/components/AuthPageFooter';
-import { loginSchema, otpEmailSchema, type OtpEmailSchema } from '@/features/auth/schemas/authSchemas';
-import type { LoginMode } from '@/features/auth/types/auth';
+import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { PasswordInput } from '@/components/ui/password-input';
+import { FormMessage } from '@/components/ui/form-message';
 import { notify } from '@/components/ui/notify';
-import { MotionReveal } from '@/components/motion/MotionPrimitives';
-import { Link } from 'react-router-dom';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { validateInternalRedirectPath } from '@/services/auth/authService';
+import {
+  AuthServiceError,
+  resolveLocalizedAuthErrorMessage,
+} from '@/services/auth/authErrorHandler';
+import { useAuthStore } from '@/store/useAuthStore';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
+import { AuthDivider } from '../components/AuthDivider';
+import { createDemoSession } from '../services/session';
+import {
+  loginPasswordSchema,
+  type LoginPasswordSchema,
+} from '../schemas/authSchemas';
 
 export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<LoginMode>('password');
-  const [submitting, setSubmitting] = useState(false);
+  const location = useLocation();
+  const supabaseReady = isSupabaseConfigured();
 
-  const passwordForm = useForm<{ email: string; password: string; rememberMe: boolean }>({
-    resolver: zodResolver(loginSchema),
+  const signInWithPassword = useAuthStore((s) => s.signInWithPassword);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
+  const resendVerificationOtp = useAuthStore((s) => s.resendVerificationOtp);
+  const authStatus = useAuthStore((s) => s.status);
+  const isSubmittingStore = useAuthStore((s) => s.isSubmitting);
+
+  const locationState = location.state as {
+    from?: string;
+    reason?: string;
+    oauthError?: string;
+    passwordResetSuccess?: boolean;
+  } | null;
+
+  const [formError, setFormError] = useState<string | null>(
+    locationState?.oauthError ?? null,
+  );
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+
+  const intendedDestination = validateInternalRedirectPath(
+    locationState?.from,
+    ROUTES.dashboard,
+  );
+
+  const passwordForm = useForm<LoginPasswordSchema>({
+    resolver: zodResolver(loginPasswordSchema),
     mode: 'onBlur',
-    defaultValues: { rememberMe: false },
+    defaultValues: {
+      email: '',
+      password: '',
+      rememberMe: true,
+    },
   });
 
-  const otpForm = useForm<OtpEmailSchema>({
-    resolver: zodResolver(otpEmailSchema),
-    mode: 'onBlur',
-  });
+  const rememberMeValue = passwordForm.watch('rememberMe', true);
+  const busy = passwordForm.formState.isSubmitting || isSubmittingStore;
 
-  function handlePasswordSubmit() {
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
+  const translateFieldError = (
+    message: string | undefined,
+  ): string | undefined => {
+    if (!message) return undefined;
+    if (message.startsWith('auth.')) {
+      return t(message as TranslationKey);
+    }
+    return resolveLocalizedAuthErrorMessage(message, t, { flow: 'login' });
+  };
+
+  const handlePasswordSubmit = async (data: LoginPasswordSchema) => {
+    setFormError(null);
+    setUnverifiedEmail(null);
+
+    if (!supabaseReady) {
+      createDemoSession();
       notify.info(t('auth.login.prototypeNotice'));
-    }, 800);
-  }
+      navigate(intendedDestination, { replace: true });
+      return;
+    }
 
-  function handleOtpSubmit() {
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
-      navigate(ROUTES.verify);
-    }, 600);
-  }
+    try {
+      await signInWithPassword({
+        email: data.email,
+        password: data.password,
+        rememberMe: Boolean(data.rememberMe),
+      });
+      notify.success(t('auth.login.success'));
+      navigate(intendedDestination, { replace: true });
+    } catch (err) {
+      const friendlyMessage = resolveLocalizedAuthErrorMessage(err, t, {
+        flow: 'login',
+      });
+      setFormError(friendlyMessage);
 
-  function handleDemoExplore() {
-    navigate(ROUTES.dashboard);
-  }
+      if (
+        err instanceof AuthServiceError &&
+        err.code === 'EMAIL_NOT_CONFIRMED'
+      ) {
+        setUnverifiedEmail(data.email.trim().toLowerCase());
+      }
+    }
+  };
+
+  const handleProceedToEmailVerification = async () => {
+    if (!unverifiedEmail) return;
+    try {
+      await resendVerificationOtp({
+        email: unverifiedEmail,
+        type: 'signup',
+      });
+      notify.success(t('auth.otp.sentSuccess'));
+    } catch {
+      // Even if resend is on cooldown, allow opening the verification screen to enter existing code
+    }
+    navigate(ROUTES.verify, {
+      state: {
+        email: unverifiedEmail,
+        type: 'signup',
+        from: intendedDestination,
+      },
+    });
+  };
+
+  const handleGoogleClick = async () => {
+    if (busy) return;
+    setFormError(null);
+    if (!supabaseReady) {
+      notify.info(t('auth.google.prototypeNotice'));
+      return;
+    }
+
+    try {
+      notify.info(t('auth.google.redirecting'));
+      await signInWithGoogle({ redirectPath: intendedDestination });
+    } catch (err) {
+      const friendlyMessage = resolveLocalizedAuthErrorMessage(err, t, {
+        flow: 'oauth',
+      });
+      setFormError(friendlyMessage);
+    }
+  };
 
   return (
-    <MotionReveal preset="fadeUp">
-      <div className="flex flex-col gap-2">
-        <h1 className="heading-page">{t('auth.login.title')}</h1>
-        <p className="text-sm leading-6 text-foreground-soft">{t('auth.login.description')}</p>
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          {t('auth.login.title')}
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-foreground-soft">
+          {t('auth.login.description')}
+        </p>
       </div>
 
-      <SegmentedControl
-        options={[
-          { value: 'password', label: t('auth.login.signInWithPassword') },
-          { value: 'otp', label: t('auth.login.signInWithOtp') },
-        ]}
-        value={mode}
-        onValueChange={(value) => setMode(value as LoginMode)}
-        label={t('auth.login.signIn')}
-      />
-
-      {mode === 'password' ? (
-        <form onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)} className="flex flex-col gap-4" noValidate>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="login-email">{t('auth.login.email')}</Label>
-            <InputGroup
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              placeholder={t('auth.signup.emailPlaceholder')}
-              leadingIcon={<Mail className="size-4" />}
-              invalid={!!passwordForm.formState.errors.email}
-              aria-invalid={!!passwordForm.formState.errors.email || undefined}
-              aria-describedby={passwordForm.formState.errors.email ? 'login-email-error' : undefined}
-              {...passwordForm.register('email')}
-            />
-            {passwordForm.formState.errors.email && (
-              <FormMessage id="login-email-error">{t(passwordForm.formState.errors.email.message as never)}</FormMessage>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="login-password">{t('auth.login.password')}</Label>
-              <Link to={ROUTES.forgotPassword} className="text-xs font-medium text-primary underline-offset-4 hover:underline">
-                {t('auth.login.forgotPassword')}
-              </Link>
-            </div>
-            <PasswordInput
-              id="login-password"
-              autoComplete="current-password"
-              invalid={!!passwordForm.formState.errors.password}
-              aria-invalid={!!passwordForm.formState.errors.password || undefined}
-              aria-describedby={passwordForm.formState.errors.password ? 'login-password-error' : undefined}
-              {...passwordForm.register('password')}
-            />
-            {passwordForm.formState.errors.password && (
-              <FormMessage id="login-password-error">{t(passwordForm.formState.errors.password.message as never)}</FormMessage>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Checkbox id="login-remember" {...passwordForm.register('rememberMe')} />
-            <Label htmlFor="login-remember" className="text-sm font-normal leading-5 text-foreground-soft">
-              {t('auth.login.rememberMe')}
-            </Label>
-          </div>
-
-          <Button type="submit" fullWidth loading={submitting}>
-            {t('auth.login.signIn')}
-          </Button>
-        </form>
-      ) : (
-        <form onSubmit={otpForm.handleSubmit(handleOtpSubmit)} className="flex flex-col gap-4" noValidate>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="otp-email">{t('auth.login.email')}</Label>
-            <InputGroup
-              id="otp-email"
-              type="email"
-              autoComplete="email"
-              placeholder={t('auth.signup.emailPlaceholder')}
-              leadingIcon={<Mail className="size-4" />}
-              invalid={!!otpForm.formState.errors.email}
-              aria-invalid={!!otpForm.formState.errors.email || undefined}
-              aria-describedby={otpForm.formState.errors.email ? 'otp-email-error' : undefined}
-              {...otpForm.register('email')}
-            />
-            {otpForm.formState.errors.email && (
-              <FormMessage id="otp-email-error">{t(otpForm.formState.errors.email.message as never)}</FormMessage>
-            )}
-          </div>
-
-          <Button type="submit" fullWidth loading={submitting}>
-            {t('auth.otp.continue')}
-          </Button>
-        </form>
-      )}
+      <GoogleAuthButton onClick={handleGoogleClick} disabled={busy} />
 
       <AuthDivider />
-      <GoogleAuthButton />
 
-      <Button type="button" variant="ghost" fullWidth onClick={handleDemoExplore}>
-        {t('auth.login.demoExplore')}
-      </Button>
+      {(authStatus === 'session_expired' ||
+        locationState?.reason === 'session_expired') && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-foreground"
+        >
+          {t('auth.status.sessionExpiredNotice')}
+        </div>
+      )}
 
-      <AuthPrototypeNotice>{t('auth.login.prototypeNotice')}</AuthPrototypeNotice>
+      {locationState?.passwordResetSuccess && !formError && (
+        <div
+          role="status"
+          className="rounded-xl border border-success/30 bg-success/10 p-3 text-xs text-foreground"
+        >
+          {t('auth.reset.success')}
+        </div>
+      )}
 
-      <AuthPageFooter
-        prompt={t('auth.login.noAccount')}
-        linkLabel={t('auth.login.createAccountLink')}
-        linkTo={ROUTES.signup}
-      />
-    </MotionReveal>
+      {formError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="space-y-2.5 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-xs text-danger"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{formError}</span>
+          </div>
+          {unverifiedEmail && (
+            <div className="pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleProceedToEmailVerification}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 text-xs"
+              >
+                <MailCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('auth.login.unverifiedAction')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <form
+        onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)}
+        noValidate
+        className="space-y-4"
+      >
+        {/* Email */}
+        <div className="space-y-1.5">
+          <Label htmlFor="login-email">{t('auth.login.email')}</Label>
+          <Input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            placeholder={t('auth.signup.emailPlaceholder')}
+            aria-invalid={!!passwordForm.formState.errors.email}
+            aria-describedby={
+              passwordForm.formState.errors.email
+                ? 'login-email-error'
+                : undefined
+            }
+            {...passwordForm.register('email')}
+          />
+          <FormMessage id="login-email-error">
+            {translateFieldError(
+              passwordForm.formState.errors.email?.message,
+            )}
+          </FormMessage>
+        </div>
+
+        {/* Password */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="login-password">{t('auth.login.password')}</Label>
+            <Link
+              to={ROUTES.forgotPassword}
+              className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              {t('auth.login.forgotPassword')}
+            </Link>
+          </div>
+          <PasswordInput
+            id="login-password"
+            autoComplete="current-password"
+            aria-invalid={!!passwordForm.formState.errors.password}
+            aria-describedby={
+              passwordForm.formState.errors.password
+                ? 'login-password-error'
+                : undefined
+            }
+            {...passwordForm.register('password')}
+          />
+          <FormMessage id="login-password-error">
+            {translateFieldError(
+              passwordForm.formState.errors.password?.message,
+            )}
+          </FormMessage>
+        </div>
+
+        {/* Remember Me */}
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="login-remember"
+            checked={rememberMeValue !== false}
+            onCheckedChange={(checked) => {
+              passwordForm.setValue('rememberMe', checked === true, {
+                shouldDirty: true,
+              });
+            }}
+          />
+          <Label
+            htmlFor="login-remember"
+            className="cursor-pointer text-xs text-foreground-soft"
+          >
+            {t('auth.login.rememberMe')}
+          </Label>
+        </div>
+
+        {/* Submit */}
+        <Button
+          type="submit"
+          size="lg"
+          fullWidth
+          loading={busy}
+          disabled={busy}
+        >
+          {t('auth.login.signIn')}
+        </Button>
+      </form>
+
+      <div className="space-y-3 text-center">
+        <button
+          type="button"
+          onClick={() => {
+            createDemoSession();
+            navigate(ROUTES.dashboard);
+          }}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-soft transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          {t('auth.login.demoExplore')} →
+        </button>
+
+        <p className="text-sm text-foreground-soft">
+          {t('auth.login.noAccount')}{' '}
+          <Link
+            to={ROUTES.signup}
+            className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            {t('auth.login.createAccountLink')}
+          </Link>
+        </p>
+      </div>
+    </div>
   );
 }
+
+export default LoginPage;

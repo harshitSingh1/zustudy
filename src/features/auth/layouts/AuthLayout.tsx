@@ -1,6 +1,9 @@
 import { Outlet } from 'react-router-dom';
+import { BrandLogo } from '@/components/layout/BrandLogo';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { AuthBrandPanel } from '@/features/auth/components/AuthBrandPanel';
 import { AuthFormContainer } from '@/features/auth/components/AuthFormContainer';
+import { ROUTES } from '@/lib/constants/routes';
 
 export function AuthLayout() {
   return (
@@ -12,15 +15,14 @@ export function AuthLayout() {
 
       {/* Right form panel */}
       <div className="flex min-h-dvh flex-col">
-        {/* Compact mobile brand header */}
-        <div className="flex items-center gap-2.5 px-6 pt-6 lg:hidden">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-focus text-background">
-            <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-              <path d="M6 12v5c3 3 9 3 12 0v-5" />
-            </svg>
-          </span>
-          <span className="font-heading text-lg font-bold text-foreground">Studyverse</span>
+        {/* Compact brand header + theme toggle */}
+        <div className="flex items-center justify-between gap-2.5 px-6 pt-6">
+          <div className="lg:hidden">
+            <BrandLogo to={ROUTES.home} showSubtitle={false} size="sm" />
+          </div>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
 
         <AuthFormContainer>

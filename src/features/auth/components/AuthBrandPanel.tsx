@@ -1,8 +1,9 @@
-import { GraduationCap } from 'lucide-react';
+import { BrandLogo } from '@/components/layout/BrandLogo';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
 import { ProgressBar } from '@/components/ui/progress';
+import { ROUTES } from '@/lib/constants/routes';
 
 const motivationalMessages = [
   'Build a streak. Build a habit. Build a future.',
@@ -27,13 +28,7 @@ export function AuthBrandPanel() {
 
       {/* Brand */}
       <div className="relative z-10 flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-focus text-background shadow-glow-primary">
-          <GraduationCap aria-hidden="true" className="size-6" />
-        </span>
-        <div className="flex flex-col leading-tight">
-          <span className="font-heading text-xl font-bold text-foreground">{t('app.name')}</span>
-          <span className="text-sm text-foreground-subtle">{t('shell.appSubtitle')}</span>
-        </div>
+        <BrandLogo to={ROUTES.home} size="lg" />
       </div>
 
       {/* Center message + progress preview */}

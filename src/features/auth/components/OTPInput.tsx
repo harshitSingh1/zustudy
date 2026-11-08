@@ -26,10 +26,24 @@ export function OTPInput({
   const digits = Array.from({ length }, (_, i) => value[i] ?? '');
 
   function handleChange(index: number, inputValue: string) {
-    const digit = inputValue.replace(/\D/g, '').slice(-1);
-    const newValue = value.split('');
-    newValue[index] = digit;
-    const next = newValue.join('').slice(0, length);
+    const digitsOnly = inputValue.replace(/\D/g, '');
+    if (digitsOnly.length > 1) {
+      // Autofill or multi-character insertion (e.g. mobile browser one-time-code autofill)
+      const chars = Array.from({ length }, (_, i) => value[i] ?? '');
+      for (let i = 0; i < digitsOnly.length && index + i < length; i++) {
+        chars[index + i] = digitsOnly[i];
+      }
+      const next = chars.join('').slice(0, length);
+      onChange(next);
+      const nextFocus = Math.min(index + digitsOnly.length, length - 1);
+      inputRefs.current[nextFocus]?.focus();
+      return;
+    }
+
+    const digit = digitsOnly.slice(0, 1);
+    const chars = Array.from({ length }, (_, i) => value[i] ?? '');
+    chars[index] = digit;
+    const next = chars.join('').slice(0, length);
     onChange(next);
 
     if (digit && index < length - 1) {

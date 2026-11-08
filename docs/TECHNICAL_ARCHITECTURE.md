@@ -1,4 +1,4 @@
-# Studyverse Technical Architecture
+# ZUSTUDY Technical Architecture
 
 ## 1. Stack and dependency plan
 
@@ -103,15 +103,16 @@ interface ExamRepository {
 }
 
 interface TimetableRepository {
-  getActive(userId: string): Promise<Timetable | null>;
-  upsertTimetable(t: Timetable): Promise<Timetable>;
-  listBlocks(userId: string, range: { from: string; to: string }): Promise<TimetableBlock[]>;
-  upsertBlock(block: TimetableBlock): Promise<TimetableBlock>;
-  upsertBlocks(blocks: TimetableBlock[]): Promise<void>;   // used by scheduler, all-or-nothing
-  deleteBlock(userId: string, blockId: string): Promise<void>;
-  listExceptions(userId: string, range: { from: string; to: string }): Promise<TimetableException[]>;
-  upsertException(e: TimetableException): Promise<TimetableException>;
-  deleteException(userId: string, exceptionId: string): Promise<void>;
+  getMasterBlocks(userId?: string): Promise<TimetableSessionBlock[]>;
+  saveMasterBlocks(blocks: TimetableSessionBlock[], userId?: string): Promise<TimetableSessionBlock[]>;
+  getOccurrencesForRange(startDateKey: string, endDateKey: string, userId?: string): Promise<ExpandedTimetableOccurrence[]>;
+  getOccurrencesForSubject(subjectId: string, startDateKey: string, endDateKey: string, userId?: string): Promise<ExpandedTimetableOccurrence[]>;
+  createSession(input: TimetableSessionUpsertInput, userId?: string): Promise<TimetableSessionBlock>;
+  updateSessionOccurrence(target: ExpandedTimetableOccurrence, changes: Partial<TimetableSessionBlock>, scope: RecurrenceModificationScope, userId?: string): Promise<TimetableSessionBlock[]>;
+  deleteSessionOccurrence(target: ExpandedTimetableOccurrence, scope: RecurrenceModificationScope, userId?: string): Promise<TimetableSessionBlock[]>;
+  duplicateSessionOccurrence(target: ExpandedTimetableOccurrence, targetDate?: string, userId?: string): Promise<TimetableSessionBlock>;
+  updateOccurrenceStatus(target: ExpandedTimetableOccurrence, status: TimetableSessionStatus, userId?: string): Promise<TimetableSessionBlock[]>;
+  computePeriodSummary(occurrences: ExpandedTimetableOccurrence[], startDate: string, endDate: string): TimetablePeriodSummary;
 }
 
 interface StudySessionRepository {
@@ -176,9 +177,9 @@ Both implementations are tested against one shared contract test suite (section 
 ### 3.4 Local storage internals
 
 - A single internal module `services/local/idbStore.ts` wraps the native IndexedDB API with a small typed interface: `get`, `put`, `delete`, `getAll`, `getAllByIndex`, `transaction`. No dependency is added.
-- Database name: `studyverse`. One object store per entity. Indexes on `userId` and on the date/subject fields used by queries.
+- Database name: `zustudy`. One object store per entity. Indexes on `userId` and on the date/subject fields used by queries.
 - Schema version lives in the database version number. Upgrades are written as ordered steps.
-- `localStorage` keys are prefixed `studyverse.v1.` and hold only small values.
+- `localStorage` keys are prefixed `zustudy.v1.` and hold only small values.
 - Demo data uses a separate namespace: records have `source: 'demo'`, and the demo seed is re-imported only when the user explicitly resets demo data (Settings). It never overwrites user records because IDs are generated fresh and `source` is checked.
 
 ## 4. State stores
@@ -286,7 +287,7 @@ This matches the Project Knowledge fields (startedAt, pausedAt, accumulatedPause
 
 ### 6.4 Operations
 
-- **Starting**: refuse if any active record exists (any owner). Creation is guarded by `navigator.locks.request('studyverse-timer', ...)` when available; otherwise a check-then-write with a storage-event confirmation. Duplicate sessions are prevented by the single active-record key.
+- **Starting**: refuse if any active record exists (any owner). Creation is guarded by `navigator.locks.request('zustudy-timer', ...)` when available; otherwise a check-then-write with a storage-event confirmation. Duplicate sessions are prevented by the single active-record key.
 - **Pausing and resuming**: transitions update the record immediately and persist before the UI reflects the change.
 - **Ending**: builds the StudySession, calls `StudySessionRepository.upsertSession`, and only after success clears the active record. If the write fails, the record stays and the user sees a retry message. No time is lost and no duplicate is created because the write is idempotent by `sessionId`.
 - **Browser refresh**: on load, the record is read. If a record exists and its owner tab is not alive (no heartbeat for more than 15 seconds), state becomes `recoverable`. The timer is never auto-resumed silently.
@@ -299,27 +300,24 @@ This matches the Project Knowledge fields (startedAt, pausedAt, accumulatedPause
 - **Multiple tabs**:
   - Each tab has a `tabId`. The tab that started the session is the owner and writes heartbeats.
   - Other tabs read the record, display "Running in another tab", and offer "Take over here". Taking over moves ownership; the previous tab switches to read-only and shows a notice.
-  - A BroadcastChannel named `studyverse-timer` announces ownership changes; the `storage` event is the fallback.
+  - A BroadcastChannel named `zustudy-timer` announces ownership changes; the `storage` event is the fallback.
   - Only the owner can end, pause or break. Non-owners can view.
 - **Offline**: the timer and its persistence are fully local, so connectivity does not affect it. Sync to Supabase (Phase 6) uses an outbox of pending sessions keyed by `sessionId`.
 - **Duplicate prevention**: one active record per browser profile, and `upsertSession` is idempotent by `sessionId`. Retrying a save never creates a second session.
 - **Timezone and midnight**: the session's `localDate` is set at start. Sessions crossing midnight are split at save into one session per local date, each with correct durations.
 
-### 6.5 Architecture of the timer
+### 6.5 Architecture of the timer (`src/services/focus/` & `src/store/useFocusStore.ts` — Prompt 12)
 
 ```
-services/timer/timerMachine.ts      pure transitions and elapsed selectors (no React, no storage)
-services/timer/timerPersistence.ts  read/write ActiveSessionRecord to localStorage, ownership and heartbeat
-store/useStudySessionStore.ts       live record, status, actions that call the machine then persistence
-hooks/useStudyTimer.ts              returns { elapsed, status, actions } and a 1s display tick
+src/services/focus/timerEngine.ts                     pure timestamp-based snapshot calculator, state machine transitions, Pomodoro cycle progression, clock anomaly detection, and recovery reconstruction
+src/services/focus/tabCoordinator.ts                  multi-tab coordination via BroadcastChannel('zustudy.v1.focus.channel') and storage events
+src/services/repositories/local/localFocusSessionRepository.ts  persists ActiveFocusTimerRecord, FocusTimerPreferences, and idempotent RecordedStudySession records
+src/store/useFocusStore.ts                            Zustand store managing activeTimer, recovery banner, completion summary, preferences, and session history
 ```
-
-- `useStudyTimer` is the only consumer of the timer store. Dashboard, focus page, active-session bar and subject workspace all use it.
-- The 1 second tick runs only while a component using the timer is mounted and the status is running or on break. The active-session bar uses the same hook, so there is one tick subscriber per visible surface, not one per component instance.
 
 ### 6.6 Timer-to-app synchronisation
 
-On a successful end, the timer calls the coordinator (section 7) which saves the session and updates the dependent stores and views.
+On a successful session save, edit, or deletion, `useFocusStore` writes through `focusSessionRepository` (which shares `recordedSessionsStore` and `timetableBlocksStore` with `dashboardRepository`, `subjectRepository`, and `timetableRepository`), broadcasts across tabs via `focusTabCoordinator`, and refreshes `useDashboardStore`, `useSubjectStore`, `useTimetableStore`, and `usePlannerStore` so all views stay immediately synchronized.
 
 ## 7. Cross-store synchronisation
 
@@ -340,6 +338,16 @@ Other coordinated flows:
 - Build plan: scheduler output saved through `upsertBlocks` in one call.
 
 Consistency rule: a coordinator function either completes all steps or reports which step failed, and the UI shows a retry for the failed step only. Each step is idempotent so the retry is safe.
+
+### 7.1 Gamification & Personalization Engine Pipeline (`src/services/gamification/` & `src/store/useGamificationStore.ts` — Prompt 18)
+
+```
+src/services/gamification/xpEngine.ts                   pure deterministic XP calculation from Focus Sessions, Manual Study Logs (capped at 180m/log & 120 XP/day), Practice Quizzes (with diminishing returns & accuracy bonuses), Revision Reviews (capped at 150 XP/day), Mastered Questions, Missions, Goals, Topics, and Streaks
+src/services/gamification/levelEngine.ts                Level 1–100 progression curve (getCumulativeXpForLevel) and 11 Rank Tiers (Beginner through ZUSTUDY Grandmaster)
+src/services/gamification/achievementEngine.ts          45 deterministic achievements across 10 categories evaluated from real repository records
+src/services/gamification/rewardEngine.ts               22 cosmetic rewards, 8 virtual study environments, layered SVG avatar item unlock rules, and equipment sanitization
+src/services/gamification/gamificationEventProcessor.ts idempotent 2-pass synchronization pipeline (synchronizeAndProcessGamificationState) writing XpTransactionRecord ledger, UnlockedAchievementRecord[], UnlockedRewardRecord[], and StudentPersonalizationProfile via GamificationRepository
+```
 
 ## 8. Smart timetable engine (deterministic, rule-based)
 
@@ -400,11 +408,61 @@ Trigger: a study block's end time passes with no linked session and the student 
 
 The limits prevent unrealistic workloads, which is the main reason students abandon plans.
 
-### 8.5 Future extensions (not in MVP)
+### 8.5 Implemented Deterministic Planner Modules (`src/services/planner/` — Prompt 11)
 
-- Learning-based weakness and time-of-day preference from analytics.
-- Multi-week templates.
-- Optional AI suggestions, which must always be a preview and never a silent write. The core scheduler stays deterministic and offline.
+- `availabilityCalculator.ts`: Calculates daily and date-range conflict-free study windows from `wakeUpTime`, `sleepTime` (including overnight schedules), `availableDays`, `preferredPeriods`, `fixedCommitments`, and protected existing sessions (`manual`, `completed`, `isLocked`, `isRecurring`).
+- `subjectPriorityScorer.ts`: Computes explainable priority scores using `DEFAULT_PRIORITY_WEIGHTS` (primary vs. secondary exam membership, subject priority, incomplete topics, `needs_revision` topics, difficulty, target deficit, exam proximity, and recent distribution).
+- `topicAllocator.ts`: Allocates incomplete and `needs_revision` topics in priority/syllabus order (never selecting `completed` topics or inventing fake topics) and computes `SubjectWorkspacePlannerInsight`.
+- `scheduleGenerator.ts`: Generates `ProposedSchedulePlan` previews across `today`, `tomorrow`, `next_7_days`, or `custom` ranges with break placement, consecutive study caps, and per-session explanations.
+- `scheduleOptimizer.ts`: Generates `ScheduleOptimizationPreview` before/after comparisons while enforcing strict safeguards on manual, completed, recurring, and locked sessions.
+- `missedSessionRecovery.ts`: Detects past uncompleted planned sessions (`computeMissedSessionRecoveryOverview`) and generates single or bulk conflict-free recovery proposals (`generateMissedSessionRecoveryProposal`, `generateBulkMissedSessionRecoveryProposals`) while preserving historical blocks and linking via `recoveredFromSessionId` / `recoveryResolvedBySessionId`.
+- `localPlannerRepository.ts` & `usePlannerStore.ts`: Persists `PlannerPreferencesRecord` and coordinates atomic preview application with `timetableRepository` and `dashboardRepository`.
+
+### 8.6 Progress Analytics & Productivity Engine (`src/services/analytics/` & `src/store/useProgressStore.ts` — Prompt 13)
+
+- `dateRangeUtils.ts`: Resolves reporting period presets (`today`, `yesterday`, `last_7_days`, `last_30_days`, `this_week` [Mon–Sun], `last_week`, `this_month`, `last_month`, `custom`), validates `YYYY-MM-DD` dates (including leap years and month/year boundaries), computes `elapsedCalendarDays`, and computes safe period-over-period comparisons (`computePeriodComparison`) without 0-base percentage distortion.
+- `studyTimeAggregator.ts`: Deduplicates `RecordedStudySession[]`, filters out non-user/corrupted/future records, excludes `pausedMs` and `breakMs` from focused study time, splits midnight-spanning timer sessions proportionally across local calendar days (`splitSessionAcrossLocalMidnight`), and computes weekday (`1..7`), time-of-day (`early_morning`, `morning`, `afternoon`, `evening`, `night`), heatmap intensity (`0..4`), and real study streak metrics.
+- `plannedActualCalculator.ts`: Expands recurring and single timetable blocks (`expandBlocksForDateRange`), links study slices by `timetableBlockId` or same-day subject attribution without double-counting, and computes planned vs. actual metrics while never counting unlogged `'completed'` timetable blocks as actual study time.
+- `subjectAnalytics.ts`: Computes subject-wise time, adherence, consistency, recent trends, and syllabus topic completion while preserving historical study time for archived/deleted subjects (`isArchivedOrDeleted: true`).
+- `productivityInsights.ts`: Rule-based deterministic insight generator producing calm, actionable observations with deep links to `/app/focus`, `/app/planner`, `/app/timetable`, and `/app/subjects/:subjectId`.
+- `analyticsEngine.ts` & `useProgressStore.ts`: Orchestrates `computeProgressAnalyticsSnapshot`, `computeDailyReportData`, `computeWeeklyReportData`, and `computeMonthlyReportData`, automatically refreshed when sessions are saved, edited, or deleted in `useFocusStore`.
+
+### 8.7 Authoritative Streak, Consistency, Goal & Mission Engines (`src/services/consistency/` & `src/store/useConsistencyStore.ts` — Prompt 14)
+
+- `streakEngine.ts`: Single authoritative streak and consistency calculator (`computeAuthoritativeStreakAndConsistency`) shared across Dashboard, Progress Analytics, Goals Centre, Missions, and Consistency Calendar. Supports `unconfigured`, `custom_minutes`, and `daily_goal` threshold modes, bridges streaks across configured Rest Days without penalty, excludes rest days from eligible-day denominators, and evaluates `[3, 7, 14, 30, 60, 100]` day milestones.
+- `comebackEngine.ts`: Manages optional 3-eligible-day Comeback Mode (`buildActivatedComebackState`, `evaluateComebackModeProgress`), temporarily reducing daily study targets (e.g. 50% of normal goal) without mutating historical study sessions or overwriting normal goals.
+- `consistencyCalculator.ts`: Builds monthly `ConsistencyCalendarDay[]` grids (`buildConsistencyCalendarMonth`), classifying dates prior to `earliestTrackedDateKey` as `'unavailable'` so pre-history dates are never shown as missed days.
+- `goalProgressEngine.ts`: Seeds initial onboarding goals, evaluates all 5 goal types (`evaluateAllGoals`), and generates data-driven recommendations (`computeGoalRecommendations`) when at least 2 active study days exist in the last 7 days.
+- `missionEngine.ts`: Deterministically generates `2–4` Daily Missions (`generateDailyMissionsForDate`) and `3–4` Weekly Challenges (`generateWeeklyMissionsForWeek`) and recomputes live progress (`recomputeMissionsProgress`) strictly from real recorded study slices and topic completion records.
+- `localGoalRepository.ts`, `localMissionRepository.ts`, `localConsistencyRepository.ts`, & `useConsistencyStore.ts`: Persist goals, missions, consistency preferences, comeback state, and deduplicated motivational notifications.
+
+### 8.8 Question Bank, Import Pipeline & Student-Safe Practice Retrieval Engine (`src/services/questionBank/` & `src/store/useQuestionBankStore.ts` — Prompt 15)
+
+- `questionNormalizer.ts`: Normalizes whitespace, deduplicates tags, generates stable option IDs (`opt_a`, `opt_b`, ...), preserves correct option bindings across option reordering, and computes deterministic question fingerprints (`computeQuestionFingerprint`).
+- `questionValidation.ts`: Enforces draft vs. strict publication validation across all 6 question types (`single_choice`, `multiple_select`, `true_false`, `numerical`, `fill_blank`, `short_answer`), verifying taxonomy existence, archived-taxonomy restrictions, option uniqueness, and explanation requirements before a question can enter `approved` or `published`.
+- `duplicateDetector.ts`: Detects exact normalized fingerprint matches, exact stem matches within the same subject, and high token-Jaccard similarity (`>= 0.78`) across existing repository questions and within the same import file.
+- `importParser.ts` & `importProcessor.ts`: RFC-4180 compliant CSV parser (handling quoted fields, commas, escaped quotes, and multiline strings) and JSON parser (supporting single object, array, and v1 export envelope `zustudy.question-bank.export.v1`). Builds a non-destructive `ImportPreviewResult` with before/after field diffs (`computeFieldDiffs`) and executes atomic batch imports via `questionRepository.replaceAllQuestions` with automatic rollback on failure.
+- `exportService.ts`: Exports selected or filtered questions into round-trip compatible CSV or `zustudy.question-bank.export.v1` JSON with taxonomy lookup tables.
+- `questionSearch.ts`: Provides admin search/filtering/sorting/pagination (`searchAndFilterQuestions`), real repository analytics (`computeQuestionBankAnalytics`), and the student-safe Practice Arena query (`getPublishedQuestionsForPractice`) which strictly filters to valid `published` questions in active, non-archived taxonomy and optionally resolves student subject keys via `mappedStudentSubjectKeys`.
+
+### 8.9 Practice Arena, Question Selector & Interactive Quiz Engine (`src/services/practice/` & `src/store/usePracticeStore.ts` — Prompt 16)
+
+- `questionSelector.ts`: Consumes `getPublishedQuestionsForPractice` to retrieve only valid `published` questions in active, non-archived taxonomy; deduplicates source questions; performs balanced mixed-difficulty and mixed-subject selection; supports excluding previously attempted questions with graceful fallback warnings; deterministically shuffles questions and options while preserving stable option IDs (`a`..`f`); builds immutable `QuizQuestionSnapshot[]`; and computes `WeakAreaTopicRecommendation[]` when sufficient attempt history exists.
+- `answerEvaluator.ts` & `scoringEngine.ts`: Evaluates all 6 question types (`single_choice`, `multiple_select` exact match, `true_false`, `numerical` with tolerance and non-finite input guards, `fill_blank` with case-sensitive/insensitive alternatives, and `short_answer` flagged as `pending_manual_review`), applies configurable positive/negative marking, computes separate Accuracy % and Score %, and marks summaries containing `short_answer` responses as `isProvisional: true`.
+- `quizTimerEngine.ts`: Timestamp-based countdown and elapsed time engine (`computeQuizTimerState`) that stays accurate across background tabs, sleep, and page reloads, enforces pause policies (`allowed` vs `disabled` for exam simulations), clamps backward system clock anomalies, and coordinates multi-tab session ownership via `quizTabCoordinator` (`BroadcastChannel('zustudy.v1.practice.channel')` + `storage` events).
+- `quizAttemptEngine.ts`, `quizResultBuilder.ts`, `localQuizAttemptRepository.ts`, & `usePracticeStore.ts`: Manage attempt creation, per-question response persistence, immediate feedback locking, hint reveal, mark-for-review, idempotent submission (`manual_submit` / `timer_expired`), `createRetryIncorrectQuizAttempt`, detailed result breakdowns, and strictly separated practice analytics.
+
+### 8.10 Mistake Notebook, Saved Questions & Spaced-Repetition Engine (`src/services/revision/` & `src/store/useRevisionStore.ts` — Prompt 17)
+
+- `spacedRepetitionEngine.ts`: Deterministic 5-stage spaced-repetition state machine (`DEFAULT_REVISION_INTERVAL_DAYS = [1, 3, 7, 14, 30]`).
+  - `computeInitialRevisionSchedule`: Schedules newly captured mistakes or explicitly enrolled saved questions at Stage 1 (`+1` day from local capture date).
+  - `evaluateSpacedRepetitionReview`: Advances `recalled_cleanly` to the next stage (or `mastered` after Stage 5), repeats the current stage interval on `recalled_with_effort`, and resets to Stage 1 (`+1` day) on `forgot_again`, appending an immutable `RevisionReviewHistoryEvent`.
+  - `resetScheduleOnRepeatedMistake`, `reopenMasteredSchedule`, `snoozeRevisionSchedule`, & `markScheduleMasteredManually`: Handle repeated incorrect quiz attempts, manual reopening, 1/2/3/7-day snoozing, and manual mastery.
+- `mistakeCaptureEngine.ts`:
+  - `captureMistakesFromFinalizedAttempt`: Inspects finalized `QuizAttemptRecord` items, capturing only genuinely incorrect responses (`isCorrect === false && evaluationStatus !== 'pending_manual_review' && evaluationStatus !== 'unanswered'`). Deduplicates by `questionId`: if an entry already exists, increments `occurrenceCount` only when `attempt.id` is not already in `sourceAttemptIds`, updates `latestSubmittedResponse`, and resets the linked `RevisionScheduleEntry` to Stage 1 without mutating any historical `QuizAttemptRecord`.
+  - `manuallyAddQuestionToMistakeNotebook` & `toggleSavedQuestionBookmark`: Allow manual mistake capture (including `short_answer` or `unanswered` questions) and independent bookmarking in `SavedQuestionEntry` without auto-enrolling bookmarks into spaced repetition unless requested.
+- `revisionQueueAndCalendarEngine.ts`: Enriches notebook items with live schedule status (`enrichNotebookItems`), builds prioritized due queues (`buildDueRevisionQueue`), filters/sorts notebook items across 11 criteria (`filterAndSortNotebookItems`), and constructs Monthly (`buildRevisionCalendarMonth`) and Weekly (`buildRevisionCalendarWeek`) revision calendar grids.
+- `revisionInsightsEngine.ts`: Computes weak subjects (`RevisionWeakSubjectItem[]`), weak topics (`RevisionWeakTopicItem[]`), mistake reason distributions, separated revision analytics (`computeRevisionAnalyticsSummary`), and explicit Study Planner suggestions (`computePlannerRevisionSuggestions`, `buildTimetableBlocksForRevisionSelection`).
 
 ## 9. Supabase migration strategy (Phase 6)
 

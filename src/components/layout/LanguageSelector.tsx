@@ -11,9 +11,10 @@ import {
 import { Button } from '@/components/ui/button';
 import type { Language } from '@/types/common';
 
-const languages: { value: Language; labelKey: 'shell.language.english' | 'shell.language.hindi'; native: string }[] = [
-  { value: 'en', labelKey: 'shell.language.english', native: 'English' },
-  { value: 'hi', labelKey: 'shell.language.hindi', native: 'हिंदी' },
+const languages: { value: Language; native: string }[] = [
+  { value: 'en', native: 'English' },
+  { value: 'hi', native: 'हिंदी' },
+  { value: 'hinglish', native: 'Hinglish' },
 ];
 
 export function LanguageSelector() {

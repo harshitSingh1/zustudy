@@ -1,0 +1,594 @@
+import {
+  addDaysToDateKey,
+  formatLocalDateKey,
+} from '@/services/timetable/recurrenceEngine';
+import {
+  buildDueRevisionQueue,
+  enrichNotebookItems,
+} from '@/services/revision/revisionQueueAndCalendarEngine';
+import { resolveStudentSubjectIdForGlobalSubject } from '@/services/revision/mistakeCaptureEngine';
+import type {
+  MistakeNotebookEntry,
+  PlannerRevisionTaskSuggestion,
+  RevisionAnalyticsSummary,
+  RevisionPreferences,
+  RevisionScheduleEntry,
+  RevisionWeakSubjectItem,
+  RevisionWeakTopicItem,
+  SavedQuestionEntry,
+} from '@/types/revision';
+import type {
+  QuizAttemptRecord,
+  SubjectRecord,
+  TaxonomySubjectRecord,
+  TimetableSessionBlock,
+  TopicRecord,
+} from '@/types/domain';
+
+export interface ComputeRevisionAnalyticsParams {
+  entries: MistakeNotebookEntry[];
+  schedules: RevisionScheduleEntry[];
+  saved: SavedQuestionEntry[];
+  attempts?: QuizAttemptRecord[];
+  studentSubjects?: SubjectRecord[];
+  taxonomySubjects?: TaxonomySubjectRecord[];
+  todayDateKey?: string;
+  periodStartDateKey?: string;
+  periodEndDateKey?: string;
+}
+
+export function computeRevisionAnalyticsSummary(
+  params: ComputeRevisionAnalyticsParams,
+): RevisionAnalyticsSummary {
+  const todayDateKey = params.todayDateKey ?? formatLocalDateKey(new Date());
+  const sevenDaysAgoKey = addDaysToDateKey(todayDateKey, -6);
+  const periodStart = params.periodStartDateKey ?? sevenDaysAgoKey;
+  const periodEnd = params.periodEndDateKey ?? todayDateKey;
+
+  const enriched = enrichNotebookItems(
+    params.entries,
+    params.schedules,
+    params.saved,
+    todayDateKey,
+  );
+  const activeItems = enriched.filter(
+    (item) => item.effectiveStatus !== 'archived',
+  );
+  const archivedItems = enriched.filter(
+    (item) => item.effectiveStatus === 'archived',
+  );
+  const queue = buildDueRevisionQueue(
+    params.entries,
+    params.schedules,
+    params.saved,
+    todayDateKey,
+  );
+
+  const activeSaved = params.saved.filter((s) => !s.archivedAt);
+  const savedInRevisionCount = activeSaved.filter((s) => {
+    const linked = activeItems.find(
+      (item) => item.entry.sourceQuestionId === s.sourceQuestionId,
+    );
+    return Boolean(linked);
+  }).length;
+
+  let totalReviewsCompletedAllTime = 0;
+  let reviewsCompletedToday = 0;
+  let reviewsCompletedLast7Days = 0;
+  let reviewsCompletedInPeriod = 0;
+  let easyRecallCountInPeriod = 0;
+  let difficultRecallCountInPeriod = 0;
+  let failedRecallCountInPeriod = 0;
+  const activeDaysLast7Set = new Set<string>();
+
+  for (const sched of params.schedules) {
+    for (const ev of sched.reviewHistory) {
+      totalReviewsCompletedAllTime += 1;
+      if (ev.localDateKey === todayDateKey) {
+        reviewsCompletedToday += 1;
+      }
+      if (
+        ev.localDateKey >= sevenDaysAgoKey &&
+        ev.localDateKey <= todayDateKey
+      ) {
+        reviewsCompletedLast7Days += 1;
+        activeDaysLast7Set.add(ev.localDateKey);
+      }
+      if (ev.localDateKey >= periodStart && ev.localDateKey <= periodEnd) {
+        reviewsCompletedInPeriod += 1;
+        if (ev.outcome === 'remembered_easily') {
+          easyRecallCountInPeriod += 1;
+        } else if (ev.outcome === 'remembered_with_difficulty') {
+          difficultRecallCountInPeriod += 1;
+        } else {
+          failedRecallCountInPeriod += 1;
+        }
+      }
+    }
+  }
+
+  const recallSuccessRateInPeriod =
+    reviewsCompletedInPeriod > 0
+      ? Math.round(
+          ((easyRecallCountInPeriod + difficultRecallCountInPeriod) /
+            reviewsCompletedInPeriod) *
+            100,
+        )
+      : null;
+
+  const totalActionableToday =
+    queue.totalDueAndOverdueCount + reviewsCompletedToday;
+  const revisionCompletionRateToday =
+    totalActionableToday > 0
+      ? Math.round((reviewsCompletedToday / totalActionableToday) * 100)
+      : null;
+
+  // Aggregate attempt accuracy by globalSubjectId and topicId
+  const subjAttemptStats = new Map<
+    string,
+    { evaluated: number; correct: number }
+  >();
+  const topicAttemptStats = new Map<
+    string,
+    { evaluated: number; correct: number }
+  >();
+
+  for (const attempt of params.attempts ?? []) {
+    if (attempt.status !== 'completed' && attempt.status !== 'expired') {
+      continue;
+    }
+    for (const snap of attempt.questionSnapshots) {
+      const evaluation = attempt.itemStates[snap.questionId]?.evaluation;
+      if (
+        !evaluation ||
+        (evaluation.status !== 'correct' && evaluation.status !== 'incorrect')
+      ) {
+        continue;
+      }
+      const sStat = subjAttemptStats.get(snap.subjectId) ?? {
+        evaluated: 0,
+        correct: 0,
+      };
+      sStat.evaluated += 1;
+      if (evaluation.status === 'correct') sStat.correct += 1;
+      subjAttemptStats.set(snap.subjectId, sStat);
+
+      const tStat = topicAttemptStats.get(snap.topicId) ?? {
+        evaluated: 0,
+        correct: 0,
+      };
+      tStat.evaluated += 1;
+      if (evaluation.status === 'correct') tStat.correct += 1;
+      topicAttemptStats.set(snap.topicId, tStat);
+    }
+  }
+
+  // Weak subjects aggregation
+  const subjectMap = new Map<string, RevisionWeakSubjectItem>();
+  for (const item of activeItems) {
+    const snap = item.entry.questionSnapshot;
+    const gId = item.entry.globalSubjectId;
+    const studentSubjectId =
+      item.entry.studentSubjectId ??
+      resolveStudentSubjectIdForGlobalSubject(
+        gId,
+        snap.subjectName,
+        params.studentSubjects ?? [],
+        params.taxonomySubjects ?? [],
+      );
+    const existing = subjectMap.get(gId) ?? {
+      globalSubjectId: gId,
+      studentSubjectId,
+      subjectName: snap.subjectName,
+      subjectNameHi: snap.subjectNameHi,
+      uniqueMistakeCount: 0,
+      totalMistakeOccurrences: 0,
+      repeatedMistakeCount: 0,
+      dueRevisionCount: 0,
+      overdueRevisionCount: 0,
+      masteredCount: 0,
+      savedQuestionCount: 0,
+      attemptEvaluatedCount: subjAttemptStats.get(gId)?.evaluated ?? 0,
+      attemptCorrectCount: subjAttemptStats.get(gId)?.correct ?? 0,
+      accuracyPercentage: null,
+      lowRecallReviewCount: 0,
+      totalReviewsRecorded: 0,
+      recallSuccessRate: null,
+    };
+
+    existing.uniqueMistakeCount += 1;
+    existing.totalMistakeOccurrences += item.entry.mistakeCount;
+    if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
+    if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
+    if (item.isOverdue) existing.overdueRevisionCount += 1;
+    if (item.effectiveStatus === 'mastered') existing.masteredCount += 1;
+
+    for (const ev of item.schedule.reviewHistory) {
+      existing.totalReviewsRecorded += 1;
+      if (ev.outcome !== 'remembered_easily') {
+        existing.lowRecallReviewCount += 1;
+      }
+    }
+
+    subjectMap.set(gId, existing);
+  }
+
+  for (const sv of activeSaved) {
+    const existing = subjectMap.get(sv.globalSubjectId);
+    if (existing) {
+      existing.savedQuestionCount += 1;
+    }
+  }
+
+  const weakSubjects = Array.from(subjectMap.values())
+    .map((subj) => {
+      const accuracyPercentage =
+        subj.attemptEvaluatedCount > 0
+          ? Math.round(
+              (subj.attemptCorrectCount / subj.attemptEvaluatedCount) * 100,
+            )
+          : null;
+      const recallSuccessRate =
+        subj.totalReviewsRecorded > 0
+          ? Math.round(
+              ((subj.totalReviewsRecorded - subj.lowRecallReviewCount) /
+                subj.totalReviewsRecorded) *
+                100,
+            )
+          : null;
+      return {
+        ...subj,
+        accuracyPercentage,
+        recallSuccessRate,
+      };
+    })
+    .sort((a, b) => {
+      if (b.dueRevisionCount !== a.dueRevisionCount) {
+        return b.dueRevisionCount - a.dueRevisionCount;
+      }
+      if (b.repeatedMistakeCount !== a.repeatedMistakeCount) {
+        return b.repeatedMistakeCount - a.repeatedMistakeCount;
+      }
+      return b.uniqueMistakeCount - a.uniqueMistakeCount;
+    });
+
+  // Weak topics aggregation
+  const topicMap = new Map<string, RevisionWeakTopicItem>();
+  for (const item of activeItems) {
+    const snap = item.entry.questionSnapshot;
+    const tId = item.entry.topicId;
+    const gId = item.entry.globalSubjectId;
+    const studentSubjectId =
+      item.entry.studentSubjectId ??
+      resolveStudentSubjectIdForGlobalSubject(
+        gId,
+        snap.subjectName,
+        params.studentSubjects ?? [],
+        params.taxonomySubjects ?? [],
+      );
+    const tAttempt = topicAttemptStats.get(tId);
+
+    const existing = topicMap.get(tId) ?? {
+      topicId: tId,
+      topicName: snap.topicName,
+      topicNameHi: snap.topicNameHi,
+      globalSubjectId: gId,
+      studentSubjectId,
+      subjectName: snap.subjectName,
+      subjectNameHi: snap.subjectNameHi,
+      uniqueMistakeCount: 0,
+      totalMistakeOccurrences: 0,
+      repeatedMistakeCount: 0,
+      dueRevisionCount: 0,
+      overdueRevisionCount: 0,
+      masteredCount: 0,
+      attemptEvaluatedCount: tAttempt?.evaluated ?? 0,
+      attemptCorrectCount: tAttempt?.correct ?? 0,
+      accuracyPercentage: null,
+      isSmallSample: (tAttempt?.evaluated ?? 0) < 3,
+      lowRecallReviewCount: 0,
+      totalReviewsRecorded: 0,
+      recallSuccessRate: null,
+      priorityScore: 0,
+      whySuggested: '',
+    };
+
+    existing.uniqueMistakeCount += 1;
+    existing.totalMistakeOccurrences += item.entry.mistakeCount;
+    if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
+    if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
+    if (item.isOverdue) existing.overdueRevisionCount += 1;
+    if (item.effectiveStatus === 'mastered') existing.masteredCount += 1;
+
+    for (const ev of item.schedule.reviewHistory) {
+      existing.totalReviewsRecorded += 1;
+      if (ev.outcome !== 'remembered_easily') {
+        existing.lowRecallReviewCount += 1;
+      }
+    }
+
+    topicMap.set(tId, existing);
+  }
+
+  const weakTopics = Array.from(topicMap.values())
+    .map((topic) => {
+      const accuracyPercentage =
+        topic.attemptEvaluatedCount > 0
+          ? Math.round(
+              (topic.attemptCorrectCount / topic.attemptEvaluatedCount) * 100,
+            )
+          : null;
+      const recallSuccessRate =
+        topic.totalReviewsRecorded > 0
+          ? Math.round(
+              ((topic.totalReviewsRecorded - topic.lowRecallReviewCount) /
+                topic.totalReviewsRecorded) *
+                100,
+            )
+          : null;
+
+      const priorityScore =
+        topic.overdueRevisionCount * 5 +
+        topic.dueRevisionCount * 3 +
+        topic.repeatedMistakeCount * 4 +
+        topic.uniqueMistakeCount * 2 +
+        topic.lowRecallReviewCount * 2;
+
+      const reasons: string[] = [];
+      if (topic.overdueRevisionCount > 0) {
+        reasons.push(`${topic.overdueRevisionCount} overdue`);
+      } else if (topic.dueRevisionCount > 0) {
+        reasons.push(`${topic.dueRevisionCount} due today`);
+      }
+      if (topic.repeatedMistakeCount > 0) {
+        reasons.push(`${topic.repeatedMistakeCount} repeated mistakes`);
+      } else {
+        reasons.push(`${topic.uniqueMistakeCount} mistake(s) recorded`);
+      }
+      if (accuracyPercentage !== null && !topic.isSmallSample) {
+        reasons.push(`${accuracyPercentage}% practice accuracy`);
+      }
+
+      return {
+        ...topic,
+        accuracyPercentage,
+        recallSuccessRate,
+        priorityScore,
+        whySuggested: reasons.join(' • '),
+      };
+    })
+    .sort((a, b) => b.priorityScore - a.priorityScore);
+
+  const repeatedMistakeItems = activeItems
+    .filter((item) => item.entry.mistakeCount >= 2)
+    .sort((a, b) => {
+      if (b.entry.mistakeCount !== a.entry.mistakeCount) {
+        return b.entry.mistakeCount - a.entry.mistakeCount;
+      }
+      return b.entry.lastMistakenAt.localeCompare(a.entry.lastMistakenAt);
+    });
+
+  return {
+    totalUniqueMistakes: params.entries.length,
+    activeMistakesCount: activeItems.length,
+    archivedMistakesCount: archivedItems.length,
+    dueTodayCount: queue.dueToday.length,
+    overdueCount: queue.overdue.length,
+    dueTomorrowCount: queue.dueTomorrow.length,
+    upcomingCount: queue.upcoming.length,
+    totalDueNowCount: queue.totalDueAndOverdueCount,
+    repeatedMistakesCount: repeatedMistakeItems.length,
+    masteredCount: activeItems.filter(
+      (item) => item.effectiveStatus === 'mastered',
+    ).length,
+    savedQuestionsCount: activeSaved.length,
+    savedInRevisionCount,
+    totalReviewsCompletedAllTime,
+    reviewsCompletedToday,
+    reviewsCompletedLast7Days,
+    reviewsCompletedInPeriod,
+    easyRecallCountInPeriod,
+    difficultRecallCountInPeriod,
+    failedRecallCountInPeriod,
+    recallSuccessRateInPeriod,
+    revisionCompletionRateToday,
+    activeRevisionDaysLast7: activeDaysLast7Set.size,
+    weakSubjects,
+    weakTopics,
+    repeatedMistakeItems,
+  };
+}
+
+export function computePlannerRevisionSuggestions(params: {
+  entries: MistakeNotebookEntry[];
+  schedules: RevisionScheduleEntry[];
+  saved: SavedQuestionEntry[];
+  preferences: RevisionPreferences;
+  studentSubjects?: SubjectRecord[];
+  studentTopics?: TopicRecord[];
+  taxonomySubjects?: TaxonomySubjectRecord[];
+  todayDateKey?: string;
+}): PlannerRevisionTaskSuggestion[] {
+  const todayDateKey = params.todayDateKey ?? formatLocalDateKey(new Date());
+  const minsPerQ = Math.max(
+    1,
+    params.preferences.estimatedMinutesPerRevisionQuestion || 3,
+  );
+  const queue = buildDueRevisionQueue(
+    params.entries,
+    params.schedules,
+    params.saved,
+    todayDateKey,
+  );
+
+  const suggestions: PlannerRevisionTaskSuggestion[] = [];
+
+  // Group actionable (overdue + dueToday) items by topic
+  const byTopic = new Map<string, typeof queue.actionableQueue>();
+  for (const item of queue.actionableQueue) {
+    const list = byTopic.get(item.entry.topicId) ?? [];
+    list.push(item);
+    byTopic.set(item.entry.topicId, list);
+  }
+
+  for (const [topicId, items] of byTopic.entries()) {
+    const first = items[0];
+    if (!first) continue;
+    const snap = first.entry.questionSnapshot;
+    const studentSubjectId =
+      first.entry.studentSubjectId ??
+      resolveStudentSubjectIdForGlobalSubject(
+        first.entry.globalSubjectId,
+        snap.subjectName,
+        params.studentSubjects ?? [],
+        params.taxonomySubjects ?? [],
+      );
+    const matchingStudentTopic = (params.studentTopics ?? []).find(
+      (t) =>
+        t.subjectId === studentSubjectId &&
+        t.name.trim().toLowerCase() === snap.topicName.trim().toLowerCase(),
+    );
+
+    const overdueCount = items.filter((i) => i.isOverdue).length;
+    const dueTodayCount = items.filter((i) => i.isDueToday).length;
+    const repeatedCount = items.filter((i) => i.entry.mistakeCount >= 2).length;
+    const estMinutes = Math.max(
+      15,
+      Math.min(90, Math.ceil((items.length * minsPerQ) / 5) * 5),
+    );
+
+    const reasonParts: string[] = [];
+    if (overdueCount > 0) reasonParts.push(`${overdueCount} overdue`);
+    if (dueTodayCount > 0) reasonParts.push(`${dueTodayCount} due today`);
+    if (repeatedCount > 0)
+      reasonParts.push(`${repeatedCount} repeated mistake(s)`);
+
+    suggestions.push({
+      id: `rev_plan_topic_${topicId}_${todayDateKey}`,
+      kind:
+        repeatedCount > 0
+          ? 'repeated_mistakes_revision'
+          : 'due_subject_revision',
+      title: `Revision: ${snap.subjectName} — ${snap.topicName}`,
+      globalSubjectId: first.entry.globalSubjectId,
+      studentSubjectId,
+      subjectName: snap.subjectName,
+      topicId,
+      topicName: snap.topicName,
+      studentTopicId: matchingStudentTopic?.id ?? null,
+      questionCount: items.length,
+      overdueCount,
+      dueTodayCount,
+      repeatedCount,
+      estimatedDurationMinutes: estMinutes,
+      recommendedDateKey: todayDateKey,
+      reason: reasonParts.join(' • ') || 'Due for spaced-repetition recall',
+      entryIds: items.map((i) => i.entry.id),
+    });
+  }
+
+  suggestions.sort((a, b) => {
+    if (b.overdueCount !== a.overdueCount)
+      return b.overdueCount - a.overdueCount;
+    if (b.repeatedCount !== a.repeatedCount)
+      return b.repeatedCount - a.repeatedCount;
+    return b.questionCount - a.questionCount;
+  });
+
+  return suggestions;
+}
+
+export function buildTimetableBlocksForRevisionSelection(params: {
+  selectedSuggestions: PlannerRevisionTaskSuggestion[];
+  existingBlocks: TimetableSessionBlock[];
+  studentSubjects: SubjectRecord[];
+  targetDateKey?: string;
+}): {
+  newBlocks: TimetableSessionBlock[];
+  skippedDuplicateSuggestionIds: string[];
+} {
+  const targetDateKey = params.targetDateKey ?? formatLocalDateKey(new Date());
+  const fallbackSubjectId = params.studentSubjects[0]?.id ?? 'subj-math';
+  const nowIso = new Date().toISOString();
+
+  const existingDayBlocks = params.existingBlocks.filter(
+    (b) => b.date === targetDateKey,
+  );
+  let nextStartMinutes = 17 * 60; // Default 17:00 evening revision slot
+  for (const blk of existingDayBlocks) {
+    const [eh, em] = blk.endTime.split(':').map(Number);
+    const endMins = (eh || 0) * 60 + (em || 0);
+    if (endMins + 15 > nextStartMinutes && endMins + 60 <= 23 * 60) {
+      nextStartMinutes = endMins + 15;
+    }
+  }
+
+  const newBlocks: TimetableSessionBlock[] = [];
+  const skippedDuplicateSuggestionIds: string[] = [];
+
+  for (const suggestion of params.selectedSuggestions) {
+    const deterministicBlockId = `tblock-rev-${suggestion.topicId || suggestion.globalSubjectId}-${targetDateKey}`;
+    const alreadyExists = params.existingBlocks.some(
+      (b) =>
+        b.id === deterministicBlockId ||
+        (b.date === targetDateKey &&
+          b.sessionType === 'revision' &&
+          b.title === suggestion.title),
+    );
+
+    if (alreadyExists) {
+      skippedDuplicateSuggestionIds.push(suggestion.id);
+      continue;
+    }
+
+    const matchingStudentSubject = params.studentSubjects.find(
+      (s) => s.id === suggestion.studentSubjectId,
+    );
+    const subjectId =
+      matchingStudentSubject?.id ??
+      suggestion.studentSubjectId ??
+      fallbackSubjectId;
+    const duration = Math.max(
+      15,
+      Math.min(90, suggestion.estimatedDurationMinutes),
+    );
+    const startMins = Math.min(22 * 60, nextStartMinutes);
+    const endMins = Math.min(23 * 60 + 45, startMins + duration);
+
+    const startTime = `${String(Math.floor(startMins / 60)).padStart(2, '0')}:${String(startMins % 60).padStart(2, '0')}`;
+    const endTime = `${String(Math.floor(endMins / 60)).padStart(2, '0')}:${String(endMins % 60).padStart(2, '0')}`;
+
+    newBlocks.push({
+      id: deterministicBlockId,
+      userId: 'local-student',
+      title: suggestion.title,
+      subjectId,
+      subjectName: matchingStudentSubject?.name ?? suggestion.subjectName,
+      iconKey: matchingStudentSubject?.iconKey ?? 'BookOpen',
+      colorKey: matchingStudentSubject?.colorKey ?? 'sky',
+      topicId: suggestion.studentTopicId ?? undefined,
+      topicTitle: suggestion.topicName,
+      sessionType: 'revision',
+      date: targetDateKey,
+      startTime,
+      endTime,
+      plannedMinutes: endMins - startMins,
+      status: 'planned',
+      priority: suggestion.overdueCount > 0 ? 'high' : 'medium',
+      notes: `${suggestion.questionCount} revision question(s) (${suggestion.reason})`,
+      explanation: `Scheduled from Smart Revision Centre (${suggestion.reason})`,
+      generationSource: 'generated',
+      source: 'user',
+      recurrence: { frequency: 'none', interval: 1 },
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    nextStartMinutes = endMins + 15;
+  }
+
+  return {
+    newBlocks,
+    skippedDuplicateSuggestionIds,
+  };
+}

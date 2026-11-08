@@ -4,6 +4,12 @@ import { usePreferenceStore } from '@/store/usePreferenceStore';
 
 export function useTranslation() {
   const language = usePreferenceStore((state) => state.preference.interfaceLanguage);
-  const t = useCallback((key: TranslationKey) => translate(language, key), [language]);
+  const t = useCallback(
+    (
+      key: TranslationKey | (string & {}),
+      params?: Record<string, string | number>,
+    ) => translate(language, key, params),
+    [language],
+  );
   return { t, language };
 }

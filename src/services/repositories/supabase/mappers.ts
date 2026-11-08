@@ -1,0 +1,656 @@
+import type { Database, Json } from '@/lib/supabase/database.types';
+import type {
+  GoalRecord,
+  MissionInstance,
+  MistakeNotebookEntry,
+  QuestionRecord,
+  QuizAttemptRecord,
+  RecordedStudySession,
+  RevisionScheduleEntry,
+  SavedQuestionEntry,
+  StudentOnboardingProfile,
+  SubjectRecord,
+  TaxonomyExamRecord,
+  TaxonomySubjectRecord,
+  TaxonomyTopicRecord,
+  TimetableSessionBlock,
+  TopicRecord,
+  UserPreference,
+  XpTransactionRecord,
+} from '@/types/domain';
+
+type Tables = Database['public']['Tables'];
+
+export function mapPreferenceToRow(
+  userId: string,
+  pref: UserPreference,
+): Tables['user_preferences']['Insert'] {
+  return {
+    user_id: userId,
+    interface_language: pref.interfaceLanguage,
+    practice_language: pref.practiceLanguage,
+    theme: pref.theme,
+    reduced_motion: pref.reducedMotion,
+    sidebar_collapsed: pref.sidebarCollapsed,
+    data_saver: Boolean(pref.dataSaver),
+    updated_at: pref.updatedAt,
+  };
+}
+
+export function mapRowToPreference(
+  row: Tables['user_preferences']['Row'],
+): UserPreference {
+  return {
+    userId: row.user_id,
+    interfaceLanguage: row.interface_language as UserPreference['interfaceLanguage'],
+    practiceLanguage: row.practice_language as UserPreference['practiceLanguage'],
+    theme: row.theme as UserPreference['theme'],
+    reducedMotion: row.reduced_motion as UserPreference['reducedMotion'],
+    sidebarCollapsed: row.sidebar_collapsed,
+    dataSaver: row.data_saver,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapAcademicProfileToRow(
+  userId: string,
+  profile: StudentOnboardingProfile,
+): Tables['academic_profiles']['Insert'] {
+  return {
+    user_id: userId,
+    onboarding_completed: profile.onboardingCompleted,
+    completed_at: profile.onboardingCompletedAt ?? null,
+    education_stage: profile.education.type,
+    exam_goals: profile.examinations as unknown as Json,
+    subjects: profile.subjects as unknown as Json,
+    availability: profile.availability as unknown as Json,
+    fixed_commitments: profile.availability.fixedCommitments as unknown as Json,
+    preferences: profile.preferences as unknown as Json,
+    personal_motivation: profile.goals.customGoalNote ?? null,
+    payload: profile as unknown as Json,
+    updated_at: profile.updatedAt,
+  };
+}
+
+export function mapRowToAcademicProfile(
+  row: Tables['academic_profiles']['Row'],
+): StudentOnboardingProfile {
+  const payload = row.payload as unknown as StudentOnboardingProfile;
+  return {
+    ...payload,
+    userId: row.user_id,
+    onboardingCompleted: row.onboarding_completed,
+    onboardingCompletedAt:
+      row.completed_at ?? payload.onboardingCompletedAt,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapSubjectToRow(
+  userId: string,
+  subject: SubjectRecord,
+): Tables['user_subjects']['Insert'] {
+  return {
+    id: subject.id,
+    user_id: userId,
+    name: subject.name,
+    code: subject.subjectKey ?? null,
+    color_key: subject.colorKey,
+    exam_tag: subject.examIds?.[0] ?? null,
+    priority: subject.priority,
+    difficulty: subject.difficulty,
+    daily_target_minutes: subject.dailyTargetMinutes,
+    weekly_target_minutes: subject.dailyTargetMinutes * 7,
+    is_archived: !subject.isActive,
+    sort_order: subject.displayOrder ?? 0,
+    payload: subject as unknown as Json,
+    created_at: subject.createdAt,
+    updated_at: subject.updatedAt,
+  };
+}
+
+export function mapRowToSubject(
+  row: Tables['user_subjects']['Row'],
+): SubjectRecord {
+  const payload = row.payload as unknown as SubjectRecord;
+  return {
+    ...payload,
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    colorKey: row.color_key as SubjectRecord['colorKey'],
+    priority: row.priority as SubjectRecord['priority'],
+    difficulty: row.difficulty as SubjectRecord['difficulty'],
+    dailyTargetMinutes: row.daily_target_minutes,
+    isActive: !row.is_archived,
+    displayOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapTopicToRow(
+  userId: string,
+  topic: TopicRecord,
+): Tables['user_subject_topics']['Insert'] {
+  return {
+    id: topic.id,
+    user_id: userId,
+    subject_id: topic.subjectId,
+    name: topic.name,
+    status: topic.status,
+    estimated_minutes: topic.estimatedMinutes,
+    sort_order: topic.order ?? 0,
+    payload: topic as unknown as Json,
+    created_at: topic.createdAt,
+    updated_at: topic.updatedAt,
+  };
+}
+
+export function mapRowToTopic(
+  row: Tables['user_subject_topics']['Row'],
+): TopicRecord {
+  const payload = row.payload as unknown as TopicRecord;
+  return {
+    ...payload,
+    id: row.id,
+    subjectId: row.subject_id,
+    name: row.name,
+    status: row.status as TopicRecord['status'],
+    estimatedMinutes: row.estimated_minutes,
+    order: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapTimetableBlockToRow(
+  userId: string,
+  block: TimetableSessionBlock,
+): Tables['timetable_blocks']['Insert'] {
+  return {
+    id: block.id,
+    user_id: userId,
+    subject_id: block.subjectId,
+    topic_id: block.topicId ?? null,
+    title: block.title ?? block.subjectName,
+    date_key: block.date,
+    start_time: block.startTime,
+    end_time: block.endTime,
+    duration_minutes: block.plannedMinutes,
+    status: block.status,
+    is_locked: Boolean(block.isLocked),
+    recurrence_rule: (block.recurrence as unknown as Json) ?? null,
+    exclusions: (block.excludedDates as unknown as Json) ?? [],
+    overrides: (block.overrides as unknown as Json) ?? [],
+    payload: block as unknown as Json,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export function mapRowToTimetableBlock(
+  row: Tables['timetable_blocks']['Row'],
+): TimetableSessionBlock {
+  const payload = row.payload as unknown as TimetableSessionBlock;
+  return {
+    ...payload,
+    id: row.id,
+    subjectId: row.subject_id,
+    topicId: row.topic_id ?? undefined,
+    title: row.title,
+    date: row.date_key,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    plannedMinutes: row.duration_minutes,
+    status: row.status as TimetableSessionBlock['status'],
+    isLocked: row.is_locked,
+  };
+}
+
+export function mapStudySessionToRow(
+  userId: string,
+  session: RecordedStudySession,
+): Tables['study_sessions']['Insert'] {
+  return {
+    id: session.id,
+    user_id: userId,
+    subject_id: session.subjectId,
+    topic_id: session.topicId ?? null,
+    timetable_block_id: session.timetableBlockId ?? null,
+    source: session.source,
+    mode: session.timerMode ?? null,
+    date_key: session.localDate,
+    started_at: session.startedAt,
+    ended_at: session.endedAt,
+    duration_minutes: Math.max(1, Math.round(session.activeMs / 60000)),
+    active_ms: session.activeMs,
+    paused_ms: session.pausedMs ?? null,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    notes: session.notes ?? null,
+    payload: session as unknown as Json,
+  };
+}
+
+export function mapRowToStudySession(
+  row: Tables['study_sessions']['Row'],
+): RecordedStudySession {
+  const payload = row.payload as unknown as RecordedStudySession;
+  return {
+    ...payload,
+    id: row.id,
+    subjectId: row.subject_id,
+    topicId: row.topic_id ?? undefined,
+    timetableBlockId: row.timetable_block_id ?? undefined,
+    source: row.source as RecordedStudySession['source'],
+    localDate: row.date_key,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    activeMs: row.active_ms ?? row.duration_minutes * 60000,
+    notes: row.notes ?? undefined,
+  };
+}
+
+export function mapGoalToRow(
+  userId: string,
+  goal: GoalRecord,
+): Tables['study_goals']['Insert'] {
+  return {
+    id: goal.id,
+    user_id: userId,
+    type: goal.type,
+    title: goal.title,
+    frequency: goal.frequency,
+    target_value: goal.targetValue,
+    status: goal.status,
+    subject_id: goal.subjectId ?? null,
+    start_date: goal.startDate,
+    end_date: goal.endDate ?? null,
+    payload: goal as unknown as Json,
+    created_at: goal.createdAt,
+    updated_at: goal.updatedAt,
+  };
+}
+
+export function mapRowToGoal(
+  row: Tables['study_goals']['Row'],
+): GoalRecord {
+  const payload = row.payload as unknown as GoalRecord;
+  return {
+    ...payload,
+    id: row.id,
+    userId: row.user_id,
+    type: row.type as GoalRecord['type'],
+    title: row.title,
+    frequency: row.frequency as GoalRecord['frequency'],
+    targetValue: Number(row.target_value),
+    status: row.status as GoalRecord['status'],
+    subjectId: row.subject_id ?? undefined,
+    startDate: row.start_date,
+    endDate: row.end_date ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapMissionToRow(
+  userId: string,
+  mission: MissionInstance,
+): Tables['mission_instances']['Insert'] {
+  return {
+    id: mission.id,
+    user_id: userId,
+    horizon: mission.horizon,
+    period_key: mission.periodKey,
+    status: mission.status,
+    payload: mission as unknown as Json,
+    created_at: mission.createdAt,
+    updated_at: mission.updatedAt,
+  };
+}
+
+export function mapRowToMission(
+  row: Tables['mission_instances']['Row'],
+): MissionInstance {
+  const payload = row.payload as unknown as MissionInstance;
+  return {
+    ...payload,
+    id: row.id,
+    userId: row.user_id,
+    horizon: row.horizon as MissionInstance['horizon'],
+    periodKey: row.period_key,
+    status: row.status as MissionInstance['status'],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapQuizAttemptToRow(
+  userId: string,
+  attempt: QuizAttemptRecord,
+): Tables['quiz_attempts']['Insert'] {
+  return {
+    id: attempt.id,
+    user_id: userId,
+    mode: attempt.config.mode,
+    status: attempt.status,
+    subject_id: attempt.config.subjectIds[0] ?? null,
+    topic_id: attempt.config.topicId ?? null,
+    exam_id: attempt.config.examId ?? null,
+    started_at: attempt.startedAt,
+    completed_at: attempt.submittedAt ?? null,
+    elapsed_seconds: Math.round(
+      (attempt.scoreSummary?.totalTimeTakenMs ?? 0) / 1000,
+    ),
+    total_questions: attempt.questionIds.length,
+    score_obtained: attempt.scoreSummary?.netScore ?? 0,
+    max_score: attempt.scoreSummary?.totalPossibleMarks ?? 0,
+    accuracy_percent: attempt.scoreSummary?.accuracyPercentage ?? 0,
+    question_snapshots: attempt.questionSnapshots as unknown as Json,
+    answers: attempt.itemStates as unknown as Json,
+    result_summary: (attempt.scoreSummary as unknown as Json) ?? null,
+    payload: attempt as unknown as Json,
+    created_at: attempt.startedAt,
+  };
+}
+
+export function mapRowToQuizAttempt(
+  row: Tables['quiz_attempts']['Row'],
+): QuizAttemptRecord {
+  const payload = row.payload as unknown as QuizAttemptRecord;
+  return {
+    ...payload,
+    id: row.id,
+    status: row.status as QuizAttemptRecord['status'],
+    startedAt: row.started_at,
+    submittedAt: row.completed_at ?? null,
+  };
+}
+
+export function mapMistakeEntryToRow(
+  userId: string,
+  entry: MistakeNotebookEntry,
+): Tables['mistake_notebook_entries']['Insert'] {
+  return {
+    id: entry.id,
+    user_id: userId,
+    question_id: entry.sourceQuestionId,
+    subject_id: entry.globalSubjectId,
+    topic_id: entry.topicId,
+    status: entry.archivedAt ? 'archived' : 'active',
+    mistake_count: entry.mistakeCount,
+    personal_notes: entry.personalNote || null,
+    question_snapshot: entry.questionSnapshot as unknown as Json,
+    payload: entry as unknown as Json,
+    created_at: entry.firstMistakenAt,
+    updated_at: entry.updatedAt,
+  };
+}
+
+export function mapRowToMistakeEntry(
+  row: Tables['mistake_notebook_entries']['Row'],
+): MistakeNotebookEntry {
+  const payload = row.payload as unknown as MistakeNotebookEntry;
+  return {
+    ...payload,
+    id: row.id,
+    sourceQuestionId: row.question_id,
+    globalSubjectId: row.subject_id,
+    topicId: row.topic_id,
+    mistakeCount: row.mistake_count,
+    personalNote: row.personal_notes ?? '',
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapSavedQuestionToRow(
+  userId: string,
+  saved: SavedQuestionEntry,
+): Tables['saved_questions']['Insert'] {
+  return {
+    id: saved.id,
+    user_id: userId,
+    question_id: saved.sourceQuestionId,
+    subject_id: saved.globalSubjectId,
+    topic_id: saved.topicId,
+    personal_notes: saved.personalNote || null,
+    in_spaced_repetition: Boolean(saved.linkedScheduleId),
+    question_snapshot: saved.questionSnapshot as unknown as Json,
+    payload: saved as unknown as Json,
+    saved_at: saved.savedAt,
+    updated_at: saved.updatedAt,
+  };
+}
+
+export function mapRowToSavedQuestion(
+  row: Tables['saved_questions']['Row'],
+): SavedQuestionEntry {
+  const payload = row.payload as unknown as SavedQuestionEntry;
+  return {
+    ...payload,
+    id: row.id,
+    sourceQuestionId: row.question_id,
+    globalSubjectId: row.subject_id,
+    topicId: row.topic_id,
+    personalNote: row.personal_notes ?? '',
+    savedAt: row.saved_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapRevisionScheduleToRow(
+  userId: string,
+  schedule: RevisionScheduleEntry,
+): Tables['revision_schedules']['Insert'] {
+  return {
+    id: schedule.id,
+    user_id: userId,
+    question_id: schedule.sourceQuestionId,
+    source_type: 'mistake_notebook',
+    stage: schedule.currentIntervalIndex,
+    interval_days: schedule.intervalDays,
+    due_date_key: schedule.dueDate,
+    mastery_state: schedule.status,
+    review_history: schedule.reviewHistory as unknown as Json,
+    payload: schedule as unknown as Json,
+    created_at: schedule.createdAt,
+    updated_at: schedule.updatedAt,
+  };
+}
+
+export function mapRowToRevisionSchedule(
+  row: Tables['revision_schedules']['Row'],
+): RevisionScheduleEntry {
+  const payload = row.payload as unknown as RevisionScheduleEntry;
+  return {
+    ...payload,
+    id: row.id,
+    sourceQuestionId: row.question_id,
+    currentIntervalIndex: row.stage,
+    intervalDays: row.interval_days,
+    dueDate: row.due_date_key,
+    status: row.mastery_state as RevisionScheduleEntry['status'],
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapXpTransactionToRow(
+  userId: string,
+  tx: XpTransactionRecord,
+): Tables['xp_transactions']['Insert'] {
+  return {
+    event_id: tx.eventId,
+    user_id: userId,
+    category: tx.category,
+    xp_delta: tx.totalXp,
+    reason: tx.description,
+    date_key: tx.localDateKey,
+    occurred_at: tx.awardedAt,
+    payload: tx as unknown as Json,
+  };
+}
+
+export function mapRowToXpTransaction(
+  row: Tables['xp_transactions']['Row'],
+): XpTransactionRecord {
+  const payload = row.payload as unknown as XpTransactionRecord;
+  return {
+    ...payload,
+    eventId: row.event_id,
+    userId: row.user_id,
+    category: row.category as XpTransactionRecord['category'],
+    totalXp: row.xp_delta,
+    description: row.reason,
+    localDateKey: row.date_key,
+    awardedAt: row.occurred_at,
+  };
+}
+
+export function mapQuestionToRow(
+  question: QuestionRecord,
+  version = 1,
+): Tables['questions']['Insert'] {
+  return {
+    id: question.id,
+    type: question.type,
+    status: question.status,
+    difficulty: question.difficulty,
+    subject_id: question.subjectId,
+    topic_id: question.topicId,
+    subtopic: question.subtopicId ?? null,
+    exam_ids: question.examCategoryIds,
+    language_mode: question.language,
+    marks: question.marks,
+    negative_marks: question.negativeMarks,
+    tags: question.tags,
+    is_sample: Boolean(question.source?.isSampleData),
+    version,
+    payload: question as unknown as Json,
+    published_at: question.review?.publishedAt ?? null,
+    created_at: question.createdAt,
+    updated_at: question.updatedAt,
+  };
+}
+
+export function mapRowToQuestion(
+  row: Tables['questions']['Row'],
+): QuestionRecord {
+  const payload = row.payload as unknown as QuestionRecord;
+  return {
+    ...payload,
+    id: row.id,
+    type: row.type as QuestionRecord['type'],
+    status: row.status as QuestionRecord['status'],
+    difficulty: row.difficulty as QuestionRecord['difficulty'],
+    subjectId: row.subject_id,
+    topicId: row.topic_id,
+    subtopicId: row.subtopic ?? null,
+    examCategoryIds: row.exam_ids,
+    language: row.language_mode as QuestionRecord['language'],
+    marks: Number(row.marks),
+    negativeMarks: Number(row.negative_marks),
+    tags: row.tags,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapTaxonomyExamToRow(
+  exam: TaxonomyExamRecord,
+): Tables['taxonomy_exams']['Insert'] {
+  return {
+    id: exam.id,
+    code: exam.slug,
+    name_en: exam.name,
+    name_hi: exam.nameHi ?? exam.name,
+    is_active: exam.isActive,
+    is_archived: exam.isArchived,
+    sort_order: exam.displayOrder,
+    payload: exam as unknown as Json,
+    updated_at: exam.updatedAt,
+  };
+}
+
+export function mapRowToTaxonomyExam(
+  row: Tables['taxonomy_exams']['Row'],
+): TaxonomyExamRecord {
+  const payload = row.payload as unknown as TaxonomyExamRecord;
+  return {
+    ...payload,
+    id: row.id,
+    slug: row.code,
+    name: row.name_en,
+    nameHi: row.name_hi,
+    isActive: row.is_active,
+    isArchived: row.is_archived,
+    displayOrder: row.sort_order,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapTaxonomySubjectToRow(
+  subject: TaxonomySubjectRecord,
+): Tables['taxonomy_subjects']['Insert'] {
+  return {
+    id: subject.id,
+    code: subject.slug,
+    name_en: subject.name,
+    name_hi: subject.nameHi ?? subject.name,
+    is_active: subject.isActive,
+    is_archived: subject.isArchived,
+    sort_order: subject.displayOrder,
+    payload: subject as unknown as Json,
+    updated_at: subject.updatedAt,
+  };
+}
+
+export function mapRowToTaxonomySubject(
+  row: Tables['taxonomy_subjects']['Row'],
+): TaxonomySubjectRecord {
+  const payload = row.payload as unknown as TaxonomySubjectRecord;
+  return {
+    ...payload,
+    id: row.id,
+    slug: row.code,
+    name: row.name_en,
+    nameHi: row.name_hi,
+    isActive: row.is_active,
+    isArchived: row.is_archived,
+    displayOrder: row.sort_order,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapTaxonomyTopicToRow(
+  topic: TaxonomyTopicRecord,
+): Tables['taxonomy_topics']['Insert'] {
+  return {
+    id: topic.id,
+    subject_id: topic.subjectId,
+    code: topic.slug,
+    name_en: topic.name,
+    name_hi: topic.nameHi ?? topic.name,
+    is_active: topic.isActive,
+    is_archived: topic.isArchived,
+    sort_order: topic.displayOrder,
+    payload: topic as unknown as Json,
+    updated_at: topic.updatedAt,
+  };
+}
+
+export function mapRowToTaxonomyTopic(
+  row: Tables['taxonomy_topics']['Row'],
+): TaxonomyTopicRecord {
+  const payload = row.payload as unknown as TaxonomyTopicRecord;
+  return {
+    ...payload,
+    id: row.id,
+    subjectId: row.subject_id,
+    slug: row.code,
+    name: row.name_en,
+    nameHi: row.name_hi,
+    isActive: row.is_active,
+    isArchived: row.is_archived,
+    displayOrder: row.sort_order,
+    updatedAt: row.updated_at,
+  };
+}

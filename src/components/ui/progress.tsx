@@ -67,3 +67,46 @@ export function ProgressBar({
     </div>
   );
 }
+
+export interface ProgressProps {
+  value: number;
+  max?: number;
+  tone?: ProgressTone;
+  label?: string;
+  size?: 'sm' | 'md';
+  valueText?: string;
+  showValue?: boolean;
+  className?: string;
+}
+
+export function Progress({
+  value,
+  max = 100,
+  tone = 'primary',
+  label,
+  className,
+}: ProgressProps) {
+  const clamped = Math.min(Math.max(value, 0), max);
+  const percent = max > 0 ? Math.round((clamped / max) * 100) : 0;
+
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={clamped}
+      className={cn('h-2 w-full overflow-hidden rounded-full bg-surface-hover', className)}
+    >
+      <div
+        className={cn(
+          'h-full rounded-full transition-[width] duration-large ease-emphasis motion-reduce:transition-none',
+          fillClassByTone[tone],
+        )}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
+}
+
+

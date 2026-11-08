@@ -1,11 +1,14 @@
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils/cn';
+import { useConsistencyStore } from '@/store/useConsistencyStore';
+import type { TranslationKey } from '@/i18n';
 
 interface AppNotification {
   id: string;
@@ -15,32 +18,26 @@ interface AppNotification {
   read: boolean;
 }
 
-// Local sample notifications for development. Replace with real stored notifications later.
-const sampleNotifications: AppNotification[] = [
-  {
-    id: 'n1',
-    title: 'Welcome to Studyverse',
-    description: 'Your study space is ready. Add your first subject to get started.',
-    timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    read: false,
-  },
-  {
-    id: 'n2',
-    title: 'Streak milestone',
-    description: 'You have maintained a 3-day study streak. Keep it going!',
-    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    read: false,
-  },
-  {
-    id: 'n3',
-    title: 'Revision reminder',
-    description: 'Physics: Motion in a plane is due for revision tomorrow.',
-    timestamp: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
-    read: true,
-  },
-];
+const defaultWelcomeNotification: AppNotification = {
+  id: 'welcome-n1',
+  title: 'Welcome to ZUSTUDY',
+  description:
+    'Your study space is ready. Complete your profile or add your first subject to get started.',
+  timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  read: false,
+};
 
-function formatRelativeTime(iso: string, t: (key: import('@/i18n').TranslationKey) => string): string {
+function interpolateParams(
+  template: string,
+  params: Record<string, string | number>,
+): string {
+  return Object.entries(params).reduce(
+    (acc, [key, value]) => acc.replaceAll(`{${key}}`, String(value)),
+    template,
+  );
+}
+
+function formatRelativeTime(iso: string, t: (key: TranslationKey) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const minutes = Math.floor(diff / 60_000);
   if (minutes < 1) {
@@ -58,8 +55,60 @@ function formatRelativeTime(iso: string, t: (key: import('@/i18n').TranslationKe
 
 export function NotificationCenter() {
   const { t } = useTranslation();
-  const notifications = useMemo(() => sampleNotifications, []);
+  const status = useConsistencyStore((s) => s.status);
+  const storedNotifications = useConsistencyStore((s) => s.notifications);
+  const loadConsistencyModule = useConsistencyStore((s) => s.loadConsistencyModule);
+  const markAllNotificationsRead = useConsistencyStore(
+    (s) => s.markAllNotificationsRead,
+  );
+  const clearAllNotifications = useConsistencyStore((s) => s.clearAllNotifications);
+
+  const [welcomeCleared, setWelcomeCleared] = useState(false);
+  const [welcomeRead, setWelcomeRead] = useState(false);
+
+  useEffect(() => {
+    if (status === 'idle') {
+      void loadConsistencyModule();
+    }
+  }, [status, loadConsistencyModule]);
+
+  const notifications = useMemo<AppNotification[]>(() => {
+    const mapped = storedNotifications.map((item) => ({
+      id: item.id,
+      title: interpolateParams(
+        t(item.titleKey as TranslationKey),
+        item.params,
+      ),
+      description: interpolateParams(
+        t(item.descriptionKey as TranslationKey),
+        item.params,
+      ),
+      timestamp: item.timestamp,
+      read: item.read,
+    }));
+
+    if (mapped.length > 0) {
+      return mapped;
+    }
+
+    if (welcomeCleared) {
+      return [];
+    }
+
+    return [{ ...defaultWelcomeNotification, read: welcomeRead }];
+  }, [storedNotifications, t, welcomeCleared, welcomeRead]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const handleMarkAllRead = () => {
+    setWelcomeRead(true);
+    void markAllNotificationsRead();
+  };
+
+  const handleClearAll = () => {
+    setWelcomeCleared(true);
+    void clearAllNotifications();
+  };
 
   return (
     <Popover>
@@ -67,6 +116,7 @@ export function NotificationCenter() {
         <Button
           variant="ghost"
           size="icon-sm"
+          data-tour="header-notifications"
           aria-label={t('shell.header.notifications')}
           className="relative text-foreground-soft hover:text-foreground"
         >
@@ -84,16 +134,32 @@ export function NotificationCenter() {
       <PopoverContent align="end" className="w-80 p-0 sm:w-96">
         <div className="flex items-center justify-between px-4 py-3">
           <h2 className="text-sm font-semibold text-foreground">{t('shell.notifications.title')}</h2>
-          {notifications.length > 0 && (
-            <div className="flex items-center gap-1">
-              <Button variant="ghost" size="xs" className="text-foreground-soft" aria-label={t('shell.notifications.markAllRead')}>
+          <div className="flex items-center gap-1">
+            <Link
+              to="/app/notifications"
+              className="text-xs font-medium text-primary hover:underline mr-1"
+            >
+              View all
+            </Link>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="text-foreground-soft"
+                aria-label={t('shell.notifications.markAllRead')}
+                onClick={handleMarkAllRead}
+              >
                 <CheckCheck aria-hidden="true" className="size-4" />
               </Button>
-              <Button variant="ghost" size="xs" className="text-foreground-soft" aria-label={t('shell.notifications.clearAll')}>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="text-foreground-soft"
+                aria-label={t('shell.notifications.clearAll')}
+                onClick={handleClearAll}
+              >
                 <Trash2 aria-hidden="true" className="size-4" />
               </Button>
             </div>
-          )}
         </div>
         <Separator />
         {notifications.length === 0 ? (

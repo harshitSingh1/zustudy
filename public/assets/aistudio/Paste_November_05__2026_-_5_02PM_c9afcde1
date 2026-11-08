@@ -1,0 +1,898 @@
+# ZUSTUDY — Prompt 14: Goals, Daily Missions, Streaks & Consistency Engine
+
+Implement a complete, reliable and engaging **Goals, Daily Missions, Streaks & Consistency Engine** for ZUSTUDY.
+
+The purpose of this module is to help students build sustainable study habits, maintain consistency, set realistic targets, recover after missed days, and stay motivated through achievable daily and weekly missions.
+
+ZUSTUDY should feel like a modern gamified learning platform, but the experience must remain encouraging rather than addictive or stressful. The system should motivate students to study consistently without shaming them for missed days or encouraging unhealthy study schedules.
+
+This is a continuation of the existing ZUSTUDY application. Preserve all existing functionality and architecture.
+
+---
+
+## 1. Mandatory Initial Audit
+
+Before implementation, inspect the existing project and understand the current implementation of:
+
+- Progress analytics dashboard and its KPI calculations.
+- Existing daily and weekly goals.
+- Onboarding goals and study preferences.
+- Focus session records and timer integration.
+- Manual study logs.
+- Timetable and recurring scheduled sessions.
+- Planner-generated study schedules.
+- Subject and topic progress.
+- Existing streak calculations in Prompt 13.
+- Existing dashboard goals and consistency components.
+- Zustand stores, repository interfaces, VersionedStore and local repositories.
+- English/Hindi localization.
+- Light/dark theme system and centralized BrandLogo.
+- Existing tests and documentation.
+
+Important existing files include:
+
+- `src/types/progress.ts`
+- `src/types/focus.ts`
+- `src/types/domain.ts`
+- `src/services/analytics/analyticsEngine.ts`
+- `src/services/analytics/studyTimeAggregator.ts`
+- `src/services/analytics/productivityInsights.ts`
+- `src/store/useProgressStore.ts`
+- `src/store/useFocusStore.ts`
+- `src/features/progress/`
+- `src/features/dashboard/components/DashboardGoalsConsistency.tsx`
+- Existing onboarding, subject, timetable and planner modules.
+
+Inspect actual filenames and interfaces rather than assuming they exactly match this list.
+
+### Existing streak logic is especially important
+
+Prompt 13 already introduced current/longest streak KPIs and productivity insights involving streak momentum.
+
+Do not create a second independent streak calculation.
+
+Audit the existing logic and refactor or extend it into one authoritative consistency engine. All dashboard, progress, goal and streak displays must use the same underlying calculations.
+
+Also inspect whether Prompt 13's full test suite, typecheck, lint and production build actually completed. If the previous report omitted exact results, verify the current project state and record the results accurately.
+
+### Non-negotiable architecture rules
+
+1. Preserve all existing working functionality.
+2. Reuse existing analytics and study-session repositories.
+3. Never duplicate focus or manual study records.
+4. Keep goal configuration, mission state and consistency history separate from derived analytics.
+5. Use existing VersionedStore, repository abstractions, Zustand patterns and validation conventions.
+6. No direct `localStorage` access inside React components.
+7. Do not introduce Supabase, Firebase, paid APIs or external services.
+8. Keep calculations deterministic and testable.
+9. Do not fabricate study activity or mark missions complete without evidence.
+10. Keep the implementation portable to a future backend migration.
+
+---
+
+## 2. Goals Centre — `/app/goals`
+
+Create a dedicated Goals Centre where students can manage their study targets and monitor their progress.
+
+The page should have a clear hierarchy:
+
+### A. Goals Overview
+
+Display:
+
+- Today's study-time goal.
+- Today's actual study time.
+- Remaining study time.
+- Daily goal completion percentage.
+- Weekly study-time target.
+- Weekly actual study time.
+- Remaining weekly target.
+- Weekly goal completion percentage.
+- Active subject-specific goals, if configured.
+- Current consistency status.
+
+Use existing analytics calculations as the source of actual study time.
+
+### B. Goal Types
+
+Support:
+
+**1. Daily Study Goal**
+- Target study duration per day.
+- Progress updates from actual study records.
+- Remaining time.
+- Daily completion state.
+
+**2. Weekly Study Goal**
+- Target total study duration per week.
+- Actual accumulated duration.
+- Remaining duration.
+- Weekly completion state.
+
+**3. Subject-Specific Goal**
+- Select an existing subject.
+- Configure a target duration per day or week.
+- Track actual study time against that target.
+- Display progress inside the subject workspace.
+
+**4. Study Session Goal**
+- Optional target number of focus sessions per day or week.
+- Count actual saved study sessions, not merely timer starts.
+- Avoid counting breaks as sessions.
+
+**5. Topic Completion Goal**
+- Allow targets based on existing syllabus topics and topic status.
+- Only count actual topic progress changes supported by existing records.
+- Do not invent completed topics.
+
+### C. Goal Management
+
+Allow students to:
+
+- Create a goal.
+- Edit a goal.
+- Pause and resume a goal.
+- Archive a goal.
+- Change its target.
+- Set a start date and optional end date.
+- Choose daily or weekly frequency where applicable.
+- View goal history and past performance.
+
+Provide a clear confirmation when changing a goal that affects future progress calculations.
+
+Historical study records must remain unchanged when a goal is edited.
+
+### D. Goal Recommendations
+
+Offer optional suggested targets based on actual historical study patterns.
+
+For example:
+
+- "Your average study time over the last 7 days was 1 hour 40 minutes. You could try setting a daily goal of 1 hour 30 minutes."
+- "You have consistently studied Mathematics for around 3 hours per week. Consider setting a weekly Mathematics target."
+
+Requirements:
+
+- Recommendations must use real historical data.
+- Explain the basis of a recommendation.
+- Allow the student to accept, edit or dismiss it.
+- Do not automatically change a student's goals.
+- Avoid recommendations when insufficient history exists.
+
+---
+
+## 3. Daily Missions Engine
+
+Create an engaging Daily Missions experience.
+
+Route recommendation: `/app/missions`
+
+Daily missions should give students small, achievable tasks that help them make progress toward their actual study goals.
+
+### A. Daily Mission Dashboard
+
+Display:
+
+- Today's mission collection.
+- Overall mission completion.
+- Completed missions.
+- Remaining missions.
+- Mission progress indicators.
+- A positive completion message.
+- A clear next action.
+
+Use a visually engaging design with cards, progress rings, subtle animations and encouraging feedback.
+
+### B. Mission Categories
+
+Generate missions from the student's actual profile, goals, timetable and available study records.
+
+Support these mission types:
+
+**1. Study-Time Mission**
+- Example: "Study for 60 minutes today."
+- Progress updates from actual study time.
+
+**2. Focus Session Mission**
+- Example: "Complete two focus sessions today."
+- Count saved focus sessions according to the configured mission rules.
+
+**3. Subject Mission**
+- Example: "Spend 30 minutes studying Mathematics."
+- Progress must come from actual timer or manual study records.
+
+**4. Timetable Mission**
+- Example: "Complete one of your planned study sessions."
+- Completion requires evidence of actual study associated with the scheduled occurrence.
+- A timetable status alone must not automatically complete the mission.
+
+**5. Topic Mission**
+- Example: "Make progress on one pending topic."
+- Use existing subject and topic records.
+- Do not create fake syllabus content.
+
+**6. Consistency Mission**
+- Example: "Reach your daily study target."
+- Use the authoritative goal and analytics engine.
+
+### C. Mission Generation Rules
+
+Generate approximately 2–4 daily missions, depending on available student data.
+
+Rules:
+
+- Avoid assigning more work than the student's realistic available study time.
+- Consider existing daily goals and timetable commitments.
+- Use actual subjects and configured goals.
+- Avoid generating the same mission repeatedly without purpose.
+- Avoid creating missions that require unavailable features or missing data.
+- Avoid missions that encourage excessive study duration.
+- Keep missions achievable and varied.
+- Do not require students to complete every mission to have a successful day.
+- Include a reasonable mix of study-time, subject, focus and timetable activities when sufficient data exists.
+
+If there is insufficient data, generate a small number of simple onboarding-compatible missions or show a meaningful empty state.
+
+Do not generate fictional subjects or topics.
+
+### D. Mission Lifecycle
+
+Each mission should have a clear lifecycle:
+
+- Available.
+- In progress.
+- Completed.
+- Expired.
+- Dismissed.
+
+Mission records should include:
+
+- Stable mission ID.
+- Mission type.
+- Display title and description or localization keys.
+- Date or period.
+- Target value.
+- Current progress.
+- Completion status.
+- Related subject, topic or timetable occurrence when applicable.
+- Creation timestamp.
+- Completion timestamp where applicable.
+
+Store mission definitions and progress according to the existing repository conventions.
+
+Daily missions must not unexpectedly regenerate or lose their state after refreshing the application.
+
+When the underlying study data changes, recompute mission progress accurately.
+
+A mission should not be completed twice or create duplicate rewards.
+
+### E. Mission Interactions
+
+Allow users to:
+
+- Open the related subject workspace.
+- Start a relevant focus session.
+- Open the timetable.
+- View mission details.
+- Dismiss a mission.
+- View completed missions.
+
+Use existing routes and functionality.
+
+Do not implement a fake mission-start button that has no real action.
+
+---
+
+## 4. Weekly Missions and Challenges
+
+Introduce weekly missions in addition to daily missions.
+
+Examples:
+
+- Study for 8 hours this week.
+- Complete 10 focus sessions this week.
+- Study three different subjects.
+- Reach the Mathematics weekly target.
+- Complete a configured number of pending topics.
+
+Requirements:
+
+- Generate a manageable number of weekly missions.
+- Use existing weekly goals and actual study records.
+- Respect the student's available days and schedule.
+- Display weekly progress.
+- Show the remaining time and remaining target.
+- Keep the weekly period consistent with the application's existing calendar conventions.
+- Preserve weekly mission progress across reloads.
+- Avoid duplicating daily missions unnecessarily.
+
+Weekly challenges must not conflict with the student's daily targets or encourage unrealistic study hours.
+
+---
+
+## 5. Authoritative Streak and Consistency Engine
+
+Build one central, reusable consistency engine.
+
+This must extend or replace the existing Prompt 13 streak calculation without introducing competing logic.
+
+Suggested service organization, adapted to existing conventions:
+
+- `src/services/consistency/streakEngine.ts`
+- `src/services/consistency/consistencyCalculator.ts`
+- `src/services/consistency/missionEngine.ts`
+- `src/services/consistency/goalProgressEngine.ts`
+- `src/services/consistency/comebackEngine.ts`
+
+### A. Study-Day Qualification
+
+Define exactly what counts as a qualifying study day.
+
+Use actual study activity from existing records:
+
+- Timer-recorded focus sessions.
+- Valid manual study logs.
+
+Do not count:
+
+- Break time.
+- Paused timer time.
+- Timer sessions that were never saved.
+- Merely opening the application.
+- Merely starting a timer.
+- Planned timetable time without actual study evidence.
+- Duplicate-linked records.
+
+Use the student's configured daily goal or a clearly defined consistency threshold.
+
+If the student has not configured a threshold, explain the requirement and offer a suggested value, such as 25 minutes, that the student can accept or change. Do not silently impose an arbitrary threshold.
+
+### B. Streak Statistics
+
+Calculate:
+
+- Current streak.
+- Longest streak.
+- Total qualifying study days.
+- This week's qualifying days.
+- This month's qualifying days.
+- Consistency percentage over a selected period.
+- Recent study-day history.
+
+A qualifying day should be determined using the student's local calendar date and configured timezone conventions.
+
+Preserve historical records when streak rules or goals change.
+
+### C. Rest Days and Study Schedule
+
+Allow the student to configure:
+
+- Preferred study days.
+- Rest days.
+- Weekly schedule.
+- Optional consistency threshold.
+
+Integrate with existing onboarding availability and preferences.
+
+A configured rest day should not unfairly break a student's consistency streak. Define and document how rest days affect streak continuity and consistency percentages.
+
+Changing the schedule must not rewrite historical study activity.
+
+### D. Streak Milestones
+
+Display motivating milestones such as:
+
+- 3-day streak.
+- 7-day streak.
+- 14-day streak.
+- 30-day streak.
+- 60-day streak.
+- 100-day streak.
+
+Show upcoming milestones and progress toward them.
+
+Do not award XP or build a separate achievement/reward system here. The complete gamification and achievement system belongs to a later roadmap phase.
+
+### E. Streak Integrity
+
+Important rules:
+
+- Never fabricate past study activity.
+- Never retroactively mark a missed day as studied.
+- Never silently restore a broken streak.
+- Preserve the longest historical streak.
+- Recalculate consistently after valid session edits or deletions.
+- Avoid timezone and midnight-boundary errors.
+- Ensure dashboard, progress and consistency screens show identical streak values.
+
+---
+
+## 6. Missed-Day Recovery and Comeback Mode
+
+Students should be encouraged to return after missing study days.
+
+Implement a thoughtful recovery experience.
+
+### A. Missed-Day Detection
+
+Detect missed eligible study days using:
+
+- Configured study schedule.
+- Daily goal or consistency threshold.
+- Actual saved study activity.
+- Rest-day configuration.
+
+Do not label a future day as missed.
+
+Do not penalize planned rest days.
+
+A day should only be considered missed once its local calendar day has ended and the qualification rules are evaluated.
+
+### B. Recovery Dashboard
+
+When the student returns after a gap, display a supportive recovery panel.
+
+Example:
+
+"Welcome back! One missed day doesn't erase your progress. Let's take a small step today."
+
+Provide actions:
+
+- Start a short focus session.
+- Review today's timetable.
+- Choose a manageable daily target.
+- Open the planner to reorganize upcoming sessions.
+
+Do not shame the student or emphasize lost streaks aggressively.
+
+### C. Comeback Mode
+
+Introduce an optional Comeback Mode for students returning after a gap.
+
+Suggested behavior:
+
+- Offer Comeback Mode after a configurable inactivity period, with a reasonable default such as 3 consecutive eligible missed days.
+- Let the student activate or dismiss it.
+- Offer a reduced, manageable study target for the next 3 eligible study days.
+- Recommend short focus sessions and manageable missions.
+- Use the student's existing schedule and goals.
+- Gradually return to the normal goal after the comeback period.
+
+Important:
+
+- Comeback Mode must never alter historical study records.
+- It must not falsely restore previous streaks.
+- It must not permanently overwrite the student's normal daily or weekly goals.
+- It must be possible to exit Comeback Mode at any time.
+- It must not create a separate, conflicting timer or planner.
+
+The experience should feel like a supportive restart rather than a penalty.
+
+### D. Recovery Suggestions
+
+When appropriate, provide practical actions:
+
+- Resume with a short session.
+- Focus on one high-priority subject.
+- Reorganize missed timetable sessions through the existing planner.
+- Reduce today's workload.
+- Set a realistic target.
+
+Do not automatically reschedule historical missed sessions.
+
+---
+
+## 7. Consistency Calendar
+
+Build a visual study consistency calendar.
+
+Route recommendation: `/app/consistency`
+
+Display a calendar-style history showing:
+
+- Qualifying study days.
+- Non-qualifying eligible days.
+- Configured rest days.
+- Future days.
+- Comeback Mode period, if active.
+
+Use accessible visual states and a clear legend.
+
+Provide:
+
+- Month navigation.
+- Current streak.
+- Longest streak.
+- Qualifying days this month.
+- Consistency percentage.
+- Daily study duration on selection.
+- Actual study records for the selected date.
+- Relevant mission completion information.
+
+Use actual saved records and the authoritative consistency engine.
+
+A student must be able to distinguish:
+
+- A day with no study activity.
+- A planned rest day.
+- A day that has not yet occurred.
+- A day for which historical data is unavailable.
+
+Do not display missing historical data as confirmed inactivity.
+
+---
+
+## 8. Dashboard and Cross-Module Integration
+
+Integrate the goals and consistency system into existing ZUSTUDY pages.
+
+### Main Dashboard
+
+Update the existing dashboard with:
+
+- Today's goal progress.
+- Weekly goal progress.
+- Today's daily missions preview.
+- Current study streak.
+- Next streak milestone.
+- Comeback Mode prompt when relevant.
+- Link to Goals Centre and Missions.
+
+Keep the dashboard concise. Do not duplicate entire module pages.
+
+### Progress Analytics
+
+Update existing progress analytics to use the authoritative consistency engine.
+
+Ensure:
+
+- Current streak KPI.
+- Longest streak KPI.
+- Qualifying study days.
+- Consistency percentage.
+- Streak momentum insights.
+
+All values must come from the same service.
+
+### Focus Mode
+
+After a focus session is saved:
+
+- Recalculate relevant goal progress.
+- Update daily and weekly mission progress.
+- Update streak qualification if the threshold is reached.
+- Refresh dashboard indicators.
+
+Do not count an unsaved timer session.
+
+### Subject Workspace
+
+Display relevant subject goal progress and subject missions when applicable.
+
+### Timetable and Planner
+
+Allow missions and goals to navigate to relevant timetable or planner actions.
+
+Do not automatically modify scheduled sessions merely because a mission is incomplete.
+
+### Navigation
+
+Add or update navigation entries according to existing layout conventions.
+
+Recommended navigation destinations:
+
+- `/app/goals`
+- `/app/missions`
+- `/app/consistency`
+
+Use existing route metadata and responsive navigation patterns.
+
+---
+
+## 9. Notifications and Motivation
+
+Provide lightweight in-app motivation.
+
+Examples:
+
+- "Your daily study goal is complete!"
+- "One more focus session to finish today's mission."
+- "You're one qualifying day away from your next streak milestone."
+- "Welcome back! Let's restart with a manageable session."
+- "You've reached your weekly target."
+
+Requirements:
+
+- Use existing toast and notification infrastructure.
+- Avoid excessive or repetitive notifications.
+- Do not show completion notifications repeatedly after refresh.
+- Respect existing notification preferences.
+- Do not introduce paid notification services or push infrastructure.
+- Do not make notification permission requests automatically.
+
+Use positive, calm language.
+
+---
+
+## 10. Gamification and Visual Design
+
+ZUSTUDY should feel engaging and rewarding while remaining focused on actual learning.
+
+Use:
+
+- Mission cards.
+- Goal progress rings.
+- Streak indicators.
+- Calendar activity visualization.
+- Milestone progress.
+- Subtle completion animations.
+- Encouraging messages.
+- Clear empty and loading states.
+
+Keep the visual experience consistent with the existing ZUSTUDY design system.
+
+### Brand and theme
+
+- Use the centralized `BrandLogo`.
+- Do not create a new logo implementation.
+- Light mode remains the default for new users.
+- Preserve dark mode.
+- Preserve the separate visible theme toggle.
+- Use semantic theme tokens.
+- Avoid introducing a new unrelated color palette.
+
+### Responsive behavior
+
+- Mobile-first.
+- Mission cards should be easy to interact with on mobile.
+- Goals should remain readable on narrow screens.
+- Calendar should adapt to smaller screens.
+- Avoid horizontal overflow.
+- Use accessible touch targets.
+
+### Localization
+
+Provide complete English and Hindi translations for:
+
+- Goal types and labels.
+- Goal creation and editing.
+- Mission titles and descriptions.
+- Mission statuses.
+- Streak and consistency terminology.
+- Recovery and Comeback Mode.
+- Calendar labels and legends.
+- Notifications and empty states.
+- Validation and error messages.
+
+Do not hardcode user-facing strings.
+
+Use locale-aware date and number formatting.
+
+---
+
+## 11. Data Architecture and Persistence
+
+Use the existing repository and storage architecture.
+
+Create or extend typed models for:
+
+- Goal definitions.
+- Goal history or goal versions where needed.
+- Goal status.
+- Mission definitions.
+- Mission instances.
+- Mission progress.
+- Weekly challenges.
+- Consistency preferences.
+- Rest-day configuration.
+- Comeback Mode state.
+- Streak milestone state, if persistence is necessary.
+
+Suggested repository organization, adapted to existing conventions:
+
+- `GoalRepository`
+- `MissionRepository`
+- `ConsistencyRepository`
+
+Do not create redundant repositories if equivalent interfaces already exist.
+
+### Persistence rules
+
+- Persist user-configured goals and preferences.
+- Persist stable mission instances and user dismissal state.
+- Derive mission progress from source study records whenever practical.
+- Derive streak statistics from source study records and consistency preferences.
+- Avoid persisting derived values as authoritative facts.
+- Ensure data survives reloads.
+- Use existing storage versioning and migration patterns.
+- Validate persisted records.
+- Handle corrupted or outdated data gracefully.
+
+The design must remain portable to a future Supabase backend.
+
+---
+
+## 12. Accuracy and Edge Cases
+
+Test and handle:
+
+1. Student with no goals.
+2. Student with goals but no study activity.
+3. Timer-only study activity.
+4. Manual-only study activity.
+5. Combined timer and manual records.
+6. Duplicate-linked study records.
+7. Session crossing midnight.
+8. Paused and interrupted sessions.
+9. Deleted or edited study records.
+10. Subject deletion or archival.
+11. Planned rest days.
+12. Student changing timezone.
+13. Student changing study days.
+14. Daylight-saving transitions where applicable.
+15. Week and month boundaries.
+16. Leap years.
+17. Missed eligible days.
+18. Comeback Mode activation and exit.
+19. Daily mission persistence across refresh.
+20. Weekly mission period rollover.
+21. Mission progress after editing a study log.
+22. Goal changes during an active period.
+23. Insufficient historical data.
+24. Multiple tabs and repeated completion events.
+25. Students with irregular schedules.
+
+Use deterministic date/time helpers and existing timezone conventions.
+
+Do not use timer display intervals as evidence of study duration.
+
+---
+
+## 13. Testing Requirements
+
+Add automated tests for the new modules and preserve all existing tests.
+
+### Goals
+- Goal creation and editing.
+- Daily and weekly progress.
+- Subject-specific targets.
+- Session-count targets.
+- Goal pause, resume and archive.
+- Historical goal changes.
+- Missing-goal behavior.
+
+### Missions
+- Daily mission generation.
+- Weekly mission generation.
+- Mission progress calculation.
+- Mission completion.
+- Mission dismissal.
+- Mission persistence after reload.
+- No duplicate missions.
+- Recalculation after study-record edits.
+- Mission generation with insufficient data.
+
+### Consistency
+- Qualifying study-day rules.
+- Current and longest streak.
+- Rest-day behavior.
+- Missed-day detection.
+- Consistency percentage.
+- Streak milestones.
+- Timezone and midnight boundaries.
+- Historical corrections and deletions.
+
+### Comeback Mode
+- Inactivity detection.
+- Activation and dismissal.
+- Reduced target calculation.
+- Three eligible-day recovery period.
+- Early exit.
+- Return to normal goals.
+- No historical streak restoration.
+
+### Integration and UI
+- Dashboard updates.
+- Progress analytics synchronization.
+- Focus-session save integration.
+- Subject workspace integration.
+- Navigation.
+- English/Hindi localization.
+- Light/dark themes.
+- Responsive states.
+- Loading, error and empty states.
+
+Run the complete existing test suite, not only the newly added tests.
+
+Do not remove or weaken existing tests to make the implementation pass.
+
+---
+
+## 14. Documentation
+
+Update relevant existing documentation:
+
+- `docs/PRODUCT_ARCHITECTURE.md`
+- `docs/DATA_MODEL.md`
+- `docs/COMPONENT_ARCHITECTURE.md`
+- `docs/TECHNICAL_ARCHITECTURE.md`
+- `docs/ROUTE_MAP.md`
+- `docs/DEVELOPMENT_ROADMAP.md`
+
+Document:
+
+- Goal types and lifecycle.
+- Daily and weekly mission generation rules.
+- Mission progress sources.
+- Qualifying study-day definition.
+- Current and longest streak rules.
+- Rest-day behavior.
+- Missed-day detection.
+- Comeback Mode behavior.
+- Persistence and data integrity.
+- Known limitations.
+
+Do not document unimplemented features as completed.
+
+---
+
+## 15. Scope Boundaries
+
+Implement the complete goals, missions and consistency system.
+
+Do NOT implement:
+
+- Full XP economy or reward shop.
+- Leaderboards or competitive rankings.
+- Social challenges or study circles.
+- Public student profiles.
+- Paid streak freezes or monetized recovery.
+- Question bank or quiz features.
+- AI-generated coaching.
+- Backend migration.
+- Authentication changes.
+- Push notification infrastructure.
+
+The full achievement and gamification layer will be implemented in a later roadmap phase. Keep this module compatible with that future extension without prematurely building it.
+
+---
+
+## 16. Final Quality Assurance
+
+Before declaring completion:
+
+1. Run TypeScript type checking.
+2. Run linting.
+3. Run the complete automated test suite.
+4. Run the production build.
+5. Resolve regressions introduced by this implementation.
+6. Verify the existing dashboard, progress analytics, timetable, planner, subject workspaces and focus timer.
+7. Confirm that all streak displays use the same authoritative calculation.
+8. Verify mission progress after saving, editing and deleting study records.
+9. Verify that goals and mission state persist after reload.
+10. Test Comeback Mode without altering historical records.
+11. Verify English/Hindi localization.
+12. Verify light/dark theme behavior.
+13. Confirm that no fake activity, goals, streaks or mission completions are displayed.
+
+Do not claim a command succeeded unless it actually completed.
+
+### Final implementation report
+
+Provide a detailed summary covering:
+
+1. Files created and modified.
+2. New routes and pages.
+3. Goal types and management capabilities.
+4. Daily and weekly mission generation rules.
+5. Mission progress and completion methodology.
+6. Authoritative streak calculation and qualifying-day definition.
+7. Rest-day and missed-day behavior.
+8. Comeback Mode implementation.
+9. Dashboard and progress analytics integrations.
+10. Persistence and data integrity safeguards.
+11. English/Hindi and light/dark support.
+12. Typecheck, lint, complete test count and production build results.
+13. Known limitations and deferred features.
+
+**Final instruction:** Make ZUSTUDY a platform that helps students build consistency through achievable goals and meaningful missions. The system must reward real effort, support students when they fall behind, and preserve the accuracy of their study history. Prioritize reliability, fairness, clarity and maintainability over superficial gamification.

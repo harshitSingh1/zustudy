@@ -1,0 +1,110 @@
+import type { DataSource, Id, IsoDateTime } from '@/types/common';
+import type { RecordedStudySession } from '@/types/dashboard';
+import type {
+  SubjectCategoryKey,
+  SubjectColorKey,
+  SubjectDifficulty,
+  SubjectPriority,
+} from '@/types/onboarding';
+
+export type TopicStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'completed'
+  | 'needs_revision';
+
+export interface SubjectRecord {
+  id: Id;
+  userId: Id;
+  subjectKey: string;
+  name: string;
+  description?: string;
+  category: SubjectCategoryKey;
+  iconKey: string;
+  colorKey: SubjectColorKey;
+  priority: SubjectPriority;
+  difficulty: SubjectDifficulty;
+  dailyTargetMinutes: number;
+  examIds: Id[];
+  targetCompletionDate?: string; // YYYY-MM-DD
+  isActive: boolean;
+  isCustom: boolean;
+  displayOrder: number;
+  source: DataSource;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+export interface TopicRecord {
+  id: Id;
+  userId: Id;
+  subjectId: Id;
+  name: string;
+  description?: string;
+  notes?: string;
+  status: TopicStatus;
+  priority: SubjectPriority;
+  difficulty: SubjectDifficulty;
+  estimatedMinutes: number;
+  targetCompletionDate?: string; // YYYY-MM-DD
+  completedAt?: IsoDateTime;
+  order: number;
+  source: DataSource;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+export interface TopicProgressSummary {
+  totalTopics: number;
+  completedTopics: number;
+  inProgressTopics: number;
+  notStartedTopics: number;
+  needsRevisionTopics: number;
+  completionPercentage: number;
+  totalEstimatedMinutes: number;
+}
+
+export interface SubjectWithMetrics {
+  subject: SubjectRecord;
+  topics: TopicRecord[];
+  topicProgress: TopicProgressSummary;
+  plannedMinutesToday: number;
+  timerMinutesToday: number;
+  manualMinutesToday: number;
+  actualMinutesToday: number;
+  totalTimerMinutes: number;
+  totalManualMinutes: number;
+  totalActualMinutes: number;
+  dailyCompletionPercentage: number;
+  storyProgressPercentage: number;
+  hasRecordedActivity: boolean;
+  recentSessions: RecordedStudySession[];
+}
+
+export interface SubjectUpsertInput {
+  id?: Id;
+  name: string;
+  description?: string;
+  category: SubjectCategoryKey;
+  iconKey: string;
+  colorKey: SubjectColorKey;
+  priority: SubjectPriority;
+  difficulty: SubjectDifficulty;
+  dailyTargetMinutes: number;
+  examIds?: Id[];
+  targetCompletionDate?: string;
+  isActive?: boolean;
+}
+
+export interface TopicUpsertInput {
+  id?: Id;
+  subjectId: Id;
+  name: string;
+  description?: string;
+  notes?: string;
+  status?: TopicStatus;
+  priority: SubjectPriority;
+  difficulty: SubjectDifficulty;
+  estimatedMinutes: number;
+  targetCompletionDate?: string;
+}

@@ -1,0 +1,327 @@
+import { create } from 'zustand';
+import type {
+  DailyStudyDigestRecord,
+  NotificationItem,
+  NotificationPreferences,
+  StudyReminderItem,
+  WeeklyStudyDigestRecord,
+} from '@/types/notification';
+import {
+  createDefaultNotificationPreferences,
+  notificationRepository,
+} from '@/services/repositories';
+import {
+  focusSessionRepository,
+  gamificationRepository,
+  goalRepository,
+  missionRepository,
+  quizAttemptRepository,
+  revisionRepository,
+  timetableRepository,
+} from '@/services/repositories';
+import { isQuietHoursActive, synthesizeDailyDigest } from '@/services/notifications/digestEngine';
+import { DEMO_USER_ID } from '@/lib/constants/app';
+
+interface NotificationStoreState {
+  notifications: NotificationItem[];
+  reminders: StudyReminderItem[];
+  dailyDigests: DailyStudyDigestRecord[];
+  weeklyDigests: WeeklyStudyDigestRecord[];
+  preferences: NotificationPreferences;
+  activeDailyDigest: DailyStudyDigestRecord | null;
+  isDailyDigestModalOpen: boolean;
+  isLoading: boolean;
+
+  // Lifecycle
+  loadAll: () => Promise<void>;
+  syncNotificationsFromModules: () => Promise<void>;
+
+  // Notification actions
+  markAsRead: (id: string) => Promise<void>;
+  markAllAsRead: () => Promise<void>;
+  deleteNotification: (id: string) => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
+
+  // Reminder actions
+  dismissReminder: (reminderId: string) => Promise<void>;
+  snoozeReminder: (reminderId: string, minutes: number) => Promise<void>;
+
+  // Digest actions
+  openDailyDigestModal: (digest?: DailyStudyDigestRecord) => void;
+  closeDailyDigestModal: () => void;
+  generateTodayDigest: () => Promise<DailyStudyDigestRecord>;
+
+  // Preferences
+  updatePreferences: (patch: Partial<NotificationPreferences>) => Promise<void>;
+}
+
+export const useNotificationStore = create<NotificationStoreState>((set, get) => ({
+  notifications: [],
+  reminders: [],
+  dailyDigests: [],
+  weeklyDigests: [],
+  preferences: createDefaultNotificationPreferences(),
+  activeDailyDigest: null,
+  isDailyDigestModalOpen: false,
+  isLoading: false,
+
+  loadAll: async () => {
+    set({ isLoading: true });
+    try {
+      const [notifs, rems, daily, weekly, prefs] = await Promise.all([
+        notificationRepository.getNotifications(),
+        notificationRepository.getReminders(),
+        notificationRepository.getDailyDigests(),
+        notificationRepository.getWeeklyDigests(),
+        notificationRepository.getPreferences(),
+      ]);
+
+      set({
+        notifications: notifs,
+        reminders: rems,
+        dailyDigests: daily,
+        weeklyDigests: weekly,
+        preferences: prefs,
+        isLoading: false,
+      });
+
+      // Synchronize events into notifications deterministically
+      await get().syncNotificationsFromModules();
+    } catch {
+      set({ isLoading: false });
+    }
+  },
+
+  syncNotificationsFromModules: async () => {
+    try {
+      const prefs = get().preferences;
+      if (!prefs.inAppNotificationsEnabled) return;
+
+      const now = new Date();
+      const todayKey = now.toISOString().slice(0, 10);
+      const existing = await notificationRepository.getNotifications();
+      const existingKeys = new Set(existing.map((n) => n.deduplicationKey));
+      const newItems: NotificationItem[] = [];
+
+      // 1. Revision Schedules check
+      if (prefs.revisionRemindersEnabled) {
+        const schedules = await revisionRepository.getSchedules();
+        const dueCount = schedules.filter(
+          (s) => s.status === 'due' || (s.dueDate <= todayKey && s.status !== 'mastered'),
+        ).length;
+        const overdueCount = schedules.filter(
+          (s) => s.dueDate < todayKey && s.status !== 'mastered',
+        ).length;
+
+        if (dueCount > 0) {
+          const dedupKey = `notif_due_revision_${todayKey}`;
+          if (!existingKeys.has(dedupKey)) {
+            newItems.push({
+              id: dedupKey,
+              type: 'revision_due',
+              category: 'revision_reminders',
+              titleKey: 'notif.revision_due.title',
+              descriptionKey: 'notif.revision_due.desc',
+              params: { count: dueCount },
+              createdAt: now.toISOString(),
+              readAt: null,
+              isRead: false,
+              priority: 'important',
+              actionLabelKey: 'reminders.action.open',
+              actionUrl: '/app/revision/due',
+              deduplicationKey: dedupKey,
+            });
+            existingKeys.add(dedupKey);
+          }
+        }
+
+        if (overdueCount > 0) {
+          const dedupKey = `notif_overdue_revision_${todayKey}`;
+          if (!existingKeys.has(dedupKey)) {
+            newItems.push({
+              id: dedupKey,
+              type: 'revision_overdue',
+              category: 'revision_reminders',
+              titleKey: 'notif.revision_overdue.title',
+              descriptionKey: 'notif.revision_overdue.desc',
+              params: { count: overdueCount },
+              createdAt: now.toISOString(),
+              readAt: null,
+              isRead: false,
+              priority: 'important',
+              actionLabelKey: 'reminders.action.open',
+              actionUrl: '/app/revision/due',
+              deduplicationKey: dedupKey,
+            });
+            existingKeys.add(dedupKey);
+          }
+        }
+      }
+
+      // 2. Timetable upcoming session blocks
+      if (prefs.timetableRemindersEnabled && !isQuietHoursActive(prefs, now)) {
+        const blocks = await timetableRepository.getMasterBlocks(DEMO_USER_ID);
+        const todayBlocks = blocks.filter((b) => b.date === todayKey && b.status !== 'skipped');
+
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+        for (const block of todayBlocks) {
+          const [sH, sM] = block.startTime.split(':').map(Number);
+          const startMinutes = (sH ?? 0) * 60 + (sM ?? 0);
+          const diff = startMinutes - currentMinutes;
+
+          // If session starts in the next 30 minutes
+          if (diff >= 0 && diff <= 30) {
+            const dedupKey = `notif_session_${block.id}_${todayKey}`;
+            if (!existingKeys.has(dedupKey)) {
+              newItems.push({
+                id: dedupKey,
+                type: 'study_session',
+                category: 'study_reminders',
+                titleKey: 'notif.study_session.title',
+                descriptionKey: 'notif.study_session.desc',
+                params: {
+                  subject: block.subjectName || 'Study Session',
+                  minutes: diff,
+                },
+                createdAt: now.toISOString(),
+                readAt: null,
+                isRead: false,
+                priority: 'important',
+                actionLabelKey: 'reminders.action.open',
+                actionUrl: `/app/focus?subjectId=${block.subjectId}`,
+                sourceEntityId: block.id,
+                deduplicationKey: dedupKey,
+              });
+              existingKeys.add(dedupKey);
+            }
+          }
+        }
+      }
+
+      if (newItems.length > 0) {
+        const merged = [...newItems, ...existing];
+        const saved = await notificationRepository.saveNotifications(merged);
+        set({ notifications: saved });
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  markAsRead: async (id: string) => {
+    const next = get().notifications.map((n) =>
+      n.id === id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n,
+    );
+    await notificationRepository.saveNotifications(next);
+    set({ notifications: next });
+  },
+
+  markAllAsRead: async () => {
+    const next = get().notifications.map((n) => ({
+      ...n,
+      isRead: true,
+      readAt: n.readAt || new Date().toISOString(),
+    }));
+    await notificationRepository.saveNotifications(next);
+    set({ notifications: next });
+  },
+
+  deleteNotification: async (id: string) => {
+    const next = get().notifications.filter((n) => n.id !== id);
+    await notificationRepository.saveNotifications(next);
+    set({ notifications: next });
+  },
+
+  clearAllNotifications: async () => {
+    await notificationRepository.saveNotifications([]);
+    set({ notifications: [] });
+  },
+
+  dismissReminder: async (reminderId: string) => {
+    const next = get().reminders.map((r) =>
+      r.id === reminderId
+        ? { ...r, status: 'dismissed' as const, dismissedAt: new Date().toISOString() }
+        : r,
+    );
+    await notificationRepository.saveReminders(next);
+    set({ reminders: next });
+  },
+
+  snoozeReminder: async (reminderId: string, minutes: number) => {
+    const snoozeUntil = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+    const next = get().reminders.map((r) =>
+      r.id === reminderId
+        ? { ...r, status: 'snoozed' as const, snoozedUntil: snoozeUntil }
+        : r,
+    );
+    await notificationRepository.saveReminders(next);
+    set({ reminders: next });
+  },
+
+  openDailyDigestModal: (digest?: DailyStudyDigestRecord) => {
+    if (digest) {
+      set({ activeDailyDigest: digest, isDailyDigestModalOpen: true });
+    } else {
+      void get()
+        .generateTodayDigest()
+        .then((gen) => {
+          set({ activeDailyDigest: gen, isDailyDigestModalOpen: true });
+        });
+    }
+  },
+
+  closeDailyDigestModal: () => {
+    set({ isDailyDigestModalOpen: false, activeDailyDigest: null });
+  },
+
+  generateTodayDigest: async () => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const [sessions, blocks, attempts, schedules, goals, missions, ledger, achievements] =
+      await Promise.all([
+        focusSessionRepository.getRecordedSessions(),
+        timetableRepository.getMasterBlocks(DEMO_USER_ID),
+        quizAttemptRepository.getAll(),
+        revisionRepository.getSchedules(),
+        goalRepository.getGoals(DEMO_USER_ID),
+        missionRepository.getAllMissions(DEMO_USER_ID),
+        gamificationRepository.getLedger(DEMO_USER_ID),
+        gamificationRepository.getUnlockedAchievements(DEMO_USER_ID),
+      ]);
+
+    const xpToday = ledger
+      .filter((t) => t.localDateKey === todayKey)
+      .reduce((sum, t) => sum + t.totalXp, 0);
+
+    const masteredCount = schedules.filter((s) => s.status === 'mastered').length;
+
+    const digest = synthesizeDailyDigest({
+      dateKey: todayKey,
+      sessions,
+      timetableBlocks: blocks,
+      quizAttempts: attempts,
+      dueSchedules: schedules,
+      masteredSchedulesCount: masteredCount,
+      goals,
+      missions,
+      currentStreakDays: 1,
+      xpToday,
+      unlockedAchievementsCount: achievements.length,
+    });
+
+    const existingDigests = await notificationRepository.getDailyDigests();
+    const filtered = existingDigests.filter((d) => d.dateKey !== todayKey);
+    const updated = [digest, ...filtered];
+    await notificationRepository.saveDailyDigests(updated);
+    set({ dailyDigests: updated, activeDailyDigest: digest });
+    return digest;
+  },
+
+  updatePreferences: async (patch: Partial<NotificationPreferences>) => {
+    const next = await notificationRepository.savePreferences({
+      ...get().preferences,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    });
+    set({ preferences: next });
+  },
+}));

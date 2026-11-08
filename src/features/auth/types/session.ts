@@ -1,4 +1,10 @@
-export interface DemoAuthSession {
+export type SessionAccessMode = 'demo' | 'authenticated';
+
+export interface ActiveAuthSession {
   userId: string;
-  mode: 'demo';
+  mode: SessionAccessMode;
+  email?: string;
+  emailVerified?: boolean;
 }
+
+export type DemoAuthSession = ActiveAuthSession;

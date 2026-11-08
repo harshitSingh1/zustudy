@@ -5,6 +5,7 @@ import { RepositoryError } from '@/services/repositories/errors';
 export interface VersionedStore<T> {
   read(): T | null;
   write(value: T): void;
+  clear(): void;
 }
 
 interface StoredEnvelope {
@@ -51,6 +52,14 @@ export function createVersionedStore<T>(
         window.localStorage.setItem(storageKey, JSON.stringify(envelope));
       } catch {
         throw new RepositoryError('storage', `Could not write ${storageKey}`);
+      }
+    },
+
+    clear() {
+      try {
+        window.localStorage.removeItem(storageKey);
+      } catch {
+        // Ignore storage removal errors in restricted environments
       }
     },
   };

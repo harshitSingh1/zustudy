@@ -1,0 +1,272 @@
+export const enPractice = {
+  // Hero & Landing
+  'practice.arena.title': 'Practice Arena',
+  'practice.arena.subtitle':
+    'Sharpen your competitive exam preparation with topic-wise questions, timed quizzes, and instant explanations.',
+  'practice.arena.startPracticing': 'Start Practicing',
+  'practice.arena.configureSession': 'Configure Session',
+  'practice.arena.historyButton': 'Practice History',
+  'practice.arena.openAdminBank': 'Manage Question Bank',
+  'practice.arena.loadStarterQuestions': 'Load 24 Starter Practice Questions',
+  'practice.arena.starterLoadedToast':
+    'Loaded {count} published starter questions into the Practice Arena.',
+
+  // Hero Stats
+  'practice.stats.availableQuestions': 'Published Questions',
+  'practice.stats.availableSubjects': 'Active Subjects',
+  'practice.stats.availableExams': 'Competitive Exams',
+  'practice.stats.questionsAttempted': 'Questions Attempted',
+  'practice.stats.overallAccuracy': 'Overall Accuracy',
+  'practice.stats.completedQuizzes': 'Completed Sessions',
+  'practice.stats.noAttemptsYet': 'No attempts yet',
+
+  // Active Attempt Banner
+  'practice.activeBanner.title': 'In-Progress Practice Session Found',
+  'practice.activeBanner.subtitle':
+    '{title} · {answered}/{total} answered · Status: {status}',
+  'practice.activeBanner.resume': 'Resume Session',
+  'practice.activeBanner.abandon': 'Abandon',
+
+  // Practice Modes
+  'practice.modes.sectionTitle': 'Choose a Practice Mode',
+  'practice.modes.sectionSubtitle':
+    'Start with a quick practice set, drill into a specific syllabus topic, or simulate exam timing.',
+  'practice.mode.quick_practice.title': 'Quick Practice',
+  'practice.mode.quick_practice.desc':
+    'Short untimed session with immediate answer feedback and step-by-step explanations.',
+  'practice.mode.quick_practice.cta': 'Start Quick Practice',
+  'practice.mode.topic_practice.title': 'Topic-Wise Practice',
+  'practice.mode.topic_practice.desc':
+    'Select a subject, browse its topics and subtopics, and master one concept at a time.',
+  'practice.mode.topic_practice.cta': 'Browse Topics',
+  'practice.mode.exam_practice.title': 'Exam-Wise Practice',
+  'practice.mode.exam_practice.desc':
+    'Filter questions by target competitive exam (SSC, Banking, Railway, Defence, Civil Services).',
+  'practice.mode.exam_practice.cta': 'Select Exam',
+  'practice.mode.timed_quiz.title': 'Timed Quiz',
+  'practice.mode.timed_quiz.desc':
+    'Answer questions under a precision countdown timer and review full analytics at submission.',
+  'practice.mode.timed_quiz.cta': 'Configure Timed Quiz',
+  'practice.mode.mixed_practice.title': 'Mixed Practice',
+  'practice.mode.mixed_practice.desc':
+    'Combine multiple subjects and balanced difficulty levels into one varied practice set.',
+  'practice.mode.mixed_practice.cta': 'Build Mixed Set',
+  'practice.mode.weak_area_practice.title': 'Weak-Area Practice',
+  'practice.mode.weak_area_practice.desc':
+    'Targeted questions from subjects and topics where your previous accuracy was lower.',
+  'practice.mode.weak_area_practice.cta': 'Practice Weak Areas',
+  'practice.mode.retry_incorrect.title': 'Retry Incorrect',
+  'practice.mode.retry_incorrect.desc':
+    'Re-attempt questions missed in a previous session.',
+
+  // Discovery
+  'practice.discovery.examsTitle': 'Competitive Exam Discovery',
+  'practice.discovery.examsSubtitle':
+    'Showing exam categories with available published practice questions.',
+  'practice.discovery.allCategories': 'All Categories',
+  'practice.discovery.category.ssc': 'SSC',
+  'practice.discovery.category.banking': 'Banking',
+  'practice.discovery.category.railway': 'Railway',
+  'practice.discovery.category.state_govt': 'State Government',
+  'practice.discovery.category.police': 'Police',
+  'practice.discovery.category.defence': 'Defence',
+  'practice.discovery.category.teaching': 'Teaching',
+  'practice.discovery.category.civil_services': 'Civil Services',
+  'practice.discovery.category.other': 'Other Competitive Exams',
+  'practice.discovery.practiceExam': 'Practice Exam',
+  'practice.discovery.subjectsTitle': 'Subject & Topic Discovery',
+  'practice.discovery.subjectsSubtitle':
+    'Explore subjects, inspect difficulty distribution, and practice specific syllabus topics.',
+  'practice.discovery.searchPlaceholder': 'Search subjects or topics...',
+  'practice.discovery.questionsCount': '{count} questions',
+  'practice.discovery.topicsCount': '{count} topics',
+  'practice.discovery.attemptedLabel': 'Attempted: {count}',
+  'practice.discovery.accuracyLabel': 'Accuracy: {pct}%',
+  'practice.discovery.exploreTopics': 'Explore Topics',
+  'practice.discovery.startSubjectPractice': 'Practice Subject',
+  'practice.discovery.noPublishedTitle': 'No Published Practice Questions Yet',
+  'practice.discovery.noPublishedDesc':
+    'There are currently no published questions in the Question Bank. Load the 24 original starter questions or publish questions in the Admin Studio to start practicing.',
+  'practice.discovery.emptySubjectDesc':
+    'Practice content is not available for this subject or topic yet. Try another available subject below.',
+  'practice.discovery.backToArena': 'Back to Practice Arena',
+  'practice.discovery.openWorkspace': 'Open Subject Workspace',
+  'practice.discovery.subtopicsLabel': 'Subtopics',
+  'practice.discovery.practiceTopicCta': 'Practice Topic',
+
+  // Setup Dialog / Page
+  'practice.setup.title': 'Configure Practice Session',
+  'practice.setup.subtitle':
+    'Customize content filters, question count, timing mode, and feedback preferences.',
+  'practice.setup.sessionTitleLabel': 'Session Title',
+  'practice.setup.examLabel': 'Competitive Exam Filter',
+  'practice.setup.allExams': 'All Competitive Exams',
+  'practice.setup.subjectsLabel': 'Subjects',
+  'practice.setup.allSubjects': 'All Available Subjects',
+  'practice.setup.topicLabel': 'Topic',
+  'practice.setup.allTopics': 'All Topics in Subject',
+  'practice.setup.subtopicLabel': 'Subtopic',
+  'practice.setup.allSubtopics': 'All Subtopics',
+  'practice.setup.difficultyLabel': 'Difficulty Level',
+  'practice.setup.difficulty.mixed': 'Mixed (Balanced)',
+  'practice.setup.difficulty.easy': 'Easy',
+  'practice.setup.difficulty.medium': 'Medium',
+  'practice.setup.difficulty.hard': 'Hard',
+  'practice.setup.questionTypesLabel': 'Question Types (leave empty for all)',
+  'practice.setup.languageLabel': 'Question Content Language',
+  'practice.setup.language.all': 'All Languages (English & Hindi)',
+  'practice.setup.language.en': 'English Only',
+  'practice.setup.language.hi': 'Hindi Only',
+  'practice.setup.questionCountLabel': 'Number of Questions',
+  'practice.setup.customCountPlaceholder': 'Custom count',
+  'practice.setup.timingModeLabel': 'Timing Mode',
+  'practice.setup.timing.untimed': 'Untimed Practice',
+  'practice.setup.timing.timed': 'Timed Countdown Quiz',
+  'practice.setup.durationMinutesLabel': 'Quiz Duration (Minutes)',
+  'practice.setup.pausePolicyLabel': 'Pause Policy',
+  'practice.setup.pause.allowed': 'Allow Pausing',
+  'practice.setup.pause.disabled': 'Strict Exam Mode (No Pause)',
+  'practice.setup.feedbackModeLabel': 'Answer Feedback Mode',
+  'practice.setup.feedback.immediate': 'Immediate Feedback (After Each Question)',
+  'practice.setup.feedback.review_at_end': 'Review at End (After Final Submission)',
+  'practice.setup.shuffleQuestions': 'Shuffle question order',
+  'practice.setup.shuffleOptions': 'Shuffle answer options',
+  'practice.setup.excludeAttempted': 'Exclude previously attempted questions',
+  'practice.setup.eligiblePoolBadge': '{count} eligible published question(s) available',
+  'practice.setup.zeroEligibleWarning':
+    'No published questions match the current filter combination. Relax one or more filters to begin.',
+  'practice.setup.fewerQuestionsNote':
+    'Requested {requested} questions, but only {available} match your filters. The session will include all {available} available question(s).',
+  'practice.setup.scoringRulesTitle': 'Scoring & Timing Rules',
+  'practice.setup.scoringRulesDesc':
+    'Each question carries its configured positive and negative marks. Unanswered questions carry 0 marks. Multiple-select questions require exact matching of all correct choices. Short-answer questions requiring manual review are marked provisional.',
+  'practice.setup.startSessionBtn': 'Launch Practice Session ({count} Qs)',
+
+  // Active Quiz Session (`/app/practice/session/:attemptId`)
+  'practice.session.questionCounter': 'Question {current} of {total}',
+  'practice.session.marksBadge': '+{marks} marks',
+  'practice.session.negativeMarksBadge': '-{neg} negative',
+  'practice.session.noNegativeBadge': 'No negative marking',
+  'practice.session.untimedBadge': 'Untimed Practice',
+  'practice.session.timeRemaining': 'Time Remaining',
+  'practice.session.elapsedTime': 'Elapsed',
+  'practice.session.pausedBanner':
+    'Session is paused. Resume the timer to view and answer questions.',
+  'practice.session.otherTabBanner':
+    'This quiz attempt is currently active in another browser tab. Take over ownership here to modify answers.',
+  'practice.session.takeOverBtn': 'Take Over in This Tab',
+  'practice.session.saveAndNext': 'Save & Next',
+  'practice.session.previousQuestion': 'Previous',
+  'practice.session.nextQuestion': 'Next',
+  'practice.session.clearResponse': 'Clear Response',
+  'practice.session.markForReview': 'Mark for Review',
+  'practice.session.unmarkReview': 'Marked for Review',
+  'practice.session.checkAnswerBtn': 'Check Answer',
+  'practice.session.showHintBtn': 'Show Hint',
+  'practice.session.hintTitle': 'Concept Hint',
+  'practice.session.submitQuizBtn': 'Submit Quiz',
+  'practice.session.pauseBtn': 'Pause',
+  'practice.session.resumeBtn': 'Resume',
+  'practice.session.exitAndSaveBtn': 'Save & Exit',
+  'practice.session.navigatorTitle': 'Question Navigator',
+  'practice.session.palette.not_visited': 'Not Visited',
+  'practice.session.palette.visited_unanswered': 'Visited (Unanswered)',
+  'practice.session.palette.answered': 'Answered',
+  'practice.session.palette.marked_for_review': 'Marked for Review',
+  'practice.session.palette.answered_marked_for_review': 'Answered & Marked',
+  'practice.session.multipleSelectHint':
+    'Select all correct options. Full marks require selecting every correct choice and no incorrect choices.',
+  'practice.session.numericalPlaceholder': 'Enter numerical value (e.g., 42 or 3.14)',
+  'practice.session.fillBlankPlaceholder': 'Type your exact answer here...',
+  'practice.session.shortAnswerPlaceholder': 'Write your structured response here...',
+  'practice.session.shortAnswerNotice':
+    'This short-answer question requires self/manual review against the answer rubric after submission.',
+  'practice.session.submitConfirmTitle': 'Submit Practice Session?',
+  'practice.session.submitConfirmDesc':
+    'You have answered {answered} of {total} questions ({unanswered} unanswered, {review} marked for review). Once submitted, answers are locked.',
+  'practice.session.confirmSubmitNow': 'Confirm & Submit',
+  'practice.session.keepPracticing': 'Return to Questions',
+  'practice.session.timeExpiredToast':
+    'Time expired! Your latest saved answers were automatically submitted.',
+
+  // Immediate Feedback Card
+  'practice.feedback.correctTitle': 'Correct Answer!',
+  'practice.feedback.incorrectTitle': 'Incorrect Answer',
+  'practice.feedback.unansweredTitle': 'Not Answered',
+  'practice.feedback.manualReviewTitle': 'Saved for Manual Rubric Review',
+  'practice.feedback.yourAnswer': 'Your Answer',
+  'practice.feedback.correctAnswer': 'Correct Answer / Rubric',
+  'practice.feedback.explanation': 'Explanation',
+  'practice.feedback.solutionSteps': 'Step-by-Step Solution',
+
+  // Results Page (`/app/practice/results/:attemptId`)
+  'practice.results.title': 'Practice Result & Performance Analysis',
+  'practice.results.provisionalBadge': 'Provisional Score (Manual Review Pending)',
+  'practice.results.expiredBadge': 'Auto-Submitted on Timer Expiry',
+  'practice.results.completedBadge': 'Completed',
+  'practice.results.netScore': 'Net Score',
+  'practice.results.accuracy': 'Accuracy',
+  'practice.results.scorePercentage': 'Marks Percentage',
+  'practice.results.attempted': 'Attempted',
+  'practice.results.correct': 'Correct',
+  'practice.results.incorrect': 'Incorrect',
+  'practice.results.unanswered': 'Unanswered',
+  'practice.results.pendingManual': 'Pending Manual Review',
+  'practice.results.marksEarned': 'Positive Marks Earned',
+  'practice.results.negativeDeducted': 'Negative Marks Deducted',
+  'practice.results.timeTaken': 'Total Time Taken',
+  'practice.results.avgTimePerQuestion': 'Avg. Time / Attempted Q',
+  'practice.results.breakdownTitle': 'Detailed Performance Breakdown',
+  'practice.results.bySubjectTab': 'By Subject',
+  'practice.results.byTopicTab': 'By Topic',
+  'practice.results.byDifficultyTab': 'By Difficulty',
+  'practice.results.byTypeTab': 'By Question Type',
+  'practice.results.questionReviewTitle': 'Question-by-Question Review',
+  'practice.results.filterAll': 'All ({count})',
+  'practice.results.filterCorrect': 'Correct ({count})',
+  'practice.results.filterIncorrect': 'Incorrect ({count})',
+  'practice.results.filterUnanswered': 'Unanswered ({count})',
+  'practice.results.practiceAgain': 'Practice Again',
+  'practice.results.retryIncorrect': 'Retry Incorrect ({count})',
+  'practice.results.practiceTopic': 'Practice This Topic',
+  'practice.results.backToArena': 'Practice Arena',
+  'practice.results.viewHistory': 'Practice History',
+
+  // Practice History (`/app/practice/history`)
+  'practice.history.title': 'Practice History & Past Attempts',
+  'practice.history.subtitle':
+    'Review completed quiz reports, track accuracy trends, or resume unfinished sessions.',
+  'practice.history.searchPlaceholder': 'Search by quiz title, subject, topic, or exam...',
+  'practice.history.statusAll': 'All Statuses',
+  'practice.history.statusCompleted': 'Completed',
+  'practice.history.statusExpired': 'Timer Expired',
+  'practice.history.statusInProgress': 'In Progress / Paused',
+  'practice.history.statusAbandoned': 'Abandoned',
+  'practice.history.emptyTitle': 'No Practice Attempts Recorded Yet',
+  'practice.history.emptyDesc':
+    'Complete a Quick Practice session or Timed Quiz in the Practice Arena to build your performance history.',
+  'practice.history.viewReport': 'View Result',
+  'practice.history.resumeAttempt': 'Resume',
+  'practice.history.abandonAttempt': 'Abandon',
+
+  // Dashboard, Workspace & Progress Integrations
+  'practice.dashboard.cardTitle': 'Practice Arena Overview',
+  'practice.dashboard.cardSubtitle':
+    'Recent quiz accuracy and daily question practice (tracked separately from focused study time).',
+  'practice.dashboard.attemptedToday': 'Questions Today',
+  'practice.dashboard.recentAccuracy': 'Overall Accuracy',
+  'practice.dashboard.availableQuestions': 'Published Bank',
+  'practice.dashboard.recentQuizLabel': 'Latest Quiz',
+  'practice.dashboard.noRecentQuiz': 'No completed quiz yet',
+  'practice.dashboard.openArenaCta': 'Open Practice Arena',
+  'practice.workspace.sectionTitle': 'Subject Practice & Topic Drills',
+  'practice.workspace.sectionSubtitle':
+    'Practice published questions mapped to this subject without affecting focused study-timer totals.',
+  'practice.progress.sectionTitle': 'Practice Arena & Quiz Performance',
+  'practice.progress.sectionSubtitle':
+    'Question attempts, quiz accuracy, and score trends (kept strictly distinct from focused study hours).',
+  'routeMeta.practiceSetup.description': 'Configure your practice session filters and timing.',
+  'routeMeta.practiceSession.description': 'Active practice quiz session.',
+  'routeMeta.practiceResults.description': 'Detailed quiz score and question review.',
+  'routeMeta.practiceHistory.description': 'Historical quiz attempts and performance log.',
+} as const;

@@ -1,0 +1,820 @@
+import { create } from 'zustand';
+import { notify } from '@/components/ui/notify';
+import { DEMO_USER_ID } from '@/lib/constants/app';
+import { ROUTES } from '@/lib/constants/routes';
+import {
+  formatLocalDateKey,
+  getIsoWeekBounds,
+} from '@/services/analytics/dateRangeUtils';
+import { normalizeAndSplitSessions } from '@/services/analytics/studyTimeAggregator';
+import {
+  buildActivatedComebackState,
+  evaluateComebackModeProgress,
+} from '@/services/consistency/comebackEngine';
+import { buildConsistencyCalendarMonth } from '@/services/consistency/consistencyCalculator';
+import {
+  buildInitialGoalsFromProfile,
+  computeGoalRecommendations,
+  evaluateAllGoals,
+} from '@/services/consistency/goalProgressEngine';
+import {
+  generateDailyMissionsForDate,
+  generateWeeklyMissionsForWeek,
+  recomputeMissionsProgress,
+} from '@/services/consistency/missionEngine';
+import {
+  aggregateDailyStudyStatsByDate,
+  computeAuthoritativeStreakAndConsistency,
+  resolveNormalDailyTargetMinutes,
+} from '@/services/consistency/streakEngine';
+import {
+  consistencyRepository,
+  focusSessionRepository,
+  goalRepository,
+  missionRepository,
+  onboardingRepository,
+  subjectRepository,
+  timetableRepository,
+} from '@/services/repositories';
+import type { SaveGoalInput } from '@/services/repositories/interfaces/GoalRepository';
+import { useDashboardStore } from '@/store/useDashboardStore';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { useProgressStore } from '@/store/useProgressStore';
+import type {
+  ComebackModeState,
+  ConsistencyCalendarDay,
+  ConsistencyPreferences,
+  GoalEvaluatedItem,
+  GoalRecommendation,
+  GoalRecord,
+  GoalStatus,
+  MissionInstance,
+  MotivationalNotificationItem,
+  NormalizedStudySlice,
+  StreakAndConsistencySummary,
+  StudentOnboardingProfile,
+  SubjectRecord,
+  ThresholdQualificationMode,
+  TopicRecord,
+} from '@/types/domain';
+
+interface ConsistencyStoreState {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  referenceDateKey: string;
+  selectedMonthKey: string;
+  selectedDateKey: string;
+
+  goals: GoalRecord[];
+  evaluatedGoals: GoalEvaluatedItem[];
+  recommendations: GoalRecommendation[];
+
+  dailyMissions: MissionInstance[];
+  weeklyMissions: MissionInstance[];
+  allMissions: MissionInstance[];
+
+  preferences: ConsistencyPreferences | null;
+  comebackState: ComebackModeState | null;
+  streakSummary: StreakAndConsistencySummary | null;
+
+  calendarDays: ConsistencyCalendarDay[];
+  calendarMonthQualifyingDays: number;
+  calendarMonthEligibleDays: number;
+  calendarMonthConsistencyPct: number | null;
+
+  selectedDateSlices: NormalizedStudySlice[];
+  selectedDateMissions: MissionInstance[];
+
+  notifications: MotivationalNotificationItem[];
+  subjects: SubjectRecord[];
+  topics: TopicRecord[];
+  profile: StudentOnboardingProfile | null;
+
+  loadConsistencyModule: (options?: {
+    referenceDateKey?: string;
+    emitNotifications?: boolean;
+  }) => Promise<void>;
+  refreshConsistencyModule: (emitNotifications?: boolean) => Promise<void>;
+
+  // Goal Actions
+  saveGoal: (input: SaveGoalInput) => Promise<GoalRecord>;
+  updateGoalStatus: (
+    goalId: string,
+    status: GoalStatus,
+    note?: string,
+  ) => Promise<void>;
+  deleteGoal: (goalId: string) => Promise<void>;
+  acceptGoalRecommendation: (rec: GoalRecommendation) => Promise<GoalRecord>;
+  dismissGoalRecommendation: (recommendationId: string) => Promise<void>;
+
+  // Mission Actions
+  dismissMission: (missionId: string) => Promise<void>;
+  restoreMission: (missionId: string) => Promise<void>;
+
+  // Consistency & Threshold Actions
+  acceptSuggestedThreshold: () => Promise<void>;
+  updateThresholdPreferences: (params: {
+    thresholdMode: ThresholdQualificationMode;
+    customThresholdMinutes?: number;
+    comebackTriggerMissedDays?: number;
+  }) => Promise<void>;
+  updateStudyAndRestDays: (preferredStudyDays: number[]) => Promise<void>;
+
+  // Comeback Mode Actions
+  activateComebackMode: (customTargetMinutes?: number) => Promise<void>;
+  dismissComebackPromptForToday: () => Promise<void>;
+  exitComebackMode: () => Promise<void>;
+
+  // Calendar Selection Actions
+  setSelectedMonthKey: (monthKey: string) => void;
+  setSelectedDateKey: (dateKey: string) => void;
+
+  // Notification Actions
+  markAllNotificationsRead: () => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
+  resetConsistencyForTests: () => Promise<void>;
+}
+
+const initialTodayKey = formatLocalDateKey(new Date());
+
+export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => ({
+  status: 'idle',
+  referenceDateKey: initialTodayKey,
+  selectedMonthKey: initialTodayKey.slice(0, 7),
+  selectedDateKey: initialTodayKey,
+
+  goals: [],
+  evaluatedGoals: [],
+  recommendations: [],
+
+  dailyMissions: [],
+  weeklyMissions: [],
+  allMissions: [],
+
+  preferences: null,
+  comebackState: null,
+  streakSummary: null,
+
+  calendarDays: [],
+  calendarMonthQualifyingDays: 0,
+  calendarMonthEligibleDays: 0,
+  calendarMonthConsistencyPct: null,
+
+  selectedDateSlices: [],
+  selectedDateMissions: [],
+
+  notifications: [],
+  subjects: [],
+  topics: [],
+  profile: null,
+
+  loadConsistencyModule: async (options) => {
+    const refKey =
+      options?.referenceDateKey ||
+      get().referenceDateKey ||
+      formatLocalDateKey(new Date());
+    const emitNotifications = Boolean(options?.emitNotifications);
+
+    if (get().status === 'idle') {
+      set({ status: 'loading' });
+    }
+
+    try {
+      const [
+        rawSessions,
+        masterBlocks,
+        subjectsWithMetrics,
+        completedProfile,
+        draft,
+        storedGoals,
+        storedMissions,
+        storedPreferences,
+        storedComeback,
+        storedNotifications,
+      ] = await Promise.all([
+        focusSessionRepository.getRecordedSessions(),
+        timetableRepository.getMasterBlocks(),
+        subjectRepository.getSubjectsWithMetrics(DEMO_USER_ID),
+        onboardingRepository.getProfile(DEMO_USER_ID),
+        onboardingRepository.getDraft(DEMO_USER_ID),
+        goalRepository.getGoals(DEMO_USER_ID),
+        missionRepository.getAllMissions(DEMO_USER_ID),
+        consistencyRepository.getPreferences(DEMO_USER_ID),
+        consistencyRepository.getComebackState(DEMO_USER_ID),
+        consistencyRepository.getNotifications(DEMO_USER_ID),
+      ]);
+
+      const subjects = subjectsWithMetrics.map((m) => m.subject);
+      const topics = subjectsWithMetrics.flatMap((m) => m.topics);
+      const profile = completedProfile ?? draft?.profile ?? null;
+
+      // Seed initial goals from onboarding profile if the student completed onboarding and has 0 goals stored yet
+      let goals = storedGoals;
+      if (goals.length === 0 && profile && profile.onboardingCompleted) {
+        const seeded = buildInitialGoalsFromProfile({
+          userId: DEMO_USER_ID,
+          profile,
+          subjects,
+          referenceDateKey: refKey,
+        });
+        if (seeded.length > 0) {
+          goals = await goalRepository.replaceAllGoals(DEMO_USER_ID, seeded);
+        }
+      }
+
+      const allValidSlices = normalizeAndSplitSessions(rawSessions, refKey);
+      const dailyStatsMap = aggregateDailyStudyStatsByDate(
+        allValidSlices,
+        refKey,
+      );
+
+      // Evaluate Comeback Mode state progression
+      const comebackEval = evaluateComebackModeProgress({
+        comebackState: storedComeback,
+        referenceDateKey: refKey,
+        dailyStatsMap,
+      });
+      let comebackState = comebackEval.updatedState;
+      if (comebackState.status !== storedComeback.status) {
+        comebackState = await consistencyRepository.saveComebackState(
+          DEMO_USER_ID,
+          comebackState,
+        );
+      }
+
+      // Generate or load today's Daily Missions & current week's Weekly Missions
+      const { weekStartDate } = getIsoWeekBounds(refKey);
+      const existingDailyForToday = storedMissions.filter(
+        (m) => m.horizon === 'daily' && m.periodKey === refKey,
+      );
+      const existingWeeklyForWeek = storedMissions.filter(
+        (m) => m.horizon === 'weekly' && m.periodKey === weekStartDate,
+      );
+
+      let missionsToPersist = [...storedMissions];
+      if (existingDailyForToday.length === 0) {
+        const generatedDaily = generateDailyMissionsForDate({
+          userId: DEMO_USER_ID,
+          referenceDateKey: refKey,
+          profile,
+          subjects,
+          topics,
+          masterBlocks,
+          goals,
+          preferences: storedPreferences,
+          comebackState,
+        });
+        missionsToPersist = [...missionsToPersist, ...generatedDaily];
+      }
+
+      if (existingWeeklyForWeek.length === 0) {
+        const generatedWeekly = generateWeeklyMissionsForWeek({
+          userId: DEMO_USER_ID,
+          referenceDateKey: refKey,
+          profile,
+          subjects,
+          goals,
+          preferences: storedPreferences,
+        });
+        missionsToPersist = [...missionsToPersist, ...generatedWeekly];
+      }
+
+      // Recompute progress for all missions
+      const recomputedMissions = recomputeMissionsProgress({
+        missions: missionsToPersist,
+        allValidSlices,
+        topics,
+        goals,
+        profile,
+        preferences: storedPreferences,
+        comebackState,
+        referenceDateKey: refKey,
+      });
+
+      const savedAllMissions = await missionRepository.saveMissions(
+        DEMO_USER_ID,
+        recomputedMissions,
+      );
+
+      const dailyMissions = savedAllMissions.filter(
+        (m) => m.horizon === 'daily' && m.periodKey === refKey,
+      );
+      const weeklyMissions = savedAllMissions.filter(
+        (m) => m.horizon === 'weekly' && m.periodKey === weekStartDate,
+      );
+
+      // Evaluate Goals & Recommendations
+      const evaluatedGoals = evaluateAllGoals({
+        goals,
+        allValidSlices,
+        topics,
+        referenceDateKey: refKey,
+      });
+
+      const recommendations = computeGoalRecommendations({
+        allValidSlices,
+        goals,
+        subjects,
+        dismissedRecommendationIds:
+          storedPreferences.dismissedRecommendationIds,
+        referenceDateKey: refKey,
+      });
+
+      // Authoritative Streak & Consistency Summary
+      const streakSummary = computeAuthoritativeStreakAndConsistency({
+        allValidSlices,
+        referenceDateKey: refKey,
+        preferences: storedPreferences,
+        comebackState,
+        goals,
+        profile,
+      });
+
+      // Build Consistency Calendar for selectedMonthKey
+      const currentState = get();
+      const selectedMonthKey =
+        currentState.status === 'idle'
+          ? refKey.slice(0, 7)
+          : currentState.selectedMonthKey || refKey.slice(0, 7);
+      const selectedDateKey =
+        currentState.status === 'idle'
+          ? refKey
+          : currentState.selectedDateKey || refKey;
+
+      const calendarData = buildConsistencyCalendarMonth({
+        monthKey: selectedMonthKey,
+        referenceDateKey: refKey,
+        allValidSlices,
+        preferences: storedPreferences,
+        comebackState,
+        goals,
+        profile,
+        missions: savedAllMissions,
+      });
+
+      const selectedDateSlices = allValidSlices.filter(
+        (s) => s.localDate === selectedDateKey,
+      );
+      const selectedDateMissions = savedAllMissions.filter(
+        (m) => m.horizon === 'daily' && m.periodKey === selectedDateKey,
+      );
+
+      // Check for newly achieved motivational milestones/goals/missions without repeating past notifications
+      let updatedPreferences = storedPreferences;
+      let updatedNotifications = [...storedNotifications];
+
+      if (emitNotifications) {
+        const notifiedSet = new Set(storedPreferences.notifiedEventKeys);
+        const newEventKeys: string[] = [];
+        const newNotifItems: MotivationalNotificationItem[] = [];
+        const nowIso = new Date().toISOString();
+
+        // 1. Daily study goal completion
+        const dailyGoalEval = evaluatedGoals.find(
+          (eg) =>
+            eg.goal.type === 'daily_study_time' &&
+            eg.goal.status === 'active' &&
+            eg.isCompleted,
+        );
+        if (dailyGoalEval) {
+          const eventKey = `goal_daily_${refKey}`;
+          if (!notifiedSet.has(eventKey)) {
+            notifiedSet.add(eventKey);
+            newEventKeys.push(eventKey);
+            newNotifItems.push({
+              id: `notif-${eventKey}`,
+              eventKey,
+              titleKey: 'consistency.notifications.dailyGoalComplete.title',
+              descriptionKey:
+                'consistency.notifications.dailyGoalComplete.description',
+              params: { minutes: dailyGoalEval.targetValue },
+              timestamp: nowIso,
+              read: false,
+              route: ROUTES.goals,
+            });
+            notify.success('Your daily study goal is complete!');
+          }
+        }
+
+        // 2. Weekly study goal completion
+        const weeklyGoalEval = evaluatedGoals.find(
+          (eg) =>
+            eg.goal.type === 'weekly_study_time' &&
+            eg.goal.status === 'active' &&
+            eg.isCompleted,
+        );
+        if (weeklyGoalEval) {
+          const eventKey = `goal_weekly_${weekStartDate}`;
+          if (!notifiedSet.has(eventKey)) {
+            notifiedSet.add(eventKey);
+            newEventKeys.push(eventKey);
+            newNotifItems.push({
+              id: `notif-${eventKey}`,
+              eventKey,
+              titleKey: 'consistency.notifications.weeklyGoalComplete.title',
+              descriptionKey:
+                'consistency.notifications.weeklyGoalComplete.description',
+              params: { minutes: weeklyGoalEval.targetValue },
+              timestamp: nowIso,
+              read: false,
+              route: ROUTES.goals,
+            });
+          }
+        }
+
+        // 3. Daily mission completion
+        for (const dm of dailyMissions) {
+          if (dm.status === 'completed') {
+            const eventKey = `mission_completed_${dm.id}`;
+            if (!notifiedSet.has(eventKey)) {
+              notifiedSet.add(eventKey);
+              newEventKeys.push(eventKey);
+              newNotifItems.push({
+                id: `notif-${eventKey}`,
+                eventKey,
+                titleKey: 'consistency.notifications.missionComplete.title',
+                descriptionKey:
+                  'consistency.notifications.missionComplete.description',
+                params: {},
+                timestamp: nowIso,
+                read: false,
+                route: ROUTES.missions,
+              });
+            }
+          }
+        }
+
+        // 4. Streak milestone reached
+        for (const ms of streakSummary.milestones) {
+          if (ms.reached && streakSummary.currentStreakDays === ms.days) {
+            const eventKey = `streak_milestone_${ms.days}_${refKey}`;
+            if (!notifiedSet.has(eventKey)) {
+              notifiedSet.add(eventKey);
+              newEventKeys.push(eventKey);
+              newNotifItems.push({
+                id: `notif-${eventKey}`,
+                eventKey,
+                titleKey: 'consistency.notifications.streakMilestone.title',
+                descriptionKey:
+                  'consistency.notifications.streakMilestone.description',
+                params: { days: ms.days },
+                timestamp: nowIso,
+                read: false,
+                route: ROUTES.consistency,
+              });
+            }
+          }
+        }
+
+        if (newEventKeys.length > 0) {
+          updatedPreferences = await consistencyRepository.savePreferences(
+            DEMO_USER_ID,
+            {
+              notifiedEventKeys: Array.from(notifiedSet),
+            },
+          );
+          updatedNotifications = await consistencyRepository.saveNotifications(
+            DEMO_USER_ID,
+            [...newNotifItems, ...storedNotifications],
+          );
+        }
+      }
+
+      set({
+        status: 'ready',
+        referenceDateKey: refKey,
+        selectedMonthKey,
+        selectedDateKey,
+        goals,
+        evaluatedGoals,
+        recommendations,
+        dailyMissions,
+        weeklyMissions,
+        allMissions: savedAllMissions,
+        preferences: updatedPreferences,
+        comebackState,
+        streakSummary,
+        calendarDays: calendarData.days,
+        calendarMonthQualifyingDays: calendarData.monthQualifyingDays,
+        calendarMonthEligibleDays: calendarData.monthEligibleDays,
+        calendarMonthConsistencyPct: calendarData.monthConsistencyPercentage,
+        selectedDateSlices,
+        selectedDateMissions,
+        notifications: updatedNotifications,
+        subjects,
+        topics,
+        profile,
+      });
+    } catch {
+      set({ status: 'error' });
+    }
+  },
+
+  refreshConsistencyModule: async (emitNotifications = false) => {
+    await get().loadConsistencyModule({
+      referenceDateKey: get().referenceDateKey,
+      emitNotifications,
+    });
+  },
+
+  saveGoal: async (input) => {
+    const saved = await goalRepository.saveGoal(DEMO_USER_ID, input);
+
+    // Keep onboarding profile daily/weekly goals synchronized if primary daily/weekly study goal changed
+    if (
+      saved.status === 'active' &&
+      (saved.type === 'daily_study_time' || saved.type === 'weekly_study_time')
+    ) {
+      const currentProfile = useOnboardingStore.getState().profile;
+      const nextDaily =
+        saved.type === 'daily_study_time'
+          ? saved.targetValue
+          : currentProfile.goals.dailyStudyMinutes;
+      const nextWeekly =
+        saved.type === 'weekly_study_time'
+          ? saved.targetValue
+          : currentProfile.goals.weeklyStudyMinutes;
+
+      await useOnboardingStore.getState().updateProfileDraft({
+        goals: {
+          ...currentProfile.goals,
+          dailyStudyMinutes: nextDaily,
+          weeklyStudyMinutes: nextWeekly,
+        },
+      });
+      const storedProfile = await onboardingRepository.getProfile(DEMO_USER_ID);
+      if (storedProfile) {
+        await onboardingRepository.saveProfile({
+          ...storedProfile,
+          goals: {
+            ...storedProfile.goals,
+            dailyStudyMinutes: nextDaily,
+            weeklyStudyMinutes: nextWeekly,
+          },
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+    return saved;
+  },
+
+  updateGoalStatus: async (goalId, status, note) => {
+    await goalRepository.updateGoalStatus(DEMO_USER_ID, goalId, status, note);
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  deleteGoal: async (goalId) => {
+    await goalRepository.deleteGoal(DEMO_USER_ID, goalId);
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  acceptGoalRecommendation: async (rec) => {
+    const refKey = get().referenceDateKey;
+    const existingGoal = get().goals.find(
+      (g) =>
+        g.type === rec.type &&
+        g.frequency === rec.frequency &&
+        g.subjectId === rec.subjectId &&
+        g.status !== 'archived',
+    );
+
+    const title =
+      rec.type === 'daily_study_time'
+        ? 'Daily Study Time Goal'
+        : rec.type === 'weekly_study_time'
+          ? 'Weekly Study Time Goal'
+          : rec.type === 'subject_study_time'
+            ? `${rec.subjectName || 'Subject'} Study Goal`
+            : 'Daily Focus Sessions Goal';
+
+    return get().saveGoal({
+      id: existingGoal?.id,
+      type: rec.type,
+      title,
+      frequency: rec.frequency,
+      targetValue: rec.suggestedValue,
+      subjectId: rec.subjectId,
+      subjectName: rec.subjectName,
+      subjectColorKey: rec.subjectColorKey,
+      status: 'active',
+      startDate: existingGoal?.startDate ?? refKey,
+      changeNote: 'Accepted data-driven recommendation',
+    });
+  },
+
+  dismissGoalRecommendation: async (recommendationId) => {
+    const prefs =
+      get().preferences ??
+      (await consistencyRepository.getPreferences(DEMO_USER_ID));
+    const nextDismissed = Array.from(
+      new Set([...prefs.dismissedRecommendationIds, recommendationId]),
+    );
+    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+      dismissedRecommendationIds: nextDismissed,
+    });
+    await get().refreshConsistencyModule(false);
+  },
+
+  dismissMission: async (missionId) => {
+    await missionRepository.updateMissionStatus(
+      DEMO_USER_ID,
+      missionId,
+      'dismissed',
+    );
+    await get().refreshConsistencyModule(false);
+  },
+
+  restoreMission: async (missionId) => {
+    await missionRepository.updateMissionStatus(
+      DEMO_USER_ID,
+      missionId,
+      'available',
+    );
+    await get().refreshConsistencyModule(false);
+  },
+
+  acceptSuggestedThreshold: async () => {
+    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+      thresholdMode: 'custom_minutes',
+      customThresholdMinutes: 25,
+    });
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  updateThresholdPreferences: async (params) => {
+    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+      thresholdMode: params.thresholdMode,
+      customThresholdMinutes: params.customThresholdMinutes,
+      comebackTriggerMissedDays: params.comebackTriggerMissedDays,
+    });
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  updateStudyAndRestDays: async (preferredStudyDays) => {
+    const safeDays =
+      preferredStudyDays.length > 0 ? preferredStudyDays : [1, 2, 3, 4, 5, 6, 7];
+    const restDays = [1, 2, 3, 4, 5, 6, 7].filter(
+      (d) => !safeDays.includes(d),
+    );
+    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+      preferredStudyDays: safeDays,
+      restDays,
+    });
+
+    // Also keep onboarding profile availability in sync
+    const currentProfile = useOnboardingStore.getState().profile;
+    await useOnboardingStore.getState().updateProfileDraft({
+      availability: {
+        ...currentProfile.availability,
+        availableDays: safeDays,
+      },
+    });
+    const storedProfile = await onboardingRepository.getProfile(DEMO_USER_ID);
+    if (storedProfile) {
+      await onboardingRepository.saveProfile({
+        ...storedProfile,
+        availability: {
+          ...storedProfile.availability,
+          availableDays: safeDays,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  activateComebackMode: async (customTargetMinutes) => {
+    const state = get();
+    const prefs =
+      state.preferences ??
+      (await consistencyRepository.getPreferences(DEMO_USER_ID));
+    const normalDailyTargetMinutes = resolveNormalDailyTargetMinutes(
+      state.goals,
+      state.profile,
+    );
+
+    const activated = buildActivatedComebackState({
+      userId: DEMO_USER_ID,
+      referenceDateKey: state.referenceDateKey,
+      normalDailyTargetMinutes,
+      preferences: prefs,
+      customComebackTargetMinutes: customTargetMinutes,
+      durationEligibleDays: 3,
+    });
+
+    await consistencyRepository.saveComebackState(DEMO_USER_ID, activated);
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  dismissComebackPromptForToday: async () => {
+    const state = get();
+    const currentComeback =
+      state.comebackState ??
+      (await consistencyRepository.getComebackState(DEMO_USER_ID));
+    await consistencyRepository.saveComebackState(DEMO_USER_ID, {
+      ...currentComeback,
+      status:
+        currentComeback.status === 'active' ? 'active' : 'dismissed',
+      dismissedForDate: state.referenceDateKey,
+    });
+    await get().refreshConsistencyModule(false);
+  },
+
+  exitComebackMode: async () => {
+    const state = get();
+    const currentComeback =
+      state.comebackState ??
+      (await consistencyRepository.getComebackState(DEMO_USER_ID));
+    await consistencyRepository.saveComebackState(DEMO_USER_ID, {
+      ...currentComeback,
+      status: 'inactive',
+      activatedAtDate: null,
+      eligibleDatesInWindow: [],
+    });
+    await get().refreshConsistencyModule(false);
+    await Promise.all([
+      useDashboardStore.getState().loadDashboard(),
+      useProgressStore.getState().refreshAnalytics(),
+    ]);
+  },
+
+  setSelectedMonthKey: (selectedMonthKey) => {
+    set({ selectedMonthKey });
+    void get().refreshConsistencyModule(false);
+  },
+
+  setSelectedDateKey: (selectedDateKey) => {
+    set({ selectedDateKey });
+    void get().refreshConsistencyModule(false);
+  },
+
+  markAllNotificationsRead: async () => {
+    const updated = get().notifications.map((n) => ({ ...n, read: true }));
+    await consistencyRepository.saveNotifications(DEMO_USER_ID, updated);
+    set({ notifications: updated });
+  },
+
+  clearAllNotifications: async () => {
+    await consistencyRepository.saveNotifications(DEMO_USER_ID, []);
+    set({ notifications: [] });
+  },
+
+  resetConsistencyForTests: async () => {
+    const today = formatLocalDateKey(new Date());
+    await goalRepository.replaceAllGoals(DEMO_USER_ID, []);
+    await missionRepository.clearMissions(DEMO_USER_ID);
+    await consistencyRepository.resetAll(DEMO_USER_ID);
+    set({
+      status: 'idle',
+      referenceDateKey: today,
+      selectedMonthKey: today.slice(0, 7),
+      selectedDateKey: today,
+      goals: [],
+      evaluatedGoals: [],
+      recommendations: [],
+      dailyMissions: [],
+      weeklyMissions: [],
+      allMissions: [],
+      preferences: null,
+      comebackState: null,
+      streakSummary: null,
+      calendarDays: [],
+      calendarMonthQualifyingDays: 0,
+      calendarMonthEligibleDays: 0,
+      calendarMonthConsistencyPct: null,
+      selectedDateSlices: [],
+      selectedDateMissions: [],
+      notifications: [],
+    });
+  },
+}));

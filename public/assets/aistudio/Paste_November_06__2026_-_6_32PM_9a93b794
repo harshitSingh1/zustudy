@@ -1,0 +1,971 @@
+# ZUSTUDY — Prompt 18: Complete Gamification, Achievements & Student Personalization
+
+Implement a complete, polished, motivating gamification and student-personalization system for the existing ZUSTUDY application.
+
+The goal is to make studying feel rewarding and engaging through XP, levels, ranks, achievements, badges, rewards, personalized student profiles, avatar customization and virtual study environments.
+
+This must be a genuine gamification layer over the existing study ecosystem: Timetable, Focus Timer, Practice Arena, Revision Centre, Goals, Daily Missions, Streaks, Subjects and Progress Analytics.
+
+**Important product principle:** Reward meaningful learning and consistency, not mindless clicking, excessive activity or repetitive actions designed to farm XP.
+
+---
+
+## 1. Inspect the Existing Application First
+
+Before making changes, inspect the existing implementation and understand its actual data models, event lifecycles, repositories and stores.
+
+Pay particular attention to:
+
+- `src/types/domain.ts`
+- `src/types/preferences.ts` and existing profile-related types.
+- `src/types/practice.ts`
+- `src/types/revision.ts`
+- Existing onboarding and student profile models.
+- `src/store/usePreferenceStore.ts`
+- `src/store/usePracticeStore.ts`
+- `src/store/useRevisionStore.ts`
+- `src/store/useProgressStore.ts`
+- Existing Focus Timer, Timetable, Planner, Goals and Consistency services.
+- Existing achievement-related functionality, if any.
+- Existing repository interfaces and VersionedStore implementations.
+- Dashboard, Profile, Settings, Progress and navigation architecture.
+- Existing English/Hindi localization dictionaries.
+- Existing BrandLogo, theme tokens and shared UI components.
+
+Reuse the actual existing architecture. Do not assume file names, field names or APIs exist without inspecting them.
+
+### Non-negotiable engineering rules
+
+1. Build on existing functionality. Do not replace the Focus Timer, Practice Arena, Revision Centre, Goals, Planner, Timetable or Progress Analytics.
+2. Use existing completed study records, quiz attempts, revision events, goal completions and streak records as authoritative sources.
+3. Do not maintain competing copies of existing progress metrics.
+4. Use repository interfaces, local implementations, VersionedStore, Zustand and Zod consistently.
+5. No direct localStorage access from UI components.
+6. Gamification must be deterministic, explainable, testable and idempotent.
+7. Preserve existing user data and historical records.
+8. Do not introduce Supabase, Firebase, paid APIs, external AI services or a new backend.
+9. Do not introduce social leaderboards, public rankings, real-money rewards or monetization.
+10. Preserve the official ZUSTUDY identity, existing BrandLogo, light-mode default, dark-mode option and theme toggle.
+11. Maintain complete English and Hindi localization.
+12. Do not claim tests or build commands passed unless they actually completed.
+
+If an equivalent feature already exists, extend it rather than building another version.
+
+---
+
+## 2. Product Structure and Navigation
+
+Create a central Gamification and Personalization experience.
+
+Suggested routes:
+
+- `/app/gamification` — Gamification overview and rewards hub.
+- `/app/gamification/achievements` — Achievement collection.
+- `/app/gamification/badges` — Earned and locked badges.
+- `/app/gamification/rewards` — Unlockable cosmetic rewards.
+- `/app/gamification/avatar` — Avatar customization.
+- `/app/gamification/environments` — Virtual study environments.
+- `/app/profile` — Enhanced student profile, reusing the existing route if present.
+
+Integrate the gamification overview into the existing Dashboard without overcrowding it.
+
+Add appropriate navigation access using the existing desktop and mobile navigation architecture. Do not create duplicate navigation sections.
+
+The experience should feel like a modern gaming progression system combined with a serious academic productivity application.
+
+---
+
+## 3. Event-Driven Gamification Architecture
+
+This is the most important architectural requirement.
+
+Create a dedicated gamification domain layer.
+
+Suggested files, adapted to existing conventions:
+
+- `src/types/gamification.ts`
+- `src/lib/validation/gamification.ts`
+- `src/services/gamification/xpEngine.ts`
+- `src/services/gamification/levelEngine.ts`
+- `src/services/gamification/achievementEngine.ts`
+- `src/services/gamification/rewardEngine.ts`
+- `src/services/gamification/gamificationEventProcessor.ts`
+- `src/services/repositories/interfaces/GamificationRepository.ts`
+- `src/services/repositories/local/localGamificationRepository.ts`
+- `src/store/useGamificationStore.ts`
+
+Use a repository-backed architecture.
+
+### A. XP transaction ledger
+
+Every XP award must create a persisted transaction.
+
+Suggested fields:
+
+- `id`
+- `eventId`
+- `eventType`
+- `sourceEntityId`
+- `description`
+- `baseXp`
+- `bonusXp`
+- `totalXp`
+- `awardedAt`
+- `metadata`
+
+The ledger must be the authoritative source for earned XP.
+
+### B. Gamification event
+
+Represent meaningful activities as typed events.
+
+Potential event types:
+
+- Focus session completed.
+- Manual study session logged.
+- Practice quiz completed.
+- Practice milestone achieved.
+- Revision session completed.
+- Revision mastery achieved.
+- Daily mission completed.
+- Weekly challenge completed.
+- Study goal achieved.
+- Topic completed.
+- Streak milestone achieved.
+- New achievement unlocked.
+
+Use existing source record IDs wherever possible.
+
+### C. Idempotency
+
+Prevent duplicate XP and achievement rewards when:
+
+- A user refreshes a page.
+- A result page is reopened.
+- A completed quiz is processed again.
+- A focus session is saved more than once.
+- A revision event is reprocessed.
+- A browser tab reconnects.
+- A store is hydrated multiple times.
+
+Use a stable idempotency key derived from the source event or record.
+
+Never award XP simply because a component mounted or a dashboard was opened.
+
+### D. Event processing
+
+Create one authoritative event-processing pathway.
+
+It should:
+
+1. Receive a genuine completed activity event.
+2. Validate the source record.
+3. Check eligibility.
+4. Check idempotency.
+5. Calculate XP.
+6. Persist the XP transaction.
+7. Update the derived level and progression state.
+8. Evaluate eligible achievements.
+9. Unlock applicable rewards.
+10. Return a structured result for the UI to display.
+
+Ensure operations are safely repeatable. If persistence fails partway through processing, retries must not duplicate rewards.
+
+Avoid circular imports and tightly coupling every feature to the gamification UI.
+
+---
+
+## 4. XP Economy and Reward Rules
+
+Create a centralized, configurable XP ruleset.
+
+Use the following starting values, adjusting only when necessary to fit existing source records.
+
+| Activity | Suggested XP |
+|---|---:|
+| Complete a genuine 25-minute focus session | 25 XP |
+| Complete a genuine 50-minute focus session | 50 XP |
+| Complete a genuine 90-minute focus session | 90 XP |
+| Complete a shorter focus session | 1 XP per eligible completed focus minute |
+| Complete a manual study log | 1 XP per eligible minute, subject to validation and daily cap |
+| Complete a practice quiz | 10 XP |
+| Complete a practice quiz with 80%+ accuracy | +10 XP |
+| Complete a practice quiz with 90%+ accuracy | +15 XP instead of the 80% bonus |
+| Complete a revision session | 10 XP |
+| Successfully master a revision question | 3 XP per question |
+| Complete a daily mission | 15 XP |
+| Complete a weekly challenge | 50 XP |
+| Achieve a daily study goal | 20 XP |
+| Complete a topic | 15 XP |
+| Reach a streak milestone | 25–200 XP based on milestone |
+
+These are initial configurable values, not hardcoded UI strings.
+
+### XP integrity rules
+
+- A focus session can award XP only once after genuine completion.
+- Paused time and break time do not count as focus minutes.
+- Manual study logs must be validated against reasonable limits.
+- Editing a completed manual log must not create additional XP.
+- Repeated quiz attempts should earn legitimate completion XP, but avoid unlimited farming of completion bonuses.
+- Accuracy bonuses should be awarded once per qualifying attempt.
+- Revision XP should use persisted review outcomes and avoid duplicate rewards.
+- Mastery rewards should be awarded once per question mastery milestone.
+- Mission and goal XP should use their existing completion records.
+- Streak milestone XP should be awarded only once per milestone.
+- Reopening old achievements or viewing rewards must not grant XP.
+- Deleted or modified source records must not silently create additional rewards.
+
+Implement reasonable daily XP caps or diminishing rewards where appropriate, especially for manual logs and repeatable activities.
+
+Do not punish genuine students who study for long periods. Explain any caps transparently.
+
+### XP transaction history
+
+Provide a history showing:
+
+- Activity description.
+- XP earned.
+- Date and time.
+- Source activity.
+- Bonus breakdown where applicable.
+
+Allow filtering by activity type and date.
+
+Never allow students to manually edit their XP balance.
+
+---
+
+## 5. Levels, Ranks and Progression
+
+Implement a level progression engine.
+
+Create a central configuration for level thresholds and rank names.
+
+Suggested progression:
+
+| Level | Rank |
+|---|---|
+| 1–4 | Beginner |
+| 5–9 | Explorer |
+| 10–19 | Learner |
+| 20–29 | Achiever |
+| 30–39 | Scholar |
+| 40–49 | Expert |
+| 50–59 | Master |
+| 60–74 | Champion |
+| 75–89 | Elite Scholar |
+| 90–99 | Legend |
+| 100 | ZUSTUDY Grandmaster |
+
+You may refine the labels, but retain a clear 100-level progression.
+
+### Requirements
+
+- Define XP required per level using a deterministic formula or centralized threshold table.
+- Early levels should be achievable without excessive effort.
+- Higher levels should require progressively more consistent activity.
+- Show current level, rank, total XP, XP to next level and progress percentage.
+- Display a level-up celebration when the user crosses a threshold.
+- Support multiple levels gained from a legitimate accumulated XP event.
+- Ensure the current level is derived from the authoritative XP ledger or a verifiable cached aggregate.
+- Do not create separate, contradictory XP balances in multiple stores.
+
+### Level-up experience
+
+When the user levels up:
+
+- Show a tasteful celebratory dialog or overlay.
+- Display previous level and new level.
+- Display newly unlocked rewards, if any.
+- Provide a Continue action.
+- Do not block navigation or interrupt a running focus session.
+- Avoid repeated celebration after refreshing or revisiting the dashboard.
+
+Persist celebration acknowledgement so each level-up notification is shown only once.
+
+---
+
+## 6. Achievements and Badges System
+
+Create a comprehensive achievement catalogue.
+
+Organize achievements into categories:
+
+1. Getting Started.
+2. Study Consistency.
+3. Focus Mastery.
+4. Practice Excellence.
+5. Revision Mastery.
+6. Subject Explorer.
+7. Goal Crusher.
+8. Streak Legends.
+9. Productivity Milestones.
+10. Special Milestones.
+
+Create a meaningful initial catalogue of at least 40 achievements.
+
+Suggested examples:
+
+### Getting Started
+
+- First Step — Complete your first focus session.
+- First Quiz — Complete your first practice quiz.
+- First Revision — Complete your first revision session.
+- Organized Mind — Create your first study timetable.
+- Goal Setter — Create your first study goal.
+
+### Study Consistency
+
+- Three-Day Rhythm — Study on 3 consecutive eligible days.
+- Week Warrior — Study on 7 consecutive eligible days.
+- Fourteen-Day Focus — Maintain a 14-day streak.
+- Monthly Consistency — Maintain a 30-day streak.
+- Comeback Champion — Successfully complete the existing Comeback Mode requirements.
+
+### Focus Mastery
+
+- Focus Starter — Accumulate 5 hours of genuine focus time.
+- Deep Worker — Accumulate 25 hours.
+- Focus Champion — Accumulate 100 hours.
+- Marathon Scholar — Complete a genuine 90-minute focus session.
+- Distraction Fighter — Complete 10 eligible focus sessions.
+
+### Practice Excellence
+
+- Question Explorer — Attempt 100 unique questions.
+- Practice Pro — Attempt 500 unique questions.
+- Accuracy Ace — Achieve 90% accuracy across a minimum meaningful sample.
+- Quiz Champion — Complete 50 practice quizzes.
+- Exam Ready — Complete a qualifying timed quiz with a configured performance threshold.
+
+### Revision Mastery
+
+- Mistake Learner — Add the first question to the Mistake Notebook.
+- Revision Rookie — Review 10 questions.
+- Recall Builder — Successfully revise 25 questions.
+- Master of Memory — Master 50 questions.
+- Error Crusher — Successfully recover a previously repeated mistake.
+
+### Subject Explorer
+
+- First Subject — Complete a topic in one subject.
+- Knowledge Explorer — Study 3 different subjects.
+- Multi-Subject Scholar — Study 5 different subjects.
+- Topic Collector — Complete 25 topics.
+
+### Goal Crusher
+
+- Daily Goal Achiever.
+- Weekly Goal Achiever.
+- Five Missions Complete.
+- Weekly Challenge Champion.
+- Consistency Builder.
+
+### Special Milestones
+
+Include carefully chosen milestones such as:
+
+- 1,000 XP.
+- 5,000 XP.
+- 10,000 XP.
+- Level 10.
+- Level 25.
+- Level 50.
+- Level 100.
+
+### Achievement model
+
+Each achievement should have:
+
+- Stable ID.
+- Name and description.
+- Category.
+- Icon identifier.
+- Tier or rarity.
+- Deterministic unlock condition.
+- XP reward.
+- Optional cosmetic reward.
+- Unlock timestamp.
+- Progress state.
+- Visibility rules if applicable.
+
+### Achievement engine
+
+- Evaluate achievements from real persisted source records.
+- Support both incremental progress and recalculation.
+- Prevent duplicate unlocks and rewards.
+- Support achievements earned before the gamification module was implemented by calculating eligible historical progress from existing records.
+- Do not invent past achievements or fabricated progress.
+- Handle incomplete or unavailable historical records honestly.
+- Do not unlock achievements based solely on opening a page or clicking a button.
+
+### Achievement UI
+
+Show:
+
+- Earned achievements.
+- Locked achievements.
+- Progress toward locked achievements where safe.
+- Rarity.
+- XP reward.
+- Unlock date.
+- Achievement detail dialog.
+
+Use distinct visual treatments for achievement tiers, while maintaining accessibility and existing theme tokens.
+
+---
+
+## 7. Ranks, Rewards and Unlockable Cosmetics
+
+Create a reward system based on earned XP, levels and achievements.
+
+Possible reward categories:
+
+- Avatar accessories.
+- Avatar frames.
+- Profile themes.
+- Profile titles.
+- Study environment themes.
+- Decorative profile elements.
+- Achievement showcase slots.
+
+Examples:
+
+- First 100 XP: Starter avatar accessory.
+- Level 5: Explorer title.
+- Level 10: First profile frame.
+- Level 15: New study environment.
+- Level 25: Scholar avatar accessory.
+- Level 50: Master profile frame.
+- Level 100: Grandmaster profile theme.
+
+### Reward rules
+
+- Rewards must be cosmetic and motivational.
+- No real-money value.
+- No paid purchases or subscription mechanics.
+- No loot boxes or random gambling-style rewards.
+- Clearly show locked and unlocked items.
+- Explain the exact unlock condition.
+- Persist earned rewards.
+- Allow unlocked rewards to be equipped and unequipped.
+- Prevent equipping rewards that are not unlocked.
+- Do not remove already earned rewards if a user changes a profile setting.
+
+Create a reward inventory and an equipped-cosmetics model.
+
+---
+
+## 8. Personalized Student Profile
+
+Enhance the existing profile experience rather than creating an unrelated profile system.
+
+The profile should show:
+
+- Student display name.
+- Avatar.
+- Level and rank.
+- Total XP.
+- Current study streak.
+- Longest streak.
+- Total genuine focus time.
+- Completed practice quizzes.
+- Unique questions attempted.
+- Revision questions mastered.
+- Completed goals.
+- Achievement showcase.
+- Favorite subjects.
+- Preferred study environment.
+- Short personal bio or motivational status.
+
+Use existing onboarding and profile data as the source of academic context.
+
+Allow the student to edit appropriate profile fields:
+
+- Display name.
+- Profile bio/status.
+- Preferred language.
+- Favorite subjects.
+- Academic category or current preparation focus, where supported by existing profile data.
+- Avatar and equipped cosmetics.
+- Preferred virtual study environment.
+
+Do not require users to expose private academic details.
+
+Do not display personal information publicly or implement public profiles in this phase.
+
+### Profile integrity
+
+- Profile statistics must be derived from existing source records.
+- Avoid duplicating progress calculations.
+- Editing display name or bio must not change XP or achievements.
+- Handle missing profile information with sensible defaults.
+
+---
+
+## 9. Avatar Customization Studio
+
+Create `/app/gamification/avatar`.
+
+Implement a lightweight, attractive avatar customization experience.
+
+### Customization options
+
+Support a reasonable collection of selectable options:
+
+- Avatar base style.
+- Hair style.
+- Hair color.
+- Skin-tone selection.
+- Outfit.
+- Outfit color.
+- Accessories.
+- Glasses.
+- Headwear.
+- Avatar background.
+- Unlockable frames.
+
+Provide a useful selection of default options available from the beginning, with additional cosmetic items unlocked through progression.
+
+### Implementation guidance
+
+- Use a consistent SVG or layered illustration-based avatar system where practical.
+- Prefer local, reusable assets and components.
+- Ensure different avatar combinations render reliably.
+- Keep avatar rendering performant.
+- Avoid relying on external image APIs.
+- Avoid using random avatars that change on every render.
+- Persist all selected attributes.
+- Provide live preview and Reset to Default.
+- Include Save Changes and Cancel actions.
+- Validate that equipped cosmetics are unlocked.
+
+If a full character-art system would require excessive assets, implement a polished modular avatar builder using a small but cohesive illustration set. Prioritize consistency over unrealistic complexity.
+
+Use the same avatar component in the profile, dashboard, achievement cards and relevant navigation surfaces.
+
+---
+
+## 10. Virtual Study Environments
+
+Create `/app/gamification/environments`.
+
+This feature should make the study experience visually immersive without becoming a distracting game.
+
+Students should be able to choose an environment that changes the visual atmosphere of supported study surfaces.
+
+Suggested environments:
+
+1. Cozy Study Desk — warm desk, books and a lamp.
+2. Modern Library — quiet library atmosphere.
+3. Rainy Window — peaceful rain and soft ambient lighting.
+4. Minimal Workspace — clean, distraction-free environment.
+5. Night Sky — stars and calm nighttime atmosphere.
+6. Nature Study — greenery and a peaceful outdoor feel.
+7. University Study Hall — academic campus-inspired environment.
+8. Cyber Study Room — modern futuristic workspace.
+
+### Environment functionality
+
+- Each environment has a name, description, preview, visual theme and unlock condition.
+- Provide at least 4 attractive environments available initially.
+- Unlock the remaining environments through XP, levels or achievements.
+- Allow students to preview an environment before equipping it.
+- Persist the selected environment.
+- Show the active environment on the relevant study surfaces.
+- Integrate with the Focus Mode page and, where appropriate, the Dashboard.
+- Maintain readable text and strong contrast in every environment.
+- Support light and dark theme compatibility.
+- Avoid changing core semantic design tokens globally just to support an environment.
+
+### Visual implementation
+
+Use lightweight local backgrounds, CSS gradients, patterns, illustrations or existing assets.
+
+Do not introduce heavy 3D engines, continuous animations, expensive rendering or external APIs.
+
+The environments should be atmospheric rather than interactive simulations.
+
+### Optional ambient sound
+
+If practical, provide a small optional ambient sound control using legally usable local audio assets.
+
+Requirements:
+
+- Off by default.
+- Clear play/pause control.
+- Volume control.
+- Respect browser autoplay restrictions.
+- No external music streaming.
+- Do not make sound necessary for the feature to work.
+
+If suitable audio assets are unavailable, omit this feature rather than using placeholder or copyrighted audio.
+
+---
+
+## 11. Gamification Overview and Dashboard Integration
+
+Create a polished `/app/gamification` hub.
+
+### Main progression section
+
+Display:
+
+- Current avatar.
+- Level and rank.
+- Total XP.
+- XP to next level.
+- Progress bar.
+- Current streak.
+- Next achievable milestone.
+
+### Daily achievements and activity
+
+Show:
+
+- Recently earned achievements.
+- Achievement progress.
+- Recent XP transactions.
+- Daily activity rewards.
+- Available cosmetic unlocks.
+- Recommended next achievement.
+
+### Reward centre preview
+
+Display a few upcoming unlocks with their requirements.
+
+### Dashboard integration
+
+Add a compact gamification widget to the existing Dashboard showing:
+
+- Level and rank.
+- XP progress.
+- Current streak.
+- Latest achievement.
+- A shortcut to the Gamification Hub.
+
+Avoid placing every achievement and reward on the Dashboard.
+
+Keep the Dashboard primarily focused on study planning and productivity.
+
+---
+
+## 12. Notification and Celebration Integration
+
+Integrate achievements and level-up events with the existing NotificationCenter.
+
+Examples:
+
+- Achievement unlocked.
+- New level reached.
+- Cosmetic reward unlocked.
+- New rank achieved.
+- Streak milestone reached.
+
+Requirements:
+
+- Use the existing notification architecture.
+- Persist notification events where the current implementation supports it.
+- Avoid creating duplicate notifications.
+- Provide a clear action to view the achievement or reward.
+- Keep celebrations subtle and optional where appropriate.
+- Do not interrupt active focus sessions.
+- Respect the user's existing notification preferences.
+
+Use tasteful animations and small celebration effects. Avoid flashing, aggressive sounds or excessive confetti.
+
+---
+
+## 13. Personalization and Gamification Preferences
+
+Extend the existing Settings/Preference architecture.
+
+Suggested preferences:
+
+- Enable/disable gamification celebration animations.
+- Enable/disable achievement notifications.
+- Enable/disable sound effects.
+- Reduce motion preference.
+- Show/hide XP details on Dashboard.
+- Default avatar.
+- Equipped avatar cosmetics.
+- Preferred study environment.
+- Preferred profile display settings.
+
+Gamification can be visually minimized, but disabling celebrations must not stop legitimate XP or achievements from being recorded.
+
+Respect accessibility settings and reduced-motion preferences.
+
+---
+
+## 14. Cross-Feature Integration Requirements
+
+Integrate with the following existing systems.
+
+### Focus Timer
+
+- Award XP only after a genuine completed focus session is persisted.
+- Exclude paused and break durations.
+- Award milestone achievements from actual accumulated focus time.
+- Do not create duplicate focus sessions or XP transactions.
+- Allow the selected virtual study environment to appear in Focus Mode.
+
+### Practice Arena
+
+- Award quiz completion XP after a finalized attempt.
+- Apply accuracy bonuses using actual final scores.
+- Count unique attempted questions using existing attempt history.
+- Award practice achievements from legitimate completed attempts.
+- Do not award XP repeatedly for reopening results.
+- Respect pending manual-review scores.
+
+### Revision Centre
+
+- Award revision completion XP from actual completed recall sessions.
+- Award mastery milestones only from persisted successful review outcomes.
+- Do not treat simply opening a question as a completed revision.
+- Keep revision statistics separate from normal quiz statistics.
+
+### Goals and Missions
+
+- Reward actual goal and mission completion events.
+- Avoid awarding the same reward through multiple integrations.
+- Respect the existing goal and streak qualification rules.
+
+### Streak Engine
+
+- Reuse the single authoritative streak calculation from Prompt 14.
+- Do not introduce a second streak implementation.
+- Award milestone achievements and XP only once.
+- Respect rest days and Comeback Mode.
+
+### Subjects and Topics
+
+- Use existing topic completion and subject records.
+- Do not invent completion data.
+- Count unique completed topics correctly.
+
+### Progress Analytics
+
+Add a dedicated Gamification Analytics section showing:
+
+- Total XP earned over time.
+- XP earned by activity category.
+- Level progression.
+- Achievement completion.
+- Reward unlock history.
+- Focus and practice milestones.
+
+Do not mix XP with study hours, quiz duration or revision time.
+
+---
+
+## 15. Performance, Accessibility and Responsive Design
+
+Requirements:
+
+- Responsive desktop, tablet and mobile layouts.
+- Fast rendering of avatar previews and achievement collections.
+- Efficient achievement evaluation without repeatedly scanning the entire database on every component render.
+- Proper memoization and derived selectors.
+- Lazy-load large reward or achievement collections where appropriate.
+- Use accessible dialogs and controls.
+- Keyboard navigation.
+- Screen-reader labels for progress indicators and avatar controls.
+- Sufficient contrast in all environments.
+- Reduced-motion support.
+- Clear empty, loading and error states.
+- Consistent EN/HI translations.
+
+Keep the existing ZUSTUDY design language.
+
+Avoid excessive gradients, cluttered game-style dashboards, oversized decorative elements and distracting animations.
+
+---
+
+## 16. Localization
+
+Add complete English and Hindi localization for:
+
+- XP terminology.
+- Levels and ranks.
+- Achievement catalogue.
+- Achievement descriptions.
+- Reward names and unlock requirements.
+- Avatar customization.
+- Environment descriptions.
+- Profile settings.
+- Notifications.
+- Celebration dialogs.
+- Empty states.
+- Errors and confirmation dialogs.
+
+Use existing localization dictionaries and conventions.
+
+Do not hardcode interface text in components.
+
+Ensure numerical XP values, dates and progress percentages display correctly.
+
+---
+
+## 17. Testing and Quality Assurance
+
+Add comprehensive automated tests.
+
+### XP engine
+
+- Correct XP calculation.
+- Activity-specific rules.
+- XP bonuses.
+- Manual logging validation.
+- Daily caps or diminishing rewards.
+- No XP from invalid or incomplete activities.
+- No duplicate transactions.
+- Reprocessing the same event is idempotent.
+- XP ledger and derived total remain consistent.
+
+### Level engine
+
+- Initial level.
+- Exact threshold boundaries.
+- Progress to next level.
+- Multiple-level progression.
+- Level 100 cap or defined maximum behavior.
+- Correct rank assignment.
+- Correct level-up notification acknowledgement.
+
+### Achievement engine
+
+- First-time achievements.
+- Cumulative milestones.
+- Streak milestones.
+- Accuracy achievements with minimum sample requirements.
+- Revision mastery.
+- Unique question counts.
+- Historical progress evaluation.
+- Duplicate unlock prevention.
+- Duplicate XP reward prevention.
+
+### Rewards and avatar
+
+- Correct unlock conditions.
+- Locked items cannot be equipped.
+- Unlocked items can be equipped and removed.
+- Avatar persistence.
+- Reset to default.
+- Reward history integrity.
+
+### Environments
+
+- Initial environments available.
+- Locked environments cannot be equipped.
+- Unlock conditions work.
+- Selected environment persists.
+- Text contrast and themes remain correct.
+
+### Integrations
+
+- Focus completion awards XP exactly once.
+- Quiz finalization awards XP exactly once.
+- Revision outcomes award XP correctly.
+- Goals and missions are not rewarded twice.
+- Streak rules remain authoritative.
+- Dashboard metrics reflect actual ledger and source records.
+- Progress Analytics keeps XP separate from study time.
+- Reopening pages does not generate new events.
+
+### UI and localization
+
+- All new routes render.
+- Avatar customization works.
+- Reward and achievement interactions work.
+- Responsive layouts work.
+- English/Hindi switching works.
+- Light/dark themes work.
+- Reduced-motion preference works.
+
+Run all existing project tests too. Do not delete or weaken existing tests to make the new suite pass.
+
+---
+
+## 18. Documentation
+
+Update:
+
+- `docs/PRODUCT_ARCHITECTURE.md`
+- `docs/DATA_MODEL.md`
+- `docs/COMPONENT_ARCHITECTURE.md`
+- `docs/TECHNICAL_ARCHITECTURE.md`
+- `docs/ROUTE_MAP.md`
+- `docs/DEVELOPMENT_ROADMAP.md`
+
+Document:
+
+- Gamification event model.
+- XP transaction ledger.
+- XP eligibility and anti-farming rules.
+- Level progression formula.
+- Achievement catalogue and evaluation lifecycle.
+- Reward inventory and unlock conditions.
+- Avatar customization model.
+- Virtual environment architecture.
+- Cross-feature integrations.
+- Data persistence and migration considerations.
+
+---
+
+## 19. Scope Boundaries
+
+Do NOT implement:
+
+- Public leaderboards.
+- Multiplayer or competitive ranking.
+- Social profiles or follower systems.
+- Real-money rewards.
+- Payments, subscriptions or in-app purchases.
+- Loot boxes, gambling or random paid rewards.
+- AI-generated achievements or AI coaching.
+- Cloud synchronization or Supabase.
+- External APIs.
+- Heavy 3D game engines.
+- Complex virtual worlds or multiplayer study rooms.
+- A replacement for existing Progress Analytics.
+- A replacement for existing Goals, Missions or Streaks.
+
+Keep the architecture ready for future backend migration, but implement only local-first functionality now.
+
+---
+
+## 20. Final Verification and Completion Report
+
+After implementation:
+
+1. Run TypeScript typecheck.
+2. Run ESLint.
+3. Run the complete Vitest test suite.
+4. Run the production build.
+5. Resolve all errors introduced by this prompt.
+6. Confirm existing modules still work.
+7. Do not weaken existing tests.
+8. Do not claim a command passed unless it actually completed successfully.
+9. If execution is interrupted or quota is exhausted, clearly state which work is complete and which verification remains.
+
+Provide a final report containing:
+
+- Implemented features.
+- Routes created or updated.
+- Files created and modified.
+- Gamification architecture and event lifecycle.
+- XP rules and anti-farming safeguards.
+- Level and rank progression.
+- Achievement catalogue and reward system.
+- Profile and avatar customization.
+- Virtual study environments.
+- Cross-feature integrations.
+- Localization and accessibility.
+- Exact test suites and passing test count.
+- Actual typecheck, lint and build results.
+- Known limitations or incomplete features.
+
+**Final acceptance criterion:** A student should be able to study using ZUSTUDY, earn legitimate XP from meaningful activities, progress through levels and ranks, unlock achievements and cosmetic rewards, customize their profile avatar, choose an immersive study environment, and see their progression reflected throughout the application. All rewards must be based on real persisted activity, remain consistent after refresh, and never be duplicated by repeated event processing.

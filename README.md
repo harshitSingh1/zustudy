@@ -1,6 +1,6 @@
-# Studyverse
+# ZUSTUDY
 
-Studyverse is a gamified study management and exam preparation platform for Indian students. It combines a study timetable, a focus timer, subject tracking, practice quizzes, and progress analytics, with English and Hindi interface support.
+ZUSTUDY is a gamified study management and exam preparation platform for Indian students. It combines a study timetable, a focus timer, subject tracking, practice quizzes, and progress analytics, with English and Hindi interface support.
 
 ## Tech stack
 
@@ -35,7 +35,7 @@ npm run dev
 src/
   app/            App root, router, layouts, and providers
   components/     Shared UI: common pieces and the layout header
-  features/       Feature modules (auth so far)
+  features/       Feature modules (landing, auth, onboarding, dashboard, design-system)
   hooks/          Shared React hooks
   i18n/           Typed translation keys and English/Hindi messages
   lib/
@@ -57,7 +57,7 @@ Path imports use the `@/` alias, which maps to `src/`.
 
 ## Architecture
 
-Studyverse is local-first. Components never touch localStorage, IndexedDB, or any backend directly. They call repository interfaces in `src/services/repositories/interfaces/`, and the local implementations in `src/services/repositories/local/` store data in the browser. Each stored record carries a schema version, so data written by older versions is ignored safely instead of crashing the app.
+ZUSTUDY is local-first. Components never touch localStorage, IndexedDB, or any backend directly. They call repository interfaces in `src/services/repositories/interfaces/`, and the local implementations in `src/services/repositories/local/` store data in the browser. Each stored record carries a schema version, so data written by older versions is ignored safely instead of crashing the app.
 
 Records are tagged with a source (`demo` or `user`) so sample data can be separated from real student data.
 
@@ -67,7 +67,7 @@ Supabase is planned for Phase 6. The repository interfaces are the seam: a Supab
 
 ## Current status
 
-This foundation includes routing for every route in the route map (unfinished pages show a placeholder), a catch-all 404 page, English and Hindi message structure, design tokens, and a local preference store. Sign-in is a demo placeholder and is not secure authentication. Product screens are built in later phases.
+This foundation includes the public landing page, authentication interfaces, interactive 8-step student onboarding (`/onboarding`), personalized student dashboard (`/app/dashboard`), routing for every route in the route map, English and Hindi message structure, design tokens, and local repositories (`preferenceRepository`, `onboardingRepository`, `dashboardRepository`).
 
 ## Environment variables
 

@@ -1,8 +1,13 @@
 import { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Button } from '@/components/ui/button';
 import { notify } from '@/components/ui/notify';
+import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
+import { validateInternalRedirectPath } from '@/services/auth/authService';
+import { resolveLocalizedAuthErrorMessage } from '@/services/auth/authErrorHandler';
+import { useAuthStore, AuthServiceError } from '@/store/useAuthStore';
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -27,16 +32,58 @@ function GoogleIcon({ className }: { className?: string }) {
   );
 }
 
-export function GoogleAuthButton() {
+interface GoogleAuthButtonProps {
+  onClick?: () => void | Promise<void>;
+  disabled?: boolean;
+  onError?: (friendlyError: string) => void;
+}
+
+export function GoogleAuthButton({
+  onClick,
+  disabled = false,
+  onError,
+}: GoogleAuthButtonProps = {}) {
   const { t } = useTranslation();
+  const location = useLocation();
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
   const [loading, setLoading] = useState(false);
 
-  function handleClick() {
+  async function handleClick() {
+    if (loading || disabled) return;
+    if (onClick) {
+      await onClick();
+      return;
+    }
+
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const fromCandidate =
+        typeof (location.state as { from?: unknown } | null)?.from === 'string'
+          ? ((location.state as { from?: string }).from ?? null)
+          : null;
+      const safePath = validateInternalRedirectPath(
+        fromCandidate,
+        ROUTES.dashboard,
+      );
+      await signInWithGoogle({ redirectPath: safePath });
+      notify.info(t('auth.google.redirecting'));
+    } catch (err) {
+      const friendly = resolveLocalizedAuthErrorMessage(err, t, {
+        flow: 'oauth',
+      });
+      if (onError) {
+        onError(friendly);
+      } else if (
+        err instanceof AuthServiceError &&
+        err.code === 'SUPABASE_NOT_CONFIGURED'
+      ) {
+        notify.info(t('auth.google.prototypeNotice'));
+      } else {
+        notify.error(friendly);
+      }
+    } finally {
       setLoading(false);
-      notify.info(t('auth.google.prototypeNotice'));
-    }, 600);
+    }
   }
 
   return (
@@ -45,8 +92,9 @@ export function GoogleAuthButton() {
       variant="outline"
       fullWidth
       loading={loading}
+      disabled={disabled || loading}
       leadingIcon={<GoogleIcon />}
-      onClick={handleClick}
+      onClick={() => void handleClick()}
       aria-label={t('auth.google.ariaLabel')}
     >
       {t('auth.google.continueWithGoogle')}

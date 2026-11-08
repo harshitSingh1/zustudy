@@ -1,4 +1,21 @@
-export type LoginMode = 'password' | 'otp';
+export type AuthStatus =
+  | 'unauthenticated'
+  | 'authenticated'
+  | 'demo'
+  | 'initializing'
+  | 'email_verification_required'
+  | 'session_expired';
+
+export type LoginMode = 'password';
+
+export type OtpVerificationFlowType = 'signup' | 'recovery';
+
+export type PasswordStrength =
+  | 'too-short'
+  | 'weak'
+  | 'fair'
+  | 'good'
+  | 'strong';
 
 export interface SignupFormValues {
   fullName: string;
@@ -8,24 +25,21 @@ export interface SignupFormValues {
   termsAccepted: boolean;
 }
 
-export interface LoginFormValues {
+export interface LoginPasswordValues {
   email: string;
   password: string;
   rememberMe: boolean;
 }
 
-export interface OtpFormValues {
-  email: string;
+export interface OtpVerifyValues {
   code: string;
 }
 
-export interface ForgotPasswordFormValues {
+export interface ForgotPasswordValues {
   email: string;
 }
 
-export interface ResetPasswordFormValues {
-  password: string;
+export interface ResetPasswordValues {
+  newPassword: string;
   confirmPassword: string;
 }
-
-export type PasswordStrength = 'too-short' | 'weak' | 'fair' | 'good' | 'strong';

@@ -4,11 +4,14 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { BrandLogo } from '@/components/layout/BrandLogo';
 import { HeaderBreadcrumbs } from '@/components/layout/HeaderBreadcrumbs';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { MobileMoreMenu } from '@/components/layout/MobileMoreMenu';
 import { NotificationCenter } from '@/components/layout/NotificationCenter';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 import { Separator } from '@/components/ui/separator';
 
 export function AppHeader() {
@@ -21,8 +24,9 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md lg:h-[72px] lg:px-6">
-      {/* Left: sidebar toggle + breadcrumbs */}
-      <div className="flex min-w-0 items-center gap-2">
+      {/* Left: mobile brand + sidebar toggle + breadcrumbs */}
+      <div className="flex min-w-0 items-center gap-2.5">
+        <BrandLogo showSubtitle={false} size="sm" className="lg:hidden" />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -42,8 +46,10 @@ export function AppHeader() {
 
       {/* Right: actions */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <PWAInstallButton variant="compact" />
         <NotificationCenter />
         <Separator orientation="vertical" className="mx-1 h-6" />
+        <ThemeToggle />
         <LanguageSelector />
         <MobileMoreMenu />
         <ProfileMenu />

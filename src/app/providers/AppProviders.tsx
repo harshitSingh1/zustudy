@@ -2,7 +2,11 @@ import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { usePreferenceStore } from '@/store/usePreferenceStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import {
+  applyThemeToDocument,
+  usePreferenceStore,
+} from '@/store/usePreferenceStore';
 import type { ReducedMotionPreference } from '@/types/common';
 
 type MotionReducedSetting = NonNullable<ComponentProps<typeof MotionConfig>['reducedMotion']>;
@@ -19,16 +23,23 @@ interface AppProvidersProps {
 
 export function AppProviders({ children }: AppProvidersProps) {
   const interfaceLanguage = usePreferenceStore((state) => state.preference.interfaceLanguage);
+  const theme = usePreferenceStore((state) => state.preference.theme);
   const reducedMotion = usePreferenceStore((state) => state.preference.reducedMotion);
   const loadPreferences = usePreferenceStore((state) => state.load);
+  const initializeAuth = useAuthStore((state) => state.initialize);
 
   useEffect(() => {
     void loadPreferences();
-  }, [loadPreferences]);
+    void initializeAuth();
+  }, [loadPreferences, initializeAuth]);
 
   useEffect(() => {
     document.documentElement.lang = interfaceLanguage;
   }, [interfaceLanguage]);
+
+  useEffect(() => {
+    applyThemeToDocument(theme ?? 'light');
+  }, [theme]);
 
   return (
     <MotionConfig reducedMotion={motionSettingByPreference[reducedMotion]}>

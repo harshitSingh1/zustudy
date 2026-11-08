@@ -1,143 +1,284 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
-import { Button } from '@/components/ui/button';
+import type { TranslationKey } from '@/i18n';
+import { ROUTES } from '@/lib/constants/routes';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { FormDescription, FormMessage } from '@/components/ui/form-message';
 import { PasswordInput } from '@/components/ui/password-input';
-import { PasswordStrengthIndicator } from '@/features/auth/components/PasswordStrengthIndicator';
-import { GoogleAuthButton } from '@/features/auth/components/GoogleAuthButton';
-import { AuthDivider } from '@/features/auth/components/AuthDivider';
-import { AuthPrototypeNotice } from '@/features/auth/components/AuthPrototypeNotice';
-import { AuthPageFooter } from '@/features/auth/components/AuthPageFooter';
-import { signupSchema, type SignupSchema } from '@/features/auth/schemas/authSchemas';
-import { ROUTES } from '@/lib/constants/routes';
+import { FormMessage } from '@/components/ui/form-message';
 import { notify } from '@/components/ui/notify';
-import { MotionReveal } from '@/components/motion/MotionPrimitives';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { resolveLocalizedAuthErrorMessage } from '@/services/auth/authErrorHandler';
+import { useAuthStore } from '@/store/useAuthStore';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
+import { AuthDivider } from '../components/AuthDivider';
+import { PasswordStrengthIndicator } from '../components/PasswordStrengthIndicator';
+import { signupSchema, type SignupSchema } from '../schemas/authSchemas';
 
 export function SignupPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [submitting, setSubmitting] = useState(false);
+  const supabaseReady = isSupabaseConfigured();
+
+  const signUpWithEmail = useAuthStore((s) => s.signUpWithEmail);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
+  const isSubmittingStore = useAuthStore((s) => s.isSubmitting);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
     watch,
-    formState: { errors },
+    setValue,
+    formState: { errors, isSubmitting },
   } = useForm<SignupSchema>({
     resolver: zodResolver(signupSchema),
     mode: 'onBlur',
+    defaultValues: {
+      fullName: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      termsAccepted: false,
+    },
   });
 
-  const passwordValue = watch('password') ?? '';
+  const passwordValue = watch('password', '');
+  const termsAcceptedValue = watch('termsAccepted', false);
+  const busy = isSubmitting || isSubmittingStore;
 
-  function onSubmit() {
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
+  const translateFieldError = (
+    message: string | undefined,
+  ): string | undefined => {
+    if (!message) return undefined;
+    if (message.startsWith('auth.')) {
+      return t(message as TranslationKey);
+    }
+    return resolveLocalizedAuthErrorMessage(message, t, { flow: 'signup' });
+  };
+
+  const onSubmit = async (data: SignupSchema) => {
+    setFormError(null);
+
+    if (!supabaseReady) {
       notify.info(t('auth.signup.prototypeNotice'));
-      navigate(ROUTES.verify);
-    }, 800);
-  }
+      navigate(ROUTES.verify, {
+        state: {
+          email: data.email.trim().toLowerCase(),
+          type: 'signup',
+          from: ROUTES.onboarding,
+        },
+      });
+      return;
+    }
+
+    try {
+      const result = await signUpWithEmail({
+        fullName: data.fullName,
+        email: data.email,
+        password: data.password,
+      });
+
+      if (result.status === 'authenticated') {
+        notify.success(t('auth.signup.success'));
+        navigate(ROUTES.onboarding, { replace: true });
+        return;
+      }
+
+      notify.info(t('auth.signup.verificationRequired'));
+      navigate(ROUTES.verify, {
+        state: {
+          email: result.email,
+          type: 'signup',
+          cooldown: 30,
+          from: ROUTES.onboarding,
+        },
+      });
+    } catch (err) {
+      const friendlyMessage = resolveLocalizedAuthErrorMessage(err, t, {
+        flow: 'signup',
+      });
+      setFormError(friendlyMessage);
+    }
+  };
+
+  const handleGoogleClick = async () => {
+    if (busy) return;
+    setFormError(null);
+    if (!supabaseReady) {
+      notify.info(t('auth.google.prototypeNotice'));
+      return;
+    }
+
+    try {
+      notify.info(t('auth.google.redirecting'));
+      await signInWithGoogle({ redirectPath: ROUTES.onboarding });
+    } catch (err) {
+      const friendlyMessage = resolveLocalizedAuthErrorMessage(err, t, {
+        flow: 'oauth',
+      });
+      setFormError(friendlyMessage);
+    }
+  };
 
   return (
-    <MotionReveal preset="fadeUp">
-      <div className="flex flex-col gap-2">
-        <h1 className="heading-page">{t('auth.signup.title')}</h1>
-        <p className="text-sm leading-6 text-foreground-soft">{t('auth.signup.description')}</p>
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          {t('auth.signup.title')}
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-foreground-soft">
+          {t('auth.signup.description')}
+        </p>
       </div>
 
-      <GoogleAuthButton />
+      <GoogleAuthButton onClick={handleGoogleClick} disabled={busy} />
+
       <AuthDivider />
 
-      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
-        <div className="flex flex-col gap-2">
+      {formError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger/10 p-3.5 text-xs text-danger"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{formError}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        {/* Full Name */}
+        <div className="space-y-1.5">
           <Label htmlFor="signup-name">{t('auth.signup.fullName')}</Label>
           <Input
             id="signup-name"
+            type="text"
             autoComplete="name"
             placeholder={t('auth.signup.fullNamePlaceholder')}
-            invalid={!!errors.fullName}
-            aria-invalid={!!errors.fullName || undefined}
+            aria-invalid={!!errors.fullName}
             aria-describedby={errors.fullName ? 'signup-name-error' : undefined}
             {...register('fullName')}
           />
-          {errors.fullName && <FormMessage id="signup-name-error">{t(errors.fullName.message as never)}</FormMessage>}
+          <FormMessage id="signup-name-error">
+            {translateFieldError(errors.fullName?.message)}
+          </FormMessage>
         </div>
 
-        <div className="flex flex-col gap-2">
+        {/* Email */}
+        <div className="space-y-1.5">
           <Label htmlFor="signup-email">{t('auth.signup.email')}</Label>
           <Input
             id="signup-email"
             type="email"
             autoComplete="email"
             placeholder={t('auth.signup.emailPlaceholder')}
-            invalid={!!errors.email}
-            aria-invalid={!!errors.email || undefined}
+            aria-invalid={!!errors.email}
             aria-describedby={errors.email ? 'signup-email-error' : undefined}
             {...register('email')}
           />
-          {errors.email && <FormMessage id="signup-email-error">{t(errors.email.message as never)}</FormMessage>}
+          <FormMessage id="signup-email-error">
+            {translateFieldError(errors.email?.message)}
+          </FormMessage>
         </div>
 
-        <div className="flex flex-col gap-2">
+        {/* Password */}
+        <div className="space-y-1.5">
           <Label htmlFor="signup-password">{t('auth.signup.password')}</Label>
           <PasswordInput
             id="signup-password"
             autoComplete="new-password"
-            invalid={!!errors.password}
-            aria-invalid={!!errors.password || undefined}
-            aria-describedby={errors.password ? 'signup-password-error' : undefined}
+            aria-invalid={!!errors.password}
+            aria-describedby="signup-password-strength signup-password-error"
             {...register('password')}
           />
-          {errors.password ? (
-            <FormMessage id="signup-password-error">{t(errors.password.message as never)}</FormMessage>
-          ) : (
-            <FormDescription>{t('auth.password.requirements')}</FormDescription>
-          )}
-          <PasswordStrengthIndicator password={passwordValue} />
+          <div id="signup-password-strength">
+            <PasswordStrengthIndicator password={passwordValue} />
+          </div>
+          <FormMessage id="signup-password-error">
+            {translateFieldError(errors.password?.message)}
+          </FormMessage>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="signup-confirm">{t('auth.signup.confirmPassword')}</Label>
+        {/* Confirm Password */}
+        <div className="space-y-1.5">
+          <Label htmlFor="signup-confirm-password">
+            {t('auth.signup.confirmPassword')}
+          </Label>
           <PasswordInput
-            id="signup-confirm"
+            id="signup-confirm-password"
             autoComplete="new-password"
-            invalid={!!errors.confirmPassword}
-            aria-invalid={!!errors.confirmPassword || undefined}
-            aria-describedby={errors.confirmPassword ? 'signup-confirm-error' : undefined}
+            aria-invalid={!!errors.confirmPassword}
+            aria-describedby={
+              errors.confirmPassword ? 'signup-confirm-error' : undefined
+            }
             {...register('confirmPassword')}
           />
-          {errors.confirmPassword && <FormMessage id="signup-confirm-error">{t(errors.confirmPassword.message as never)}</FormMessage>}
+          <FormMessage id="signup-confirm-error">
+            {translateFieldError(errors.confirmPassword?.message)}
+          </FormMessage>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-start gap-3">
-            <Checkbox id="signup-terms" {...register('termsAccepted')} />
-            <Label htmlFor="signup-terms" className="text-sm font-normal leading-5 text-foreground-soft">
+        {/* Terms Acceptance — Controlled boolean integration with Radix Checkbox */}
+        <div className="space-y-1.5">
+          <div className="flex items-start gap-2.5">
+            <Checkbox
+              id="signup-terms"
+              checked={termsAcceptedValue === true}
+              onCheckedChange={(checked) => {
+                setValue('termsAccepted', checked === true, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                  shouldTouch: true,
+                });
+              }}
+              aria-invalid={!!errors.termsAccepted}
+              aria-describedby={
+                errors.termsAccepted ? 'signup-terms-error' : undefined
+              }
+              className="mt-0.5"
+            />
+            <Label
+              htmlFor="signup-terms"
+              className="cursor-pointer text-xs leading-relaxed text-foreground-soft"
+            >
               {t('auth.signup.termsAccept')}
             </Label>
           </div>
-          {errors.termsAccepted && <FormMessage>{t(errors.termsAccepted.message as never)}</FormMessage>}
+          <FormMessage id="signup-terms-error">
+            {translateFieldError(errors.termsAccepted?.message)}
+          </FormMessage>
         </div>
 
-        <Button type="submit" fullWidth loading={submitting}>
+        {/* Submit */}
+        <Button
+          type="submit"
+          size="lg"
+          fullWidth
+          loading={busy}
+          disabled={busy}
+        >
           {t('auth.signup.createAccount')}
         </Button>
       </form>
 
-      <AuthPrototypeNotice>{t('auth.signup.prototypeNotice')}</AuthPrototypeNotice>
-
-      <AuthPageFooter
-        prompt={t('auth.signup.haveAccount')}
-        linkLabel={t('auth.signup.signinLink')}
-        linkTo={ROUTES.login}
-      />
-    </MotionReveal>
+      <p className="text-center text-sm text-foreground-soft">
+        {t('auth.signup.haveAccount')}{' '}
+        <Link
+          to={ROUTES.login}
+          className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          {t('auth.signup.signinLink')}
+        </Link>
+      </p>
+    </div>
   );
 }
+
+export default SignupPage;

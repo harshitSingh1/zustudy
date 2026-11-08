@@ -9,8 +9,10 @@ const preference: UserPreference = {
   userId: DEMO_USER_ID,
   interfaceLanguage: 'hi',
   practiceLanguage: 'en',
+  theme: 'light',
   reducedMotion: 'system',
   sidebarCollapsed: false,
+  dataSaver: false,
   updatedAt: '2025-01-01T00:00:00.000Z',
 };
 
