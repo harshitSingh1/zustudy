@@ -1,3 +1,7 @@
+import {
+  generateTopicCodeForCustomTopic,
+  isDisallowedImageReasoningText,
+} from '@/services/questionBank/approvedCurriculum';
 import { slugifyTaxonomyName } from '@/services/questionBank/questionNormalizer';
 import {
   STARTER_TAXONOMY_EXAMS,
@@ -37,9 +41,16 @@ export function createLocalQuestionTaxonomyRepository(params: {
               ...starter.mappedStudentSubjectKeys,
             ]),
           );
-          if (mergedKeys.length !== (cur.mappedStudentSubjectKeys ?? []).length) {
+          if (
+            mergedKeys.length !== (cur.mappedStudentSubjectKeys ?? []).length ||
+            cur.subjectCode !== starter.subjectCode ||
+            !cur.nameHi
+          ) {
             byId.set(starter.id, {
               ...cur,
+              subjectCode: starter.subjectCode,
+              nameHi: cur.nameHi ?? starter.nameHi,
+              description: starter.description ?? cur.description,
               mappedStudentSubjectKeys: mergedKeys,
             });
             changed = true;
@@ -62,31 +73,74 @@ export function createLocalQuestionTaxonomyRepository(params: {
   function readTopics(): TaxonomyTopicRecord[] {
     const stored = topicsStore.read();
     if (stored && stored.length > 0) {
-      const byId = new Map(stored.map((t) => [t.id, t]));
-      let changed = false;
+      const filteredStored = stored.filter(
+        (t) => !isDisallowedImageReasoningText(t.name),
+      );
+      let changed = filteredStored.length !== stored.length;
+      const byId = new Map(filteredStored.map((t) => [t.id, t]));
       for (const starter of STARTER_TAXONOMY_TOPICS) {
         if (!byId.has(starter.id)) {
           byId.set(starter.id, { ...starter });
           changed = true;
         } else {
           const cur = byId.get(starter.id)!;
-          if (
-            (!cur.chapterName && starter.chapterName) ||
-            (!cur.learningContent && starter.learningContent)
-          ) {
+          const needsBilingualSync =
+            cur.topicCode !== starter.topicCode ||
+            cur.name !== starter.name ||
+            !cur.nameHi ||
+            !cur.chapterName ||
+            !cur.chapterNameHi ||
+            !cur.learningContent?.introductionHi ||
+            cur.displayOrder !== starter.displayOrder ||
+            (starter.applicableExamStreams && !cur.applicableExamStreams);
+
+          if (needsBilingualSync) {
             byId.set(starter.id, {
               ...cur,
-              chapterName: cur.chapterName ?? starter.chapterName,
-              chapterNameHi: cur.chapterNameHi ?? starter.chapterNameHi,
+              topicCode: starter.topicCode,
+              name: starter.name,
+              nameHi: starter.nameHi ?? cur.nameHi,
+              chapterName: starter.chapterName ?? cur.chapterName,
+              chapterNameHi: starter.chapterNameHi ?? cur.chapterNameHi,
               applicableExamIds:
-                cur.applicableExamIds ?? starter.applicableExamIds,
+                cur.applicableExamIds?.length
+                  ? cur.applicableExamIds
+                  : starter.applicableExamIds,
+              applicableExamStreams:
+                starter.applicableExamStreams ?? cur.applicableExamStreams,
               difficulty: cur.difficulty ?? starter.difficulty,
-              learningContent: cur.learningContent ?? starter.learningContent,
+              displayOrder: starter.displayOrder,
+              learningContent:
+                cur.learningContent?.introductionHi
+                  ? cur.learningContent
+                  : starter.learningContent,
             });
             changed = true;
           }
         }
       }
+
+      // Ensure any custom topics also have a permanent topicCode
+      const usedCodes = new Set<string>();
+      for (const topic of byId.values()) {
+        if (topic.topicCode) {
+          usedCodes.add(topic.topicCode.toUpperCase());
+        }
+      }
+      for (const [id, topic] of byId.entries()) {
+        if (!topic.topicCode) {
+          const generatedCode = generateTopicCodeForCustomTopic({
+            subjectId: topic.subjectId,
+            chapterName: topic.chapterName,
+            topicName: topic.name,
+            existingTopicCodes: usedCodes,
+          });
+          usedCodes.add(generatedCode.toUpperCase());
+          byId.set(id, { ...topic, topicCode: generatedCode });
+          changed = true;
+        }
+      }
+
       const list = Array.from(byId.values()).sort(
         (a, b) => a.displayOrder - b.displayOrder,
       );
@@ -278,6 +332,13 @@ export function createLocalQuestionTaxonomyRepository(params: {
         throw new RepositoryError('validation', 'Topic name is required.');
       }
 
+      if (isDisallowedImageReasoningText(trimmedName)) {
+        throw new RepositoryError(
+          'validation',
+          'Image-based reasoning topics (such as Figure Series, Mirror Image, Water Image, Paper Folding, or Embedded Figures) are excluded from the text-only curriculum.',
+        );
+      }
+
       const parentId = input.parentTopicId ?? null;
       const duplicate = topics.find(
         (t) =>
@@ -302,8 +363,21 @@ export function createLocalQuestionTaxonomyRepository(params: {
           throw new RepositoryError('not_found', 'Taxonomy topic not found.');
         }
         const existing = topics[idx];
+        if (
+          input.topicCode &&
+          input.topicCode.trim() &&
+          input.topicCode.trim().toUpperCase() !==
+            existing.topicCode.toUpperCase()
+        ) {
+          throw new RepositoryError(
+            'validation',
+            `Topic code "${existing.topicCode}" is permanent and cannot be modified once assigned.`,
+          );
+        }
+
         const updated: TaxonomyTopicRecord = {
           ...existing,
+          topicCode: existing.topicCode,
           subjectId: input.subjectId,
           parentTopicId: parentId,
           chapterName: input.chapterName?.trim() || existing.chapterName,
@@ -314,6 +388,8 @@ export function createLocalQuestionTaxonomyRepository(params: {
           description: input.description ?? existing.description,
           applicableExamIds:
             input.applicableExamIds ?? existing.applicableExamIds,
+          applicableExamStreams:
+            input.applicableExamStreams ?? existing.applicableExamStreams,
           difficulty: input.difficulty ?? existing.difficulty,
           learningContent: input.learningContent ?? existing.learningContent,
           displayOrder: input.displayOrder ?? existing.displayOrder,
@@ -325,11 +401,32 @@ export function createLocalQuestionTaxonomyRepository(params: {
         return updated;
       }
 
+      const existingTopicCodes = new Set(
+        topics.map((t) => t.topicCode.toUpperCase()),
+      );
+      const requestedCode = input.topicCode?.trim().toUpperCase();
+      if (requestedCode && existingTopicCodes.has(requestedCode)) {
+        throw new RepositoryError(
+          'conflict',
+          `A topic with topic_code "${requestedCode}" already exists.`,
+        );
+      }
+
+      const assignedTopicCode =
+        requestedCode ||
+        generateTopicCodeForCustomTopic({
+          subjectId: input.subjectId,
+          chapterName: input.chapterName,
+          topicName: trimmedName,
+          existingTopicCodes,
+        });
+
       const siblings = topics.filter(
         (t) => t.subjectId === input.subjectId && t.parentTopicId === parentId,
       );
       const created: TaxonomyTopicRecord = {
         id: `tax_topic_${slug}_${Date.now().toString(36)}`,
+        topicCode: assignedTopicCode,
         subjectId: input.subjectId,
         parentTopicId: parentId,
         chapterName: input.chapterName?.trim(),
@@ -339,6 +436,7 @@ export function createLocalQuestionTaxonomyRepository(params: {
         nameHi: input.nameHi?.trim(),
         description: input.description?.trim(),
         applicableExamIds: input.applicableExamIds ?? [],
+        applicableExamStreams: input.applicableExamStreams,
         difficulty: input.difficulty ?? 'medium',
         learningContent: input.learningContent,
         displayOrder: input.displayOrder ?? siblings.length + 1,

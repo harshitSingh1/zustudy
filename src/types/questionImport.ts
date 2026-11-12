@@ -18,23 +18,39 @@ export type DuplicateMatchType =
 export interface RawImportQuestionRow {
   rowNumber: number;
   questionId?: string;
+  topicCode?: string;
   questionType?: string;
   questionText?: string;
+  questionEn?: string;
+  questionHi?: string;
   language?: string;
   subject?: string;
   topic?: string;
   subtopic?: string;
   exam?: string;
+  examCodes?: string | string[];
   examYear?: string | number;
   difficulty?: string;
   optionA?: string;
   optionB?: string;
   optionC?: string;
   optionD?: string;
-  options?: Array<{ id: string; text: string; explanation?: string }>;
+  optionAEn?: string;
+  optionAHi?: string;
+  optionBEn?: string;
+  optionBHi?: string;
+  optionCEn?: string;
+  optionCHi?: string;
+  optionDEn?: string;
+  optionDHi?: string;
+  options?: Array<{ id: string; text: string; textHi?: string; explanation?: string; explanationHi?: string }>;
   correctAnswer?: unknown;
+  correctOption?: string;
   explanation?: string;
+  explanationEn?: string;
+  explanationHi?: string;
   solutionSteps?: string;
+  solutionStepsHi?: string;
   latexExpression?: string;
   marks?: string | number;
   negativeMarks?: string | number;
@@ -45,6 +61,16 @@ export interface RawImportQuestionRow {
   licenseType?: string;
   licenseNotes?: string;
   status?: string;
+  /** True when the row came from the canonical bilingual topic-code CSV/JSON format */
+  isBilingualSchema?: boolean;
+  /** Non-4 option count or extra option keys detected in JSON/CSV */
+  suppliedOptionCount?: number;
+  /** Set if multiple correct options were supplied in a single_correct_mcq row */
+  hasMultipleCorrectOptions?: boolean;
+  /** Set if an image/diagram/media field was supplied on a text-only subject/topic */
+  hasDisallowedMediaField?: boolean;
+  /** Set if the raw row explicitly omitted exam_codes in bilingual mode */
+  missingExamCodes?: boolean;
 }
 
 export interface ImportBeforeAfterDiff {

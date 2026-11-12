@@ -5,13 +5,14 @@ interface PageContainerProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
   className?: string;
   /** Constrain content width for reading-heavy pages. */
-  maxWidth?: 'default' | 'wide' | 'narrow';
+  maxWidth?: 'default' | 'wide' | 'narrow' | 'full';
 }
 
 const maxWidthClass = {
   narrow: 'max-w-3xl',
   default: 'max-w-6xl',
   wide: 'max-w-[90rem]',
+  full: 'max-w-[1720px]',
 } as const;
 
 export function PageContainer({

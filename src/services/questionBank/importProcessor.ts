@@ -108,6 +108,7 @@ export function buildImportPreview(params: {
 
   const rows: ImportPreviewRow[] = [];
   const seenInBatchQuestions: QuestionRecord[] = [];
+  const seenBilingualIdsInBatch = new Set<string>();
 
   for (const raw of parsedResult.rawRows) {
     const resolved = resolveRawImportRow({
@@ -122,7 +123,27 @@ export function buildImportPreview(params: {
     const rowWarnings = [...resolved.warnings];
     const rowMissingTax = [...resolved.missingTaxonomy];
 
-    if (resolved.question) {
+    const rawIdUpper = (raw.questionId || '').trim().toUpperCase();
+    if (raw.isBilingualSchema && rawIdUpper) {
+      if (seenBilingualIdsInBatch.has(rawIdUpper)) {
+        rowErrors.push(
+          `Validation Rule 2: Duplicate question_id "${raw.questionId}" within the same upload file.`,
+        );
+      } else {
+        seenBilingualIdsInBatch.add(rawIdUpper);
+      }
+
+      const existingById = existingQuestions.find(
+        (q) => q.id.toUpperCase() === rawIdUpper,
+      );
+      if (existingById && mode !== 'update_existing') {
+        rowErrors.push(
+          `Validation Rule 2: question_id "${raw.questionId}" already exists in the question bank and explicit update mode is not enabled.`,
+        );
+      }
+    }
+
+    if (resolved.question && rowErrors.length === 0) {
       const schemaVal = validateQuestionRecord(resolved.question, taxonomy);
       for (const err of schemaVal.errors) {
         if (!rowErrors.includes(err)) rowErrors.push(err);
@@ -212,10 +233,13 @@ export function buildImportPreview(params: {
       rowNumber: raw.rowNumber,
       rawId: raw.questionId || resolved.question?.id,
       statementPreview:
-        (raw.questionText || '').slice(0, 140) || '(Empty statement)',
+        (raw.questionEn || raw.questionText || '').slice(0, 140) ||
+        '(Empty statement)',
       subjectLabel: resolved.subjectLabel,
       topicLabel: resolved.topicLabel,
-      questionTypeLabel: resolved.question?.type ?? (raw.questionType || 'unknown'),
+      questionTypeLabel: raw.isBilingualSchema
+        ? raw.questionType || 'single_correct_mcq'
+        : (resolved.question?.type ?? (raw.questionType || 'unknown')),
       parsedQuestion: resolved.question,
       existingQuestion: activeDup.matchedQuestion,
       beforeAfterDiff,

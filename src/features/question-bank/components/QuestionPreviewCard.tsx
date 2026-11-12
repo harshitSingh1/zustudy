@@ -13,18 +13,23 @@ interface QuestionPreviewCardProps {
     | 'id'
     | 'type'
     | 'statement'
+    | 'statementHi'
     | 'language'
     | 'options'
     | 'answer'
     | 'explanation'
+    | 'explanationHi'
     | 'solutionSteps'
+    | 'solutionStepsHi'
     | 'latexExpression'
     | 'mediaUrl'
     | 'mediaAlt'
     | 'subjectId'
     | 'topicId'
+    | 'topicCode'
     | 'subtopicId'
     | 'examCategoryIds'
+    | 'examCodes'
     | 'examName'
     | 'examYear'
     | 'difficulty'
@@ -48,15 +53,21 @@ export function QuestionPreviewCard({
 }: QuestionPreviewCardProps) {
   const { t } = useTranslation();
 
-  const subjectName =
-    taxonomy?.subjects.find((s) => s.id === question.subjectId)?.name ??
-    question.subjectId;
-  const topicName =
-    taxonomy?.topics.find((top) => top.id === question.topicId)?.name ??
-    question.topicId;
-  const subtopicName = question.subtopicId
-    ? taxonomy?.topics.find((top) => top.id === question.subtopicId)?.name
+  const subjectRecord = taxonomy?.subjects.find(
+    (s) => s.id === question.subjectId,
+  );
+  const topicRecord = taxonomy?.topics.find(
+    (top) => top.id === question.topicId,
+  );
+  const subtopicRecord = question.subtopicId
+    ? taxonomy?.topics.find((top) => top.id === question.subtopicId)
     : undefined;
+
+  const subjectName = subjectRecord?.name ?? question.subjectId;
+  const topicName = topicRecord?.name ?? question.topicId;
+  const resolvedTopicCode =
+    question.topicCode ?? subtopicRecord?.topicCode ?? topicRecord?.topicCode;
+  const subtopicName = subtopicRecord?.name;
 
   const isCorrectOption = (optId: string): boolean => {
     if (question.answer.kind === 'single_choice') {
@@ -70,7 +81,7 @@ export function QuestionPreviewCard({
 
   return (
     <Card className={cn('space-y-4 p-5', className)}>
-      {/* Metadata line (unboxed text with typographic separators) */}
+      {/* Admin Metadata line */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
         <span className="font-semibold text-foreground">{subjectName}</span>
         <span aria-hidden="true">·</span>
@@ -79,6 +90,14 @@ export function QuestionPreviewCard({
           <>
             <span aria-hidden="true">/</span>
             <span>{subtopicName}</span>
+          </>
+        )}
+        {resolvedTopicCode && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono font-semibold text-primary">
+              {resolvedTopicCode}
+            </span>
           </>
         )}
         <span aria-hidden="true">·</span>
@@ -92,14 +111,22 @@ export function QuestionPreviewCard({
           +{question.marks} / -{question.negativeMarks} marks
         </span>
         <span aria-hidden="true">·</span>
-        <span className="uppercase">{question.language}</span>
+        <span className="uppercase">
+          {question.statementHi ? 'EN + HI' : question.language}
+        </span>
       </div>
 
-      {/* Question Statement */}
+      {/* Question Statement (English & Hindi) */}
       <div className="space-y-2">
         <p className="whitespace-pre-line text-base font-medium leading-relaxed text-foreground">
           {question.statement || '(Question statement preview)'}
         </p>
+
+        {question.statementHi && (
+          <p className="whitespace-pre-line text-sm font-medium leading-relaxed text-foreground-soft border-l-2 border-primary/40 pl-3">
+            {question.statementHi}
+          </p>
+        )}
 
         {question.latexExpression && (
           <div className="rounded-lg border border-border bg-background-Elevated px-3 py-2 font-mono text-xs text-foreground">
@@ -128,7 +155,14 @@ export function QuestionPreviewCard({
                   <span className="font-mono text-xs font-semibold text-foreground-muted">
                     [{opt.id}]
                   </span>
-                  <span>{opt.text}</span>
+                  <div className="space-y-0.5">
+                    <div>{opt.text}</div>
+                    {opt.textHi && opt.textHi !== opt.text && (
+                      <div className="text-xs text-foreground-muted">
+                        {opt.textHi}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {correct && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-success shrink-0">
@@ -198,14 +232,21 @@ export function QuestionPreviewCard({
         )}
 
       {/* Explanation */}
-      {showExplanation && question.explanation && (
+      {showExplanation && (question.explanation || question.explanationHi) && (
         <div className="space-y-1.5 border-t border-border pt-3 text-sm">
           <div className="font-semibold text-foreground">
             {t('questionBank.editor.explanationLabel')}:
           </div>
-          <p className="whitespace-pre-line text-foreground-soft">
-            {question.explanation}
-          </p>
+          {question.explanation && (
+            <p className="whitespace-pre-line text-foreground-soft">
+              {question.explanation}
+            </p>
+          )}
+          {question.explanationHi && (
+            <p className="whitespace-pre-line text-xs text-foreground-muted border-l-2 border-primary/40 pl-2.5">
+              {question.explanationHi}
+            </p>
+          )}
           {question.solutionSteps && (
             <p className="whitespace-pre-line text-xs text-foreground-muted">
               {question.solutionSteps}
@@ -220,6 +261,12 @@ export function QuestionPreviewCard({
           <span>Source: {question.source.sourceName}</span>
           <span aria-hidden="true"> · </span>
           <span>License: {question.source.licenseType}</span>
+          {question.examCodes && question.examCodes.length > 0 && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span>Exams: {question.examCodes.join(', ')}</span>
+            </>
+          )}
           {question.source.isSampleData && (
             <>
               <span aria-hidden="true"> · </span>

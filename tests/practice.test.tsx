@@ -78,7 +78,12 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
         return q;
       });
 
-      const publishedCount = mixedStatusPool.filter((q) => q.status === 'published').length;
+      const publishedCount = mixedStatusPool.filter(
+        (q) =>
+          q.status === 'published' &&
+          q.type === 'single_choice' &&
+          q.options?.length === 4,
+      ).length;
       const config = buildDefaultPracticeConfig({
         mode: 'quick_practice',
         requestedQuestionCount: 50,

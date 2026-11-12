@@ -39,7 +39,12 @@ export interface TopicRecord {
   id: Id;
   userId: Id;
   subjectId: Id;
+  /** Internal globally unique topic code (never displayed in student-facing UI) */
+  topicCode?: string;
   name: string;
+  nameHi?: string;
+  chapterName?: string;
+  chapterNameHi?: string;
   description?: string;
   notes?: string;
   status: TopicStatus;
@@ -49,6 +54,8 @@ export interface TopicRecord {
   targetCompletionDate?: string; // YYYY-MM-DD
   completedAt?: IsoDateTime;
   order: number;
+  /** Marks historical records that belong to retired/deprecated standalone topics so they are hidden from the active student catalogue without losing history */
+  isDeprecatedHistorical?: boolean;
   source: DataSource;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
@@ -115,7 +122,11 @@ export interface SubjectMigrationResult {
 export interface TopicUpsertInput {
   id?: Id;
   subjectId: Id;
+  topicCode?: string;
   name: string;
+  nameHi?: string;
+  chapterName?: string;
+  chapterNameHi?: string;
   description?: string;
   notes?: string;
   status?: TopicStatus;

@@ -86,9 +86,11 @@ export interface QuestionEvaluationResult {
 
 export interface QuizQuestionSnapshot {
   questionId: Id;
+  topicCode?: string;
   version: number;
   type: QuestionType;
   statement: string;
+  statementHi?: string;
   language: Language;
   latexExpression?: string;
   mediaUrl?: string;
@@ -98,7 +100,9 @@ export interface QuizQuestionSnapshot {
   optionOrderIds: string[];
   answerSnapshot: StructuredQuestionAnswer;
   explanation: string;
+  explanationHi?: string;
   solutionSteps?: string;
+  solutionStepsHi?: string;
   hintText?: string;
   subjectId: Id;
   subjectName: string;

@@ -633,8 +633,16 @@ export function QuizResultsPage() {
                               ? t('practice.results.pendingManual')
                               : t('practice.results.unanswered')}
                       </Badge>
-                      <Badge variant="outline">{snapshot.subjectName}</Badge>
-                      <Badge variant="outline">{snapshot.topicName}</Badge>
+                      <Badge variant="outline">
+                        {language === 'hi' && snapshot.subjectNameHi
+                          ? snapshot.subjectNameHi
+                          : snapshot.subjectName}
+                      </Badge>
+                      <Badge variant="outline">
+                        {language === 'hi' && snapshot.topicNameHi
+                          ? snapshot.topicNameHi
+                          : snapshot.topicName}
+                      </Badge>
                       <Badge variant="outline">
                         {snapshot.difficulty.toUpperCase()}
                       </Badge>
@@ -663,10 +671,12 @@ export function QuizResultsPage() {
 
                   {/* Statement */}
                   <div
-                    lang={snapshot.language}
+                    lang={language === 'hi' ? 'hi' : 'en'}
                     className="whitespace-pre-wrap text-sm font-semibold leading-relaxed text-foreground sm:text-base"
                   >
-                    {snapshot.statement}
+                    {language === 'hi' && snapshot.statementHi
+                      ? snapshot.statementHi
+                      : snapshot.statement}
                   </div>
 
                   {snapshot.latexExpression ? (
@@ -730,7 +740,10 @@ export function QuizResultsPage() {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-medium text-foreground">
-                                {String.fromCharCode(65 + oIdx)}. {opt.text}
+                                {String.fromCharCode(65 + oIdx)}.{' '}
+                                {language === 'hi' && opt.textHi
+                                  ? opt.textHi
+                                  : opt.text}
                               </span>
                               <div className="flex items-center gap-1.5">
                                 {isCorrectOpt ? (
@@ -743,7 +756,9 @@ export function QuizResultsPage() {
                             </div>
                             {opt.explanation ? (
                               <span className="text-[11px] text-foreground-soft">
-                                {opt.explanation}
+                                {language === 'hi' && opt.explanationHi
+                                  ? opt.explanationHi
+                                  : opt.explanation}
                               </span>
                             ) : null}
                           </div>
@@ -758,10 +773,12 @@ export function QuizResultsPage() {
                       {t('practice.feedback.explanation')}
                     </span>
                     <p
-                      lang={snapshot.language}
+                      lang={language === 'hi' ? 'hi' : 'en'}
                       className="mt-1 whitespace-pre-wrap leading-relaxed text-foreground"
                     >
-                      {snapshot.explanation}
+                      {language === 'hi' && snapshot.explanationHi
+                        ? snapshot.explanationHi
+                        : snapshot.explanation}
                     </p>
                     {snapshot.solutionSteps ? (
                       <div className="mt-2.5 border-t border-border pt-2.5">
@@ -769,7 +786,9 @@ export function QuizResultsPage() {
                           {t('practice.feedback.solutionSteps')}
                         </span>
                         <p className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-foreground-soft">
-                          {snapshot.solutionSteps}
+                          {language === 'hi' && snapshot.solutionStepsHi
+                            ? snapshot.solutionStepsHi
+                            : snapshot.solutionSteps}
                         </p>
                       </div>
                     ) : null}

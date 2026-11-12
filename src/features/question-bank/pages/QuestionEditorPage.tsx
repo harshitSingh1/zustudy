@@ -39,10 +39,10 @@ import type {
 } from '@/types/domain';
 
 const DEFAULT_OPTIONS: QuestionOption[] = [
-  { id: 'opt_a', text: 'Option A' },
-  { id: 'opt_b', text: 'Option B' },
-  { id: 'opt_c', text: 'Option C' },
-  { id: 'opt_d', text: 'Option D' },
+  { id: 'opt_a', text: 'Option A', textHi: 'विकल्प A' },
+  { id: 'opt_b', text: 'Option B', textHi: 'विकल्प B' },
+  { id: 'opt_c', text: 'Option C', textHi: 'विकल्प C' },
+  { id: 'opt_d', text: 'Option D', textHi: 'विकल्प D' },
 ];
 
 export function QuestionEditorPage() {
@@ -75,6 +75,7 @@ export function QuestionEditorPage() {
   const [type, setType] = useState<QuestionType>('single_choice');
   const [language, setLanguage] = useState<Language>('en');
   const [statement, setStatement] = useState('');
+  const [statementHi, setStatementHi] = useState('');
   const [latexExpression, setLatexExpression] = useState('');
   const [options, setOptions] = useState<QuestionOption[]>(DEFAULT_OPTIONS);
   const [singleCorrectId, setSingleCorrectId] = useState('opt_a');
@@ -87,6 +88,7 @@ export function QuestionEditorPage() {
   const [shortAnswerGuide, setShortAnswerGuide] = useState<string>('');
 
   const [explanation, setExplanation] = useState('');
+  const [explanationHi, setExplanationHi] = useState('');
   const [solutionSteps, setSolutionSteps] = useState('');
 
   const [subjectId, setSubjectId] = useState(
@@ -128,6 +130,7 @@ export function QuestionEditorPage() {
     setType(existingQuestion.type);
     setLanguage(existingQuestion.language);
     setStatement(existingQuestion.statement);
+    setStatementHi(existingQuestion.statementHi ?? '');
     setLatexExpression(existingQuestion.latexExpression ?? '');
     setOptions(
       existingQuestion.options.length > 0
@@ -153,13 +156,16 @@ export function QuestionEditorPage() {
     }
 
     setExplanation(existingQuestion.explanation);
+    setExplanationHi(existingQuestion.explanationHi ?? '');
     setSolutionSteps(existingQuestion.solutionSteps ?? '');
     setSubjectId(existingQuestion.subjectId);
     setTopicId(existingQuestion.topicId);
     setSubtopicId(existingQuestion.subtopicId ?? '');
     setExamCategoryIds(existingQuestion.examCategoryIds);
     setExamName(existingQuestion.examName ?? '');
-    setExamYear(existingQuestion.examYear ? String(existingQuestion.examYear) : '');
+    setExamYear(
+      existingQuestion.examYear ? String(existingQuestion.examYear) : '',
+    );
     setDifficulty(existingQuestion.difficulty);
     setMarks(String(existingQuestion.marks));
     setNegativeMarks(String(existingQuestion.negativeMarks));
@@ -187,6 +193,11 @@ export function QuestionEditorPage() {
         (top) => top.subjectId === subjectId && top.parentTopicId === topicId,
       ),
     [taxonomy.topics, subjectId, topicId],
+  );
+
+  const selectedTopicRecord = useMemo(
+    () => taxonomy.topics.find((top) => top.id === (subtopicId || topicId)),
+    [taxonomy.topics, topicId, subtopicId],
   );
 
   // Keep topicId aligned when subjectId changes
@@ -250,15 +261,18 @@ export function QuestionEditorPage() {
       id: existingQuestion?.id ?? 'q_draft_preview',
       type,
       statement,
+      statementHi: statementHi.trim() || undefined,
       language,
       options:
         type === 'single_choice' || type === 'multiple_select' ? options : [],
       answer: structuredAnswer,
       explanation,
+      explanationHi: explanationHi.trim() || undefined,
       solutionSteps: solutionSteps.trim() || undefined,
       latexExpression: latexExpression.trim() || undefined,
       subjectId,
       topicId,
+      topicCode: selectedTopicRecord?.topicCode,
       subtopicId: subtopicId || null,
       examCategoryIds,
       examName: examName.trim() || undefined,
@@ -292,14 +306,17 @@ export function QuestionEditorPage() {
     existingQuestion,
     type,
     statement,
+    statementHi,
     language,
     options,
     structuredAnswer,
     explanation,
+    explanationHi,
     solutionSteps,
     latexExpression,
     subjectId,
     topicId,
+    selectedTopicRecord,
     subtopicId,
     examCategoryIds,
     examName,
@@ -359,7 +376,6 @@ export function QuestionEditorPage() {
     const temp = copy[index];
     copy[index] = copy[targetIdx];
     copy[targetIdx] = temp;
-    // Notice: option IDs stay attached to their option objects, so reordering options NEVER changes which option ID is correct!
     setOptions(copy);
     setIsDirty(true);
   };
@@ -412,15 +428,18 @@ export function QuestionEditorPage() {
         id: existingQuestion?.id,
         type,
         statement,
+        statementHi: statementHi.trim() || undefined,
         language,
         options:
           type === 'single_choice' || type === 'multiple_select' ? options : [],
         answer: structuredAnswer,
         explanation,
+        explanationHi: explanationHi.trim() || undefined,
         solutionSteps,
         latexExpression,
         subjectId,
         topicId,
+        topicCode: selectedTopicRecord?.topicCode,
         subtopicId: subtopicId || null,
         examCategoryIds,
         examName,
@@ -562,10 +581,13 @@ export function QuestionEditorPage() {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
             <div>
               <p className="font-bold text-foreground">
-                4-Option Single-Correct MCQ Standard Required for Student Practice
+                4-Option Single-Correct MCQ Standard Required for Student
+                Practice
               </p>
               <p className="text-foreground-soft">
-                All student-facing competitive exam questions must use 4 options (A, B, C, D) with 1 correct option. Convert this question to standard 4-option MCQ format with one click.
+                All student-facing competitive exam questions must use 4 options
+                (A, B, C, D) with 1 correct option. Convert this question to
+                standard 4-option MCQ format with one click.
               </p>
             </div>
           </div>
@@ -581,7 +603,7 @@ export function QuestionEditorPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Column: 9 Structured Form Sections */}
+        {/* Left Column: Structured Form Sections */}
         <div className="space-y-5 lg:col-span-7">
           {/* Section 1: Question Content & Type */}
           <Card className="space-y-4 p-5">
@@ -654,13 +676,33 @@ export function QuestionEditorPage() {
               </label>
               <textarea
                 id="qe-statement"
-                rows={4}
+                rows={3}
                 value={statement}
                 onChange={(e) => {
                   setStatement(e.target.value);
                   setIsDirty(true);
                 }}
                 placeholder={t('questionBank.editor.statementPlaceholder')}
+                className="w-full rounded-lg border border-border bg-surface p-3 text-sm text-foreground"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="qe-statement-hi"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Hindi Question Statement (प्रश्न कथन - हिंदी)
+              </label>
+              <textarea
+                id="qe-statement-hi"
+                rows={3}
+                value={statementHi}
+                onChange={(e) => {
+                  setStatementHi(e.target.value);
+                  setIsDirty(true);
+                }}
+                placeholder="हिंदी में प्रश्न कथन दर्ज करें..."
                 className="w-full rounded-lg border border-border bg-surface p-3 text-sm text-foreground"
               />
             </div>
@@ -736,10 +778,7 @@ export function QuestionEditorPage() {
                           checked={isCorrect}
                           onChange={(e) => {
                             if (e.target.checked) {
-                              setMultiCorrectIds((prev) => [
-                                ...prev,
-                                opt.id,
-                              ]);
+                              setMultiCorrectIds((prev) => [...prev, opt.id]);
                             } else {
                               setMultiCorrectIds((prev) =>
                                 prev.filter((id) => id !== opt.id),
@@ -754,17 +793,30 @@ export function QuestionEditorPage() {
                         {opt.id}
                       </span>
 
-                      <Input
-                        aria-label={`Option text for ${opt.id}`}
-                        value={opt.text}
-                        onChange={(e) => {
-                          const next = [...options];
-                          next[idx] = { ...opt, text: e.target.value };
-                          setOptions(next);
-                          setIsDirty(true);
-                        }}
-                        className="flex-1"
-                      />
+                      <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                        <Input
+                          aria-label={`Option text for ${opt.id}`}
+                          placeholder="English option text"
+                          value={opt.text}
+                          onChange={(e) => {
+                            const next = [...options];
+                            next[idx] = { ...opt, text: e.target.value };
+                            setOptions(next);
+                            setIsDirty(true);
+                          }}
+                        />
+                        <Input
+                          aria-label={`Hindi option text for ${opt.id}`}
+                          placeholder="Hindi option text (हिंदी विकल्प)"
+                          value={opt.textHi ?? ''}
+                          onChange={(e) => {
+                            const next = [...options];
+                            next[idx] = { ...opt, textHi: e.target.value };
+                            setOptions(next);
+                            setIsDirty(true);
+                          }}
+                        />
+                      </div>
 
                       <div className="flex items-center gap-1 shrink-0">
                         <Button
@@ -962,6 +1014,26 @@ export function QuestionEditorPage() {
 
             <div className="space-y-1.5">
               <label
+                htmlFor="qe-explanation-hi"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Hindi Explanation (व्याख्या - हिंदी)
+              </label>
+              <textarea
+                id="qe-explanation-hi"
+                rows={3}
+                value={explanationHi}
+                onChange={(e) => {
+                  setExplanationHi(e.target.value);
+                  setIsDirty(true);
+                }}
+                placeholder="सही उत्तर की हिंदी में व्याख्या दर्ज करें..."
+                className="w-full rounded-lg border border-border bg-surface p-3 text-sm text-foreground"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
                 htmlFor="qe-solution-steps"
                 className="block text-xs font-semibold text-foreground"
               >
@@ -982,10 +1054,17 @@ export function QuestionEditorPage() {
 
           {/* Section 5 & 6: Classification, Taxonomy & Exam Metadata */}
           <Card className="space-y-4 p-5">
-            <h3 className="text-sm font-bold text-foreground">
-              {t('questionBank.editor.sectionTaxonomy')} &{' '}
-              {t('questionBank.editor.sectionExam')}
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-foreground">
+                {t('questionBank.editor.sectionTaxonomy')} &{' '}
+                {t('questionBank.editor.sectionExam')}
+              </h3>
+              {selectedTopicRecord?.topicCode && (
+                <span className="rounded border border-primary/40 bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-bold text-primary">
+                  Topic Code: {selectedTopicRecord.topicCode}
+                </span>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1">
@@ -1006,6 +1085,7 @@ export function QuestionEditorPage() {
                 >
                   {taxonomy.subjects.map((s) => (
                     <option key={s.id} value={s.id}>
+                      {s.subjectCode ? `[${s.subjectCode}] ` : ''}
                       {s.name}
                     </option>
                   ))}
@@ -1031,7 +1111,7 @@ export function QuestionEditorPage() {
                 >
                   {subjectTopics.map((top) => (
                     <option key={top.id} value={top.id}>
-                      {top.name}
+                      [{top.topicCode}] {top.name}
                     </option>
                   ))}
                 </select>
@@ -1056,7 +1136,7 @@ export function QuestionEditorPage() {
                   <option value="">None</option>
                   {subtopicsForTopic.map((sub) => (
                     <option key={sub.id} value={sub.id}>
-                      {sub.name}
+                      [{sub.topicCode}] {sub.name}
                     </option>
                   ))}
                 </select>

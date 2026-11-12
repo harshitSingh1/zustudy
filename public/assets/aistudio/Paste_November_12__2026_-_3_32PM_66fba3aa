@@ -1,0 +1,901 @@
+# ZUSTUDY — Finalize Approved Subject Curriculum, Unique Topic Codes & Bilingual MCQ Content System
+
+This prompt corrects and supersedes the subject-catalogue and educational-content instructions from the previous implementation prompt.
+
+We are building ZUSTUDY as a centrally managed MCQ practice platform for Indian government and competitive examinations.
+
+**The topic lists in this prompt are the approved curriculum for this implementation. Follow them exactly. Do not independently invent, expand, rename, merge, or replace the approved topics.**
+
+Inspect the existing codebase, database, subject catalogue, topic explorer, question bank, Admin Center, repositories, localization system, and upload/import functionality before implementing anything.
+
+Preserve existing student records and published question data.
+
+---
+
+# PART 1 — Important product rules
+
+## 1. Strict MCQ-only platform
+
+Every question on ZUSTUDY must follow this format:
+
+- One question.
+- Exactly four answer options.
+- Exactly one correct answer.
+- One explanation.
+- English and Hindi versions.
+
+Do not introduce:
+- Multiple-correct-answer questions.
+- Select-all-that-apply questions.
+- True/false questions.
+- Fill-in-the-blank response questions.
+- Descriptive answers.
+- Subjective questions.
+- Image-based question types.
+
+The platform is exclusively for four-option, single-correct-answer MCQs.
+
+All questions must be centrally uploaded and managed by administrators.
+
+Students can only practise questions. They cannot create or edit questions.
+
+## 2. Reasoning must be text-based
+
+Do not introduce image-based reasoning questions or image-dependent reasoning topics.
+
+Exclude:
+- Figure-series questions.
+- Mirror-image questions.
+- Water-image questions.
+- Paper folding and cutting images.
+- Embedded-figure images.
+- Figure counting.
+- Visual pattern recognition requiring diagrams.
+- Any question that requires an uploaded image to understand or answer.
+
+Reasoning questions must be solvable from the written question and four written options.
+
+Textual puzzles, seating arrangements, blood relations, directions, syllogisms, and logical deductions are allowed.
+
+Do not add images to reasoning question records.
+
+## 3. Language policy
+
+The platform UI supports:
+
+- English.
+- Hindi.
+- Hinglish.
+
+However, educational content supports only:
+
+- English.
+- Hindi.
+
+This distinction is mandatory.
+
+### Website interface
+
+Continue using the normal application language selector and localization framework.
+
+Navigation, buttons, status labels, menus, filters, tooltips, notifications, and other interface text must support all three UI languages.
+
+### Educational content
+
+Every topic must support:
+- English Learn content.
+- Hindi Learn content.
+- English Tricks & Important Points.
+- Hindi Tricks & Important Points.
+- English MCQ questions and options.
+- Hindi MCQ questions and options.
+- English explanations.
+- Hindi explanations.
+
+Do not create Hinglish versions of educational content.
+
+### How the language selector works
+
+Do not introduce separate language buttons or additional content-language controls inside individual topics.
+
+The existing website language selection must control the educational content automatically:
+
+| Website language | Educational content displayed |
+|---|---|
+| English | English content |
+| Hindi | Hindi content |
+| Hinglish | English educational content, with the surrounding interface in Hinglish |
+
+When the user changes the website language, the open topic should update automatically without requiring another selection.
+
+Do not show separate English/Hindi buttons, tabs, or toggles inside Learn, Tricks & Important Points, or Practice.
+
+If a translation is unavailable, use the existing approved fallback behavior without fabricating a translation. Make missing translations visible to administrators as a content-completeness issue.
+
+---
+
+# PART 2 — Approved curriculum
+
+## 4. Follow the exact approved topic catalogue
+
+Use the following chapter and topic structure.
+
+Preserve the existing Quantitative Aptitude catalogue of 30 topics. Do not change its topic names, chapter assignments, content, or progress records.
+
+The other six subjects must match the lists below.
+
+### A. Verbal Reasoning
+
+<escape>Subject code: VR</escape>
+
+<escape>Chapter 1: Verbal Reasoning</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| VR-VER-001 | Analogy & Classification |
+| VR-VER-002 | Coding-Decoding |
+| VR-VER-003 | Number & Alphanumeric Series |
+| VR-VER-004 | Order, Ranking & Position Test |
+| VR-VER-005 | Logical Venn Diagrams & Set Relations |
+
+<escape>Chapter 2: Analytical & Logical Deduction</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| VR-LOG-001 | Blood Relations & Direction Sense |
+| VR-LOG-002 | Syllogism & Statement Conclusion |
+| VR-LOG-003 | Coded & Mathematical Inequalities |
+| VR-LOG-004 | Statement, Assumptions & Course of Action |
+
+<escape>Chapter 3: Puzzles & Seating Arrangement</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| VR-PUZ-001 | Seating Arrangement & Puzzles |
+
+Total: 10 topics.
+
+**Reasoning restriction:** All ten topics must use text-based MCQ content. Do not add any image-based questions or visual reasoning categories.
+
+### B. English
+
+<escape>Subject code: EN</escape>
+
+<escape>Chapter 1: Grammar & Usage</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| EN-GRM-001 | Grammar & Error Detection |
+| EN-GRM-002 | Subject-Verb Agreement Rules |
+| EN-GRM-003 | Active-Passive Voice & Direct-Indirect Speech |
+
+<escape>Chapter 2: Vocabulary & Word Power</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| EN-VOC-001 | Vocabulary, Idioms & One-Word Substitution |
+| EN-VOC-002 | Idioms, Phrasal Verbs & Fixed Prepositions |
+
+<escape>Chapter 3: Reading Comprehension & Verbal Ability</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| EN-REA-001 | Reading Comprehension & Sentence Improvement |
+
+Total: 6 topics.
+
+### C. General Awareness
+
+<escape>Subject code: GA</escape>
+
+<escape>Chapter 1: Indian Polity & Constitution</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-POL-001 | Indian Polity & Constitution |
+
+<escape>Chapter 2: History & Geography</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-HGE-001 | Indian History & Geography |
+
+<escape>Chapter 3: Economy & Financial Awareness</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-ECO-001 | Indian Economy & Financial Awareness |
+
+<escape>Chapter 4: History & Heritage</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-HIS-001 | Ancient & Medieval Indian History |
+
+<escape>Chapter 5: Geography & Environment</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-GEO-001 | Indian Physical Geography & River Systems |
+
+<escape>Chapter 6: Static GK & Heritage</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| GA-STA-001 | Static GK, National Parks & Indian Heritage |
+
+Total: 6 topics.
+
+Keep current affairs updates centrally managed and date-aware. Do not invent current-affairs questions or treat outdated facts as current.
+
+### D. Professional Knowledge
+
+<escape>Subject code: PK</escape>
+
+**IMPORTANT: Rebuild the existing Professional Knowledge topic catalogue around the five approved topics below.**
+
+The earlier generic catalogue was incorrect. Do not retain unrelated generic HR, Law, IT, Marketing, or Agriculture topic lists as additional student-facing topics.
+
+<escape>Chapter 1: Specialist Officer & Technical Core</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| PK-TEC-001 | DBMS, Software Engineering & Data Structures |
+| PK-TEC-002 | Operating Systems & Computer Networks |
+
+<escape>Chapter 2: Teaching Aptitude & Pedagogy</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| PK-TED-001 | Child Development, NEP 2020 & Teaching Pedagogy |
+
+<escape>Chapter 3: Marketing & Management Core</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| PK-MKT-001 | Marketing Management, STP & Brand Strategy |
+
+<escape>Chapter 4: Agricultural Science & Agronomy</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| PK-AGR-001 | Agronomy, Soil Science & Government Schemes |
+
+Total: 5 topics.
+
+### Professional Knowledge mapping
+
+Professional Knowledge is an exam-dependent subject.
+
+Show the relevant professional topics according to the student's selected examination.
+
+For example:
+
+- Specialist IT examinations: technical core topics.
+- Teaching examinations: Teaching Aptitude & Pedagogy.
+- Marketing-related recruitment examinations: Marketing & Management Core.
+- Agriculture-related examinations: Agricultural Science & Agronomy.
+
+Do not display unrelated professional topics to every student.
+
+Do not add the previous generic subtopics as additional standalone student-facing topics.
+
+The approved five topic definitions must remain the canonical topic records.
+
+You may use internal subheadings and learning modules inside these topics, but do not create additional top-level topics without explicit future approval.
+
+### E. Speed Maths
+
+<escape>Subject code: SM</escape>
+
+<escape>Chapter 1: Rapid Calculation & Approximation</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| SM-CAL-001 | Approximation, Squares, Cubes & Percentage Splits |
+| SM-CAL-002 | Fraction-to-Percentage Rapid Splits |
+
+<escape>Chapter 2: Number Series & Quadratic Comparisons</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| SM-SER-001 | Missing/Wrong Number Series & Quadratic Inequality |
+
+<escape>Chapter 3: Powers, Roots & Surds</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| SM-ROOT-001 | Squares, Cubes & Roots Speed Tricks |
+
+Total: 4 topics.
+
+Keep Speed Maths distinct from Quantitative Aptitude. Do not duplicate the entire Quant syllabus.
+
+### F. Computer Knowledge
+
+<escape>Subject code: CK</escape>
+
+<escape>Chapter 1: Hardware, Memory & Operating Systems</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| CK-HW-001 | Hardware, Memory & Operating Systems |
+
+<escape>Chapter 2: Networking, Internet & Cybersecurity</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| CK-NET-001 | Networking, Internet & Cybersecurity |
+
+<escape>Chapter 3: Office Productivity & Utilities</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| CK-OFF-001 | MS Office Suite & Productivity Shortcuts |
+
+<escape>Chapter 4: Modern Computing & Emerging Tech</escape>
+
+| Topic Code | Approved Topic |
+|---|---|
+| CK-EMG-001 | Cloud Computing, AI & Modern Digital Tech |
+
+Total: 4 topics.
+
+### G. Quantitative Aptitude
+
+<escape>Subject code: QA</escape>
+
+Preserve all existing 30 approved Quantitative Aptitude topics and their existing chapter structure.
+
+Do not:
+- Add new Quant topics.
+- Remove existing Quant topics.
+- Rename existing Quant topics.
+- Reorganize Quant chapters.
+- Rewrite existing Quant learning content.
+- Reset Quant student progress.
+- Break existing question mappings.
+
+Assign permanent unique topic codes to the existing Quant topics as part of the shared topic-code documentation and metadata standard, without changing their visible content or syllabus structure.
+
+If existing stable topic IDs are already in use, preserve them and map the new human-readable topic codes to those IDs.
+
+---
+
+# PART 3 — Unique topic-code system
+
+## 5. Every topic must have a permanent unique code
+
+Every topic across all seven core subjects must have a unique, stable identifier.
+
+The codes must:
+
+- Be globally unique.
+- Never depend on database row order.
+- Never depend on a student's selected examinations.
+- Never change when a topic is translated.
+- Never change when the topic title is edited.
+- Remain stable across imports and exports.
+- Be used in the question bank.
+- Be used in the learning-content repository.
+- Be used in admin uploads.
+- Be used for topic-to-question mapping.
+
+Use the approved code convention shown in the tables above.
+
+For the existing Quant topics, use the same convention:
+
+`QA-<CHAPTER>-<SEQUENCE>`
+
+Choose concise, consistent chapter prefixes and sequential identifiers based on the existing 30-topic catalogue.
+
+Do not expose topic codes in the student-facing UI.
+
+Do not display codes in:
+- Subject cards.
+- Topic Explorer.
+- Learn.
+- Tricks & Important Points.
+- Practice.
+- Student Profile.
+- Dashboard.
+- Progress.
+- Normal student-facing navigation.
+
+Codes are internal identifiers for administrators, developers, imports, and content management.
+
+### Database implementation
+
+Add a stable `topic_code` field to the existing topic records if one does not already exist.
+
+Requirements:
+
+- NOT NULL for all approved topics.
+- Globally unique constraint.
+- Indexed for lookups.
+- Immutable after publication unless an authorized migration explicitly changes it.
+- Referential integrity for question and learning-content mappings.
+
+Do not use the visible topic name as the unique identifier.
+
+Do not generate a new code each time the catalogue is imported.
+
+Imports must use the topic code to update or match existing records.
+
+Repeated imports must not create duplicates.
+
+---
+
+# PART 4 — Create a permanent topic catalogue and question upload documentation file
+
+## 6. Create a new documentation file
+
+Create:
+
+`docs/TOPIC_CATALOGUE_AND_QUESTION_UPLOAD_GUIDE.md`
+
+This file is mandatory.
+
+It is an internal administrator/developer reference, not a student-facing website page.
+
+It must contain:
+
+### Section A: Approved subject catalogue
+
+Include:
+- All seven core subjects.
+- Subject codes.
+- Every chapter.
+- Every topic.
+- Every topic code.
+- English topic names.
+- Hindi topic names, when verified translations are available.
+- Total topic count per subject.
+- Total approved topic count.
+
+For Quantitative Aptitude, include the complete list of its existing 30 topics and their assigned stable codes.
+
+Do not omit Quant topics from the documentation.
+
+### Section B: Topic-code conventions
+
+Document:
+- Subject prefixes.
+- Chapter prefixes.
+- Sequence numbering.
+- Uniqueness rules.
+- Immutability rules.
+- Import matching rules.
+- How to add a future approved topic without breaking existing references.
+
+### Section C: Administrator question-upload instructions
+
+Explain exactly how administrators should upload questions for a particular topic.
+
+The administrator must provide the topic code.
+
+The system must resolve that code to the correct canonical topic.
+
+If a code does not exist, reject the record and show a clear validation error.
+
+Never silently create a new topic during question import.
+
+### Section D: Supported question formats
+
+Support two upload formats:
+
+1. CSV.
+2. JSON.
+
+Both must follow the same validation rules.
+
+Provide actual copy-ready templates and examples in the documentation file.
+
+---
+
+# PART 5 — Standard bilingual MCQ data format
+
+## 7. Required MCQ structure
+
+Every question record must contain:
+
+- Stable question ID.
+- Topic code.
+- Question type.
+- Difficulty.
+- Examination mapping where applicable.
+- English question.
+- Hindi question.
+- Four English options.
+- Four Hindi options.
+- Correct option.
+- English explanation.
+- Hindi explanation.
+- Publication status.
+- Optional source/reference metadata.
+
+The correct option must be identical in both languages.
+
+Use stable option identifiers:
+
+- A.
+- B.
+- C.
+- D.
+
+Do not identify the correct answer using translated option text. Use the stable option identifier.
+
+### JSON example
+
+Include this example in the documentation file:
+
+```json
+{
+  "question_id": "VR-VER-001-Q0001",
+  "topic_code": "VR-VER-001",
+  "question_type": "single_correct_mcq",
+  "difficulty": "medium",
+  "exam_codes": ["SSC_CGL", "IBPS_PO"],
+  "question": {
+    "en": "Choose the word that is most similar in meaning to 'Abundant'.",
+    "hi": "'Abundant' शब्द के सबसे समान अर्थ वाला शब्द चुनें।"
+  },
+  "options": {
+    "A": {
+      "en": "Scarce",
+      "hi": "दुर्लभ"
+    },
+    "B": {
+      "en": "Plentiful",
+      "hi": "प्रचुर"
+    },
+    "C": {
+      "en": "Limited",
+      "hi": "सीमित"
+    },
+    "D": {
+      "en": "Insufficient",
+      "hi": "अपर्याप्त"
+    }
+  },
+  "correct_option": "B",
+  "explanation": {
+    "en": "Abundant means available in large quantities. Plentiful has the same meaning.",
+    "hi": "Abundant का अर्थ बड़ी मात्रा में उपलब्ध होना है। Plentiful का अर्थ भी प्रचुर होता है।"
+  },
+  "status": "draft"
+}
+```
+
+This is a schema demonstration only. Do not insert it as a live student question unless it has passed administrator content review.
+
+### CSV format
+
+Define a flat CSV structure with these exact columns:
+
+```csv
+question_id,topic_code,question_type,difficulty,exam_codes,question_en,question_hi,option_a_en,option_a_hi,option_b_en,option_b_hi,option_c_en,option_c_hi,option_d_en,option_d_hi,correct_option,explanation_en,explanation_hi,status
+```
+
+Use a separate example row in the documentation.
+
+Explain:
+- UTF-8 encoding.
+- Quoting cells containing commas or line breaks.
+- JSON-array syntax inside `exam_codes`.
+- Accepted difficulty values.
+- Accepted status values.
+- Correct option validation.
+- Required bilingual fields.
+
+Do not allow an import to succeed if any required Hindi or English field is missing.
+
+### Validation rules
+
+Reject a question if:
+
+- Topic code does not exist.
+- Question ID is duplicated.
+- Question text in English is missing.
+- Question text in Hindi is missing.
+- Any of the four English options is missing.
+- Any of the four Hindi options is missing.
+- There are not exactly four options.
+- Correct option is not A, B, C, or D.
+- More than one correct answer is supplied.
+- Either explanation is missing.
+- Question type is not `single_correct_mcq`.
+- A question image or image-dependent field is supplied.
+- Required examination mapping is invalid.
+
+Allow administrators to preview validation errors before publishing.
+
+Keep imported questions in draft until approved by an authorized administrator.
+
+---
+
+# PART 6 — Standard bilingual learning-content format
+
+## 8. Learn content
+
+Every approved topic must have a Learn content record.
+
+Required structure:
+
+- `topic_code`
+- `content_version`
+- `en`
+- `hi`
+- `status`
+
+Each language version should support:
+
+- Introduction.
+- Concept sections.
+- Definitions.
+- Rules and formulas.
+- Solved examples.
+- Important notes.
+- References where applicable.
+
+Use the same structured content schema for English and Hindi.
+
+Do not generate Hinglish learning content.
+
+## 9. Tricks & Important Points
+
+Every approved topic must also have a separate content record for Tricks & Important Points.
+
+Required structure:
+
+- `topic_code`
+- `content_version`
+- `en`
+- `hi`
+- `status`
+
+Support:
+- Shortcuts.
+- Formulas.
+- Rules.
+- Important facts.
+- Common mistakes.
+- Exam-oriented tips.
+- Frequently confused concepts.
+
+Do not introduce a third Hinglish content version.
+
+### Example content structure
+
+```json
+{
+  "topic_code": "VR-VER-001",
+  "content_version": 1,
+  "en": {
+    "title": "Analogy & Classification",
+    "introduction": "Learn how to identify relationships between words and classify items based on shared properties.",
+    "sections": [
+      {
+        "heading": "Types of Analogy",
+        "body": "Understand synonym, antonym, functional, and part-to-whole relationships."
+      }
+    ]
+  },
+  "hi": {
+    "title": "सादृश्य और वर्गीकरण",
+    "introduction": "शब्दों के बीच संबंध पहचानना और समान विशेषताओं के आधार पर वस्तुओं का वर्गीकरण करना सीखें।",
+    "sections": [
+      {
+        "heading": "सादृश्य के प्रकार",
+        "body": "समानार्थी, विलोम, कार्यात्मक और भाग-से-पूर्ण संबंधों को समझें।"
+      }
+    ]
+  },
+  "status": "draft"
+}
+```
+
+Do not publish generated educational material automatically.
+
+Administrators must review and publish it.
+
+---
+
+# PART 7 — Topic Workspace language behavior
+
+## 10. No separate language controls inside topics
+
+The existing normal website translation must control all topic content.
+
+When the website language changes:
+
+- English: show English learning content and questions.
+- Hindi: show Hindi learning content and questions.
+- Hinglish: show English learning content and questions while translating the surrounding UI into Hinglish.
+
+Do not create:
+- English/Hindi toggle buttons.
+- Separate language tabs.
+- Duplicate topic pages for each language.
+- Separate question collections for English and Hindi.
+
+Use one canonical topic and one bilingual content/question record.
+
+Question attempts should reference the canonical question ID, regardless of which language is displayed.
+
+Progress must not split between English and Hindi versions of the same question.
+
+---
+
+# PART 8 — Admin Center question upload workflow
+
+## 11. Add a clean bilingual upload workflow
+
+Use the existing Admin Center and Question Bank Studio.
+
+Do not create a duplicate admin application.
+
+Administrators should be able to:
+
+1. Select a subject.
+2. Select a chapter.
+3. Select a topic.
+4. See the internal topic code.
+5. Upload CSV or JSON.
+6. Preview bilingual question content.
+7. Validate all records.
+8. Review errors.
+9. Save as draft.
+10. Publish approved questions.
+
+The topic code must be visible to administrators, but not to students.
+
+Provide a download action for:
+- CSV template.
+- JSON template.
+- Topic catalogue documentation.
+
+Prevent publication when bilingual content or question validation is incomplete.
+
+Do not expose unpublished questions to students.
+
+---
+
+# PART 9 — Preserve existing student progress and content
+
+## 12. Safe migration
+
+Before changing topic records:
+
+- Identify current topic IDs.
+- Identify existing question references.
+- Identify learning-content references.
+- Identify student progress records.
+- Identify mistake notebook references.
+- Identify revision records.
+- Identify examination mappings.
+
+Assign stable codes to existing records without changing their primary keys.
+
+For Professional Knowledge:
+- Safely map existing records to the five approved topic definitions only when the mapping is unambiguous.
+- Preserve historical attempts and student records.
+- Do not silently delete unmatched records.
+- Retain unmatched historical records for administrator review.
+- Remove incorrect records from the active student catalogue only after safe reconciliation.
+
+For Reasoning:
+- Retain the approved ten topics.
+- Do not introduce image-based content.
+- Flag any existing image-dependent question records for administrator review instead of silently deleting student history.
+
+For Quantitative Aptitude:
+- Preserve all 30 existing topics and all their records.
+- Only add topic-code metadata where needed.
+
+Do not reset any student's learning progress.
+
+Do not duplicate question attempts when bilingual fields are added.
+
+---
+
+# PART 10 — Quality assurance
+
+## 13. Required checks
+
+### Approved topic catalogue
+
+- [ ] Reasoning has exactly 10 approved topics.
+- [ ] English has exactly 6 approved topics.
+- [ ] General Awareness has exactly 6 approved topics.
+- [ ] Professional Knowledge has exactly 5 approved topics.
+- [ ] Speed Maths has exactly 4 approved topics.
+- [ ] Computer Knowledge has exactly 4 approved topics.
+- [ ] Quantitative Aptitude retains exactly its existing 30 topics.
+- [ ] All topic codes are unique.
+- [ ] Codes are not displayed in student-facing pages.
+- [ ] Documentation contains the complete catalogue.
+
+### Reasoning
+
+- [ ] No image-based topic.
+- [ ] No image-based question.
+- [ ] All questions are text-based four-option MCQs.
+
+### Professional Knowledge
+
+- [ ] Old incorrect generic topic catalogue is no longer active.
+- [ ] Exactly five approved topic definitions are present.
+- [ ] Exam-specific mapping works.
+- [ ] Existing historical student records remain preserved.
+
+### Bilingual content
+
+- [ ] English Learn content.
+- [ ] Hindi Learn content.
+- [ ] English Tricks & Important Points.
+- [ ] Hindi Tricks & Important Points.
+- [ ] English question.
+- [ ] Hindi question.
+- [ ] Four English options.
+- [ ] Four Hindi options.
+- [ ] One shared correct option.
+- [ ] English explanation.
+- [ ] Hindi explanation.
+- [ ] No Hinglish educational-content records.
+- [ ] Normal website language selector controls content.
+- [ ] No separate content-language buttons.
+
+### Upload system
+
+- [ ] CSV template exists.
+- [ ] JSON template exists.
+- [ ] Documentation file exists.
+- [ ] Topic-code lookup works.
+- [ ] Invalid codes are rejected.
+- [ ] Duplicate IDs are rejected.
+- [ ] Exactly four options are enforced.
+- [ ] Exactly one correct answer is enforced.
+- [ ] Both languages are mandatory.
+- [ ] Draft and publication workflow works.
+- [ ] Student access is restricted to published content.
+
+### Existing functionality
+
+- [ ] Student progress preserved.
+- [ ] Question history preserved.
+- [ ] Revision and mistake notebook references preserved.
+- [ ] Quant syllabus unchanged.
+- [ ] Backend and RLS preserved.
+- [ ] Light and Dark themes work.
+- [ ] English, Hindi, and Hinglish UI localization works.
+- [ ] Typecheck, lint, relevant tests, and build run successfully.
+
+---
+
+# FINAL IMPLEMENTATION REPORT
+
+After implementation, report:
+
+1. Exact approved topic counts by subject.
+2. Total topic count, including the existing 30 Quant topics.
+3. All assigned topic codes.
+4. Confirmation that codes are hidden from student-facing pages.
+5. Confirmation that the new documentation file exists.
+6. CSV and JSON upload schemas implemented.
+7. Professional Knowledge corrections.
+8. Confirmation that Reasoning contains no image-based questions or topics.
+9. English/Hindi educational-content implementation.
+10. Hinglish UI fallback behavior.
+11. Existing data preservation results.
+12. Database migrations created and applied, clearly distinguishing local code from live database execution.
+13. Tests actually executed and their results.
+14. Remaining untranslated or unpublished content.
+
+**Do not claim that all topics have complete educational content or questions just because their catalogue records exist. Report catalogue creation, content authoring, review, and publication as separate statuses.**
+
+The final experience must remain simple for students:
+
+**Choose a subject → Open a topic → Learn → Tricks & Important Points → Practise four-option MCQs.**
+
+The curriculum is centrally managed. Administrators upload and review content. Students practise. All topic codes remain internal and documented.

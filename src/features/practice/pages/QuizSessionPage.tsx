@@ -68,7 +68,8 @@ function formatClockReadout(ms: number): string {
 }
 
 export function QuizSessionPage() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const isHindiContent = language === 'hi';
   const navigate = useNavigate();
   const params = useParams<{ attemptId?: string; quizId?: string }>();
   const resolvedAttemptId = params.attemptId ?? params.quizId ?? '';
@@ -396,7 +397,11 @@ export function QuizSessionPage() {
                     .replace('{current}', String(currentIndex + 1))
                     .replace('{total}', String(totalQuestions))}
                 </Badge>
-                <Badge variant="outline">{currentSnapshot.subjectName}</Badge>
+                <Badge variant="outline">
+                  {isHindiContent && currentSnapshot.subjectNameHi
+                    ? currentSnapshot.subjectNameHi
+                    : currentSnapshot.subjectName}
+                </Badge>
                 {currentSnapshot.examNames.length > 0 ? (
                   <Badge variant="default">
                     {currentSnapshot.examNames[0]}
@@ -404,7 +409,9 @@ export function QuizSessionPage() {
                 ) : null}
               </div>
               <span className="text-xs text-foreground-soft">
-                {currentSnapshot.topicName}
+                {isHindiContent && currentSnapshot.topicNameHi
+                  ? currentSnapshot.topicNameHi
+                  : currentSnapshot.topicName}
                 {currentSnapshot.subtopicName
                   ? ` · ${currentSnapshot.subtopicName}`
                   : ''}
@@ -553,7 +560,7 @@ export function QuizSessionPage() {
                       {currentSnapshot.difficulty.toUpperCase()}
                     </Badge>
                     <Badge variant="outline">
-                      {currentSnapshot.language === 'hi' ? 'हिंदी' : 'English'}
+                      {isHindiContent ? 'हिंदी' : 'English'}
                     </Badge>
                   </div>
 
@@ -606,13 +613,15 @@ export function QuizSessionPage() {
                   </div>
                 </div>
 
-                {/* Question Statement (Preserving Authored Language) */}
+                {/* Question Statement (Controlled by Website Language Selector: en -> EN, hi -> HI, hinglish -> EN) */}
                 <div
-                  lang={currentSnapshot.language}
+                  lang={isHindiContent ? 'hi' : 'en'}
                   data-testid="quiz-question-statement"
                   className="whitespace-pre-wrap text-base font-semibold leading-relaxed text-foreground sm:text-lg"
                 >
-                  {currentSnapshot.statement}
+                  {isHindiContent && currentSnapshot.statementHi
+                    ? currentSnapshot.statementHi
+                    : currentSnapshot.statement}
                 </div>
 
                 {/* Optional Mathematical / LaTeX Expression */}
@@ -688,10 +697,12 @@ export function QuizSessionPage() {
                               {letter}
                             </span>
                             <span
-                              lang={currentSnapshot.language}
+                              lang={isHindiContent ? 'hi' : 'en'}
                               className="pt-0.5 leading-relaxed"
                             >
-                              {opt.text}
+                              {isHindiContent && opt.textHi
+                                ? opt.textHi
+                                : opt.text}
                             </span>
                           </button>
                         );
@@ -997,10 +1008,12 @@ export function QuizSessionPage() {
                         {t('practice.feedback.explanation')}
                       </span>
                       <p
-                        lang={currentSnapshot.language}
+                        lang={isHindiContent ? 'hi' : 'en'}
                         className="mt-1 whitespace-pre-wrap text-foreground"
                       >
-                        {currentSnapshot.explanation}
+                        {isHindiContent && currentSnapshot.explanationHi
+                          ? currentSnapshot.explanationHi
+                          : currentSnapshot.explanation}
                       </p>
                       {currentSnapshot.solutionSteps ? (
                         <div className="mt-2 border-t border-border pt-2">
@@ -1008,7 +1021,9 @@ export function QuizSessionPage() {
                             {t('practice.feedback.solutionSteps')}
                           </span>
                           <p className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-foreground-soft">
-                            {currentSnapshot.solutionSteps}
+                            {isHindiContent && currentSnapshot.solutionStepsHi
+                              ? currentSnapshot.solutionStepsHi
+                              : currentSnapshot.solutionSteps}
                           </p>
                         </div>
                       ) : null}

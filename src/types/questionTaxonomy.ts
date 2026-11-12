@@ -63,8 +63,68 @@ export interface TopicLearningContent {
   updatedAt: IsoDateTime;
 }
 
+export type ApprovedSubjectCode =
+  | 'QA'
+  | 'VR'
+  | 'EN'
+  | 'GA'
+  | 'PK'
+  | 'SM'
+  | 'CK'
+  | 'GS'
+  | 'HI';
+
+export interface BilingualLearnLanguagePayload {
+  overview: string;
+  core_concepts: string[];
+  formulas_or_rules: string[];
+  worked_examples: Array<{
+    title: string;
+    problem: string;
+    solution: string;
+  }>;
+  key_takeaways: string[];
+}
+
+export interface StructuredBilingualLearnContent {
+  topic_code: string;
+  content_version: number;
+  en: BilingualLearnLanguagePayload;
+  hi: BilingualLearnLanguagePayload;
+  status: 'draft' | 'published';
+}
+
+export interface BilingualTricksLanguagePayload {
+  shortcuts_and_tricks: string[];
+  important_points: string[];
+  common_mistakes_to_avoid: string[];
+  quick_revision_points: string[];
+}
+
+export interface StructuredBilingualTricksContent {
+  topic_code: string;
+  content_version: number;
+  en: BilingualTricksLanguagePayload;
+  hi: BilingualTricksLanguagePayload;
+  status: 'draft' | 'published';
+}
+
+export interface TopicBilingualCompleteness {
+  topicId: Id;
+  topicCode: string;
+  hasEnglishLearn: boolean;
+  hasHindiLearn: boolean;
+  hasEnglishTricks: boolean;
+  hasHindiTricks: boolean;
+  isFullyBilingual: boolean;
+  isPublishReady: boolean;
+  missingFields: string[];
+}
+
 export interface TaxonomySubjectRecord {
   id: Id;
+  /** Permanent 2-letter subject code (e.g., QA, VR, EN, GA, PK, SM, CK) */
+  subjectCode?: ApprovedSubjectCode;
   slug: string;
   name: string;
   nameHi?: string;
@@ -83,6 +143,8 @@ export interface TaxonomySubjectRecord {
 
 export interface TaxonomyTopicRecord {
   id: Id;
+  /** Permanent, globally unique topic code (e.g., VR-VER-001, QA-ARI-005) */
+  topicCode: string;
   subjectId: Id;
   /** Optional parentTopicId when this entry represents a subtopic */
   parentTopicId: Id | null;
@@ -94,6 +156,8 @@ export interface TaxonomyTopicRecord {
   nameHi?: string;
   description?: string;
   applicableExamIds?: Id[];
+  /** Optional exam stream keys for exam-dependent subjects like Professional Knowledge */
+  applicableExamStreams?: string[];
   difficulty?: 'easy' | 'medium' | 'hard';
   learningContent?: TopicLearningContent;
   displayOrder: number;
@@ -120,6 +184,7 @@ export interface TaxonomyExamRecord {
 
 export interface TaxonomySubjectUpsertInput {
   id?: Id;
+  subjectCode?: ApprovedSubjectCode;
   name: string;
   nameHi?: string;
   category?: SubjectCategoryKey;
@@ -133,6 +198,7 @@ export interface TaxonomySubjectUpsertInput {
 
 export interface TaxonomyTopicUpsertInput {
   id?: Id;
+  topicCode?: string;
   subjectId: Id;
   parentTopicId?: Id | null;
   chapterName?: string;
@@ -141,6 +207,7 @@ export interface TaxonomyTopicUpsertInput {
   nameHi?: string;
   description?: string;
   applicableExamIds?: Id[];
+  applicableExamStreams?: string[];
   difficulty?: 'easy' | 'medium' | 'hard';
   learningContent?: TopicLearningContent;
   displayOrder?: number;

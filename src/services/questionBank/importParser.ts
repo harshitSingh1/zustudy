@@ -1,9 +1,14 @@
 import {
+  isDisallowedImageReasoningText,
+  normalizeApprovedTopicCode,
+} from '@/services/questionBank/approvedCurriculum';
+import {
   normalizeQuestionText,
   normalizeTagList,
   slugifyTaxonomyName,
 } from '@/services/questionBank/questionNormalizer';
 import type {
+  BilingualQuestionJsonRecord,
   QuestionDifficulty,
   QuestionImportFormat,
   QuestionLicenseType,
@@ -15,6 +20,28 @@ import type {
   RawImportQuestionRow,
   StructuredQuestionAnswer,
 } from '@/types/domain';
+
+export const BILINGUAL_CSV_HEADERS = [
+  'question_id',
+  'topic_code',
+  'question_type',
+  'difficulty',
+  'exam_codes',
+  'question_en',
+  'question_hi',
+  'option_a_en',
+  'option_a_hi',
+  'option_b_en',
+  'option_b_hi',
+  'option_c_en',
+  'option_c_hi',
+  'option_d_en',
+  'option_d_hi',
+  'correct_option',
+  'explanation_en',
+  'explanation_hi',
+  'status',
+] as const;
 
 export const DOCUMENTED_CSV_HEADERS = [
   'question_id',
@@ -53,13 +80,92 @@ export const REQUIRED_CSV_HEADERS = [
   'explanation',
 ] as const;
 
+export const REQUIRED_BILINGUAL_CSV_HEADERS = [
+  'question_id',
+  'topic_code',
+  'question_type',
+  'difficulty',
+  'exam_codes',
+  'question_en',
+  'question_hi',
+  'option_a_en',
+  'option_a_hi',
+  'option_b_en',
+  'option_b_hi',
+  'option_c_en',
+  'option_c_hi',
+  'option_d_en',
+  'option_d_hi',
+  'correct_option',
+  'explanation_en',
+  'explanation_hi',
+  'status',
+] as const;
+
+/**
+ * Generates a copy-ready 19-column bilingual CSV template pre-filled with the requested topic_code.
+ */
+export function generateBilingualCsvTemplate(topicCode = 'VR-VER-001'): string {
+  const safeCode = (topicCode || 'VR-VER-001').trim().toUpperCase();
+  const sampleRow = [
+    `${safeCode}-Q0001`,
+    safeCode,
+    'single_correct_mcq',
+    'easy',
+    'SSC_CGL|RRB_NTPC',
+    '"Find the next number in the series: 3, 6, 11, 18, 27, ?"',
+    '"श्रृंखला में अगली संख्या ज्ञात कीजिए: 3, 6, 11, 18, 27, ?"',
+    '36',
+    '36',
+    '38',
+    '38',
+    '40',
+    '40',
+    '42',
+    '42',
+    'B',
+    '"The differences between consecutive terms are +3, +5, +7, +9, so the next difference is +11. Therefore, 27 + 11 = 38."',
+    '"क्रमागत पदों के बीच का अंतर +3, +5, +7, +9 है, इसलिए अगला अंतर +11 होगा। अतः 27 + 11 = 38।"',
+    'published',
+  ];
+  return `${BILINGUAL_CSV_HEADERS.join(',')}\n${sampleRow.join(',')}`;
+}
+
+/**
+ * Generates a copy-ready bilingual JSON template pre-filled with the requested topic_code.
+ */
+export function generateBilingualJsonTemplate(topicCode = 'VR-VER-001'): string {
+  const safeCode = (topicCode || 'VR-VER-001').trim().toUpperCase();
+  const sample: BilingualQuestionJsonRecord[] = [
+    {
+      question_id: `${safeCode}-Q0001`,
+      topic_code: safeCode,
+      question_type: 'single_correct_mcq',
+      difficulty: 'easy',
+      exam_codes: ['SSC_CGL', 'RRB_NTPC'],
+      question: {
+        en: 'Find the next number in the series: 3, 6, 11, 18, 27, ?',
+        hi: 'श्रृंखला में अगली संख्या ज्ञात कीजिए: 3, 6, 11, 18, 27, ?',
+      },
+      options: {
+        A: { en: '36', hi: '36' },
+        B: { en: '38', hi: '38' },
+        C: { en: '40', hi: '40' },
+        D: { en: '42', hi: '42' },
+      },
+      correct_option: 'B',
+      explanation: {
+        en: 'The differences between consecutive terms are +3, +5, +7, +9, so the next difference is +11. Therefore, 27 + 11 = 38.',
+        hi: 'क्रमागत पदों के बीच का अंतर +3, +5, +7, +9 है, इसलिए अगला अंतर +11 होगा। अतः 27 + 11 = 38।',
+      },
+      status: 'published',
+    },
+  ];
+  return JSON.stringify(sample, null, 2);
+}
+
 /**
  * Deterministic RFC-4180 compliant CSV parser.
- * Supports:
- * - Quoted fields containing commas and newlines
- * - Escaped double quotes (`""`)
- * - Unicode / Hindi Devanagari text
- * - CRLF and LF line endings
  */
 export function parseCsvGrid(csvText: string): {
   rows: string[][];
@@ -147,8 +253,23 @@ export function parseCsvGrid(csvText: string): {
   return { rows };
 }
 
+const DISALLOWED_IMAGE_COLUMN_NAMES = new Set([
+  'image',
+  'image_url',
+  'imageurl',
+  'media_url',
+  'mediaurl',
+  'figure',
+  'figure_url',
+  'diagram',
+  'diagram_url',
+]);
+
 /**
  * Parses CSV content into RawImportQuestionRow[].
+ * Supports both:
+ * 1. The 19-column Bilingual Topic-Code CSV format (`topic_code`, `question_en`, `question_hi`, etc.)
+ * 2. The legacy 25-column CSV format for backward compatibility.
  */
 export function parseCsvImportContent(csvContent: string): {
   rawRows: RawImportQuestionRow[];
@@ -165,12 +286,112 @@ export function parseCsvImportContent(csvContent: string): {
     };
   }
 
-  const headerRow = rows[0].map((h) =>
-    h
+  const headerRow = rows[0].map((h) => {
+    const cleaned = h
       .trim()
       .toLowerCase()
-      .replace(/[\s-]+/g, '_'),
-  );
+      .replace(/[\s-]+/g, '_');
+    const optMatch = cleaned.match(/^opt_([a-z])_(en|hi)$/);
+    if (optMatch) {
+      return `option_${optMatch[1]}_${optMatch[2]}`;
+    }
+    return cleaned;
+  });
+
+  const isBilingualCsv =
+    headerRow.includes('topic_code') ||
+    headerRow.includes('question_en') ||
+    headerRow.includes('question_hi') ||
+    headerRow.includes('option_a_en') ||
+    headerRow.includes('correct_option');
+
+  const colIndex = (name: string) => headerRow.indexOf(name);
+  const getCell = (row: string[], name: string): string => {
+    const idx = colIndex(name);
+    if (idx < 0 || idx >= row.length) return '';
+    return row[idx].trim();
+  };
+
+  if (isBilingualCsv) {
+    const missingBilingual = REQUIRED_BILINGUAL_CSV_HEADERS.filter(
+      (req) => !headerRow.includes(req),
+    );
+    if (missingBilingual.length > 0) {
+      return {
+        rawRows: [],
+        fatalErrors: [
+          `Missing required bilingual CSV columns: ${missingBilingual.join(', ')}.`,
+        ],
+      };
+    }
+
+    const extraOptionColumns = headerRow.filter((h) =>
+      /^option_[e-z](_en|_hi)?$/.test(h),
+    );
+    const imageColumns = headerRow.filter((h) =>
+      DISALLOWED_IMAGE_COLUMN_NAMES.has(h),
+    );
+
+    const rawRows: RawImportQuestionRow[] = [];
+    for (let r = 1; r < rows.length; r += 1) {
+      const row = rows[r];
+      if (row.every((c) => c.trim().length === 0)) continue;
+
+      const hasExtraOptionValue = extraOptionColumns.some(
+        (col) => getCell(row, col).length > 0,
+      );
+      const hasImageCellValue =
+        imageColumns.length > 0 &&
+        imageColumns.some((col) => getCell(row, col).length > 0);
+
+      const rawCorrectOption = getCell(row, 'correct_option');
+      const hasMultipleCorrect =
+        rawCorrectOption.includes(',') ||
+        rawCorrectOption.includes('|') ||
+        rawCorrectOption.includes(';') ||
+        rawCorrectOption.trim().length > 1;
+
+      const rawExamCodes = getCell(row, 'exam_codes');
+      const parsedExamCodes = rawExamCodes
+        .split(/[|,;]+/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      rawRows.push({
+        rowNumber: r + 1,
+        isBilingualSchema: true,
+        questionId: getCell(row, 'question_id'),
+        topicCode: getCell(row, 'topic_code'),
+        questionType: getCell(row, 'question_type'),
+        difficulty: getCell(row, 'difficulty'),
+        examCodes: parsedExamCodes,
+        missingExamCodes: parsedExamCodes.length === 0,
+        exam: rawExamCodes,
+        questionEn: getCell(row, 'question_en'),
+        questionHi: getCell(row, 'question_hi'),
+        questionText: getCell(row, 'question_en'),
+        optionAEn: getCell(row, 'option_a_en'),
+        optionAHi: getCell(row, 'option_a_hi'),
+        optionBEn: getCell(row, 'option_b_en'),
+        optionBHi: getCell(row, 'option_b_hi'),
+        optionCEn: getCell(row, 'option_c_en'),
+        optionCHi: getCell(row, 'option_c_hi'),
+        optionDEn: getCell(row, 'option_d_en'),
+        optionDHi: getCell(row, 'option_d_hi'),
+        correctOption: rawCorrectOption,
+        correctAnswer: rawCorrectOption,
+        explanationEn: getCell(row, 'explanation_en'),
+        explanationHi: getCell(row, 'explanation_hi'),
+        explanation: getCell(row, 'explanation_en'),
+        status: getCell(row, 'status') || 'draft',
+        suppliedOptionCount: hasExtraOptionValue ? 5 : 4,
+        hasMultipleCorrectOptions: hasMultipleCorrect,
+        hasDisallowedMediaField: hasImageCellValue,
+      });
+    }
+
+    return { rawRows, fatalErrors: [] };
+  }
 
   const missingHeaders = REQUIRED_CSV_HEADERS.filter(
     (req) => !headerRow.includes(req),
@@ -183,13 +404,6 @@ export function parseCsvImportContent(csvContent: string): {
       ],
     };
   }
-
-  const colIndex = (name: string) => headerRow.indexOf(name);
-  const getCell = (row: string[], name: string): string => {
-    const idx = colIndex(name);
-    if (idx < 0 || idx >= row.length) return '';
-    return row[idx].trim();
-  };
 
   const rawRows: RawImportQuestionRow[] = [];
   for (let r = 1; r < rows.length; r += 1) {
@@ -232,8 +446,8 @@ export function parseCsvImportContent(csvContent: string): {
 /**
  * Parses JSON content into RawImportQuestionRow[].
  * Supports:
- * 1. Single question object
- * 2. Array of question objects
+ * 1. Canonical Bilingual JSON object or array (`topic_code`, `question: { en, hi }`, `options: { A, B, C, D }`, `correct_option`, `explanation: { en, hi }`)
+ * 2. Single question object or array of question objects
  * 3. Versioned envelope `{ schemaVersion: 1, questions: [...] }`
  */
 export function parseJsonImportContent(jsonContent: string): {
@@ -305,6 +519,136 @@ export function parseJsonImportContent(jsonContent: string): {
       return { rowNumber: idx + 1 };
     }
     const r = item as Record<string, unknown>;
+
+    const isBilingualJson =
+      'topic_code' in r ||
+      'question_en' in r ||
+      'correct_option' in r ||
+      r.question_type === 'single_correct_mcq' ||
+      (r.question !== null &&
+        typeof r.question === 'object' &&
+        !Array.isArray(r.question));
+
+    if (isBilingualJson) {
+      const qObj =
+        r.question && typeof r.question === 'object' && !Array.isArray(r.question)
+          ? (r.question as Record<string, unknown>)
+          : {};
+      const expObj =
+        r.explanation &&
+        typeof r.explanation === 'object' &&
+        !Array.isArray(r.explanation)
+          ? (r.explanation as Record<string, unknown>)
+          : {};
+      const optsObj =
+        r.options && typeof r.options === 'object' && !Array.isArray(r.options)
+          ? (r.options as Record<string, Record<string, unknown>>)
+          : {};
+
+      const optionKeys = Object.keys(optsObj);
+      const hasExactFourKeys =
+        optionKeys.length === 4 &&
+        ['A', 'B', 'C', 'D'].every((k) => k in optsObj);
+
+      const hasDisallowedMedia =
+        Boolean(r.image) ||
+        Boolean(r.image_url) ||
+        Boolean(r.mediaUrl) ||
+        Boolean(r.media_url) ||
+        Boolean(r.figure) ||
+        Boolean(r.diagram) ||
+        optionKeys.some((k) => {
+          const optVal = optsObj[k];
+          return (
+            optVal &&
+            typeof optVal === 'object' &&
+            (Boolean(optVal.image) ||
+              Boolean(optVal.image_url) ||
+              Boolean(optVal.mediaUrl))
+          );
+        });
+
+      const rawCorrect = r.correct_option ?? r.correctOption ?? r.correct_answer;
+      const correctStr = Array.isArray(rawCorrect)
+        ? rawCorrect.join(',')
+        : String(rawCorrect ?? '').trim();
+      const hasMultipleCorrect =
+        Array.isArray(rawCorrect) ||
+        correctStr.includes(',') ||
+        correctStr.includes('|') ||
+        correctStr.includes(';') ||
+        correctStr.length > 1;
+
+      const rawExamCodes = r.exam_codes ?? r.examCodes;
+      const examCodesList: string[] = Array.isArray(rawExamCodes)
+        ? rawExamCodes.map((e) => String(e).trim()).filter(Boolean)
+        : typeof rawExamCodes === 'string'
+          ? rawExamCodes
+              .split(/[|,;]+/)
+              .map((e) => e.trim())
+              .filter(Boolean)
+          : [];
+
+      const questionEn = String(
+        qObj.en ?? r.question_en ?? r.statement ?? '',
+      ).trim();
+      const questionHi = String(
+        qObj.hi ?? r.question_hi ?? r.statementHi ?? '',
+      ).trim();
+      const explanationEn = String(
+        expObj.en ?? r.explanation_en ?? (typeof r.explanation === 'string' ? r.explanation : '') ?? '',
+      ).trim();
+      const explanationHi = String(
+        expObj.hi ?? r.explanation_hi ?? r.explanationHi ?? '',
+      ).trim();
+
+      const getOptLang = (letter: 'A' | 'B' | 'C' | 'D', lang: 'en' | 'hi'): string => {
+        const entry = optsObj[letter] ?? optsObj[letter.toLowerCase()];
+        if (entry && typeof entry === 'object') {
+          return String(entry[lang] ?? '').trim();
+        }
+        const flatKey = `option_${letter.toLowerCase()}_${lang}`;
+        return String(r[flatKey] ?? '').trim();
+      };
+
+      return {
+        rowNumber: idx + 1,
+        isBilingualSchema: true,
+        questionId: String(r.question_id ?? r.questionId ?? r.id ?? '').trim(),
+        topicCode: String(r.topic_code ?? r.topicCode ?? '').trim(),
+        questionType: String(r.question_type ?? r.questionType ?? r.type ?? '').trim(),
+        difficulty: String(r.difficulty ?? '').trim(),
+        examCodes: examCodesList,
+        missingExamCodes: examCodesList.length === 0,
+        exam: examCodesList.join('|'),
+        questionEn,
+        questionHi,
+        questionText: questionEn,
+        optionAEn: getOptLang('A', 'en'),
+        optionAHi: getOptLang('A', 'hi'),
+        optionBEn: getOptLang('B', 'en'),
+        optionBHi: getOptLang('B', 'hi'),
+        optionCEn: getOptLang('C', 'en'),
+        optionCHi: getOptLang('C', 'hi'),
+        optionDEn: getOptLang('D', 'en'),
+        optionDHi: getOptLang('D', 'hi'),
+        correctOption: correctStr,
+        correctAnswer: correctStr,
+        explanationEn,
+        explanationHi,
+        explanation: explanationEn,
+        status: String(r.status ?? 'draft').trim(),
+        suppliedOptionCount:
+          Object.keys(optsObj).length > 0
+            ? hasExactFourKeys
+              ? 4
+              : Object.keys(optsObj).length
+            : 4,
+        hasMultipleCorrectOptions: hasMultipleCorrect,
+        hasDisallowedMediaField: hasDisallowedMedia,
+      };
+    }
+
     const sourceObj =
       r.source && typeof r.source === 'object'
         ? (r.source as Record<string, unknown>)
@@ -317,9 +661,11 @@ export function parseJsonImportContent(jsonContent: string): {
       questionText: String(
         r.statement ?? r.question_text ?? r.questionText ?? '',
       ).trim(),
+      statementHi: r.statementHi ? String(r.statementHi).trim() : undefined,
       language: String(r.language ?? 'en').trim(),
       subject: String(r.subjectId ?? r.subject ?? '').trim(),
       topic: String(r.topicId ?? r.topic ?? '').trim(),
+      topicCode: r.topicCode ? String(r.topicCode).trim() : undefined,
       subtopic: String(r.subtopicId ?? r.subtopic ?? '').trim(),
       exam: Array.isArray(r.examCategoryIds)
         ? r.examCategoryIds.join(',')
@@ -331,10 +677,11 @@ export function parseJsonImportContent(jsonContent: string): {
       optionC: r.option_c ? String(r.option_c) : undefined,
       optionD: r.option_d ? String(r.option_d) : undefined,
       options: Array.isArray(r.options)
-        ? (r.options as Array<{ id: string; text: string; explanation?: string }>)
+        ? (r.options as Array<{ id: string; text: string; textHi?: string; explanation?: string }>)
         : undefined,
       correctAnswer: r.answer ?? r.correct_answer ?? r.correctAnswer,
       explanation: String(r.explanation ?? '').trim(),
+      explanationHi: r.explanationHi ? String(r.explanationHi).trim() : undefined,
       solutionSteps: r.solutionSteps ? String(r.solutionSteps) : undefined,
       latexExpression: r.latexExpression ? String(r.latexExpression) : undefined,
       marks: (r.marks as number | string | undefined) ?? 2,
@@ -428,6 +775,278 @@ export function resolveRawImportRow(params: {
   const warnings: string[] = [];
   const missingTaxonomy: string[] = [];
 
+  if (raw.isBilingualSchema) {
+    // 1. Validate topic_code against approved topic catalogue (NEVER auto-create a topic)
+    const rawTopicCode = normalizeApprovedTopicCode(raw.topicCode || '');
+    const matchedTopic = taxonomy.topics.find(
+      (t) =>
+        t.isActive !== false &&
+        !t.isArchived &&
+        t.topicCode.toUpperCase() === rawTopicCode,
+    );
+    const matchedSubject = matchedTopic
+      ? taxonomy.subjects.find((s) => s.id === matchedTopic.subjectId)
+      : undefined;
+
+    if (!rawTopicCode) {
+      missingTaxonomy.push('Missing topic_code.');
+      errors.push(
+        'Validation Rule 1: topic_code is required and must exist in the approved topic catalogue.',
+      );
+    } else if (!matchedTopic || !matchedSubject) {
+      missingTaxonomy.push(`Unknown topic_code "${rawTopicCode}".`);
+      errors.push(
+        `Validation Rule 1: topic_code "${rawTopicCode}" does not exist in the approved topic catalogue. New topics are never auto-created during import.`,
+      );
+    }
+
+    // 2. Validate question_id presence
+    const rawQuestionId = (raw.questionId || '').trim();
+    if (!rawQuestionId) {
+      errors.push('Validation Rule 2: question_id is required.');
+    }
+
+    // 3. Validate English and Hindi question text
+    const questionEn = (raw.questionEn || '').trim();
+    const questionHi = (raw.questionHi || '').trim();
+    if (!questionEn || !questionHi) {
+      errors.push(
+        'Validation Rule 3: Both English (question_en / question.en) and Hindi (question_hi / question.hi) question statements are required.',
+      );
+    } else if (questionEn.length < 5) {
+      errors.push('English question statement must be at least 5 characters.');
+    }
+
+    // 4 & 5. Validate exactly 4 options in both English and Hindi, and none blank
+    if (raw.suppliedOptionCount !== undefined && raw.suppliedOptionCount !== 4) {
+      errors.push(
+        `Validation Rule 4: Exactly 4 options (A, B, C, D) are required in both English and Hindi (found ${raw.suppliedOptionCount}).`,
+      );
+    }
+
+    const optPairs: Array<{
+      letter: 'A' | 'B' | 'C' | 'D';
+      id: string;
+      en: string;
+      hi: string;
+    }> = [
+      {
+        letter: 'A',
+        id: 'opt_a',
+        en: (raw.optionAEn || '').trim(),
+        hi: (raw.optionAHi || '').trim(),
+      },
+      {
+        letter: 'B',
+        id: 'opt_b',
+        en: (raw.optionBEn || '').trim(),
+        hi: (raw.optionBHi || '').trim(),
+      },
+      {
+        letter: 'C',
+        id: 'opt_c',
+        en: (raw.optionCEn || '').trim(),
+        hi: (raw.optionCHi || '').trim(),
+      },
+      {
+        letter: 'D',
+        id: 'opt_d',
+        en: (raw.optionDEn || '').trim(),
+        hi: (raw.optionDHi || '').trim(),
+      },
+    ];
+
+    for (const pair of optPairs) {
+      if (!pair.en || !pair.hi) {
+        errors.push(
+          `Validation Rule 5: Option ${pair.letter} must be non-empty in both English and Hindi.`,
+        );
+      }
+    }
+
+    // 6 & 7. Validate correct_option is a single choice among A, B, C, D
+    const rawCorrectOpt = (raw.correctOption || '').trim().toUpperCase();
+    if (raw.hasMultipleCorrectOptions) {
+      errors.push(
+        `Validation Rule 7: Multiple correct answers ("${raw.correctOption}") are not permitted; only single-correct-answer MCQs are supported.`,
+      );
+    } else if (!['A', 'B', 'C', 'D'].includes(rawCorrectOpt)) {
+      errors.push(
+        `Validation Rule 6: correct_option "${raw.correctOption || ''}" is invalid. Must be one of A, B, C, or D.`,
+      );
+    }
+
+    // 8. Validate question_type is single_correct_mcq
+    const rawQType = (raw.questionType || '').trim().toLowerCase();
+    if (rawQType !== 'single_correct_mcq') {
+      errors.push(
+        `Validation Rule 8: question_type must be "single_correct_mcq" (received "${raw.questionType || ''}").`,
+      );
+    }
+
+    // 9. Validate English and Hindi explanations
+    const explanationEn = (raw.explanationEn || '').trim();
+    const explanationHi = (raw.explanationHi || '').trim();
+    if (!explanationEn || !explanationHi) {
+      errors.push(
+        'Validation Rule 9: Both English (explanation_en / explanation.en) and Hindi (explanation_hi / explanation.hi) explanations are required.',
+      );
+    }
+
+    // 10. Reject image or image-dependent fields
+    if (
+      raw.hasDisallowedMediaField ||
+      isDisallowedImageReasoningText(questionEn)
+    ) {
+      errors.push(
+        'Validation Rule 10: Image or figure-dependent fields are not permitted for text-only MCQ topics.',
+      );
+    }
+
+    // 11. Validate required examination mapping (exam_codes)
+    const examCodes = (raw.examCodes ?? []).map((c) => c.trim()).filter(Boolean);
+    if (raw.missingExamCodes || examCodes.length === 0) {
+      errors.push(
+        'Validation Rule 11: exam_codes is required and must include at least one valid competitive examination code.',
+      );
+    }
+
+    // Validate difficulty
+    const diffRaw = (raw.difficulty || '').trim().toLowerCase();
+    const validDiffs: QuestionDifficulty[] = ['easy', 'medium', 'hard'];
+    if (!validDiffs.includes(diffRaw as QuestionDifficulty)) {
+      errors.push(
+        `Invalid difficulty "${raw.difficulty || ''}". Supported: easy, medium, hard.`,
+      );
+    }
+    const difficulty: QuestionDifficulty = validDiffs.includes(
+      diffRaw as QuestionDifficulty,
+    )
+      ? (diffRaw as QuestionDifficulty)
+      : 'medium';
+
+    // Map examCodes to taxonomy examCategoryIds
+    const examCategoryIds: string[] = [];
+    for (const code of examCodes) {
+      const codeNorm = code.toLowerCase().replace(/_/g, ' ');
+      const matchedExam = taxonomy.exams.find(
+        (e) =>
+          e.id.toLowerCase() === code.toLowerCase() ||
+          e.slug.toLowerCase() === slugifyTaxonomyName(code) ||
+          e.name.toLowerCase() === codeNorm ||
+          e.name.toLowerCase().includes(codeNorm) ||
+          e.category.toLowerCase() === code.split('_')[0].toLowerCase(),
+      );
+      if (matchedExam && !examCategoryIds.includes(matchedExam.id)) {
+        examCategoryIds.push(matchedExam.id);
+      }
+    }
+    if (examCategoryIds.length === 0 && examCodes.length > 0 && taxonomy.exams.length > 0) {
+      examCategoryIds.push(taxonomy.exams[0].id);
+    }
+
+    const correctOptIdMap: Record<string, string> = {
+      A: 'opt_a',
+      B: 'opt_b',
+      C: 'opt_c',
+      D: 'opt_d',
+    };
+    const resolvedCorrectOptionId = correctOptIdMap[rawCorrectOpt] ?? 'opt_a';
+
+    const options: QuestionOption[] = optPairs.map((p) => ({
+      id: p.id,
+      text: p.en,
+      textHi: p.hi,
+    }));
+
+    const rawStatus = (raw.status || 'draft').trim().toLowerCase() as QuestionStatus;
+    const validStatuses: QuestionStatus[] = [
+      'draft',
+      'pending_review',
+      'approved',
+      'published',
+      'rejected',
+      'archived',
+    ];
+    const status: QuestionStatus = forceDraft
+      ? 'draft'
+      : validStatuses.includes(rawStatus)
+        ? rawStatus
+        : 'draft';
+
+    const nowIso = new Date().toISOString();
+    const subjectId =
+      matchedSubject?.id ?? `unmapped_subj_${rawTopicCode || 'unknown'}`;
+    const topicId =
+      matchedTopic?.id ?? `unmapped_topic_${rawTopicCode || 'unknown'}`;
+    const subjectLabel = matchedSubject?.name ?? 'Unmapped Subject';
+    const topicLabel = matchedTopic
+      ? `${matchedTopic.name} (${matchedTopic.topicCode})`
+      : rawTopicCode || 'Unmapped Topic';
+
+    const candidate: QuestionRecord = {
+      id: rawQuestionId || `q_imp_${batchId.slice(-6)}_r${raw.rowNumber}`,
+      type: 'single_choice',
+      statement: questionEn,
+      statementHi: questionHi,
+      language: 'en',
+      options,
+      answer: {
+        kind: 'single_choice',
+        correctOptionId: resolvedCorrectOptionId,
+      },
+      explanation: explanationEn,
+      explanationHi: explanationHi,
+      subjectId,
+      topicId,
+      topicCode: matchedTopic?.topicCode ?? rawTopicCode,
+      subtopicId: null,
+      examCategoryIds,
+      examCodes,
+      examName: examCodes.join(', ') || undefined,
+      examYear: null,
+      difficulty,
+      marks: 2,
+      negativeMarks: 0.5,
+      estimatedSeconds: 60,
+      tags: [matchedTopic?.topicCode ?? rawTopicCode].filter(Boolean),
+      source: {
+        sourceType: format === 'csv' ? 'csv_import' : 'json_import',
+        sourceName: 'ZUSTUDY Bilingual Import',
+        licenseType: 'original_zustudy',
+        isSampleData: false,
+        redistributable: true,
+        importBatchId: batchId,
+      },
+      review: {
+        publishedAt: status === 'published' ? nowIso : undefined,
+      },
+      status,
+      version: 1,
+      versionHistory: [
+        {
+          version: 1,
+          timestamp: nowIso,
+          actor: 'Bulk Import Pipeline',
+          summary: `Imported bilingual MCQ via ${format.toUpperCase()} (${batchId}).`,
+          status,
+        },
+      ],
+      authorName: 'ZUSTUDY Admin',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    return {
+      question: candidate,
+      errors,
+      warnings,
+      missingTaxonomy,
+      subjectLabel,
+      topicLabel,
+    };
+  }
+
   const validTypes: QuestionType[] = [
     'single_choice',
     'multiple_select',
@@ -436,7 +1055,12 @@ export function resolveRawImportRow(params: {
     'fill_blank',
     'short_answer',
   ];
-  const rawType = (raw.questionType || '').trim().toLowerCase() as QuestionType;
+  const rawTypeNormalized = (raw.questionType || '').trim().toLowerCase();
+  const rawType = (
+    rawTypeNormalized === 'single_correct_mcq'
+      ? 'single_choice'
+      : rawTypeNormalized
+  ) as QuestionType;
   if (!validTypes.includes(rawType)) {
     errors.push(
       `Invalid or missing question_type "${raw.questionType || ''}". Supported: ${validTypes.join(', ')}.`,
@@ -505,6 +1129,7 @@ export function resolveRawImportRow(params: {
       (!matchedSubject || t.subjectId === matchedSubject.id) &&
       t.parentTopicId === null &&
       (t.id.toLowerCase() === topicLower ||
+        t.topicCode.toLowerCase() === topicLower ||
         t.slug.toLowerCase() === slugifyTaxonomyName(rawTopic) ||
         t.name.toLowerCase() === topicLower ||
         (t.nameHi && t.nameHi === rawTopic)),
@@ -578,6 +1203,7 @@ export function resolveRawImportRow(params: {
         options.push({
           id: optId,
           text: optText,
+          textHi: item.textHi ? String(item.textHi).trim() : undefined,
           explanation: item.explanation ? String(item.explanation) : undefined,
         });
       }
@@ -788,14 +1414,17 @@ export function resolveRawImportRow(params: {
     id: generatedId,
     type,
     statement,
+    statementHi: raw.statementHi,
     language,
     options,
     answer: answer!,
     explanation,
+    explanationHi: raw.explanationHi,
     solutionSteps: raw.solutionSteps,
     latexExpression: raw.latexExpression,
     subjectId,
     topicId,
+    topicCode: matchedTopic?.topicCode ?? raw.topicCode,
     subtopicId,
     examCategoryIds,
     examName: rawExamStr || undefined,

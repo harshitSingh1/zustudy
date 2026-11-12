@@ -119,9 +119,13 @@ export const subjectRecordSchema = z.object({
 
 export const topicRecordSchema = z.object({
   id: z.string().min(1),
+  topicCode: z.string().max(60).optional(),
   userId: z.string().min(1),
   subjectId: z.string().min(1),
-  name: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(120),
+  nameHi: z.string().max(120).optional(),
+  chapterName: z.string().max(160).optional(),
+  chapterNameHi: z.string().max(160).optional(),
   description: z.string().max(240).optional(),
   notes: z.string().max(500).optional(),
   status: topicStatusSchema,
@@ -131,6 +135,7 @@ export const topicRecordSchema = z.object({
   targetCompletionDate: z.string().optional(),
   completedAt: z.string().optional(),
   order: z.number().int().min(0),
+  isDeprecatedHistorical: z.boolean().optional(),
   source: z.enum(['demo', 'user']),
   createdAt: z.string().min(10),
   updatedAt: z.string().min(10),

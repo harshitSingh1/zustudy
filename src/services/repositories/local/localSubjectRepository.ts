@@ -4,6 +4,11 @@ import {
   resolveCanonicalBuiltInSubject,
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import {
+  isDisallowedImageReasoningText,
+  resolveReplacementForLegacyPkTopic,
+} from '@/services/questionBank/approvedCurriculum';
+import { STARTER_TAXONOMY_TOPICS } from '@/services/questionBank/starterTaxonomy';
 import type { SubjectRepository } from '@/services/repositories/interfaces/SubjectRepository';
 import { formatLocalDateKey } from '@/services/repositories/local/localDashboardRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
@@ -612,6 +617,96 @@ export function createLocalSubjectRepository(
     return userSubjects;
   }
 
+  function readAndReconcileTopics(): TopicRecord[] {
+    const rawTopics = topicsStore.read() ?? [];
+    let changed = false;
+
+    const starterByName = new Map(
+      STARTER_TAXONOMY_TOPICS.map((t) => [t.name.trim().toLowerCase(), t]),
+    );
+    const starterById = new Map(
+      STARTER_TAXONOMY_TOPICS.map((t) => [t.id, t]),
+    );
+
+    const reconciled: TopicRecord[] = [];
+    for (const topic of rawTopics) {
+      if (isDisallowedImageReasoningText(topic.name)) {
+        changed = true;
+        continue;
+      }
+
+      const normName = topic.name.trim().toLowerCase();
+      // Handle old title of Reading Comprehension -> Reading Comprehension & Sentence Improvement
+      const matchedStarter =
+        starterById.get(topic.id) ??
+        starterByName.get(normName) ??
+        (normName === 'reading comprehension'
+          ? starterById.get('tax_topic_eng_comprehension')
+          : undefined);
+
+      if (matchedStarter) {
+        if (
+          topic.topicCode !== matchedStarter.topicCode ||
+          topic.name !== matchedStarter.name ||
+          topic.nameHi !== matchedStarter.nameHi ||
+          topic.chapterName !== matchedStarter.chapterName ||
+          topic.chapterNameHi !== matchedStarter.chapterNameHi
+        ) {
+          changed = true;
+          reconciled.push({
+            ...topic,
+            topicCode: matchedStarter.topicCode,
+            name: matchedStarter.name,
+            nameHi: matchedStarter.nameHi,
+            chapterName: matchedStarter.chapterName,
+            chapterNameHi: matchedStarter.chapterNameHi,
+          });
+          continue;
+        }
+        reconciled.push(topic);
+        continue;
+      }
+
+      // Check if this is a legacy standalone Professional Knowledge topic
+      const isPkSubject =
+        topic.subjectId === 'subj-professional-knowledge' ||
+        topic.subjectId.toLowerCase().includes('professional');
+      if (isPkSubject && topic.source !== 'user') {
+        const replacementTopicId = resolveReplacementForLegacyPkTopic(topic.name);
+        if (replacementTopicId) {
+          const replacementStarter = starterById.get(replacementTopicId);
+          if (replacementStarter) {
+            changed = true;
+            reconciled.push({
+              ...topic,
+              topicCode: replacementStarter.topicCode,
+              name: replacementStarter.name,
+              nameHi: replacementStarter.nameHi,
+              chapterName: replacementStarter.chapterName,
+              chapterNameHi: replacementStarter.chapterNameHi,
+            });
+            continue;
+          }
+        } else if (!topic.isDeprecatedHistorical) {
+          changed = true;
+          reconciled.push({
+            ...topic,
+            isDeprecatedHistorical: true,
+          });
+          continue;
+        }
+      }
+
+      reconciled.push(topic);
+    }
+
+    if (changed) {
+      topicsStore.write(reconciled);
+    }
+
+    return reconciled.filter((t) => !t.isDeprecatedHistorical);
+  }
+
   function buildSubjectMetrics(
     subject: SubjectRecord,
     allTopics: TopicRecord[],
@@ -620,7 +715,7 @@ export function createLocalSubjectRepository(
     todayKey: string,
   ): SubjectWithMetrics {
     const subjectTopics = allTopics
-      .filter((t) => t.subjectId === subject.id)
+      .filter((t) => t.subjectId === subject.id && !t.isDeprecatedHistorical)
       .sort((a, b) => a.order - b.order);
 
     const topicProgress = computeTopicProgressSummary(subjectTopics);
@@ -730,7 +825,7 @@ export function createLocalSubjectRepository(
       const allSessions = (recordedSessionsStore.read() ?? []).filter(
         (s) => s.userId === userId && s.subjectId === subjectId,
       );
-      const allTopics = (topicsStore.read() ?? []).filter(
+      const allTopics = readAndReconcileTopics().filter(
         (t) => t.subjectId === subjectId,
       );
 
@@ -895,13 +990,16 @@ export function createLocalSubjectRepository(
     },
 
     async getTopicsBySubject(subjectId) {
-      const allTopics = topicsStore.read() ?? [];
+      const allTopics = readAndReconcileTopics();
       return allTopics
         .filter((t) => t.subjectId === subjectId)
         .sort((a, b) => a.order - b.order);
     },
 
     async saveTopic(input: TopicUpsertInput, userId = DEMO_USER_ID) {
+      if (isDisallowedImageReasoningText(input.name)) {
+        throw new Error('IMAGE_REASONING_TOPIC_EXCLUDED');
+      }
       const allTopics = topicsStore.read() ?? [];
       const subjectTopics = allTopics
         .filter((t) => t.subjectId === input.subjectId)
@@ -930,11 +1028,30 @@ export function createLocalSubjectRepository(
           ? input.targetCompletionDate.trim()
           : undefined;
 
+      const matchedStarter = STARTER_TAXONOMY_TOPICS.find(
+        (st) =>
+          st.id === input.id ||
+          st.name.trim().toLowerCase() === input.name.trim().toLowerCase(),
+      );
+
       const record: TopicRecord = {
         id: existing?.id ?? input.id ?? createUniqueId('topic'),
+        topicCode:
+          existing?.topicCode ??
+          input.topicCode ??
+          matchedStarter?.topicCode,
         userId: existing?.userId ?? userId,
         subjectId: input.subjectId,
         name: input.name.trim(),
+        nameHi: input.nameHi ?? existing?.nameHi ?? matchedStarter?.nameHi,
+        chapterName:
+          input.chapterName ??
+          existing?.chapterName ??
+          matchedStarter?.chapterName,
+        chapterNameHi:
+          input.chapterNameHi ??
+          existing?.chapterNameHi ??
+          matchedStarter?.chapterNameHi,
         description: input.description?.trim() || undefined,
         notes: input.notes?.trim() || undefined,
         status,

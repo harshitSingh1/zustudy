@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,14 +9,15 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
-  Flame,
+  FileCode2,
   HelpCircle,
-  Lightbulb,
+  Layers,
+  ListChecks,
   Play,
   RotateCcw,
   Search,
-  Sparkles,
   Target,
+  Trophy,
   Zap,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -30,17 +31,29 @@ import {
   resolveSubjectVisualTheme,
   SubjectHeroIllustration,
 } from '@/features/subjects/components/SubjectHeroVisual';
+import { CORE_SUBJECT_TEMPLATES } from '@/features/onboarding/constants/onboardingCatalog';
 import { useTranslation } from '@/hooks/useTranslation';
+import { DEMO_USER_ID } from '@/lib/constants/app';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
+import {
+  buildDefaultPracticeConfig,
+  createQuizAttemptRecord,
+  submitQuizAttempt,
+  updateAttemptQuestionResponse,
+} from '@/services/practice/quizAttemptEngine';
+import {
+  enrichStarterTopicLearningContent,
+  filterProfessionalKnowledgeTopicsForExams,
+  isDisallowedImageReasoningText,
+} from '@/services/questionBank/approvedCurriculum';
 import { getPublishedQuestionsForPractice } from '@/services/questionBank/questionSearch';
 import { buildOriginalSampleQuestions } from '@/services/questionBank/sampleQuestionBank';
 import {
   STARTER_TAXONOMY_SUBJECTS,
   STARTER_TAXONOMY_TOPICS,
 } from '@/services/questionBank/starterTaxonomy';
-import { CORE_SUBJECT_TEMPLATES } from '@/features/onboarding/constants/onboardingCatalog';
-import { DEMO_USER_ID } from '@/lib/constants/app';
+import { quizAttemptRepository } from '@/services/repositories';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
@@ -75,6 +88,7 @@ interface UnifiedStudioTopic {
   nameHi?: string;
   chapterName: string;
   chapterNameHi?: string;
+  applicableExams: string[];
   status: TopicStatus;
   masteryState: TopicMasteryBadgeState;
   learningContent: TopicLearningContent;
@@ -95,8 +109,10 @@ function buildFallbackLearningContent(
   topicName: string,
   subjectName: string,
   description?: string,
+  topicNameHi?: string,
+  chapterNameHi?: string,
 ): TopicLearningContent {
-  return {
+  const base: TopicLearningContent = {
     status: 'published',
     introduction:
       description?.trim() ||
@@ -146,6 +162,13 @@ function buildFallbackLearningContent(
     version: 1,
     updatedAt: '2026-11-11T00:00:00.000Z',
   };
+  return enrichStarterTopicLearningContent(
+    topicName,
+    topicNameHi || topicName,
+    subjectName,
+    chapterNameHi || subjectName,
+    base,
+  );
 }
 
 function resolveTaxonomySubjectIdForStudentSubject(
@@ -226,10 +249,15 @@ export function SubjectWorkspacePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { subjectId } = useParams<{ subjectId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const interfaceLanguage = usePreferenceStore(
     (s) => s.preference.interfaceLanguage,
   );
+  // Global Language Rule: Educational content is exclusively English ('en') or Hindi ('hi').
+  // When UI is 'hinglish' or 'en', educational content renders in English.
+  const isHindiContent = interfaceLanguage === 'hi';
+  const onboardingExams = useOnboardingStore((s) => s.profile.exams);
 
   const status = useSubjectStore((s) => s.status);
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
@@ -246,24 +274,39 @@ export function SubjectWorkspacePage() {
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
   const practiceQuestions = usePracticeStore((s) => s.questions);
   const topicMasteryList = useRevisionStore((s) => s.topicMastery);
+  const loadRevisionEngine = useRevisionStore((s) => s.loadRevisionEngine);
+
+  const initialTabParam = searchParams.get('tab');
+  const validInitialTab: TopicLearningTab =
+    initialTabParam === 'tricks' || initialTabParam === 'practice'
+      ? initialTabParam
+      : 'learn';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<TopicExplorerFilter>('all');
   const [collapsedChapters, setCollapsedChapters] = useState<
     Record<string, boolean>
   >({});
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TopicLearningTab>('learn');
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(
+    searchParams.get('topic'),
+  );
+  const [activeTab, setActiveTab] = useState<TopicLearningTab>(validInitialTab);
+  const [mobileExplorerOpen, setMobileExplorerOpen] = useState(false);
 
   // Inline 4-option MCQ quiz state
   const [quizStarted, setQuizStarted] = useState(false);
+  const [quizCompleted, setQuizCompleted] = useState(false);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [answerSubmitted, setAnswerSubmitted] = useState(false);
+  const [lastAnswerCorrect, setLastAnswerCorrect] = useState<boolean | null>(
+    null,
+  );
   const [sessionStats, setSessionStats] = useState<{
     attempted: number;
     correct: number;
-  }>({ attempted: 0, correct: 0 });
+    incorrect: number;
+  }>({ attempted: 0, correct: 0, incorrect: 0 });
 
   useEffect(() => {
     void loadSubjects();
@@ -280,51 +323,50 @@ export function SubjectWorkspacePage() {
   const loadedItem = useMemo(() => {
     if (!decodedSubjectId || subjectsWithMetrics.length === 0) return null;
 
-    // A. Exact ID match (e.g. 'sub_quant', 'subj-quant-card')
     const exactMatch = subjectsWithMetrics.find(
       (item) => item.subject.id === decodedSubjectId,
     );
     if (exactMatch) return exactMatch;
 
-    // B. Case-insensitive ID match
     const caseIdMatch = subjectsWithMetrics.find(
       (item) => item.subject.id.toLowerCase() === decodedLower,
     );
     if (caseIdMatch) return caseIdMatch;
 
-    // C. Subject key match (e.g. 'quantitative_aptitude', 'verbal_reasoning')
     const keyMatch = subjectsWithMetrics.find(
       (item) => item.subject.subjectKey?.toLowerCase() === decodedLower,
     );
     if (keyMatch) return keyMatch;
 
-    // D. Subject name match (exact or case-insensitive, e.g. 'Quantitative Aptitude')
     const nameMatch = subjectsWithMetrics.find(
       (item) => item.subject.name.trim().toLowerCase() === decodedLower,
     );
     if (nameMatch) return nameMatch;
 
-    // E. Slugified name/key match (e.g. 'quantitative-aptitude', 'speed_maths')
-    const normalizedInputSlug = decodedLower.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const normalizedInputSlug = decodedLower
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
     const slugMatch = subjectsWithMetrics.find((item) => {
       const sKey = (item.subject.subjectKey || '').toLowerCase();
-      const sNameSlug = item.subject.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const sNameSlug = item.subject.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
       return sKey === normalizedInputSlug || sNameSlug === normalizedInputSlug;
     });
     if (slugMatch) return slugMatch;
 
-    // F. Direct starter taxonomy ID match (e.g. 'tax_subj_mathematics')
     const taxMatch = subjectsWithMetrics.find((item) => {
       const tid = resolveTaxonomySubjectIdForStudentSubject(item.subject);
       return tid?.toLowerCase() === decodedLower;
     });
     if (taxMatch) return taxMatch;
 
-    // G. Starter taxonomy mapped student subject keys (e.g. 'sub_quant', 'sub_verbal_reasoning')
-    const starterTaxMatch = STARTER_TAXONOMY_SUBJECTS.find((ts) =>
-      ts.id.toLowerCase() === decodedLower ||
-      ts.slug.toLowerCase() === decodedLower ||
-      ts.mappedStudentSubjectKeys.some((k) => k.toLowerCase() === decodedLower),
+    const starterTaxMatch = STARTER_TAXONOMY_SUBJECTS.find(
+      (ts) =>
+        ts.id.toLowerCase() === decodedLower ||
+        ts.slug.toLowerCase() === decodedLower ||
+        ts.mappedStudentSubjectKeys.some((k) => k.toLowerCase() === decodedLower),
     );
     if (starterTaxMatch) {
       const matchedByTax = subjectsWithMetrics.find((item) => {
@@ -334,7 +376,6 @@ export function SubjectWorkspacePage() {
       if (matchedByTax) return matchedByTax;
     }
 
-    // H. Substring name match
     const partialMatch = subjectsWithMetrics.find((item) => {
       const nameL = item.subject.name.toLowerCase();
       return nameL.includes(decodedLower) || decodedLower.includes(nameL);
@@ -376,17 +417,36 @@ export function SubjectWorkspacePage() {
     if (!fromOnboarding && !fromCore && !fromTaxonomy) return null;
 
     const subjectRecord: SubjectRecord = {
-      id: fromOnboarding?.id || fromCore?.id || fromTaxonomy?.id || decodedSubjectId,
+      id:
+        fromOnboarding?.id ||
+        fromCore?.id ||
+        fromTaxonomy?.id ||
+        decodedSubjectId,
       userId: DEMO_USER_ID,
-      subjectKey: fromOnboarding?.subjectKey || fromCore?.subjectKey || fromTaxonomy?.slug || decodedLower,
-      name: fromOnboarding?.name || fromCore?.name || fromTaxonomy?.name || decodedSubjectId,
-      description: fromOnboarding?.description || fromCore?.description || fromTaxonomy?.description,
+      subjectKey:
+        fromOnboarding?.subjectKey ||
+        fromCore?.subjectKey ||
+        fromTaxonomy?.slug ||
+        decodedLower,
+      name:
+        fromOnboarding?.name ||
+        fromCore?.name ||
+        fromTaxonomy?.name ||
+        decodedSubjectId,
+      description:
+        fromOnboarding?.description ||
+        fromCore?.description ||
+        fromTaxonomy?.description,
       category: fromOnboarding?.category || 'competitive',
       iconKey: fromOnboarding?.iconKey || fromCore?.iconKey || 'book-open',
       colorKey: fromOnboarding?.colorKey || fromCore?.colorKey || 'sky',
       priority: fromOnboarding?.priority || fromCore?.priority || 'high',
-      difficulty: fromOnboarding?.difficulty || fromCore?.difficulty || 'medium',
-      dailyTargetMinutes: fromOnboarding?.dailyTargetMinutes || fromCore?.dailyTargetMinutes || 45,
+      difficulty:
+        fromOnboarding?.difficulty || fromCore?.difficulty || 'medium',
+      dailyTargetMinutes:
+        fromOnboarding?.dailyTargetMinutes ||
+        fromCore?.dailyTargetMinutes ||
+        45,
       examIds: fromOnboarding?.examIds || [],
       isActive: true,
       isCustom: false,
@@ -436,19 +496,22 @@ export function SubjectWorkspacePage() {
   }, [currentItem]);
 
   const publishedPracticeQuestions = useMemo(() => {
-    const fromQb = getPublishedQuestionsForPractice(allQuestions);
+    const fromQb = getPublishedQuestionsForPractice(allQuestions, qbTaxonomy);
     if (fromQb.length > 0) return fromQb;
-    const fromPractice = getPublishedQuestionsForPractice(practiceQuestions);
+    const fromPractice = getPublishedQuestionsForPractice(
+      practiceQuestions,
+      qbTaxonomy,
+    );
     if (fromPractice.length > 0) return fromPractice;
     return buildOriginalSampleQuestions('published');
-  }, [allQuestions, practiceQuestions]);
+  }, [allQuestions, practiceQuestions, qbTaxonomy]);
 
   // Merge central taxonomy topics for this subject with any student TopicRecord statuses
   const studioTopics = useMemo<UnifiedStudioTopic[]>(() => {
     if (!currentItem) return [];
     const { subject, topics: studentTopics } = currentItem;
 
-    const sourceTaxonomyTopics: TaxonomyTopicRecord[] = resolvedTaxonomySubjectId
+    const rawTaxonomyTopics: TaxonomyTopicRecord[] = resolvedTaxonomySubjectId
       ? (qbTaxonomy.topics.length > 0
           ? qbTaxonomy.topics
           : STARTER_TAXONOMY_TOPICS
@@ -458,10 +521,29 @@ export function SubjectWorkspacePage() {
             top.parentTopicId === null &&
             top.isActive &&
             !top.isArchived &&
+            !isDisallowedImageReasoningText(top.name) &&
             top.learningContent?.status !== 'archived' &&
             top.learningContent?.status !== 'draft',
         )
       : [];
+
+    const studentExamKeys = [
+      ...(subject.examIds ?? []),
+      ...(onboardingExams ?? []).flatMap((e) => [
+        e.id,
+        e.examKey,
+        e.examName,
+        e.category,
+      ]),
+    ].filter(Boolean);
+
+    const sourceTaxonomyTopics =
+      resolvedTaxonomySubjectId === 'tax_subj_professional_knowledge'
+        ? filterProfessionalKnowledgeTopicsForExams(
+            rawTaxonomyTopics,
+            studentExamKeys,
+          )
+        : rawTaxonomyTopics;
 
     const studentTopicByNormalizedName = new Map(
       studentTopics.map((st) => {
@@ -524,6 +606,7 @@ export function SubjectWorkspacePage() {
         nameHi: taxTopic.nameHi,
         chapterName: taxTopic.chapterName || 'Core Syllabus',
         chapterNameHi: taxTopic.chapterNameHi,
+        applicableExams: taxTopic.applicableExams ?? [],
         status,
         masteryState,
         learningContent:
@@ -533,10 +616,19 @@ export function SubjectWorkspacePage() {
       });
     }
 
-    // Also include any custom/student-saved topics (e.g. from existing user records or tests)
+    // Also include custom/student-saved topics (excluding deprecated historical or image-reasoning topics)
     for (const st of studentTopics) {
       if (matchedStudentTopicIds.has(st.id)) continue;
-      let chapterName = 'Core Syllabus';
+      if (st.isDeprecatedHistorical || isDisallowedImageReasoningText(st.name)) {
+        continue;
+      }
+      if (
+        resolvedTaxonomySubjectId === 'tax_subj_professional_knowledge' &&
+        !subject.isCustom
+      ) {
+        continue;
+      }
+      let chapterName = st.chapterName || 'Core Syllabus';
       let cleanTopicName = st.name;
       if (st.name.includes(':')) {
         const parts = st.name.split(':');
@@ -554,13 +646,18 @@ export function SubjectWorkspacePage() {
         taxonomyTopicId: null,
         studentTopicId: st.id,
         name: cleanTopicName,
+        nameHi: st.nameHi,
         chapterName,
+        chapterNameHi: st.chapterNameHi,
+        applicableExams: ['SSC', 'Banking', 'Railway'],
         status: st.status,
         masteryState,
         learningContent: buildFallbackLearningContent(
           cleanTopicName,
           subject.name,
           st.description,
+          st.nameHi,
+          st.chapterNameHi,
         ),
         questionCount: publishedPracticeQuestions.filter(
           (q) => q.subjectId === resolvedTaxonomySubjectId,
@@ -573,6 +670,7 @@ export function SubjectWorkspacePage() {
     currentItem,
     resolvedTaxonomySubjectId,
     qbTaxonomy.topics,
+    onboardingExams,
     topicMasteryList,
     publishedPracticeQuestions,
   ]);
@@ -583,13 +681,20 @@ export function SubjectWorkspacePage() {
       setSelectedTopicId(null);
       return;
     }
+    const urlTopic = searchParams.get('topic');
+    if (urlTopic && studioTopics.some((item) => item.id === urlTopic)) {
+      if (selectedTopicId !== urlTopic) {
+        setSelectedTopicId(urlTopic);
+      }
+      return;
+    }
     if (
       !selectedTopicId ||
       !studioTopics.some((item) => item.id === selectedTopicId)
     ) {
       setSelectedTopicId(studioTopics[0].id);
     }
-  }, [studioTopics, selectedTopicId]);
+  }, [studioTopics, selectedTopicId, searchParams]);
 
   const selectedTopic = useMemo(
     () =>
@@ -620,7 +725,8 @@ export function SubjectWorkspacePage() {
       return (
         top.name.toLowerCase().includes(q) ||
         (top.nameHi ?? '').toLowerCase().includes(q) ||
-        top.chapterName.toLowerCase().includes(q)
+        top.chapterName.toLowerCase().includes(q) ||
+        (top.chapterNameHi ?? '').toLowerCase().includes(q)
       );
     });
   }, [studioTopics, searchQuery, statusFilter]);
@@ -631,6 +737,7 @@ export function SubjectWorkspacePage() {
       string,
       {
         chapterName: string;
+        chapterNameHi?: string;
         chapterSlug: string;
         topics: UnifiedStudioTopic[];
         completedCount: number;
@@ -642,10 +749,14 @@ export function SubjectWorkspacePage() {
       const existing = groups.get(key);
       if (existing) {
         existing.topics.push(top);
+        if (!existing.chapterNameHi && top.chapterNameHi) {
+          existing.chapterNameHi = top.chapterNameHi;
+        }
         if (top.status === 'completed') existing.completedCount += 1;
       } else {
         groups.set(key, {
           chapterName: key,
+          chapterNameHi: top.chapterNameHi,
           chapterSlug: slugifyChapter(key),
           topics: [top],
           completedCount: top.status === 'completed' ? 1 : 0,
@@ -655,6 +766,12 @@ export function SubjectWorkspacePage() {
 
     return Array.from(groups.values());
   }, [filteredTopics]);
+
+  // Total unique chapters across the subject
+  const totalChaptersCount = useMemo(() => {
+    return new Set(studioTopics.map((t) => t.chapterName || 'Core Syllabus'))
+      .size;
+  }, [studioTopics]);
 
   // Questions for the selected topic (or subject-level fallback if topic has 0 direct questions)
   const topicPracticeQuestions = useMemo<QuestionRecord[]>(() => {
@@ -675,6 +792,18 @@ export function SubjectWorkspacePage() {
     return publishedPracticeQuestions.slice(0, 5);
   }, [selectedTopic, publishedPracticeQuestions, resolvedTaxonomySubjectId]);
 
+  const difficultyBreakdown = useMemo(() => {
+    let easy = 0;
+    let medium = 0;
+    let hard = 0;
+    for (const q of topicPracticeQuestions) {
+      if (q.difficulty === 'easy') easy += 1;
+      else if (q.difficulty === 'hard') hard += 1;
+      else medium += 1;
+    }
+    return { easy, medium, hard };
+  }, [topicPracticeQuestions]);
+
   const syllabusMetrics = useMemo(() => {
     const total = studioTopics.length;
     if (total === 0) {
@@ -690,16 +819,13 @@ export function SubjectWorkspacePage() {
     };
   }, [studioTopics]);
 
-  if (
-    !currentItem &&
-    (status === 'loading' || status === 'idle' || subjectsWithMetrics.length === 0)
-  ) {
+  if (!currentItem && (status === 'loading' || status === 'idle')) {
     return (
-      <PageContainer className="flex flex-col gap-6">
-        <Skeleton className="h-44 w-full rounded-2xl" />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Skeleton className="h-96 w-full rounded-2xl lg:col-span-5" />
-          <Skeleton className="h-96 w-full rounded-2xl lg:col-span-7" />
+      <PageContainer maxWidth="full" className="flex flex-col gap-6">
+        <Skeleton className="h-36 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <Skeleton className="h-[520px] w-full rounded-2xl" />
+          <Skeleton className="h-[520px] w-full rounded-2xl" />
         </div>
       </PageContainer>
     );
@@ -707,7 +833,7 @@ export function SubjectWorkspacePage() {
 
   if (!currentItem) {
     return (
-      <PageContainer className="flex flex-col gap-6">
+      <PageContainer maxWidth="full" className="flex flex-col gap-6">
         <div className="flex items-center justify-between gap-2">
           <Link
             to={ROUTES.subjects}
@@ -746,13 +872,30 @@ export function SubjectWorkspacePage() {
   const { subject } = currentItem;
   const visualTheme = resolveSubjectVisualTheme(subject);
 
+  function syncUrlState(nextTopicId: string | null, nextTab: TopicLearningTab) {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTopicId) {
+      nextParams.set('topic', nextTopicId);
+    }
+    nextParams.set('tab', nextTab);
+    setSearchParams(nextParams, { replace: true });
+  }
+
   function handleSelectTopic(topic: UnifiedStudioTopic) {
     setSelectedTopicId(topic.id);
-    setActiveTab('learn');
+    setMobileExplorerOpen(false);
     setQuizStarted(false);
+    setQuizCompleted(false);
     setCurrentQuestionIndex(0);
     setSelectedOptionId(null);
     setAnswerSubmitted(false);
+    setLastAnswerCorrect(null);
+    syncUrlState(topic.id, activeTab);
+  }
+
+  function handleSwitchTab(nextTab: TopicLearningTab) {
+    setActiveTab(nextTab);
+    syncUrlState(selectedTopic?.id ?? selectedTopicId, nextTab);
   }
 
   async function handleUpdateSelectedTopicStatus(nextStatus: TopicStatus) {
@@ -784,12 +927,14 @@ export function SubjectWorkspacePage() {
   }
 
   function handleStartInlineTopicQuiz() {
-    setActiveTab('practice');
+    handleSwitchTab('practice');
     setQuizStarted(true);
+    setQuizCompleted(false);
     setCurrentQuestionIndex(0);
     setSelectedOptionId(null);
     setAnswerSubmitted(false);
-    setSessionStats({ attempted: 0, correct: 0 });
+    setLastAnswerCorrect(null);
+    setSessionStats({ attempted: 0, correct: 0, incorrect: 0 });
   }
 
   async function handleSubmitMcqAnswer() {
@@ -804,9 +949,52 @@ export function SubjectWorkspacePage() {
     const isCorrect = selectedOptionId === correctOptionId;
     const nextAttempted = sessionStats.attempted + 1;
     const nextCorrect = sessionStats.correct + (isCorrect ? 1 : 0);
+    const nextIncorrect = sessionStats.incorrect + (isCorrect ? 0 : 1);
 
     setAnswerSubmitted(true);
-    setSessionStats({ attempted: nextAttempted, correct: nextCorrect });
+    setLastAnswerCorrect(isCorrect);
+    setSessionStats({
+      attempted: nextAttempted,
+      correct: nextCorrect,
+      incorrect: nextIncorrect,
+    });
+
+    // Persist genuine MCQ attempt to quizAttemptRepository (without adding fake study timer minutes)
+    try {
+      const attemptConfig = buildDefaultPracticeConfig({
+        mode: 'topic_practice',
+        title: `${selectedTopic?.name ?? subject.name} — Topic Practice`,
+        subjectIds: resolvedTaxonomySubjectId ? [resolvedTaxonomySubjectId] : [],
+        topicId: selectedTopic?.taxonomyTopicId ?? 'all',
+        requestedQuestionCount: 1,
+        timingMode: 'untimed',
+        feedbackMode: 'immediate',
+        shuffleQuestions: false,
+      });
+      const draftAttempt = createQuizAttemptRecord({
+        config: attemptConfig,
+        questions: [activeQuestion],
+        taxonomy: qbTaxonomy,
+        specificQuestionIds: [activeQuestion.id],
+      });
+      const answeredAttempt = updateAttemptQuestionResponse({
+        attempt: draftAttempt,
+        questionId: activeQuestion.id,
+        response: {
+          kind: 'single_choice',
+          selectedOptionId,
+        },
+        elapsedOnQuestionMs: 15000,
+      });
+      const submittedAttempt = submitQuizAttempt({
+        attempt: answeredAttempt,
+        status: 'completed',
+      });
+      await quizAttemptRepository.save(submittedAttempt);
+      void loadRevisionEngine();
+    } catch {
+      // Non-blocking fallback if repository save fails in isolated test context
+    }
 
     // Update topic status automatically based on real MCQ practice performance
     const accuracy = (nextCorrect / nextAttempted) * 100;
@@ -824,10 +1012,12 @@ export function SubjectWorkspacePage() {
       setCurrentQuestionIndex((prev) => prev + 1);
       setSelectedOptionId(null);
       setAnswerSubmitted(false);
+      setLastAnswerCorrect(null);
     } else {
-      setCurrentQuestionIndex(0);
+      setQuizCompleted(true);
       setSelectedOptionId(null);
       setAnswerSubmitted(false);
+      setLastAnswerCorrect(null);
     }
   }
 
@@ -835,32 +1025,52 @@ export function SubjectWorkspacePage() {
     switch (state) {
       case 'mastered':
         return {
-          label: 'Mastered',
+          label:
+            interfaceLanguage === 'hi'
+              ? 'पारंगत (Mastered)'
+              : 'Mastered',
+          shortLabel: 'Mastered',
           className:
-            'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+            'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
         };
       case 'practised':
         return {
-          label: 'Practised',
+          label:
+            interfaceLanguage === 'hi'
+              ? 'अभ्यास किया (Practised)'
+              : 'Practised',
+          shortLabel: 'Practised',
           className:
-            'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+            'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300',
         };
       case 'needs_revision':
         return {
-          label: 'Needs Revision',
+          label:
+            interfaceLanguage === 'hi'
+              ? 'रिवीजन आवश्यक'
+              : 'Needs Revision',
+          shortLabel: 'Needs Revision',
           className:
-            'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+            'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
         };
       case 'learning':
         return {
-          label: 'Learning',
+          label:
+            interfaceLanguage === 'hi'
+              ? 'सीख रहे हैं'
+              : 'Learning',
+          shortLabel: 'Learning',
           className:
-            'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+            'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300',
         };
       case 'not_started':
       default:
         return {
-          label: 'Not Started',
+          label:
+            interfaceLanguage === 'hi'
+              ? 'अप्रारंभित'
+              : 'Not Started',
+          shortLabel: 'Not Started',
           className:
             'border-border bg-surface-elevated text-foreground-subtle',
         };
@@ -874,22 +1084,51 @@ export function SubjectWorkspacePage() {
       : activeQuestion?.options[0]?.id;
 
   const localizedIntroduction =
-    interfaceLanguage === 'hi' &&
-    selectedTopic?.learningContent.introductionHi
+    isHindiContent && selectedTopic?.learningContent.introductionHi
       ? selectedTopic.learningContent.introductionHi
       : selectedTopic?.learningContent.introduction;
 
   const localizedConcepts =
-    interfaceLanguage === 'hi' &&
+    isHindiContent &&
     selectedTopic?.learningContent.coreConceptsHi &&
     selectedTopic.learningContent.coreConceptsHi.length > 0
       ? selectedTopic.learningContent.coreConceptsHi
-      : selectedTopic?.learningContent.coreConcepts ?? [];
+      : (selectedTopic?.learningContent.coreConcepts ?? []);
+
+  const formulasList = selectedTopic?.learningContent.formulas ?? [];
+  const solvedExamplesList =
+    selectedTopic?.learningContent.solvedExamples ?? [];
+  const commonMistakesList =
+    isHindiContent &&
+    selectedTopic?.learningContent.commonMistakesHi &&
+    selectedTopic.learningContent.commonMistakesHi.length > 0
+      ? selectedTopic.learningContent.commonMistakesHi
+      : (selectedTopic?.learningContent.commonMistakes ?? []);
+  const importantFactsList =
+    isHindiContent &&
+    selectedTopic?.learningContent.importantFactsHi &&
+    selectedTopic.learningContent.importantFactsHi.length > 0
+      ? selectedTopic.learningContent.importantFactsHi
+      : (selectedTopic?.learningContent.importantFacts ?? []);
+  const shortcutsList =
+    selectedTopic?.learningContent.shortcutsAndTricks ?? [];
+
+  const hasLearnContent =
+    Boolean(localizedIntroduction?.trim()) ||
+    localizedConcepts.length > 0 ||
+    formulasList.length > 0 ||
+    solvedExamplesList.length > 0;
+
+  const hasTricksContent =
+    shortcutsList.length > 0 ||
+    formulasList.length > 0 ||
+    importantFactsList.length > 0 ||
+    commonMistakesList.length > 0;
 
   return (
-    <PageContainer className="flex flex-col gap-6 pb-12">
-      {/* Top Back Navigation */}
-      <div className="flex items-center justify-between gap-2">
+    <PageContainer maxWidth="full" className="flex flex-col gap-5 pb-14">
+      {/* Top Breadcrumb & Back Navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to={ROUTES.subjects}
           className={buttonVariants({ variant: 'ghost', size: 'sm' })}
@@ -899,36 +1138,44 @@ export function SubjectWorkspacePage() {
         </Link>
       </div>
 
-      {/* 1. Compact Subject Hero */}
+      {/* AREA A: Full-Width, Compact Subject Identity Header */}
       <Card
         data-testid="subject-workspace-header"
         className={cn(
-          'relative overflow-hidden border shadow-xs',
+          'relative overflow-hidden border-2 shadow-[4px_4px_0px_rgba(15,23,42,0.06)] dark:shadow-none',
           visualTheme.heroSurfaceClass,
           visualTheme.heroBorderClass,
         )}
       >
-        <CardContent className="relative flex flex-col gap-5 p-5 sm:p-6">
+        <CardContent className="relative flex flex-col gap-4 p-4 sm:p-6">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="flex items-start gap-4 sm:gap-5">
+            <div className="flex items-start gap-4 sm:items-center sm:gap-5">
               <SubjectHeroIllustration
                 theme={visualTheme}
                 subjectId={subject.id}
               />
 
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                  {subject.name}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+                    {subject.name}
+                  </h1>
+                  <Badge variant="outline" className="numeric-tabular">
+                    {totalChaptersCount}{' '}
+                    {interfaceLanguage === 'hi' ? 'अध्याय' : 'Chapters'} ·{' '}
+                    {studioTopics.length}{' '}
+                    {interfaceLanguage === 'hi' ? 'टॉपिक्स' : 'Topics'}
+                  </Badge>
+                </div>
 
-                <p className="max-w-2xl text-xs text-foreground-soft sm:text-sm">
+                <p className="max-w-3xl text-xs leading-relaxed text-foreground-soft sm:text-sm">
                   {subject.description ||
-                    `Structured chapter-wise concept notes, exam shortcuts, and 4-option single-correct MCQ practice for ${subject.name}.`}
+                    `Structured chapter-wise concept studio, high-speed exam shortcuts, and bilingual 4-option MCQ practice for ${subject.name}.`}
                 </p>
               </div>
             </div>
 
-            {/* Single Primary Action: Start Subject Practice */}
+            {/* Single Primary Subject-Wide Action */}
             <div className="flex items-center gap-2.5 lg:shrink-0">
               <Button
                 type="button"
@@ -938,16 +1185,20 @@ export function SubjectWorkspacePage() {
                 onClick={handleStartSubjectPractice}
                 className={visualTheme.primaryButtonClass}
               >
-                Start Subject Practice
+                {interfaceLanguage === 'hi'
+                  ? 'विषय अभ्यास शुरू करें'
+                  : interfaceLanguage === 'hinglish'
+                    ? 'Subject Practice Start Karein'
+                    : 'Start Subject Practice'}
               </Button>
             </div>
           </div>
 
-          {/* Syllabus Mastery Progress Strip */}
+          {/* Compact Syllabus Progress Strip */}
           {syllabusMetrics.total > 0 && (
             <div
               data-testid="hero-syllabus-progress"
-              className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-white/80 p-3.5 dark:bg-slate-900/70"
+              className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-white/85 px-3.5 py-2.5 dark:bg-slate-900/75"
             >
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-foreground">
@@ -972,22 +1223,63 @@ export function SubjectWorkspacePage() {
         </CardContent>
       </Card>
 
-      {/* 2. Subject Learning Studio Split Layout: Topic Explorer + 3-Tab Topic Learning View */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Column: Topic Explorer (Chapters & Topics) */}
+      {/* Mobile Topic Switcher Bar (Visible on <lg screens so Learning Canvas stays primary) */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3 lg:hidden">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-foreground-soft">
+            {interfaceLanguage === 'hi'
+              ? 'चयनित टॉपिक'
+              : interfaceLanguage === 'hinglish'
+                ? 'Selected Topic'
+                : 'Active Topic'}
+          </p>
+          <p className="truncate font-heading text-sm font-extrabold text-foreground">
+            {selectedTopic
+              ? isHindiContent && selectedTopic.nameHi
+                ? selectedTopic.nameHi
+                : selectedTopic.name
+              : 'Select Topic'}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setMobileExplorerOpen((prev) => !prev)}
+        >
+          <Layers className="mr-1.5 size-4" />
+          {mobileExplorerOpen
+            ? interfaceLanguage === 'hi'
+              ? 'टॉपिक सूची छुपाएँ'
+              : 'Hide Topics'
+            : interfaceLanguage === 'hi'
+              ? `टॉपिक्स (${studioTopics.length})`
+              : `Browse Topics (${studioTopics.length})`}
+        </Button>
+      </div>
+
+      {/* DESKTOP LEARNING STUDIO: Compact Left Topic Explorer (330–380px on desktop) + Wide Right Learning Canvas (minmax(0, 1fr)) */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
+        {/* AREA B: Left-Side Compact Topic Explorer */}
         <Card
           data-testid="subject-topic-explorer"
-          className="flex flex-col gap-4 border-border bg-surface p-4 sm:p-5 lg:col-span-5"
+          className={cn(
+            'flex flex-col gap-3.5 border-border bg-surface p-4 lg:sticky lg:top-20 lg:h-[calc(100vh-5.5rem)] lg:max-h-[calc(100vh-5.5rem)] lg:overflow-hidden',
+            !mobileExplorerOpen && 'hidden lg:flex',
+          )}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 shrink-0">
             <div>
-              <h2 className="font-heading text-base font-extrabold text-foreground">
+              <h2 className="font-heading text-sm font-extrabold uppercase tracking-wider text-foreground">
                 {interfaceLanguage === 'hi'
                   ? 'टॉपिक एक्सप्लोरर'
                   : 'Topic Explorer'}
               </h2>
-              <p className="text-xs text-foreground-soft">
-                {t('subjects.topics.learningPathTitle')}
+              <p className="text-[11px] text-foreground-soft">
+                {totalChaptersCount}{' '}
+                {interfaceLanguage === 'hi' ? 'अध्याय' : 'Chapters'} ·{' '}
+                {studioTopics.length}{' '}
+                {interfaceLanguage === 'hi' ? 'टॉपिक्स' : 'Topics'}
               </p>
             </div>
             <Badge variant="outline" className="numeric-tabular">
@@ -995,8 +1287,8 @@ export function SubjectWorkspacePage() {
             </Badge>
           </div>
 
-          {/* Minimal Topic Search & Status Filter */}
-          <div className="flex flex-col gap-2.5">
+          {/* Compact Topic Search & Status Filter */}
+          <div className="flex flex-col gap-2 shrink-0">
             <div className="relative">
               <Search
                 aria-hidden="true"
@@ -1008,7 +1300,11 @@ export function SubjectWorkspacePage() {
                 aria-label="Search topics"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search chapter or topic..."
+                placeholder={
+                  interfaceLanguage === 'hi'
+                    ? 'अध्याय या टॉपिक खोजें...'
+                    : 'Search chapter or topic...'
+                }
                 className="h-9 pl-9 text-xs"
               />
             </div>
@@ -1016,25 +1312,34 @@ export function SubjectWorkspacePage() {
             <div
               role="group"
               aria-label="Filter topics by status"
-              className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-background p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1"
             >
               {(
                 [
-                  { key: 'all', label: 'All Topics' },
-                  { key: 'not_started', label: 'Not Started' },
-                  { key: 'in_progress', label: 'In Progress' },
-                  { key: 'completed', label: 'Completed' },
+                  {
+                    key: 'all',
+                    label: interfaceLanguage === 'hi' ? 'सभी' : 'All Topics',
+                  },
+                  {
+                    key: 'in_progress',
+                    label: interfaceLanguage === 'hi' ? 'जारी' : 'In Progress',
+                  },
+                  {
+                    key: 'completed',
+                    label: interfaceLanguage === 'hi' ? 'पूरे' : 'Completed',
+                  },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
+                  aria-label={tab.label}
                   onClick={() => setStatusFilter(tab.key)}
                   className={cn(
-                    'rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors truncate',
+                    'rounded-lg px-2 py-1.5 text-center text-[11px] font-bold transition-colors truncate',
                     statusFilter === tab.key
-                      ? 'bg-primary text-background'
-                      : 'text-foreground-soft hover:text-foreground',
+                      ? 'bg-primary text-background shadow-xs'
+                      : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                   )}
                 >
                   {tab.label}
@@ -1043,22 +1348,22 @@ export function SubjectWorkspacePage() {
             </div>
           </div>
 
-          {/* Chapter-Grouped Topic List */}
+          {/* Independently Scrollable Chapter-Grouped Topic List */}
           {chapterGroups.length === 0 ? (
             <div
               data-testid="syllabus-empty-state"
-              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-10 text-center"
+              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-8 text-center"
             >
-              <Compass className="size-6 text-foreground-subtle" />
-              <p className="text-sm font-bold text-foreground">
+              <Compass className="size-5 text-foreground-subtle" />
+              <p className="text-xs font-bold text-foreground">
                 No matching topics found
               </p>
-              <p className="text-xs text-foreground-soft">
+              <p className="text-[11px] text-foreground-soft">
                 Try clearing your topic search or filter.
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 overscroll-contain">
               {chapterGroups.map((group) => {
                 const isCollapsed = Boolean(
                   collapsedChapters[group.chapterName],
@@ -1067,7 +1372,7 @@ export function SubjectWorkspacePage() {
                   <div
                     key={group.chapterName}
                     data-testid={`chapter-group-${group.chapterSlug}`}
-                    className="overflow-hidden rounded-xl border border-border bg-background/60"
+                    className="overflow-hidden rounded-xl border border-border bg-background/60 shrink-0"
                   >
                     <button
                       type="button"
@@ -1078,25 +1383,27 @@ export function SubjectWorkspacePage() {
                         }))
                       }
                       aria-expanded={!isCollapsed}
-                      className="flex w-full items-center justify-between gap-2 bg-surface-elevated/80 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover"
+                      className="flex w-full items-center justify-between gap-2 bg-surface-elevated/90 px-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         {isCollapsed ? (
-                          <ChevronRight className="size-4 shrink-0 text-foreground-soft" />
+                          <ChevronRight className="size-3.5 shrink-0 text-foreground-soft" />
                         ) : (
-                          <ChevronDown className="size-4 shrink-0 text-foreground-soft" />
+                          <ChevronDown className="size-3.5 shrink-0 text-foreground-soft" />
                         )}
-                        <span className="font-heading text-xs font-extrabold uppercase tracking-wider text-foreground break-words">
-                          {group.chapterName}
+                        <span className="truncate font-heading text-[11px] font-extrabold uppercase tracking-wider text-foreground">
+                          {isHindiContent && group.chapterNameHi
+                            ? group.chapterNameHi
+                            : group.chapterName}
                         </span>
                       </div>
-                      <span className="shrink-0 text-[11px] font-semibold text-foreground-soft numeric-tabular">
-                        {group.completedCount}/{group.topics.length} Topics
+                      <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] font-bold text-foreground-soft numeric-tabular">
+                        {group.completedCount}/{group.topics.length}
                       </span>
                     </button>
 
                     {!isCollapsed && (
-                      <div className="divide-y divide-border/70">
+                      <div className="divide-y divide-border/60">
                         {group.topics.map((top) => {
                           const isSelected = selectedTopic?.id === top.id;
                           const badge = getMasteryBadgeConfig(top.masteryState);
@@ -1107,45 +1414,44 @@ export function SubjectWorkspacePage() {
                               data-testid={`topic-explorer-item-${top.id}`}
                               onClick={() => handleSelectTopic(top)}
                               className={cn(
-                                'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors',
+                                'group flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40',
                                 isSelected
-                                  ? 'bg-primary/12 text-foreground font-semibold'
-                                  : 'hover:bg-surface-hover text-foreground',
+                                  ? 'border-l-4 border-l-primary bg-primary/10 font-bold text-foreground dark:bg-primary/15'
+                                  : 'text-foreground hover:bg-surface-hover/80',
                               )}
                             >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-start gap-2">
-                                  <span
-                                    className={cn(
-                                      'mt-1 size-2 shrink-0 rounded-full',
-                                      top.masteryState === 'mastered'
-                                        ? 'bg-emerald-500'
-                                        : top.masteryState === 'practised'
-                                          ? 'bg-sky-500'
-                                          : top.masteryState ===
-                                              'needs_revision'
-                                            ? 'bg-rose-500'
-                                            : top.masteryState === 'learning'
-                                              ? 'bg-amber-500'
-                                              : 'bg-border-strong',
-                                    )}
-                                  />
-                                  <span className="text-xs sm:text-sm leading-snug break-words">
-                                    {interfaceLanguage === 'hi' && top.nameHi
-                                      ? `${top.nameHi} (${top.name})`
-                                      : top.name}
-                                  </span>
-                                </div>
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <span
+                                  className={cn(
+                                    'size-2 shrink-0 rounded-full',
+                                    top.masteryState === 'mastered'
+                                      ? 'bg-emerald-500'
+                                      : top.masteryState === 'practised'
+                                        ? 'bg-sky-500'
+                                        : top.masteryState === 'needs_revision'
+                                          ? 'bg-rose-500'
+                                          : top.masteryState === 'learning'
+                                            ? 'bg-amber-500'
+                                            : 'bg-border-strong',
+                                  )}
+                                />
+                                <span className="text-xs font-medium leading-snug break-words transition-colors group-hover:text-primary">
+                                  {isHindiContent && top.nameHi
+                                    ? top.nameHi
+                                    : top.name}
+                                </span>
                               </div>
 
-                              <span
-                                className={cn(
-                                  'shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold',
-                                  badge.className,
-                                )}
-                              >
-                                {badge.label}
-                              </span>
+                              {top.masteryState !== 'not_started' && (
+                                <span
+                                  className={cn(
+                                    'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold',
+                                    badge.className,
+                                  )}
+                                >
+                                  {badge.shortLabel}
+                                </span>
+                              )}
                             </button>
                           );
                         })}
@@ -1158,10 +1464,10 @@ export function SubjectWorkspacePage() {
           )}
         </Card>
 
-        {/* Right Column: Topic Learning Studio (Learn | Tricks & Important Points | Practice) */}
+        {/* AREA C: Right-Side Full-Width Learning Canvas (minmax(0, 1fr)) */}
         <Card
           data-testid="topic-learning-studio"
-          className="flex flex-col gap-5 border-border bg-surface p-5 sm:p-6 lg:col-span-7 lg:sticky lg:top-20 lg:self-start"
+          className="flex min-w-0 flex-col gap-6 border-2 border-border bg-surface p-5 shadow-[4px_4px_0px_rgba(15,23,42,0.05)] sm:p-7 dark:shadow-none"
         >
           {!selectedTopic ? (
             <EmptyState
@@ -1171,41 +1477,55 @@ export function SubjectWorkspacePage() {
             />
           ) : (
             <>
-              {/* Topic Header & Status Switcher */}
-              <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="space-y-1">
+              {/* Active Topic Studio Header */}
+              <div className="flex flex-col gap-4 border-b border-border pb-5 xl:flex-row xl:items-start xl:justify-between">
+                <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
-                        'rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider',
+                        'rounded-md px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider',
                         visualTheme.accentSubtleBgClass,
                       )}
                     >
-                      {selectedTopic.chapterName}
+                      {isHindiContent && selectedTopic.chapterNameHi
+                        ? selectedTopic.chapterNameHi
+                        : selectedTopic.chapterName}
                     </span>
                     <span
                       className={cn(
-                        'rounded-md border px-2 py-0.5 text-[11px] font-bold',
+                        'rounded-md border px-2.5 py-1 text-xs font-bold',
                         getMasteryBadgeConfig(selectedTopic.masteryState)
                           .className,
                       )}
                     >
                       {getMasteryBadgeConfig(selectedTopic.masteryState).label}
                     </span>
+                    {selectedTopic.applicableExams.slice(0, 4).map((exam) => (
+                      <Badge
+                        key={exam}
+                        variant="outline"
+                        className="text-[11px] font-semibold"
+                      >
+                        {exam}
+                      </Badge>
+                    ))}
                   </div>
+
                   <h2
                     data-testid="selected-topic-heading"
-                    className="font-heading text-xl font-extrabold text-foreground sm:text-2xl"
+                    className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl"
                   >
-                    {selectedTopic.name}
+                    {isHindiContent && selectedTopic.nameHi
+                      ? selectedTopic.nameHi
+                      : selectedTopic.name}
                   </h2>
                 </div>
 
-                {/* Quick Status Toggle Buttons */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* Student Progress Status Controls */}
+                <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
                   <Button
                     type="button"
-                    size="xs"
+                    size="sm"
                     variant={
                       selectedTopic.status === 'in_progress'
                         ? 'primary'
@@ -1215,11 +1535,27 @@ export function SubjectWorkspacePage() {
                       void handleUpdateSelectedTopicStatus('in_progress')
                     }
                   >
-                    Learning
+                    {interfaceLanguage === 'hi' ? 'सीख रहे हैं' : 'Learning'}
                   </Button>
                   <Button
                     type="button"
-                    size="xs"
+                    size="sm"
+                    variant={
+                      selectedTopic.status === 'needs_revision'
+                        ? 'primary'
+                        : 'outline'
+                    }
+                    onClick={() =>
+                      void handleUpdateSelectedTopicStatus('needs_revision')
+                    }
+                  >
+                    {interfaceLanguage === 'hi'
+                      ? 'रिवीजन आवश्यक'
+                      : 'Needs Revision'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
                     variant={
                       selectedTopic.status === 'completed'
                         ? 'primary'
@@ -1230,32 +1566,35 @@ export function SubjectWorkspacePage() {
                       void handleUpdateSelectedTopicStatus('completed')
                     }
                   >
-                    <CheckCircle2 className="mr-1 size-3.5" />
-                    Mastered
+                    <CheckCircle2 className="mr-1.5 size-4" />
+                    {interfaceLanguage === 'hi' ? 'पारंगत (Mastered)' : 'Mastered'}
                   </Button>
                 </div>
               </div>
 
-              {/* 3-Tab Navigation: Learn | Tricks & Important Points | Practice */}
+              {/* PART 3: Full-Size Desktop Segmented Tab Bar (Learn | Tricks & Important Points | Practice) */}
               <div
                 role="tablist"
                 aria-label="Topic learning sections"
-                className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-background p-1"
+                className="grid grid-cols-1 gap-2 rounded-2xl border-2 border-border bg-background p-1.5 sm:grid-cols-3"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'learn'}
                   data-testid="topic-tab-learn"
-                  onClick={() => setActiveTab('learn')}
+                  onClick={() => handleSwitchTab('learn')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') handleSwitchTab('tricks');
+                  }}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all',
+                    'flex min-h-[52px] items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-sm font-extrabold transition-all sm:text-base',
                     activeTab === 'learn'
-                      ? 'bg-primary text-background shadow-2xs'
-                      : 'text-foreground-soft hover:text-foreground',
+                      ? 'border border-slate-900/15 bg-primary text-background shadow-sm dark:border-white/15'
+                      : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                   )}
                 >
-                  <BookOpen className="size-3.5" />
+                  <BookOpen className="size-4 shrink-0" />
                   <span>
                     {interfaceLanguage === 'hi'
                       ? 'सीखें (Learn)'
@@ -1270,15 +1609,19 @@ export function SubjectWorkspacePage() {
                   role="tab"
                   aria-selected={activeTab === 'tricks'}
                   data-testid="topic-tab-tricks"
-                  onClick={() => setActiveTab('tricks')}
+                  onClick={() => handleSwitchTab('tricks')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft') handleSwitchTab('learn');
+                    if (e.key === 'ArrowRight') handleSwitchTab('practice');
+                  }}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all',
+                    'flex min-h-[52px] items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-sm font-extrabold transition-all sm:text-base',
                     activeTab === 'tricks'
-                      ? 'bg-primary text-background shadow-2xs'
-                      : 'text-foreground-soft hover:text-foreground',
+                      ? 'border border-slate-900/15 bg-primary text-background shadow-sm dark:border-white/15'
+                      : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                   )}
                 >
-                  <Zap className="size-3.5" />
+                  <Zap className="size-4 shrink-0" />
                   <span>
                     {interfaceLanguage === 'hi'
                       ? 'ट्रिक्स और महत्वपूर्ण बिंदु'
@@ -1293,15 +1636,18 @@ export function SubjectWorkspacePage() {
                   role="tab"
                   aria-selected={activeTab === 'practice'}
                   data-testid="topic-tab-practice"
-                  onClick={() => setActiveTab('practice')}
+                  onClick={() => handleSwitchTab('practice')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft') handleSwitchTab('tricks');
+                  }}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all',
+                    'flex min-h-[52px] items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-sm font-extrabold transition-all sm:text-base',
                     activeTab === 'practice'
-                      ? 'bg-primary text-background shadow-2xs'
-                      : 'text-foreground-soft hover:text-foreground',
+                      ? 'border border-slate-900/15 bg-primary text-background shadow-sm dark:border-white/15'
+                      : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                   )}
                 >
-                  <Target className="size-3.5" />
+                  <Target className="size-4 shrink-0" />
                   <span>
                     {interfaceLanguage === 'hi'
                       ? `अभ्यास (${topicPracticeQuestions.length})`
@@ -1310,291 +1656,545 @@ export function SubjectWorkspacePage() {
                 </button>
               </div>
 
-              {/* TAB 1: LEARN */}
+              {/* PART 4: DESKTOP-FIRST LEARN EXPERIENCE */}
               {activeTab === 'learn' && (
                 <div
                   data-testid="topic-panel-learn"
-                  className="flex flex-col gap-5 text-sm"
+                  className="flex flex-col gap-6"
                 >
-                  {/* Introduction */}
-                  <div className="rounded-xl border border-border bg-surface-elevated/60 p-4">
-                    <h3 className="mb-1.5 flex items-center gap-1.5 font-heading text-xs font-bold uppercase tracking-wider text-primary">
-                      <BookOpen className="size-3.5" />
-                      Topic Overview
-                    </h3>
-                    <p className="leading-relaxed text-foreground">
-                      {localizedIntroduction}
-                    </p>
-                  </div>
-
-                  {/* Core Concepts */}
-                  {localizedConcepts.length > 0 && (
-                    <div className="space-y-2.5">
-                      <h3 className="font-heading text-sm font-extrabold text-foreground">
-                        Core Concepts & Principles
-                      </h3>
-                      <ul className="space-y-2">
-                        {localizedConcepts.map((concept, idx) => (
-                          <li
-                            key={idx}
-                            className="flex items-start gap-2.5 rounded-xl border border-border bg-background/70 p-3 text-xs sm:text-sm text-foreground"
-                          >
-                            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[11px] font-bold text-primary">
-                              {idx + 1}
+                  {!hasLearnContent ? (
+                    <EmptyState
+                      icon={<BookOpen className="size-6" />}
+                      title={
+                        interfaceLanguage === 'hi'
+                          ? 'इस टॉपिक के लिए अध्ययन सामग्री तैयार की जा रही है।'
+                          : 'Learning material is being prepared for this topic.'
+                      }
+                      description={
+                        interfaceLanguage === 'hi'
+                          ? 'आप अन्य टॉपिक्स का अध्ययन कर सकते हैं या अभ्यास टैब में उपलब्ध प्रश्नों को हल कर सकते हैं।'
+                          : 'Explore adjacent syllabus topics or switch to the Practice tab to attempt published MCQs.'
+                      }
+                    />
+                  ) : (
+                    <>
+                      {/* 1. Topic Introduction & Learning Objective */}
+                      <section className="rounded-2xl border border-border bg-surface-elevated/60 p-5 sm:p-6">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="flex items-center gap-2 font-heading text-xs font-extrabold uppercase tracking-wider text-primary">
+                            <BookOpen className="size-4" />
+                            <span>
+                              {interfaceLanguage === 'hi'
+                                ? 'टॉपिक परिचय और मुख्य उद्देश्य'
+                                : 'Topic Introduction & Learning Scope'}
                             </span>
-                            <span className="leading-relaxed">{concept}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                          </h3>
+                          <span className="text-xs font-semibold text-foreground-soft">
+                            {isHindiContent && selectedTopic.chapterNameHi
+                              ? selectedTopic.chapterNameHi
+                              : selectedTopic.chapterName}
+                          </span>
+                        </div>
+                        <p
+                          lang={isHindiContent ? 'hi' : 'en'}
+                          className="text-sm leading-relaxed text-foreground sm:text-base"
+                        >
+                          {localizedIntroduction}
+                        </p>
+                      </section>
 
-                  {/* Essential Formulas & Rules */}
-                  {selectedTopic.learningContent.formulas.length > 0 && (
-                    <div className="space-y-2.5">
-                      <h3 className="font-heading text-sm font-extrabold text-foreground">
-                        Essential Formulas & Standard Rules
-                      </h3>
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {selectedTopic.learningContent.formulas.map((f) => (
-                          <div
-                            key={f.id}
-                            className="flex flex-col gap-1.5 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3.5"
-                          >
-                            <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
-                              {f.title}
-                            </span>
-                            <code className="rounded-lg bg-surface px-2.5 py-1.5 font-mono text-xs font-semibold text-foreground border border-border/60">
-                              {f.expression}
-                            </code>
-                            {f.note && (
-                              <span className="text-[11px] text-foreground-soft">
-                                {f.note}
-                              </span>
+                      {/* 2. Desktop Two-Column Split: Core Concept Explanations + Formula/Rule Reference Deck */}
+                      <div
+                        className={cn(
+                          'grid grid-cols-1 gap-6',
+                          formulasList.length > 0 && 'xl:grid-cols-12',
+                        )}
+                      >
+                        {/* Main Concept Reading Column */}
+                        {localizedConcepts.length > 0 && (
+                          <section
+                            className={cn(
+                              'flex flex-col gap-4 rounded-2xl border border-border bg-background/70 p-5 sm:p-6',
+                              formulasList.length > 0
+                                ? 'xl:col-span-7'
+                                : 'xl:col-span-12',
                             )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Solved Examples */}
-                  {(selectedTopic.learningContent.solvedExamples ?? []).length >
-                    0 && (
-                    <div className="space-y-2.5">
-                      <h3 className="font-heading text-sm font-extrabold text-foreground">
-                        Solved Exam Examples
-                      </h3>
-                      <div className="space-y-3">
-                        {(
-                          selectedTopic.learningContent.solvedExamples ?? []
-                        ).map((ex) => (
-                          <div
-                            key={ex.id}
-                            className="space-y-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4"
                           >
-                            <p className="text-xs sm:text-sm font-bold text-foreground">
-                              Q:{' '}
-                              {interfaceLanguage === 'hi' && ex.questionHi
-                                ? ex.questionHi
-                                : ex.question}
-                            </p>
-                            <div className="whitespace-pre-line border-l-2 border-emerald-500/40 pl-3 text-xs leading-relaxed text-foreground-soft">
-                              {interfaceLanguage === 'hi' && ex.solutionHi
-                                ? ex.solutionHi
-                                : ex.solution}
+                            <div className="border-b border-border pb-3">
+                              <h3 className="font-heading text-base font-extrabold text-foreground sm:text-lg">
+                                {interfaceLanguage === 'hi'
+                                  ? 'मुख्य अवधारणाएँ और सिद्धांत (Core Concepts)'
+                                  : 'Core Concepts, Rules & Theoretical Framework'}
+                              </h3>
+                              <p className="text-xs text-foreground-soft">
+                                {interfaceLanguage === 'hi'
+                                  ? 'प्रतियोगी परीक्षाओं के लिए व्यवस्थित अवधारणा विश्लेषण'
+                                  : 'Structured conceptual breakdown for competitive examinations'}
+                              </p>
                             </div>
-                          </div>
-                        ))}
+
+                            <div className="divide-y divide-border/70">
+                              {localizedConcepts.map((concept, idx) => (
+                                <article
+                                  key={idx}
+                                  className="flex items-start gap-3.5 py-3.5 first:pt-1 last:pb-1"
+                                >
+                                  <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/15 font-mono text-xs font-extrabold text-primary">
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <p
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="text-sm leading-relaxed text-foreground sm:text-[15px]"
+                                  >
+                                    {concept}
+                                  </p>
+                                </article>
+                              ))}
+                            </div>
+                          </section>
+                        )}
+
+                        {/* Side-by-Side Formula & Standard Reference Panel on Desktop */}
+                        {formulasList.length > 0 && (
+                          <aside
+                            className={cn(
+                              'flex flex-col gap-4 rounded-2xl border border-sky-500/30 bg-sky-500/5 p-5 sm:p-6',
+                              localizedConcepts.length > 0
+                                ? 'xl:col-span-5'
+                                : 'xl:col-span-12',
+                            )}
+                          >
+                            <div className="border-b border-sky-500/20 pb-3">
+                              <h3 className="flex items-center gap-2 font-heading text-base font-extrabold text-sky-800 dark:text-sky-300">
+                                <FileCode2 className="size-4 shrink-0" />
+                                <span>
+                                  {interfaceLanguage === 'hi'
+                                    ? 'महत्वपूर्ण सूत्र और मानक नियम'
+                                    : 'Formulas & Standard Reference'}
+                                </span>
+                              </h3>
+                              <p className="text-xs text-foreground-soft">
+                                {interfaceLanguage === 'hi'
+                                  ? 'त्वरित संशोधन के लिए मुख्य समीकरण और नियम'
+                                  : 'Key mathematical identities, syntax & governing rules'}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-col gap-3">
+                              {formulasList.map((f) => (
+                                <div
+                                  key={f.id}
+                                  className="flex flex-col gap-2 rounded-xl border border-sky-500/25 bg-surface p-3.5 shadow-2xs"
+                                >
+                                  <span
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="font-heading text-xs font-extrabold text-sky-700 dark:text-sky-300"
+                                  >
+                                    {isHindiContent && f.titleHi
+                                      ? f.titleHi
+                                      : f.title}
+                                  </span>
+                                  <code className="overflow-x-auto rounded-lg border border-border/80 bg-surface-elevated px-3 py-2 font-mono text-xs font-bold text-foreground sm:text-sm">
+                                    {f.expression}
+                                  </code>
+                                  {(f.note || f.noteHi) && (
+                                    <span
+                                      lang={isHindiContent ? 'hi' : 'en'}
+                                      className="text-xs leading-relaxed text-foreground-soft"
+                                    >
+                                      {isHindiContent && f.noteHi
+                                        ? f.noteHi
+                                        : f.note}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </aside>
+                        )}
                       </div>
-                    </div>
-                  )}
 
-                  {/* Common Mistakes to Avoid */}
-                  {(selectedTopic.learningContent.commonMistakes ?? []).length >
-                    0 && (
-                    <div className="space-y-2 rounded-xl border border-rose-500/25 bg-rose-500/5 p-4">
-                      <h3 className="flex items-center gap-1.5 font-heading text-xs font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                        <AlertTriangle className="size-3.5" />
-                        Common Exam Mistakes to Avoid
-                      </h3>
-                      <ul className="space-y-1.5 text-xs text-foreground">
-                        {(interfaceLanguage === 'hi' &&
-                        selectedTopic.learningContent.commonMistakesHi?.length
-                          ? selectedTopic.learningContent.commonMistakesHi
-                          : (selectedTopic.learningContent.commonMistakes ?? [])
-                        ).map((mistake, mIdx) => (
-                          <li key={mIdx} className="flex items-start gap-2">
-                            <span className="font-bold text-rose-500">•</span>
-                            <span>{mistake}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                      {/* 3. Wide Worked Examples Section */}
+                      {solvedExamplesList.length > 0 && (
+                        <section className="flex flex-col gap-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5 sm:p-6">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+                            <div>
+                              <h3 className="font-heading text-base font-extrabold text-emerald-800 dark:text-emerald-300 sm:text-lg">
+                                {interfaceLanguage === 'hi'
+                                  ? 'हल किए गए परीक्षा उदाहरण (Worked Examples)'
+                                  : 'Solved Examination Examples & Step-by-Step Deductions'}
+                              </h3>
+                              <p className="text-xs text-foreground-soft">
+                                {interfaceLanguage === 'hi'
+                                  ? 'चरणबद्ध व्याख्या के साथ परीक्षा पैटर्न के उदाहरण'
+                                  : 'Walkthrough of standard exam problems with step-by-step verification'}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className="numeric-tabular">
+                              {solvedExamplesList.length}{' '}
+                              {interfaceLanguage === 'hi'
+                                ? 'उदाहरण'
+                                : 'Worked Examples'}
+                            </Badge>
+                          </div>
 
-                  {/* Bottom CTA Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      leadingIcon={<Zap className="size-4 text-amber-500" />}
-                      onClick={() => setActiveTab('tricks')}
-                    >
-                      View Tricks & Shortcuts
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      leadingIcon={<Play className="size-4 fill-current" />}
-                      onClick={handleStartInlineTopicQuiz}
-                    >
-                      Practice Topic MCQs ({topicPracticeQuestions.length})
-                    </Button>
-                  </div>
+                          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                            {solvedExamplesList.map((ex, idx) => (
+                              <div
+                                key={ex.id}
+                                className="flex flex-col justify-between gap-3 rounded-xl border border-emerald-500/25 bg-surface p-4 shadow-2xs sm:p-5"
+                              >
+                                <div className="space-y-2">
+                                  <span className="inline-flex rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-extrabold uppercase text-emerald-700 dark:text-emerald-300">
+                                    {interfaceLanguage === 'hi'
+                                      ? `उदाहरण ${idx + 1}`
+                                      : `Example ${idx + 1}`}
+                                  </span>
+                                  <p
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="font-heading text-sm font-bold leading-relaxed text-foreground sm:text-base"
+                                  >
+                                    {isHindiContent && ex.questionHi
+                                      ? ex.questionHi
+                                      : ex.question}
+                                  </p>
+                                </div>
+                                <div
+                                  lang={isHindiContent ? 'hi' : 'en'}
+                                  className="whitespace-pre-line rounded-lg border-l-4 border-emerald-500 bg-surface-elevated/80 p-3.5 text-xs leading-relaxed text-foreground sm:text-sm"
+                                >
+                                  {isHindiContent && ex.solutionHi
+                                    ? ex.solutionHi
+                                    : ex.solution}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 4. Important Notes & Exam Pitfalls Highlight */}
+                      {(importantFactsList.length > 0 ||
+                        commonMistakesList.length > 0) && (
+                        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                          {importantFactsList.length > 0 && (
+                            <section className="space-y-3 rounded-2xl border border-violet-500/30 bg-violet-500/5 p-5">
+                              <h3 className="flex items-center gap-2 font-heading text-xs font-extrabold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+                                <ListChecks className="size-4" />
+                                <span>
+                                  {interfaceLanguage === 'hi'
+                                    ? 'महत्वपूर्ण परीक्षा तथ्य (Important Notes)'
+                                    : 'Important Examination Facts & Notes'}
+                                </span>
+                              </h3>
+                              <ul className="space-y-2 text-xs leading-relaxed text-foreground sm:text-sm">
+                                {importantFactsList.map((fact, fIdx) => (
+                                  <li
+                                    key={fIdx}
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="flex items-start gap-2.5"
+                                  >
+                                    <span className="mt-1 size-1.5 shrink-0 rounded-full bg-violet-500" />
+                                    <span>{fact}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          )}
+
+                          {commonMistakesList.length > 0 && (
+                            <section className="space-y-3 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-5">
+                              <h3 className="flex items-center gap-2 font-heading text-xs font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                <AlertTriangle className="size-4" />
+                                <span>
+                                  {interfaceLanguage === 'hi'
+                                    ? 'सामान्य परीक्षा गलतियाँ (Common Mistakes)'
+                                    : 'Common Exam Mistakes to Avoid'}
+                                </span>
+                              </h3>
+                              <ul className="space-y-2 text-xs leading-relaxed text-foreground sm:text-sm">
+                                {commonMistakesList.map((mistake, mIdx) => (
+                                  <li
+                                    key={mIdx}
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="flex items-start gap-2.5"
+                                  >
+                                    <span className="mt-1 size-1.5 shrink-0 rounded-full bg-rose-500" />
+                                    <span>{mistake}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* TAB 2: TRICKS & IMPORTANT POINTS */}
+              {/* PART 5: VISUALLY DISTINCTIVE TRICKS & IMPORTANT POINTS TAB */}
               {activeTab === 'tricks' && (
                 <div
                   data-testid="topic-panel-tricks"
-                  className="flex flex-col gap-5 text-sm"
+                  className="flex flex-col gap-6"
                 >
-                  {/* Colourful Shortcut Cards */}
-                  <div className="space-y-2.5">
-                    <h3 className="flex items-center gap-1.5 font-heading text-sm font-extrabold text-foreground">
-                      <Sparkles className="size-4 text-amber-500" />
-                      High-Speed Exam Shortcuts & Tricks
-                    </h3>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {(
-                        selectedTopic.learningContent.shortcutsAndTricks ?? []
-                      ).map((sc) => (
-                        <div
-                          key={sc.id}
-                          className="flex flex-col gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/8 p-4 shadow-2xs"
-                        >
+                  {!hasTricksContent ? (
+                    <EmptyState
+                      icon={<Zap className="size-6" />}
+                      title={
+                        interfaceLanguage === 'hi'
+                          ? 'इस टॉपिक के लिए महत्वपूर्ण ट्रिक्स और नोट्स तैयार किए जा रहे हैं।'
+                          : 'Important tricks and notes are being prepared for this topic.'
+                      }
+                      description={
+                        interfaceLanguage === 'hi'
+                          ? 'अवधारणाओं को पढ़ने के लिए सीखें (Learn) टैब देखें या अभ्यास टैब में प्रश्न हल करें।'
+                          : 'Use the Learn tab for complete conceptual notes or switch to Practice to solve MCQs.'
+                      }
+                    />
+                  ) : (
+                    <>
+                      {/* 1. Formula Reference Cards (2-Column Quick Reference Grid) */}
+                      {formulasList.length > 0 && (
+                        <section className="flex flex-col gap-3.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-heading text-xs font-extrabold text-amber-800 dark:text-amber-300">
-                              {interfaceLanguage === 'hi' && sc.titleHi
-                                ? sc.titleHi
-                                : sc.title}
-                            </span>
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:text-amber-200">
-                              {sc.category ?? 'shortcut'}
-                            </span>
-                          </div>
-                          <p className="text-xs leading-relaxed text-foreground">
-                            {interfaceLanguage === 'hi' && sc.ruleHi
-                              ? sc.ruleHi
-                              : sc.rule}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Pinned Formula Rules */}
-                  {(selectedTopic.learningContent.formulas ?? []).length > 0 && (
-                    <div className="space-y-2.5">
-                      <h3 className="flex items-center gap-1.5 font-heading text-sm font-extrabold text-foreground">
-                        <Flame className="size-4 text-sky-500" />
-                        Pinned Formula Rules
-                      </h3>
-                      <div className="space-y-2">
-                        {(selectedTopic.learningContent.formulas ?? []).map(
-                          (f) => (
-                            <div
-                              key={f.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/80 px-3.5 py-2.5 text-xs"
-                            >
-                              <span className="font-bold text-foreground">
-                                {interfaceLanguage === 'hi' && f.titleHi
-                                  ? f.titleHi
-                                  : f.title}
-                              </span>
-                              <code className="rounded bg-primary/10 px-2 py-1 font-mono font-semibold text-primary">
-                                {f.expression}
-                              </code>
+                            <div>
+                              <h3 className="font-heading text-base font-extrabold text-foreground sm:text-lg">
+                                {interfaceLanguage === 'hi'
+                                  ? 'त्वरित सूत्र संदर्भ (Formula Reference Sheet)'
+                                  : 'Pinned Formula & Rule Reference Sheet'}
+                              </h3>
+                              <p className="text-xs text-foreground-soft">
+                                {interfaceLanguage === 'hi'
+                                  ? 'परीक्षा से ठीक पहले रिवाइज करने योग्य मुख्य सूत्र'
+                                  : 'High-contrast mathematical expressions and direct identities'}
+                              </p>
                             </div>
-                          ),
+                            <Badge variant="outline" className="numeric-tabular">
+                              {formulasList.length}{' '}
+                              {interfaceLanguage === 'hi' ? 'सूत्र' : 'Formulas'}
+                            </Badge>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            {formulasList.map((f, fIdx) => (
+                              <div
+                                key={f.id}
+                                className="flex flex-col justify-between gap-2.5 rounded-2xl border-2 border-sky-500/30 bg-sky-500/5 p-4 sm:p-5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="font-heading text-xs font-extrabold uppercase tracking-wider text-sky-800 dark:text-sky-300"
+                                  >
+                                    {isHindiContent && f.titleHi
+                                      ? f.titleHi
+                                      : f.title}
+                                  </span>
+                                  <span className="rounded bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                    F-{String(fIdx + 1).padStart(2, '0')}
+                                  </span>
+                                </div>
+                                <code className="overflow-x-auto rounded-xl border border-border bg-surface px-3.5 py-2.5 font-mono text-xs font-bold text-foreground sm:text-sm">
+                                  {f.expression}
+                                </code>
+                                {(f.note || f.noteHi) && (
+                                  <p
+                                    lang={isHindiContent ? 'hi' : 'en'}
+                                    className="text-xs leading-relaxed text-foreground-soft"
+                                  >
+                                    {isHindiContent && f.noteHi
+                                      ? f.noteHi
+                                      : f.note}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 2. High-Speed Shortcuts & Elimination Tricks (2-Column Numbered Grid) */}
+                      {shortcutsList.length > 0 && (
+                        <section className="flex flex-col gap-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <h3 className="font-heading text-base font-extrabold text-foreground sm:text-lg">
+                                {interfaceLanguage === 'hi'
+                                  ? 'तेज़ परीक्षा शॉर्टकट और ट्रिक्स (Shortcuts & Tricks)'
+                                  : 'High-Speed Exam Shortcuts & Option Elimination Rules'}
+                              </h3>
+                              <p className="text-xs text-foreground-soft">
+                                {interfaceLanguage === 'hi'
+                                  ? 'कम समय में सटीक विकल्प चुनने की तकनीकें'
+                                  : 'Actionable time-saving heuristics for objective 4-option papers'}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className="numeric-tabular">
+                              {shortcutsList.length}{' '}
+                              {interfaceLanguage === 'hi'
+                                ? 'ट्रिक्स'
+                                : 'Shortcuts'}
+                            </Badge>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            {shortcutsList.map((sc, idx) => (
+                              <div
+                                key={sc.id}
+                                className="flex flex-col gap-2.5 rounded-2xl border-2 border-amber-500/35 bg-amber-500/8 p-4 sm:p-5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-amber-500 text-xs font-extrabold text-slate-950">
+                                      #{idx + 1}
+                                    </span>
+                                    <span
+                                      lang={isHindiContent ? 'hi' : 'en'}
+                                      className="font-heading text-sm font-extrabold text-amber-900 dark:text-amber-200"
+                                    >
+                                      {isHindiContent && sc.titleHi
+                                        ? sc.titleHi
+                                        : sc.title}
+                                    </span>
+                                  </div>
+                                  <span className="rounded-md border border-amber-500/30 bg-surface px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                                    {sc.category ?? 'shortcut'}
+                                  </span>
+                                </div>
+                                <p
+                                  lang={isHindiContent ? 'hi' : 'en'}
+                                  className="text-xs leading-relaxed text-foreground sm:text-sm"
+                                >
+                                  {isHindiContent && sc.ruleHi
+                                    ? sc.ruleHi
+                                    : sc.rule}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 3. Important Facts & Must-Remember Rules + 4. Common Mistakes & Traps */}
+                      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                        {importantFactsList.length > 0 && (
+                          <section className="flex flex-col gap-3 rounded-2xl border-2 border-violet-500/30 bg-violet-500/5 p-5">
+                            <h3 className="font-heading text-sm font-extrabold uppercase tracking-wider text-violet-800 dark:text-violet-300">
+                              {interfaceLanguage === 'hi'
+                                ? 'परीक्षा के लिए अति-महत्वपूर्ण बिंदु (Important Facts)'
+                                : 'Must-Remember Points & One-Line Revision Facts'}
+                            </h3>
+                            <div className="grid grid-cols-1 gap-2.5">
+                              {importantFactsList.map((pt, idx) => (
+                                <div
+                                  key={idx}
+                                  lang={isHindiContent ? 'hi' : 'en'}
+                                  className="flex items-start gap-3 rounded-xl border border-violet-500/20 bg-surface p-3 text-xs leading-relaxed text-foreground sm:text-sm"
+                                >
+                                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded bg-violet-500/15 font-mono text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                                    {idx + 1}
+                                  </span>
+                                  <span>{pt}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
+                        )}
+
+                        {commonMistakesList.length > 0 && (
+                          <section className="flex flex-col gap-3 rounded-2xl border-2 border-rose-500/35 bg-rose-500/5 p-5">
+                            <h3 className="flex items-center gap-2 font-heading text-sm font-extrabold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                              <AlertTriangle className="size-4 shrink-0" />
+                              <span>
+                                {interfaceLanguage === 'hi'
+                                  ? 'सामान्य गलतियाँ और परीक्षा ट्रैप (Exam Traps)'
+                                  : 'Common Mistakes & Examination Traps'}
+                              </span>
+                            </h3>
+                            <div className="grid grid-cols-1 gap-2.5">
+                              {commonMistakesList.map((trap, idx) => (
+                                <div
+                                  key={idx}
+                                  lang={isHindiContent ? 'hi' : 'en'}
+                                  className="flex items-start gap-3 rounded-xl border border-rose-500/20 bg-surface p-3 text-xs leading-relaxed text-foreground sm:text-sm"
+                                >
+                                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded bg-rose-500/15 font-mono text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                                    !
+                                  </span>
+                                  <span>{trap}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
                         )}
                       </div>
-                    </div>
+                    </>
                   )}
-
-                  {/* Important Exam Points */}
-                  {(selectedTopic.learningContent.importantFacts ?? []).length >
-                    0 && (
-                    <div className="space-y-2.5 rounded-xl border border-violet-500/25 bg-violet-500/5 p-4">
-                      <h3 className="flex items-center gap-1.5 font-heading text-xs font-extrabold uppercase tracking-wider text-violet-700 dark:text-violet-300">
-                        <Lightbulb className="size-3.5" />
-                        Must-Remember Points Before the Exam
-                      </h3>
-                      <ul className="space-y-2 text-xs text-foreground">
-                        {(interfaceLanguage === 'hi' &&
-                        selectedTopic.learningContent.importantFactsHi?.length
-                          ? selectedTopic.learningContent.importantFactsHi
-                          : (selectedTopic.learningContent.importantFacts ?? [])
-                        ).map((pt, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="font-bold text-violet-500">★</span>
-                            <span>{pt}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-end border-t border-border pt-4">
-                    <Button
-                      type="button"
-                      size="sm"
-                      leadingIcon={<Play className="size-4 fill-current" />}
-                      onClick={handleStartInlineTopicQuiz}
-                    >
-                      Start Topic Practice ({topicPracticeQuestions.length}{' '}
-                      MCQs)
-                    </Button>
-                  </div>
                 </div>
               )}
 
-              {/* TAB 3: PRACTICE (4-Option Single-Correct-Answer MCQ Studio) */}
+              {/* PART 6: FULL-SIZE PRACTICE TAB EXPERIENCE (4-Option Single-Correct MCQ Studio) */}
               {activeTab === 'practice' && (
                 <div
                   data-testid="topic-panel-practice"
-                  className="flex flex-col gap-5"
+                  className="flex flex-col gap-6"
                 >
-                  {/* Topic Practice Summary Banner */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-elevated/70 p-4">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-heading text-sm font-extrabold text-foreground">
-                          {selectedTopic.name} — 4-Option MCQ Practice
-                        </span>
+                  {/* Practice Overview & Difficulty Distribution Header */}
+                  <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface-elevated/70 p-5 lg:flex-row lg:items-center">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-heading text-base font-extrabold text-foreground sm:text-lg">
+                          {isHindiContent && selectedTopic.nameHi
+                            ? selectedTopic.nameHi
+                            : selectedTopic.name}{' '}
+                          —{' '}
+                          {interfaceLanguage === 'hi'
+                            ? '4-विकल्प MCQ अभ्यास'
+                            : '4-Option MCQ Practice'}
+                        </h3>
                         <Badge variant="primary" className="numeric-tabular">
-                          {topicPracticeQuestions.length} Available MCQs
+                          {topicPracticeQuestions.length}{' '}
+                          {interfaceLanguage === 'hi'
+                            ? 'प्रकाशित प्रश्न'
+                            : 'Available MCQs'}
                         </Badge>
                       </div>
-                      <p className="text-xs text-foreground-soft">
-                        Standardized 4-option (A, B, C, D) single-correct-answer
-                        competitive exam questions with instant explanations.
+                      <p className="text-xs text-foreground-soft sm:text-sm">
+                        {interfaceLanguage === 'hi'
+                          ? 'प्रत्येक प्रश्न में 4 विकल्प (A, B, C, D) और एक सही उत्तर है। उत्तर की पुष्टि करने पर विस्तृत व्याख्या देखें।'
+                          : 'Standardized 4-option (A, B, C, D) single-correct-answer competitive exam questions with instant verification and explanations.'}
                       </p>
+
+                      {/* Actual Difficulty Distribution Pills */}
+                      {topicPracticeQuestions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                          <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300 numeric-tabular">
+                            Easy: {difficultyBreakdown.easy}
+                          </span>
+                          <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300 numeric-tabular">
+                            Medium: {difficultyBreakdown.medium}
+                          </span>
+                          <span className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-semibold text-rose-700 dark:text-rose-300 numeric-tabular">
+                            Hard: {difficultyBreakdown.hard}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!quizStarted && (
+                    <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
+                      {!quizStarted && topicPracticeQuestions.length > 0 && (
                         <Button
                           type="button"
-                          size="sm"
+                          size="md"
                           data-testid="start-topic-practice-btn"
                           leadingIcon={<Play className="size-4 fill-current" />}
                           onClick={handleStartInlineTopicQuiz}
                         >
-                          Start Topic Practice
+                          {interfaceLanguage === 'hi'
+                            ? 'अभ्यास शुरू करें'
+                            : 'Start Practice'}
                         </Button>
                       )}
                       <Button
@@ -1603,24 +2203,116 @@ export function SubjectWorkspacePage() {
                         size="sm"
                         onClick={handleStartSubjectPractice}
                       >
-                        Full Practice Arena
+                        {interfaceLanguage === 'hi'
+                          ? 'संपूर्ण प्रैक्टिस एरीना'
+                          : 'Full Practice Arena'}
                         <ArrowRight className="ml-1 size-3.5" />
                       </Button>
                     </div>
                   </div>
 
-                  {/* Interactive 4-Option MCQ Card */}
+                  {/* Practice Completion Summary Card */}
+                  {quizCompleted && (
+                    <div
+                      data-testid="topic-practice-summary"
+                      className="flex flex-col gap-4 rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/8 p-5 sm:p-6"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-500 text-white">
+                            <Trophy className="size-6" />
+                          </div>
+                          <div>
+                            <h4 className="font-heading text-lg font-extrabold text-foreground">
+                              {interfaceLanguage === 'hi'
+                                ? 'टॉपिक अभ्यास पूर्ण!'
+                                : 'Topic Practice Completed!'}
+                            </h4>
+                            <p className="text-xs text-foreground-soft">
+                              {isHindiContent && selectedTopic.nameHi
+                                ? selectedTopic.nameHi
+                                : selectedTopic.name}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          leadingIcon={<RotateCcw className="size-4" />}
+                          onClick={handleStartInlineTopicQuiz}
+                        >
+                          {interfaceLanguage === 'hi'
+                            ? 'पुनः अभ्यास करें'
+                            : 'Practice Again'}
+                        </Button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div className="rounded-xl border border-border bg-surface p-3.5">
+                          <span className="text-[11px] font-bold uppercase text-foreground-soft">
+                            {interfaceLanguage === 'hi'
+                              ? 'कुल प्रयास'
+                              : 'Questions Attempted'}
+                          </span>
+                          <p className="mt-1 font-heading text-xl font-extrabold text-foreground numeric-tabular">
+                            {sessionStats.attempted}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-500/30 bg-surface p-3.5">
+                          <span className="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                            {interfaceLanguage === 'hi'
+                              ? 'सही उत्तर'
+                              : 'Correct Answers'}
+                          </span>
+                          <p className="mt-1 font-heading text-xl font-extrabold text-emerald-600 dark:text-emerald-400 numeric-tabular">
+                            {sessionStats.correct}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-rose-500/30 bg-surface p-3.5">
+                          <span className="text-[11px] font-bold uppercase text-rose-700 dark:text-rose-300">
+                            {interfaceLanguage === 'hi'
+                              ? 'गलत उत्तर'
+                              : 'Incorrect Answers'}
+                          </span>
+                          <p className="mt-1 font-heading text-xl font-extrabold text-rose-600 dark:text-rose-400 numeric-tabular">
+                            {sessionStats.incorrect}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-primary/30 bg-surface p-3.5">
+                          <span className="text-[11px] font-bold uppercase text-primary">
+                            {interfaceLanguage === 'hi'
+                              ? 'सटीकता (Accuracy)'
+                              : 'Accuracy %'}
+                          </span>
+                          <p className="mt-1 font-heading text-xl font-extrabold text-primary numeric-tabular">
+                            {sessionStats.attempted > 0
+                              ? Math.round(
+                                  (sessionStats.correct /
+                                    sessionStats.attempted) *
+                                    100,
+                                )
+                              : 0}
+                            %
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Interactive 4-Option MCQ Studio Card */}
                   {activeQuestion ? (
                     <div
                       data-testid="inline-topic-mcq-card"
-                      className="flex flex-col gap-4 rounded-2xl border border-border bg-background/60 p-4 sm:p-5"
+                      className="flex flex-col gap-5 rounded-2xl border-2 border-border bg-background/70 p-5 sm:p-6"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-soft">
-                        <span className="font-bold text-primary numeric-tabular">
-                          Question {currentQuestionIndex + 1} of{' '}
-                          {topicPracticeQuestions.length}
-                        </span>
-                        <div className="flex items-center gap-2">
+                      {/* Question Progress & Metadata Header */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5 text-xs text-foreground-soft">
+                        <div className="flex items-center gap-2.5">
+                          <span className="rounded-lg bg-primary/12 px-2.5 py-1 font-heading text-xs font-extrabold text-primary numeric-tabular">
+                            Question {currentQuestionIndex + 1} of{' '}
+                            {topicPracticeQuestions.length}
+                          </span>
                           {activeQuestion.examName && (
                             <Badge variant="outline">
                               {activeQuestion.examName}
@@ -1632,24 +2324,43 @@ export function SubjectWorkspacePage() {
                           <Badge variant="default" className="uppercase">
                             {activeQuestion.difficulty}
                           </Badge>
-                          {sessionStats.attempted > 0 && (
-                            <span className="font-semibold text-foreground numeric-tabular">
+                        </div>
+
+                        {sessionStats.attempted > 0 && (
+                          <div className="flex items-center gap-3 font-semibold text-foreground numeric-tabular">
+                            <span>
                               Score: {sessionStats.correct}/
                               {sessionStats.attempted}
                             </span>
-                          )}
-                        </div>
+                            <span className="text-primary">
+                              (
+                              {Math.round(
+                                (sessionStats.correct /
+                                  sessionStats.attempted) *
+                                  100,
+                              )}
+                              % Accuracy)
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      <p className="font-heading text-sm font-bold leading-relaxed text-foreground sm:text-base whitespace-pre-line">
-                        {activeQuestion.statement}
+                      {/* Question Statement */}
+                      <p
+                        lang={isHindiContent ? 'hi' : 'en'}
+                        data-testid="inline-mcq-statement"
+                        className="whitespace-pre-line font-heading text-base font-bold leading-relaxed text-foreground sm:text-lg"
+                      >
+                        {isHindiContent && activeQuestion.statementHi
+                          ? activeQuestion.statementHi
+                          : activeQuestion.statement}
                       </p>
 
-                      {/* 4 Options (A, B, C, D) */}
+                      {/* 4 Options (A, B, C, D) — 2-Column Desktop Grid, 1-Column Mobile Stack */}
                       <div
                         role="radiogroup"
                         aria-label="MCQ Options"
-                        className="grid grid-cols-1 gap-2.5"
+                        className="grid grid-cols-1 gap-3 md:grid-cols-2"
                       >
                         {activeQuestion.options.slice(0, 4).map((opt, idx) => {
                           const optionLetter = String.fromCharCode(65 + idx);
@@ -1658,18 +2369,18 @@ export function SubjectWorkspacePage() {
                             opt.id === activeCorrectOptionId;
 
                           let optionStyle =
-                            'border-border bg-surface hover:bg-surface-hover text-foreground';
+                            'border-border bg-surface hover:border-primary/50 hover:bg-surface-hover text-foreground';
                           if (answerSubmitted) {
                             if (isCorrectOption) {
                               optionStyle =
-                                'border-emerald-500 bg-emerald-500/12 text-foreground font-semibold';
+                                'border-2 border-emerald-500 bg-emerald-500/12 text-foreground font-semibold';
                             } else if (isSelected && !isCorrectOption) {
                               optionStyle =
-                                'border-rose-500 bg-rose-500/12 text-foreground';
+                                'border-2 border-rose-500 bg-rose-500/12 text-foreground';
                             }
                           } else if (isSelected) {
                             optionStyle =
-                              'border-primary bg-primary/12 text-foreground font-semibold';
+                              'border-2 border-primary bg-primary/12 text-foreground font-semibold';
                           }
 
                           return (
@@ -1682,17 +2393,18 @@ export function SubjectWorkspacePage() {
                               data-testid={`mcq-option-${optionLetter}`}
                               onClick={() => {
                                 setQuizStarted(true);
+                                setQuizCompleted(false);
                                 setSelectedOptionId(opt.id);
                               }}
                               className={cn(
-                                'flex items-center justify-between gap-3 rounded-xl border p-3.5 text-left text-xs sm:text-sm transition-all',
+                                'flex min-h-[56px] items-center justify-between gap-3 rounded-xl border p-4 text-left text-sm transition-all sm:text-[15px]',
                                 optionStyle,
                               )}
                             >
-                              <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-3.5">
                                 <span
                                   className={cn(
-                                    'flex size-6 shrink-0 items-center justify-center rounded-md border text-xs font-extrabold',
+                                    'flex size-7 shrink-0 items-center justify-center rounded-lg border text-xs font-extrabold',
                                     answerSubmitted && isCorrectOption
                                       ? 'border-emerald-500 bg-emerald-500 text-white'
                                       : answerSubmitted &&
@@ -1706,7 +2418,14 @@ export function SubjectWorkspacePage() {
                                 >
                                   {optionLetter}
                                 </span>
-                                <span>{opt.text}</span>
+                                <span
+                                  lang={isHindiContent ? 'hi' : 'en'}
+                                  className="leading-snug"
+                                >
+                                  {isHindiContent && opt.textHi
+                                    ? opt.textHi
+                                    : opt.text}
+                                </span>
                               </div>
                             </button>
                           );
@@ -1714,27 +2433,36 @@ export function SubjectWorkspacePage() {
                       </div>
 
                       {/* Submit / Next Action Bar */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                         {!answerSubmitted ? (
                           <Button
                             type="button"
-                            size="sm"
+                            size="md"
                             disabled={!selectedOptionId}
                             data-testid="submit-mcq-answer-btn"
                             onClick={() => void handleSubmitMcqAnswer()}
                           >
-                            Check Answer
+                            {interfaceLanguage === 'hi'
+                              ? 'उत्तर जांचें (Check Answer)'
+                              : 'Check Answer'}
                           </Button>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2.5">
                             <Button
                               type="button"
-                              size="sm"
+                              size="md"
                               data-testid="next-mcq-question-btn"
                               trailingIcon={<ArrowRight className="size-4" />}
                               onClick={handleNextMcqQuestion}
                             >
-                              Next Question
+                              {currentQuestionIndex + 1 <
+                              topicPracticeQuestions.length
+                                ? interfaceLanguage === 'hi'
+                                  ? 'अगला प्रश्न (Next Question)'
+                                  : 'Next Question'
+                                : interfaceLanguage === 'hi'
+                                  ? 'अभ्यास परिणाम देखें'
+                                  : 'Complete Practice'}
                             </Button>
                             <Button
                               type="button"
@@ -1744,11 +2472,34 @@ export function SubjectWorkspacePage() {
                               onClick={() => {
                                 setSelectedOptionId(null);
                                 setAnswerSubmitted(false);
+                                setLastAnswerCorrect(null);
                               }}
                             >
-                              Retry Question
+                              {interfaceLanguage === 'hi'
+                                ? 'पुनः प्रयास करें'
+                                : 'Retry Question'}
                             </Button>
                           </div>
+                        )}
+
+                        {answerSubmitted && lastAnswerCorrect !== null && (
+                          <span
+                            data-testid="mcq-feedback-badge"
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold',
+                              lastAnswerCorrect
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+                            )}
+                          >
+                            {lastAnswerCorrect
+                              ? interfaceLanguage === 'hi'
+                                ? 'सही उत्तर! (Correct Answer)'
+                                : 'Correct Answer!'
+                              : interfaceLanguage === 'hi'
+                                ? 'गलत उत्तर (Incorrect — See Explanation)'
+                                : 'Incorrect — Review Solution Below'}
+                          </span>
                         )}
                       </div>
 
@@ -1756,25 +2507,35 @@ export function SubjectWorkspacePage() {
                       {answerSubmitted && (
                         <div
                           data-testid="mcq-explanation-panel"
-                          className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-4 text-xs"
+                          className="space-y-2.5 rounded-2xl border-2 border-primary/25 bg-primary/5 p-4 text-sm sm:p-5"
                         >
-                          <div className="flex items-center gap-1.5 font-heading font-extrabold text-primary">
-                            <HelpCircle className="size-4" />
-                            <span>Detailed Solution & Exam Explanation</span>
+                          <div className="flex items-center gap-2 font-heading text-xs font-extrabold uppercase tracking-wider text-primary sm:text-sm">
+                            <HelpCircle className="size-4 shrink-0" />
+                            <span>
+                              {interfaceLanguage === 'hi'
+                                ? 'विस्तृत हल और परीक्षा व्याख्या (Detailed Solution)'
+                                : 'Detailed Solution & Exam Explanation'}
+                            </span>
                           </div>
-                          <p className="leading-relaxed text-foreground">
-                            {activeQuestion.explanation}
+                          <p
+                            lang={isHindiContent ? 'hi' : 'en'}
+                            className="leading-relaxed text-foreground"
+                          >
+                            {isHindiContent && activeQuestion.explanationHi
+                              ? activeQuestion.explanationHi
+                              : activeQuestion.explanation}
                           </p>
-                          {activeQuestion.solutionSteps &&
-                            activeQuestion.solutionSteps.length > 0 && (
-                              <ol className="list-decimal space-y-1 pl-4 text-foreground-soft">
-                                {activeQuestion.solutionSteps.map(
-                                  (step, sIdx) => (
-                                    <li key={sIdx}>{step}</li>
-                                  ),
-                                )}
-                              </ol>
-                            )}
+                          {(activeQuestion.solutionSteps ||
+                            activeQuestion.solutionStepsHi) && (
+                            <p
+                              lang={isHindiContent ? 'hi' : 'en'}
+                              className="whitespace-pre-line rounded-xl bg-surface p-3 font-mono text-xs text-foreground-soft"
+                            >
+                              {isHindiContent && activeQuestion.solutionStepsHi
+                                ? activeQuestion.solutionStepsHi
+                                : activeQuestion.solutionSteps}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>

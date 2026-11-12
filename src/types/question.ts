@@ -36,9 +36,41 @@ export type QuestionSourceType =
 export interface QuestionOption {
   /** Stable option identifier (e.g., 'opt_a', 'opt_b', or custom UUID) */
   id: string;
+  /** English option text (or primary option text for legacy single-language records) */
   text: string;
+  /** Hindi option text */
+  textHi?: string;
   explanation?: string;
+  explanationHi?: string;
   mediaUrl?: string;
+}
+
+export type StandardMcqOptionLetter = 'A' | 'B' | 'C' | 'D';
+
+export interface BilingualTextPair {
+  en: string;
+  hi: string;
+}
+
+/**
+ * Canonical Bilingual MCQ JSON schema for Admin Center Question Import & Export
+ */
+export interface BilingualQuestionJsonRecord {
+  question_id: string;
+  topic_code: string;
+  question_type: 'single_correct_mcq';
+  difficulty: QuestionDifficulty;
+  exam_codes: string[];
+  question: BilingualTextPair;
+  options: {
+    A: BilingualTextPair;
+    B: BilingualTextPair;
+    C: BilingualTextPair;
+    D: BilingualTextPair;
+  };
+  correct_option: StandardMcqOptionLetter;
+  explanation: BilingualTextPair;
+  status: 'draft' | 'published' | 'pending_review' | 'approved';
 }
 
 export type StructuredQuestionAnswer =
@@ -105,20 +137,33 @@ export interface QuestionVersionEntry {
 
 export interface QuestionRecord {
   id: Id;
+  /** Permanent topic code linking this question to the approved central curriculum (e.g., VR-VER-001) */
+  topicCode?: string;
   type: QuestionType;
+  /** English question statement (or primary statement for legacy single-language records) */
   statement: string;
+  /** Hindi question statement */
+  statementHi?: string;
   language: Language;
   options: QuestionOption[];
   answer: StructuredQuestionAnswer;
+  /** English explanation */
   explanation: string;
+  /** Hindi explanation */
+  explanationHi?: string;
   solutionSteps?: string;
+  solutionStepsHi?: string;
   latexExpression?: string;
   mediaUrl?: string;
   mediaAlt?: string;
+  /** Flagged when a legacy question contains image/media dependencies on a text-only subject/topic */
+  needsAdminImageReview?: boolean;
   subjectId: Id;
   topicId: Id;
   subtopicId?: Id | null;
   examCategoryIds: Id[];
+  /** Explicit exam codes from bilingual uploads (e.g., ['SSC_CGL', 'IBPS_PO', 'RRB_NTPC']) */
+  examCodes?: string[];
   examName?: string;
   examYear?: number | null;
   difficulty: QuestionDifficulty;
@@ -138,20 +183,26 @@ export interface QuestionRecord {
 
 export interface QuestionUpsertInput {
   id?: Id;
+  topicCode?: string;
   type: QuestionType;
   statement: string;
+  statementHi?: string;
   language: Language;
   options?: QuestionOption[];
   answer: StructuredQuestionAnswer;
   explanation: string;
+  explanationHi?: string;
   solutionSteps?: string;
+  solutionStepsHi?: string;
   latexExpression?: string;
   mediaUrl?: string;
   mediaAlt?: string;
+  needsAdminImageReview?: boolean;
   subjectId: Id;
   topicId: Id;
   subtopicId?: Id | null;
   examCategoryIds?: Id[];
+  examCodes?: string[];
   examName?: string;
   examYear?: number | null;
   difficulty: QuestionDifficulty;

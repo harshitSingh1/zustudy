@@ -1,4 +1,5 @@
 import { questionRecordSchema } from '@/lib/validation/question';
+import { isDisallowedImageReasoningText } from '@/services/questionBank/approvedCurriculum';
 import type {
   QuestionRecord,
   QuestionTaxonomySnapshot,
@@ -56,6 +57,18 @@ export function validateQuestionRecord(
 
   if (question.estimatedSeconds < 5 || question.estimatedSeconds > 3600) {
     errors.push('Estimated solving time must be between 5 and 3600 seconds.');
+  }
+
+  const hasImageDependency =
+    Boolean(question.needsAdminImageReview) ||
+    Boolean(question.mediaUrl?.trim()) ||
+    (question.options || []).some((opt) => Boolean(opt.mediaUrl?.trim())) ||
+    isDisallowedImageReasoningText(question.statement);
+
+  if (hasImageDependency) {
+    warnings.push(
+      'Image-dependent or figure-based content detected; flagged for admin review and excluded from student practice.',
+    );
   }
 
   // Option ID uniqueness & answer reference checks
@@ -166,14 +179,28 @@ export function validateQuestionRecord(
       warnings.push(`Subject "${subject.name}" is currently archived.`);
     }
 
-    const topic = taxonomy.topics.find((t) => t.id === question.topicId);
+    const topic = taxonomy.topics.find(
+      (t) =>
+        t.id === question.topicId ||
+        (question.topicCode &&
+          t.topicCode.toUpperCase() === question.topicCode.trim().toUpperCase()),
+    );
     if (!topic) {
-      missingTaxonomy.push(`Topic ID "${question.topicId}" not found.`);
-      errors.push(`Referenced topic "${question.topicId}" does not exist.`);
+      const refLabel = question.topicCode || question.topicId;
+      missingTaxonomy.push(`Topic "${refLabel}" not found.`);
+      errors.push(`Referenced topic "${refLabel}" does not exist.`);
     } else {
       if (topic.subjectId !== question.subjectId) {
         errors.push(
           `Topic "${topic.name}" belongs to a different subject than "${question.subjectId}".`,
+        );
+      }
+      if (
+        question.topicCode &&
+        topic.topicCode.toUpperCase() !== question.topicCode.trim().toUpperCase()
+      ) {
+        errors.push(
+          `Topic code "${question.topicCode}" does not match topic "${topic.name}" (${topic.topicCode}).`,
         );
       }
       if (topic.isArchived) {
@@ -188,9 +215,9 @@ export function validateQuestionRecord(
       if (!subtopic) {
         missingTaxonomy.push(`Subtopic ID "${question.subtopicId}" not found.`);
         warnings.push(`Subtopic "${question.subtopicId}" does not exist.`);
-      } else if (subtopic.parentTopicId !== question.topicId) {
+      } else if (topic && subtopic.parentTopicId !== topic.id) {
         errors.push(
-          `Subtopic "${subtopic.name}" does not belong to parent topic "${question.topicId}".`,
+          `Subtopic "${subtopic.name}" does not belong to parent topic "${topic.id}".`,
         );
       }
     }
@@ -220,7 +247,8 @@ export function validateQuestionRecord(
   const uniqueErrors = Array.from(new Set(errors));
   const uniqueWarnings = Array.from(new Set(warnings));
   const isValid = uniqueErrors.length === 0;
-  const canPublish = isValid && missingTaxonomy.length === 0;
+  const canPublish =
+    isValid && missingTaxonomy.length === 0 && !hasImageDependency;
 
   return {
     isValid,
@@ -253,6 +281,19 @@ export function isStandardFourOptionMcq(question: QuestionRecord): boolean {
   return question.options.some(
     (opt) => opt.id === question.answer.correctOptionId,
   );
+}
+
+/**
+ * Checks whether a question record has complete English + Hindi 4-option single-correct MCQ content.
+ */
+export function isBilingualFourOptionMcq(question: QuestionRecord): boolean {
+  if (!isStandardFourOptionMcq(question)) {
+    return false;
+  }
+  if (!question.statementHi?.trim() || !question.explanationHi?.trim()) {
+    return false;
+  }
+  return question.options.every((opt) => Boolean(opt.textHi?.trim()));
 }
 
 /**

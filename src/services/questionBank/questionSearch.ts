@@ -113,11 +113,16 @@ export function searchAndFilterQuestions(
     if (queryNorm) {
       const haystack = [
         q.id,
+        q.topicCode || '',
         q.statement,
+        q.statementHi || '',
         q.explanation,
+        q.explanationHi || '',
         q.examName || '',
+        ...(q.examCodes ?? []),
         ...q.tags,
         ...q.options.map((o) => o.text),
+        ...q.options.map((o) => o.textHi || ''),
       ]
         .map((part) => normalizeQuestionText(part))
         .join(' ');
@@ -152,8 +157,8 @@ export function searchAndFilterQuestions(
 
 /**
  * Student-safe Practice Arena retrieval service.
- * Strictly returns ONLY valid, published 4-option single-choice MCQs belonging to active, non-archived taxonomy entries.
- * Draft, pending_review, approved, rejected, archived, and legacy non-MCQ questions are never exposed to student practice.
+ * Strictly returns ONLY valid, published, text-based 4-option single-choice MCQs belonging to active, non-archived taxonomy entries.
+ * Draft, pending_review, approved, rejected, archived, image-dependent, and legacy non-MCQ questions are never exposed to student practice.
  */
 export function getPublishedQuestionsForPractice(
   questions: QuestionRecord[],
@@ -174,7 +179,10 @@ export function getPublishedQuestionsForPractice(
     (q) =>
       q.type === 'single_choice' &&
       q.answer.kind === 'single_choice' &&
-      q.options.length === 4,
+      q.options.length === 4 &&
+      !q.needsAdminImageReview &&
+      !q.mediaUrl?.trim() &&
+      !q.options.some((opt) => Boolean(opt.mediaUrl?.trim())),
   );
 }
 

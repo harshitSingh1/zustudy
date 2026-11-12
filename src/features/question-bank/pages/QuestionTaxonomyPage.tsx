@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { QuestionBankHeaderNav } from '@/features/question-bank/components/QuestionBankHeaderNav';
 import { useTranslation } from '@/i18n';
+import { evaluateTopicBilingualCompleteness } from '@/services/questionBank/approvedCurriculum';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import type { CompetitiveExamCategoryKey } from '@/types/domain';
 import type {
@@ -63,6 +64,7 @@ export function QuestionTaxonomyPage() {
 
   // Topic/Subtopic form state
   const [editingTopicId, setEditingTopicId] = useState<string | null>(null);
+  const [editingTopicCode, setEditingTopicCode] = useState<string>('');
   const [topicName, setTopicName] = useState('');
   const [topicNameHi, setTopicNameHi] = useState('');
   const [topicChapterName, setTopicChapterName] = useState('');
@@ -111,6 +113,7 @@ export function QuestionTaxonomyPage() {
 
   const populateTopicEditor = (top: TaxonomyTopicRecord) => {
     setEditingTopicId(top.id);
+    setEditingTopicCode(top.topicCode);
     setTopicName(top.name);
     setTopicNameHi(top.nameHi ?? '');
     setTopicChapterName(top.chapterName ?? '');
@@ -126,12 +129,12 @@ export function QuestionTaxonomyPage() {
           .join('\n'),
       );
       setContentShortcutsText(
-        (lc.shortcuts ?? [])
+        (lc.shortcutsAndTricks ?? [])
           .map((s) => `${s.title} | ${s.rule}`)
           .join('\n'),
       );
       setContentMistakesText((lc.commonMistakes ?? []).join('\n'));
-      setContentImportantPointsText((lc.importantPoints ?? []).join('\n'));
+      setContentImportantPointsText((lc.importantFacts ?? []).join('\n'));
     } else {
       setContentStatus('published');
       setContentIntro('');
@@ -145,6 +148,7 @@ export function QuestionTaxonomyPage() {
 
   const resetTopicEditor = () => {
     setEditingTopicId(null);
+    setEditingTopicCode('');
     setTopicName('');
     setTopicNameHi('');
     setTopicChapterName('');
@@ -215,14 +219,18 @@ export function QuestionTaxonomyPage() {
             const [titlePart, exprPart, notePart] = line
               .split('|')
               .map((part) => part.trim());
+            const existingFormula =
+              existingTopic?.learningContent?.formulas?.[index];
             return {
-              id: `f_${index + 1}`,
+              id: existingFormula?.id ?? `f_${index + 1}`,
               title: titlePart || `Formula ${index + 1}`,
+              titleHi: existingFormula?.titleHi,
               expression: exprPart || titlePart || '',
               note: notePart || undefined,
+              noteHi: existingFormula?.noteHi,
             };
           });
-        const shortcuts = contentShortcutsText
+        const shortcutsAndTricks = contentShortcutsText
           .split('\n')
           .map((line) => line.trim())
           .filter(Boolean)
@@ -230,24 +238,30 @@ export function QuestionTaxonomyPage() {
             const [titlePart, rulePart] = line
               .split('|')
               .map((part) => part.trim());
+            const existingShortcut =
+              existingTopic?.learningContent?.shortcutsAndTricks?.[index];
             return {
-              id: `s_${index + 1}`,
+              id: existingShortcut?.id ?? `s_${index + 1}`,
               title: titlePart || `Shortcut ${index + 1}`,
+              titleHi: existingShortcut?.titleHi,
               rule: rulePart || titlePart || '',
-              tag: 'trick' as const,
+              ruleHi: existingShortcut?.ruleHi,
+              category: existingShortcut?.category ?? ('shortcut' as const),
             };
           });
         const commonMistakes = contentMistakesText
           .split('\n')
           .map((line) => line.trim())
           .filter(Boolean);
-        const importantPoints = contentImportantPointsText
+        const importantFacts = contentImportantPointsText
           .split('\n')
           .map((line) => line.trim())
           .filter(Boolean);
 
         learningContent = {
+          ...existingTopic?.learningContent,
           status: contentStatus,
+          version: (existingTopic?.learningContent?.version ?? 1) + 1,
           introduction:
             contentIntro.trim() ||
             existingTopic?.learningContent?.introduction ||
@@ -260,18 +274,18 @@ export function QuestionTaxonomyPage() {
             formulas.length > 0
               ? formulas
               : existingTopic?.learningContent?.formulas ?? [],
-          shortcuts:
-            shortcuts.length > 0
-              ? shortcuts
-              : existingTopic?.learningContent?.shortcuts ?? [],
+          shortcutsAndTricks:
+            shortcutsAndTricks.length > 0
+              ? shortcutsAndTricks
+              : existingTopic?.learningContent?.shortcutsAndTricks ?? [],
           commonMistakes:
             commonMistakes.length > 0
               ? commonMistakes
               : existingTopic?.learningContent?.commonMistakes ?? [],
-          importantPoints:
-            importantPoints.length > 0
-              ? importantPoints
-              : existingTopic?.learningContent?.importantPoints ?? [],
+          importantFacts:
+            importantFacts.length > 0
+              ? importantFacts
+              : existingTopic?.learningContent?.importantFacts ?? [],
           solvedExamples:
             existingTopic?.learningContent?.solvedExamples ?? [],
           updatedAt: new Date().toISOString(),
@@ -326,7 +340,9 @@ export function QuestionTaxonomyPage() {
       setFeedback({
         tone: 'error',
         message:
-          err instanceof Error ? err.message : 'Cannot delete referenced subject.',
+          err instanceof Error
+            ? err.message
+            : 'Cannot delete referenced subject.',
       });
     }
   };
@@ -340,7 +356,9 @@ export function QuestionTaxonomyPage() {
       setFeedback({
         tone: 'error',
         message:
-          err instanceof Error ? err.message : 'Cannot delete referenced topic.',
+          err instanceof Error
+            ? err.message
+            : 'Cannot delete referenced topic.',
       });
     }
   };
@@ -354,7 +372,9 @@ export function QuestionTaxonomyPage() {
       setFeedback({
         tone: 'error',
         message:
-          err instanceof Error ? err.message : 'Cannot delete referenced exam.',
+          err instanceof Error
+            ? err.message
+            : 'Cannot delete referenced exam.',
       });
     }
   };
@@ -392,7 +412,10 @@ export function QuestionTaxonomyPage() {
             1. Global Subjects ({taxonomy.subjects.length})
           </h3>
 
-          <form onSubmit={(e) => void handleSaveSubject(e)} className="space-y-2.5">
+          <form
+            onSubmit={(e) => void handleSaveSubject(e)}
+            className="space-y-2.5"
+          >
             <Input
               aria-label="Subject Name"
               value={subjectName}
@@ -444,7 +467,9 @@ export function QuestionTaxonomyPage() {
                 <div
                   key={subj.id}
                   className={`flex items-center justify-between gap-2 py-2.5 text-xs ${
-                    isSelected ? 'font-semibold text-primary' : 'text-foreground'
+                    isSelected
+                      ? 'font-semibold text-primary'
+                      : 'text-foreground'
                   }`}
                 >
                   <button
@@ -453,6 +478,11 @@ export function QuestionTaxonomyPage() {
                     className="text-left hover:underline min-w-0"
                   >
                     <div className="truncate">
+                      {subj.subjectCode && (
+                        <span className="mr-1.5 font-mono text-[11px] font-bold text-primary">
+                          [{subj.subjectCode}]
+                        </span>
+                      )}
                       {subj.name} {subj.isArchived ? '(Archived)' : ''}
                     </div>
                     <div className="text-foreground-muted font-normal numeric-tabular">
@@ -533,12 +563,33 @@ export function QuestionTaxonomyPage() {
 
         {/* Column 2: Hierarchical Topics, Chapters & Learning Content for Selected Subject */}
         <Card className="space-y-4 p-5 lg:col-span-7">
-          <h3 className="text-sm font-bold text-foreground">
-            2. Hierarchical Topics & Subtopics (
-            {taxonomy.subjects.find((s) => s.id === selectedSubjectId)?.name})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground">
+              2. Hierarchical Topics & Subtopics (
+              {taxonomy.subjects.find((s) => s.id === selectedSubjectId)?.name})
+            </h3>
+            <span className="text-xs text-foreground-muted">
+              {parentTopicsForSelectedSubject.length} Core Topics
+            </span>
+          </div>
 
           <form onSubmit={(e) => void handleSaveTopic(e)} className="space-y-3">
+            {editingTopicId && editingTopicCode && (
+              <div className="flex items-center justify-between rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
+                <div>
+                  <span className="font-semibold text-foreground">
+                    Permanent Topic Code:{' '}
+                  </span>
+                  <span className="font-mono font-bold text-primary">
+                    {editingTopicCode}
+                  </span>
+                </div>
+                <span className="text-[11px] text-foreground-muted">
+                  Immutable identifier (never changed once created)
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input
                 aria-label="Topic Name"
@@ -567,7 +618,7 @@ export function QuestionTaxonomyPage() {
                 <option value="">Top-Level Topic</option>
                 {parentTopicsForSelectedSubject.map((pt) => (
                   <option key={pt.id} value={pt.id}>
-                    Subtopic under: {pt.name}
+                    Subtopic under: [{pt.topicCode}] {pt.name}
                   </option>
                 ))}
               </select>
@@ -677,10 +728,14 @@ export function QuestionTaxonomyPage() {
               );
               const qCount = countQuestionsForTopic(top.id);
               const contentBadge = top.learningContent?.status ?? 'published';
+              const bilingualCheck = evaluateTopicBilingualCompleteness(top);
               return (
                 <div key={top.id} className="py-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
+                      <span className="mr-1.5 font-mono text-[11px] font-bold text-primary">
+                        [{top.topicCode}]
+                      </span>
                       {top.chapterName && (
                         <span className="mr-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
                           {top.chapterName}
@@ -698,11 +753,14 @@ export function QuestionTaxonomyPage() {
                         <span className="ml-1.5 text-warning">(Archived)</span>
                       )}
                       <span className="ml-2 numeric-tabular text-foreground-muted">
-                        · {qCount} questions · {contentBadge}
+                        · {qCount} questions · {contentBadge} ·{' '}
+                        {bilingualCheck.isPublishReady
+                          ? 'EN+HI Ready'
+                          : 'Bilingual Incomplete'}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <Button
                         type="button"
                         size="sm"
@@ -770,7 +828,11 @@ export function QuestionTaxonomyPage() {
                           className="flex items-center justify-between text-foreground-soft"
                         >
                           <span>
-                            ↳ {sub.name} ({countQuestionsForTopic(sub.id)}{' '}
+                            ↳{' '}
+                            <span className="font-mono text-[11px] text-primary">
+                              [{sub.topicCode}]
+                            </span>{' '}
+                            {sub.name} ({countQuestionsForTopic(sub.id)}{' '}
                             questions)
                           </span>
                           <div className="flex items-center gap-1">
@@ -897,6 +959,149 @@ export function QuestionTaxonomyPage() {
               </div>
             </div>
           ))}
+        </div>
+      </Card>
+
+      {/* Section 4: Topic Content-Readiness Matrix (Part 9 Admin Requirement) */}
+      <Card
+        data-testid="admin-content-readiness-matrix"
+        className="space-y-4 p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-foreground">
+              4. Topic Content-Readiness Matrix (
+              {taxonomy.subjects.find((s) => s.id === selectedSubjectId)?.name})
+            </h3>
+            <p className="text-xs text-foreground-muted">
+              Per-topic verification of English Learn, Hindi Learn, English
+              Tricks, Hindi Tricks, and Published Bilingual MCQs.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-primary numeric-tabular">
+            {
+              parentTopicsForSelectedSubject.filter(
+                (t) => t.isActive && !t.isArchived,
+              ).length
+            }{' '}
+            Active Topics
+          </span>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-border bg-surface-elevated text-[11px] font-bold uppercase tracking-wider text-foreground-soft">
+              <tr>
+                <th className="px-3.5 py-2.5">Topic Code & Name</th>
+                <th className="px-3 py-2.5 text-center">English Learn</th>
+                <th className="px-3 py-2.5 text-center">Hindi Learn</th>
+                <th className="px-3 py-2.5 text-center">English Tricks</th>
+                <th className="px-3 py-2.5 text-center">Hindi Tricks</th>
+                <th className="px-3 py-2.5 text-center">Published MCQs (EN)</th>
+                <th className="px-3 py-2.5 text-center">Published MCQs (HI)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {parentTopicsForSelectedSubject
+                .filter((t) => t.isActive && !t.isArchived)
+                .map((top) => {
+                  const lc = top.learningContent;
+                  const hasEnLearn = Boolean(
+                    lc?.introduction?.trim() &&
+                      (lc.coreConcepts?.length ?? 0) > 0,
+                  );
+                  const hasHiLearn = Boolean(
+                    lc?.introductionHi?.trim() &&
+                      (lc.coreConceptsHi?.length ?? 0) > 0,
+                  );
+                  const hasEnTricks = Boolean(
+                    (lc?.shortcutsAndTricks?.length ?? 0) > 0 ||
+                      (lc?.importantFacts?.length ?? 0) > 0,
+                  );
+                  const hasHiTricks = Boolean(
+                    lc?.shortcutsAndTricks?.every(
+                      (s) => Boolean(s.titleHi?.trim() && s.ruleHi?.trim()),
+                    ) && (lc?.importantFactsHi?.length ?? 0) > 0,
+                  );
+                  const topicPublishedQs = questions.filter(
+                    (q) =>
+                      q.status === 'published' &&
+                      (q.topicId === top.id ||
+                        q.subtopicId === top.id ||
+                        q.topicCode === top.topicCode),
+                  );
+                  const mcqsEnCount = topicPublishedQs.filter((q) =>
+                    Boolean(q.statement?.trim()),
+                  ).length;
+                  const mcqsHiCount = topicPublishedQs.filter((q) =>
+                    Boolean(q.statementHi?.trim()),
+                  ).length;
+
+                  return (
+                    <tr key={top.id} className="hover:bg-surface-hover/50">
+                      <td className="px-3.5 py-2.5">
+                        <span className="mr-1.5 font-mono font-bold text-primary">
+                          {top.topicCode}
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {top.name}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={
+                            hasEnLearn
+                              ? 'rounded bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'rounded bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300'
+                          }
+                        >
+                          {hasEnLearn ? 'Ready' : 'Missing'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={
+                            hasHiLearn
+                              ? 'rounded bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'rounded bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300'
+                          }
+                        >
+                          {hasHiLearn ? 'Ready' : 'Missing'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={
+                            hasEnTricks
+                              ? 'rounded bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'rounded bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300'
+                          }
+                        >
+                          {hasEnTricks ? 'Ready' : 'Missing'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={
+                            hasHiTricks
+                              ? 'rounded bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-300'
+                              : 'rounded bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300'
+                          }
+                        >
+                          {hasHiTricks ? 'Ready' : 'Missing'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-foreground numeric-tabular">
+                        {mcqsEnCount}
+                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono font-bold text-foreground numeric-tabular">
+                        {mcqsHiCount}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
         </div>
       </Card>
     </PageContainer>

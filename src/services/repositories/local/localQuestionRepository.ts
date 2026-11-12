@@ -1,3 +1,7 @@
+import {
+  APPROVED_TOPIC_CODE_BY_ID,
+  isDisallowedImageReasoningText,
+} from '@/services/questionBank/approvedCurriculum';
 import { getPublishedQuestionsForPractice } from '@/services/questionBank/questionSearch';
 import { validateQuestionRecord } from '@/services/questionBank/questionValidation';
 import { buildOriginalSampleQuestions } from '@/services/questionBank/sampleQuestionBank';
@@ -10,7 +14,36 @@ export function createLocalQuestionRepository(
   questionsStore: VersionedStore<QuestionRecord[]>,
 ): QuestionRepository {
   function readAll(): QuestionRecord[] {
-    return questionsStore.read() ?? [];
+    const raw = questionsStore.read() ?? [];
+    let changed = false;
+    const reconciled = raw.map((q) => {
+      const inferredTopicCode =
+        q.topicCode || APPROVED_TOPIC_CODE_BY_ID[q.topicId];
+      const hasImageDependency =
+        Boolean(q.mediaUrl?.trim()) ||
+        (q.options ?? []).some((opt) => Boolean(opt.mediaUrl?.trim())) ||
+        isDisallowedImageReasoningText(q.statement);
+      const needsFlag = hasImageDependency && !q.needsAdminImageReview;
+
+      if (
+        (inferredTopicCode && q.topicCode !== inferredTopicCode) ||
+        needsFlag
+      ) {
+        changed = true;
+        return {
+          ...q,
+          topicCode: inferredTopicCode ?? q.topicCode,
+          needsAdminImageReview: hasImageDependency
+            ? true
+            : q.needsAdminImageReview,
+        };
+      }
+      return q;
+    });
+    if (changed) {
+      questionsStore.write(reconciled);
+    }
+    return reconciled;
   }
 
   return {
@@ -35,6 +68,24 @@ export function createLocalQuestionRepository(
         input.status ?? existing?.status ?? 'draft';
       const nextVersion = existing ? existing.version + 1 : 1;
 
+      const matchedTopic = taxonomy.topics.find(
+        (t) =>
+          t.id === input.topicId ||
+          (input.topicCode &&
+            t.topicCode.toUpperCase() === input.topicCode.trim().toUpperCase()),
+      );
+
+      const resolvedTopicCode =
+        input.topicCode?.trim().toUpperCase() ||
+        matchedTopic?.topicCode ||
+        existing?.topicCode ||
+        APPROVED_TOPIC_CODE_BY_ID[input.topicId];
+
+      const hasMediaFlag =
+        Boolean(input.mediaUrl?.trim()) ||
+        (input.options ?? []).some((o) => Boolean(o.mediaUrl?.trim())) ||
+        isDisallowedImageReasoningText(input.statement);
+
       const candidate: QuestionRecord = {
         id:
           existing?.id ??
@@ -42,18 +93,26 @@ export function createLocalQuestionRepository(
           `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         type: input.type,
         statement: input.statement.trim(),
+        statementHi: input.statementHi?.trim() || existing?.statementHi,
         language: input.language,
         options: input.options ?? [],
         answer: input.answer,
         explanation: input.explanation.trim(),
+        explanationHi: input.explanationHi?.trim() || existing?.explanationHi,
         solutionSteps: input.solutionSteps?.trim() || undefined,
+        solutionStepsHi:
+          input.solutionStepsHi?.trim() || existing?.solutionStepsHi,
         latexExpression: input.latexExpression?.trim() || undefined,
         mediaUrl: input.mediaUrl?.trim() || undefined,
         mediaAlt: input.mediaAlt?.trim() || undefined,
+        needsAdminImageReview:
+          input.needsAdminImageReview ?? (hasMediaFlag ? true : undefined),
         subjectId: input.subjectId,
-        topicId: input.topicId,
+        topicId: matchedTopic?.id ?? input.topicId,
+        topicCode: resolvedTopicCode,
         subtopicId: input.subtopicId ?? null,
         examCategoryIds: input.examCategoryIds ?? [],
+        examCodes: input.examCodes ?? existing?.examCodes,
         examName: input.examName?.trim() || undefined,
         examYear: input.examYear ?? null,
         difficulty: input.difficulty,

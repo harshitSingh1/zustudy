@@ -274,108 +274,179 @@ export function SubjectHeroIllustration({
   return (
     <div
       data-testid="subject-hero-illustration"
+      data-archetype={theme.archetype}
       aria-hidden="true"
-      className="relative flex size-16 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-white/80 shadow-sm transition-transform duration-200 hover:scale-[1.03] sm:size-20 dark:border-white/10 dark:bg-slate-900/80"
+      className="relative flex size-16 shrink-0 items-center justify-center rounded-2xl border border-slate-900/15 bg-white/95 shadow-[3px_3px_0px_rgba(15,23,42,0.08)] transition-transform duration-200 hover:scale-[1.03] sm:size-20 dark:border-white/15 dark:bg-slate-900/90"
     >
       <svg
-        viewBox="0 0 80 80"
+        viewBox="0 0 88 88"
         className="size-14 sm:size-16"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <linearGradient id={gradId} x1="8" y1="8" x2="72" y2="72" gradientUnits="userSpaceOnUse">
+          <linearGradient id={gradId} x1="8" y1="8" x2="80" y2="80" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor={start} />
             <stop offset="55%" stopColor={mid} />
             <stop offset="100%" stopColor={end} />
           </linearGradient>
           <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor={mid} stopOpacity="0.28" />
+            <stop offset="0%" stopColor={mid} stopOpacity="0.26" />
             <stop offset="100%" stopColor={start} stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        <circle cx="40" cy="40" r="34" fill={`url(#${glowId})`} />
+        <circle cx="44" cy="44" r="38" fill={`url(#${glowId})`} />
 
         {theme.archetype === 'quant' && (
           <g>
-            {/* Isometric 3D Prism & Coordinate Grid */}
-            <polygon
-              points="40,12 64,26 40,40 16,26"
-              fill={`url(#${gradId})`}
-              fillOpacity="0.9"
+            {/* Quantitative Aptitude: Coordinate Grid, Geometric Right Triangle, Sine/Parabolic Curve & Dimensional Symbols */}
+            <rect
+              x="14"
+              y="14"
+              width="60"
+              height="60"
+              rx="14"
+              fill={mid}
+              fillOpacity="0.1"
+              stroke={`url(#${gradId})`}
+              strokeWidth="1.6"
+              strokeDasharray="3 3"
             />
-            <polygon
-              points="16,26 40,40 40,66 16,52"
-              fill={start}
-              fillOpacity="0.75"
-            />
-            <polygon
-              points="64,26 40,40 40,66 64,52"
-              fill={end}
-              fillOpacity="0.55"
-            />
+            {/* Parabolic & Geometric Arc */}
             <path
-              d="M24 22L40 31L56 22"
-              stroke="white"
-              strokeOpacity="0.65"
-              strokeWidth="1.5"
+              d="M18 62C28 60 34 26 48 24C58 22 64 38 70 18"
+              stroke={`url(#${gradId})`}
+              strokeWidth="2.8"
               strokeLinecap="round"
             />
-            <circle cx="40" cy="40" r="3" fill="white" />
+            {/* Geometric Right Triangle with Angle Arc */}
+            <polygon
+              points="22,64 52,64 52,34"
+              fill={`url(#${gradId})`}
+              fillOpacity="0.22"
+              stroke={`url(#${gradId})`}
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            <rect x="46" y="58" width="6" height="6" stroke={start} strokeWidth="1.6" />
+            {/* Dimensional Formula Badge (π / %) */}
+            <rect
+              x="44"
+              y="14"
+              width="28"
+              height="22"
+              rx="6"
+              fill={`url(#${gradId})`}
+            />
+            <text
+              x="58"
+              y="29"
+              textAnchor="middle"
+              fill="white"
+              fontSize="12"
+              fontWeight="800"
+              fontFamily="monospace"
+            >
+              ∑%
+            </text>
+            <circle cx="26" cy="28" r="9" fill={start} fillOpacity="0.18" />
+            <text
+              x="26"
+              y="32"
+              textAnchor="middle"
+              fill={start}
+              fontSize="12"
+              fontWeight="800"
+              fontFamily="serif"
+            >
+              π
+            </text>
           </g>
         )}
 
         {theme.archetype === 'reasoning' && (
           <g>
-            {/* Interconnected 3D Logic Nodes & Isometric Cube */}
-            <polygon
-              points="40,14 62,27 62,53 40,66 18,53 18,27"
+            {/* Verbal Reasoning: Syllogism Venn Rings & Interconnected Logical Deduction Graph */}
+            <circle
+              cx="35"
+              cy="38"
+              r="16"
+              fill={start}
+              fillOpacity="0.15"
               stroke={`url(#${gradId})`}
               strokeWidth="2.2"
-              fill={mid}
-              fillOpacity="0.14"
+            />
+            <circle
+              cx="53"
+              cy="38"
+              r="16"
+              fill={end}
+              fillOpacity="0.15"
+              stroke={start}
+              strokeWidth="2.2"
+              strokeDasharray="4 2"
+            />
+            {/* Logical Deduction Pathways */}
+            <path
+              d="M24 64L36 52L52 52L64 64"
+              stroke={`url(#${gradId})`}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
             <path
-              d="M40 14V40M40 40L62 53M40 40L18 53M18 27L62 27"
+              d="M44 22V52"
               stroke={`url(#${gradId})`}
               strokeWidth="2"
               strokeLinecap="round"
             />
-            <circle cx="40" cy="14" r="4" fill={start} />
-            <circle cx="62" cy="27" r="4" fill={mid} />
-            <circle cx="18" cy="27" r="4" fill={mid} />
-            <circle cx="40" cy="40" r="5" fill={`url(#${gradId})`} />
-            <circle cx="62" cy="53" r="4" fill={end} />
-            <circle cx="18" cy="53" r="4" fill={end} />
+            <circle cx="44" cy="38" r="5" fill={`url(#${gradId})`} />
+            <circle cx="24" cy="64" r="4.5" fill={start} />
+            <circle cx="64" cy="64" r="4.5" fill={end} />
+            <circle cx="44" cy="18" r="4" fill={mid} />
           </g>
         )}
 
         {theme.archetype === 'english' && (
           <g>
-            {/* Layered Editorial Folio & Typography Arcs */}
+            {/* English: Vocabulary Flashcards & Editorial Serif Typography "Aa" */}
             <rect
-              x="18"
-              y="18"
-              width="34"
-              height="44"
-              rx="6"
-              transform="rotate(-6 18 18)"
+              x="16"
+              y="22"
+              width="38"
+              height="46"
+              rx="8"
+              transform="rotate(-8 16 22)"
               fill={start}
-              fillOpacity="0.25"
+              fillOpacity="0.2"
+              stroke={start}
+              strokeWidth="1.5"
             />
             <rect
-              x="24"
+              x="28"
               y="16"
-              width="36"
-              height="46"
-              rx="7"
+              width="42"
+              height="50"
+              rx="9"
               fill={`url(#${gradId})`}
             />
+            <text
+              x="49"
+              y="44"
+              textAnchor="middle"
+              fill="white"
+              fontSize="20"
+              fontWeight="800"
+              fontFamily="Georgia, serif"
+            >
+              Aa
+            </text>
             <path
-              d="M32 29H52M32 38H48M32 47H43"
+              d="M36 53H62M36 59H54"
               stroke="white"
-              strokeWidth="2.5"
+              strokeOpacity="0.85"
+              strokeWidth="2.2"
               strokeLinecap="round"
             />
           </g>
@@ -383,58 +454,75 @@ export function SubjectHeroIllustration({
 
         {theme.archetype === 'awareness' && (
           <g>
-            {/* Knowledge-Map Orbital Sphere & Compass */}
+            {/* General Awareness: Knowledge-Map Meridian Globe & Compass Star */}
             <circle
-              cx="40"
-              cy="40"
-              r="23"
+              cx="44"
+              cy="44"
+              r="25"
               stroke={`url(#${gradId})`}
               strokeWidth="2.5"
               fill={mid}
-              fillOpacity="0.15"
+              fillOpacity="0.14"
             />
             <ellipse
-              cx="40"
-              cy="40"
-              rx="23"
-              ry="10"
-              transform="rotate(-24 40 40)"
+              cx="44"
+              cy="44"
+              rx="25"
+              ry="11"
+              transform="rotate(-22 44 44)"
               stroke={`url(#${gradId})`}
               strokeWidth="2"
             />
             <ellipse
-              cx="40"
-              cy="40"
-              rx="10"
-              ry="23"
+              cx="44"
+              cy="44"
+              rx="11"
+              ry="25"
               stroke={start}
-              strokeWidth="1.75"
+              strokeWidth="1.8"
               strokeDasharray="3 3"
             />
-            <polygon points="40,22 45,38 40,35 35,38" fill={`url(#${gradId})`} />
-            <polygon points="40,58 45,42 40,45 35,42" fill={start} fillOpacity="0.6" />
+            <polygon points="44,23 49,41 44,38 39,41" fill={`url(#${gradId})`} />
+            <polygon points="44,65 49,47 44,50 39,47" fill={start} fillOpacity="0.6" />
+            <circle cx="64" cy="24" r="4" fill={end} />
           </g>
         )}
 
         {theme.archetype === 'professional' && (
           <g>
-            {/* Layered Specialist Shield & Precision Matrix */}
-            <polygon
-              points="40,14 60,22 56,48 40,66 24,48 20,22"
+            {/* Professional Knowledge (IT Officer): 3D RDBMS Cylinder + Network Nodes + Code Brackets */}
+            <ellipse
+              cx="36"
+              cy="26"
+              rx="16"
+              ry="6"
               fill={`url(#${gradId})`}
-              fillOpacity="0.88"
-            />
-            <polygon
-              points="40,21 53,27 50,45 40,58 30,45 27,27"
-              stroke="white"
-              strokeOpacity="0.7"
-              strokeWidth="1.8"
-              fill="none"
             />
             <path
-              d="M33 39L38 44L48 33"
+              d="M20 26V52C20 55.3 27.2 58 36 58C44.8 58 52 55.3 52 52V26"
+              fill={mid}
+              fillOpacity="0.22"
+              stroke={`url(#${gradId})`}
+              strokeWidth="2.2"
+            />
+            <path
+              d="M20 39C20 42.3 27.2 45 36 45C44.8 45 52 42.3 52 39"
+              stroke={`url(#${gradId})`}
+              strokeWidth="2"
+            />
+            {/* Code & Network Badge */}
+            <rect
+              x="44"
+              y="44"
+              width="28"
+              height="22"
+              rx="6"
+              fill={`url(#${gradId})`}
+            />
+            <path
+              d="M53 51L49 55L53 59M63 51L67 55L63 59M59 50L57 60"
               stroke="white"
-              strokeWidth="2.8"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -443,54 +531,73 @@ export function SubjectHeroIllustration({
 
         {theme.archetype === 'speed_maths' && (
           <g>
-            {/* Dynamic Lightning Vector & Chrono Ring */}
-            <circle
-              cx="40"
-              cy="40"
-              r="24"
+            {/* Speed Maths: Rapid Calculation Tachometer Arc, Lightning Vector & Arithmetic Motion */}
+            <path
+              d="M18 54A26 26 0 1 1 70 54"
               stroke={`url(#${gradId})`}
-              strokeWidth="2.5"
-              strokeDasharray="6 3"
-              fill={mid}
-              fillOpacity="0.14"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray="6 4"
             />
             <polygon
-              points="44,16 26,42 38,42 34,64 56,36 43,36"
+              points="48,18 28,46 42,46 37,70 60,40 46,40"
               fill={`url(#${gradId})`}
             />
+            <text
+              x="22"
+              y="30"
+              fill={start}
+              fontSize="12"
+              fontWeight="800"
+              fontFamily="monospace"
+            >
+              √x
+            </text>
+            <text
+              x="62"
+              y="66"
+              fill={start}
+              fontSize="13"
+              fontWeight="800"
+              fontFamily="monospace"
+            >
+              ×÷
+            </text>
           </g>
         )}
 
         {theme.archetype === 'computer' && (
           <g>
-            {/* Abstract Circuit & Isometric Core */}
+            {/* Computer Knowledge: Silicon Microprocessor Core & Circuit Bus Pins */}
             <rect
-              x="25"
-              y="25"
-              width="30"
-              height="30"
-              rx="7"
+              x="26"
+              y="26"
+              width="36"
+              height="36"
+              rx="8"
               fill={`url(#${gradId})`}
             />
             <rect
-              x="32"
-              y="32"
-              width="16"
-              height="16"
-              rx="3"
+              x="34"
+              y="34"
+              width="20"
+              height="20"
+              rx="4"
               fill="white"
-              fillOpacity="0.25"
+              fillOpacity="0.24"
+              stroke="white"
+              strokeWidth="1.5"
             />
             <path
-              d="M32 15V25M48 15V25M32 55V65M48 55V65M15 32H25M15 48H25M55 32H65M55 48H65"
+              d="M35 14V26M44 14V26M53 14V26M35 62V74M44 62V74M53 62V74M14 35H26M14 44H26M14 53H26M62 35H74M62 44H74M62 53H74"
               stroke={`url(#${gradId})`}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
-            <circle cx="32" cy="15" r="2.5" fill={start} />
-            <circle cx="48" cy="65" r="2.5" fill={end} />
-            <circle cx="65" cy="32" r="2.5" fill={mid} />
-            <circle cx="15" cy="48" r="2.5" fill={mid} />
+            <circle cx="35" cy="14" r="2.5" fill={start} />
+            <circle cx="53" cy="74" r="2.5" fill={end} />
+            <circle cx="74" cy="35" r="2.5" fill={mid} />
+            <circle cx="14" cy="53" r="2.5" fill={mid} />
           </g>
         )}
 
@@ -498,28 +605,28 @@ export function SubjectHeroIllustration({
           <g>
             {/* Layered Atomic Orbitals & Isometric Diamond */}
             <ellipse
-              cx="40"
-              cy="40"
-              rx="25"
+              cx="44"
+              cy="44"
+              rx="26"
               ry="11"
-              transform="rotate(30 40 40)"
+              transform="rotate(30 44 44)"
               stroke={`url(#${gradId})`}
               strokeWidth="2.2"
             />
             <ellipse
-              cx="40"
-              cy="40"
-              rx="25"
+              cx="44"
+              cy="44"
+              rx="26"
               ry="11"
-              transform="rotate(-30 40 40)"
+              transform="rotate(-30 44 44)"
               stroke={start}
               strokeWidth="2.2"
             />
             <polygon
-              points="40,28 50,40 40,52 30,40"
+              points="44,31 55,44 44,57 33,44"
               fill={`url(#${gradId})`}
             />
-            <circle cx="40" cy="40" r="3.5" fill="white" />
+            <circle cx="44" cy="44" r="3.5" fill="white" />
           </g>
         )}
       </svg>

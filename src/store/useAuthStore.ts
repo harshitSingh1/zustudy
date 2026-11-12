@@ -219,6 +219,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
       });
 
       if (!isSupabaseConfigured()) {
+        if (get().status === 'authenticated' && get().user) {
+          set({ isInitialized: true });
+          return;
+        }
         if (!hasActiveDemoSessionStorage()) {
           createDemoSessionStorage();
         }
@@ -243,6 +247,11 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
         } else {
           applyAuthenticatedIdentity(restoredUser);
         }
+        return;
+      }
+
+      if (get().status === 'authenticated' && get().user) {
+        set({ isInitialized: true });
         return;
       }
 

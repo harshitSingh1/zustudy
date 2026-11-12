@@ -1,3 +1,10 @@
+import {
+  APPROVED_SUBJECT_CODE_BY_ID,
+  APPROVED_TOPIC_CODE_BY_ID,
+  APPROVED_TOPIC_DISPLAY_ORDER_BY_ID,
+  PK_TOPIC_EXAM_STREAM_MAP,
+  enrichStarterTopicLearningContent,
+} from '@/services/questionBank/approvedCurriculum';
 import type {
   TaxonomyExamRecord,
   TaxonomySubjectRecord,
@@ -10,6 +17,7 @@ const SEED_TIMESTAMP = '2026-01-15T08:00:00.000Z';
 export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   {
     id: 'tax_subj_mathematics',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_mathematics,
     slug: 'mathematics',
     name: 'Mathematics & Quantitative Aptitude',
     nameHi: 'गणित एवं मात्रात्मक अभियोग्यता',
@@ -33,6 +41,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_reasoning',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_reasoning,
     slug: 'reasoning',
     name: 'Logical & Analytical Reasoning',
     nameHi: 'तार्किक एवं विश्लेषणात्मक क्षमता',
@@ -40,7 +49,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
     colorKey: 'violet',
     iconKey: 'Brain',
     description:
-      'Verbal, non-verbal, analytical reasoning, puzzles, seating arrangement, and syllogism.',
+      'Text-based verbal, analytical, and logical deduction reasoning, puzzles, seating arrangement, and syllogism.',
     mappedStudentSubjectKeys: [
       'verbal_reasoning',
       'reasoning',
@@ -56,6 +65,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_english',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_english,
     slug: 'english',
     name: 'English Language & Comprehension',
     nameHi: 'अंग्रेज़ी भाषा एवं बोधगम्यता',
@@ -63,7 +73,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
     colorKey: 'rose',
     iconKey: 'BookOpen',
     description:
-      'Grammar, vocabulary, error detection, sentence improvement, cloze test, and reading comprehension.',
+      'Grammar, vocabulary, error detection, sentence improvement, idioms, and reading comprehension.',
     mappedStudentSubjectKeys: [
       'english',
       'english_language',
@@ -78,6 +88,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_general_awareness',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_general_awareness,
     slug: 'general-awareness',
     name: 'General Awareness & GK',
     nameHi: 'सामान्य जागरूकता एवं सामान्य ज्ञान',
@@ -85,7 +96,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
     colorKey: 'amber',
     iconKey: 'Globe',
     description:
-      'Indian polity, history, geography, economy, general science, static GK, and financial awareness.',
+      'Indian polity, history, geography, economy, static GK, and financial awareness.',
     mappedStudentSubjectKeys: [
       'general_awareness',
       'general_knowledge',
@@ -101,14 +112,15 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_professional_knowledge',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_professional_knowledge,
     slug: 'professional-knowledge',
     name: 'Professional Knowledge',
-    nameHi: 'व्यावसायिक एवं डोमेन ज्ञान',
+    nameHi: 'व्यावसायिक ज्ञान (IT Officer)',
     category: 'competitive',
     colorKey: 'mint',
     iconKey: 'Briefcase',
     description:
-      'Specialist officer technical domains, banking regulations, teaching pedagogy, and discipline-specific concepts.',
+      'IT Officer & Specialist Officer technical syllabus: DBMS, Software Engineering, Data Structures, Operating Systems, and Computer Networks.',
     mappedStudentSubjectKeys: [
       'professional_knowledge',
       'sub_professional_knowledge',
@@ -121,6 +133,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_speed_maths',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_speed_maths,
     slug: 'speed-maths',
     name: 'Speed Maths',
     nameHi: 'स्पीड मैथ्स एवं त्वरित गणना',
@@ -138,6 +151,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_computer',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_computer,
     slug: 'computer-awareness',
     name: 'Computer Knowledge',
     nameHi: 'कंप्यूटर ज्ञान एवं जागरूकता',
@@ -145,7 +159,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
     colorKey: 'sky',
     iconKey: 'Laptop',
     description:
-      'Computer architecture, memory hierarchy, operating systems, networking, DBMS, MS Office shortcuts, and cybersecurity.',
+      'Computer architecture, memory hierarchy, operating systems, networking, MS Office shortcuts, and emerging digital tech.',
     mappedStudentSubjectKeys: [
       'computer_knowledge',
       'computer_awareness',
@@ -161,6 +175,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_science',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_science,
     slug: 'science',
     name: 'General Science (Physics, Chemistry, Biology)',
     nameHi: 'सामान्य विज्ञान (भौतिकी, रसायन, जीव विज्ञान)',
@@ -184,6 +199,7 @@ export const STARTER_TAXONOMY_SUBJECTS: TaxonomySubjectRecord[] = [
   },
   {
     id: 'tax_subj_hindi',
+    subjectCode: APPROVED_SUBJECT_CODE_BY_ID.tax_subj_hindi,
     slug: 'hindi',
     name: 'General Hindi (सामान्य हिंदी)',
     nameHi: 'सामान्य हिंदी व्याकरण एवं साहित्य',
@@ -213,7 +229,7 @@ function buildLearningContent(
   };
 }
 
-const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
+const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
   // ============================================================================
   // 1. QUANTITATIVE APTITUDE (tax_subj_mathematics)
   // Chapters: Arithmetic, Algebra, Geometry and Mensuration, Trigonometry, Data Interpretation
@@ -2596,11 +2612,11 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
     subjectId: 'tax_subj_english',
     parentTopicId: null,
     chapterName: 'Reading Comprehension & Verbal Ability',
-    chapterNameHi: 'अपठित गद्यांश एवं वाक्य विन्यास',
+    chapterNameHi: 'अपठित गद्यांश एवं वाक्य सुधार',
     slug: 'reading-comprehension-cloze',
-    name: 'Reading Comprehension, Cloze Test & Para Jumbles',
-    nameHi: 'अपठित गद्यांश, क्लोज़ टेस्ट एवं पैरा जंबल्स',
-    description: 'Passage inference, tone/main idea, cloze test collocations, and PQRS sentence rearrangement.',
+    name: 'Reading Comprehension & Sentence Improvement',
+    nameHi: 'अपठित गद्यांश एवं वाक्य सुधार',
+    description: 'Passage inference, tone/main idea, contextual sentence improvement, and verbal comprehension.',
     applicableExamIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_civil_services', 'tax_exam_police_defence'],
     difficulty: 'medium',
     learningContent: buildLearningContent({
@@ -3117,51 +3133,137 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
 
   // ============================================================================
   // 5. PROFESSIONAL KNOWLEDGE (tax_subj_professional_knowledge)
-  // Chapters: Specialist Officer & Domain Core, Pedagogy & Teaching Aptitude
+  // Strict IT Officer / IT Specialist Officer Scope:
+  // Chapter 1: Database, Software Engineering & Data Structures (PK-IT-001)
+  // Chapter 2: Operating Systems & Computer Networks (PK-IT-002)
   // ============================================================================
   {
     id: 'tax_topic_prof_it_so',
     subjectId: 'tax_subj_professional_knowledge',
     parentTopicId: null,
-    chapterName: 'Specialist Officer & Technical Core',
-    chapterNameHi: 'स्पेशलिस्ट ऑफिसर एवं तकनीकी ज्ञान',
+    chapterName: 'Database, Software Engineering & Data Structures',
+    chapterNameHi: 'डेटाबेस, सॉफ्टवेयर इंजीनियरिंग एवं डेटा स्ट्रक्चर',
     slug: 'specialist-officer-it-dbms',
     name: 'DBMS, Software Engineering & Data Structures',
     nameHi: 'डीबीएमएस, सॉफ्टवेयर इंजीनियरिंग एवं डेटा स्ट्रक्चर',
-    description: 'SQL normalization (1NF–BCNF), ACID properties, SDLC models, and time complexity of data structures.',
-    applicableExamIds: ['tax_exam_banking', 'tax_exam_railway'],
+    description:
+      'DBMS architecture, ER models, SQL joins/indexes, 1NF–BCNF normalization, ACID transactions, arrays/linked lists/stacks/queues/trees/graphs, Big-O complexity, OOP, SDLC, Agile, and software testing.',
+    applicableExamIds: ['tax_exam_banking'],
     difficulty: 'medium',
     learningContent: buildLearningContent({
       introduction:
-        'DBMS, Data Structures, and Software Engineering form the core of IBPS SO (IT Officer), SBI SO, and RRB JE technical papers.',
+        'DBMS, Software Engineering, and Data Structures constitute the core technical syllabus for IBPS Specialist Officer (IT Officer Scale-I), SBI Specialist Cadre Officer (IT), and RBI/NABARD IT Officer examinations. This module integrates relational database design, SQL query execution, algorithmic data structures, Object-Oriented Programming, and SDLC engineering practices.',
+      introductionHi:
+        'डीबीएमएस (DBMS), सॉफ्टवेयर इंजीनियरिंग और डेटा स्ट्रक्चर IBPS स्पेशलिस्ट ऑफिसर (IT Officer Scale-I) तथा SBI स्पेशलिस्ट कैडर ऑफिसर (IT) परीक्षाओं के मुख्य तकनीकी स्तंभ हैं। इस अध्याय में रिलेशनल डेटाबेस आर्किटेक्चर, SQL क्वेरीज़, नॉर्मलाइजेशन (1NF–BCNF), एल्गोरिदम जटिलता (Big-O), OOP और SDLC मॉडल शामिल हैं।',
       coreConcepts: [
-        'ACID properties of transactions: Atomicity, Consistency, Isolation, Durability.',
-        'Database Normalization: 1NF (atomic values), 2NF (no partial dependency), 3NF (no transitive dependency), BCNF (every determinant is a candidate key).',
+        'DBMS Architecture & Relational Model: Three-schema architecture (Internal/Physical, Conceptual/Logical, External/View levels) providing Physical and Logical Data Independence; ER Model entities, attributes, cardinalities (1:1, 1:N, M:N), and Relational Algebra (Select σ, Project π, Union ∪, Set Difference −, Cartesian Product ×, Natural Join ⋈).',
+        'SQL Commands & Query Processing: DDL (CREATE, ALTER, DROP, TRUNCATE, RENAME), DML (SELECT, INSERT, UPDATE, DELETE), TCL (COMMIT, ROLLBACK, SAVEPOINT), DCL (GRANT, REVOKE); INNER, LEFT, RIGHT, FULL OUTER, and SELF Joins; Subqueries, Views, and B+ Tree Indexing.',
+        'Database Normalization & Functional Dependencies: Armstrong’s Axioms, Closure of attribute sets (X⁺), Candidate/Primary/Foreign/Super Keys; 1NF (atomic attributes), 2NF (no partial dependency on candidate key), 3NF (no transitive dependency: X → A implies X is superkey or A is prime), BCNF (every determinant X → Y is a superkey).',
+        'Transactions, Concurrency & Recovery: ACID properties (Atomicity via shadow paging/undo logs, Consistency via integrity constraints, Isolation via 2-Phase Locking & Timestamp Ordering, Durability via Write-Ahead Logging / ARIES recovery), conflict serializability, and distributed 2-Phase Commit.',
+        'Data Structures, Algorithms & OOP: Linear structures (Arrays, Singly/Doubly/Circular Linked Lists, LIFO Stacks, FIFO/Priority Queues) and Non-linear structures (Binary Trees, BST, AVL Balanced Trees, Min/Max Heaps, Graphs with BFS/DFS, Dijkstra, Prim, Kruskal); Hashing & collision resolution; Searching & Sorting (Binary Search O(log n), Merge/Heap Sort O(n log n), Quick Sort average O(n log n)); OOP pillars (Encapsulation, Abstraction, Inheritance, Polymorphism).',
+        'Software Engineering & SDLC: Waterfall, Iterative, Spiral (risk-driven), and Agile/Scrum frameworks; White-box (basis path, cyclomatic complexity V(G) = E − N + 2P) vs Black-box testing (equivalence partitioning, boundary value analysis); Regression, Unit, Integration, and Acceptance (Alpha/Beta) testing; Software maintenance & SCM.',
+      ],
+      coreConceptsHi: [
+        'DBMS आर्किटेक्चर एवं रिलेशनल मॉडल: त्रि-स्तरीय स्कीमा (Internal, Conceptual, External) जो भौतिक और तार्किक डेटा स्वतंत्रता प्रदान करता है; ER मॉडल एवं रिलेशनल अल्जेब्रा (σ, π, ∪, −, ×, ⋈)।',
+        'SQL कमांड और क्वेरी प्रोसेसिंग: DDL (CREATE, ALTER, DROP, TRUNCATE), DML (SELECT, INSERT, UPDATE, DELETE), TCL (COMMIT, ROLLBACK, SAVEPOINT), DCL (GRANT, REVOKE); Joins, Views और B+ Tree इंडेक्सिंग।',
+        'डेटाबेस नॉर्मलाइजेशन एवं फंक्शनल डिपेंडेंसी: 1NF (परमाण्विक मान), 2NF (आंशिक निर्भरता का अभाव), 3NF (संक्रामक निर्भरता का अभाव), और BCNF (प्रत्येक निर्धारक एक सुपरकी होता है)।',
+        'ट्रांजेक्शन एवं ACID गुण: Atomicity, Consistency, Isolation (2-Phase Locking), और Durability (Write-Ahead Logging)।',
+        'डेटा स्ट्रक्चर, एल्गोरिदम एवं OOP: ऐरे, लिंक्ड लिस्ट, स्टैक (LIFO), क्यू (FIFO), बाइनरी सर्च ट्री (BST), हीप, ग्राफ (BFS/DFS), हैशिंग, Big-O समय जटिलता तथा OOP के 4 स्तंभ (एनकैप्सुलेशन, एब्स्ट्रैक्शन, इनहेरिटेंस, पॉलीमॉर्फिज्म)।',
+        'सॉफ्टवेयर इंजीनियरिंग एवं SDLC: वॉटरफॉल, स्पाइरल (जोखिम-आधारित) और एजाइल/स्क्रम मॉडल; व्हाइट-बॉक्स (साइक्लोमैटिक जटिलता V(G) = E − N + 2P) बनाम ब्लैक-बॉक्स टेस्टिंग।',
       ],
       formulas: [
         {
           id: 'prof_f1',
-          title: 'Binary Tree Maximum Nodes',
-          expression: 'Max nodes at level L = 2^L  |  Max nodes in height h = 2^h - 1',
+          title: 'Binary Tree Maximum Nodes & Height Relation',
+          titleHi: 'बाइनरी ट्री में अधिकतम नोड्स का सूत्र',
+          expression: 'Max nodes at level L = 2^L  |  Max nodes in height h = 2^h − 1  |  Leaf nodes n₀ = n₂ + 1',
+          note: 'For any full binary tree, number of leaf nodes (degree 0) is always 1 more than internal nodes of degree 2.',
+          noteHi: 'पूर्ण बाइनरी ट्री में लीफ नोड्स (n₀) की संख्या डिग्री-2 वाले नोड्स (n₂) से सदैव 1 अधिक होती है।',
+        },
+        {
+          id: 'prof_f2',
+          title: 'Cyclomatic Complexity (McCabe Metric)',
+          titleHi: 'मैककेब साइक्लोमैटिक जटिलता सूत्र',
+          expression: 'V(G) = E − N + 2P  =  Number of Predicate Nodes (D) + 1',
+          note: 'Determines the minimum number of independent basis paths required for 100% branch coverage in White-box testing.',
+          noteHi: 'व्हाइट-बॉक्स टेस्टिंग में स्वतंत्र पथों की संख्या ज्ञात करने के लिए।',
+        },
+        {
+          id: 'prof_f3',
+          title: 'Sorting & Searching Time Complexity Benchmarks',
+          titleHi: 'सॉर्टिंग और सर्चिंग एल्गोरिदम की समय जटिलता',
+          expression: 'Binary Search: O(log n) | Merge/Heap Sort: O(n log n) | Quick Sort Worst: O(n²) | Hash Lookup: O(1) avg',
+          note: 'Merge Sort requires O(n) auxiliary space and is stable; Heap Sort is in-place O(1) auxiliary space.',
+          noteHi: 'मर्ज सॉर्ट स्थिर (Stable) है और O(n) अतिरिक्त स्पेस लेता है।',
         },
       ],
       shortcutsAndTricks: [
         {
           id: 'prof_t1',
           title: 'DDL vs DML vs TCL Command Filter',
-          rule: 'DDL (Schema): CREATE, ALTER, DROP, TRUNCATE. DML (Data): SELECT, INSERT, UPDATE, DELETE. TCL: COMMIT, ROLLBACK, SAVEPOINT.',
+          titleHi: 'DDL बनाम DML बनाम TCL कमांड पहचान ट्रिक',
+          rule: 'DDL (Schema): CREATE, ALTER, DROP, TRUNCATE. DML (Rows): SELECT, INSERT, UPDATE, DELETE. TCL: COMMIT, ROLLBACK, SAVEPOINT. DCL: GRANT, REVOKE.',
+          ruleHi: 'DDL (स्कीमा): CREATE, ALTER, DROP, TRUNCATE। DML (डेटा): SELECT, INSERT, UPDATE, DELETE। TCL: COMMIT, ROLLBACK, SAVEPOINT।',
+          category: 'shortcut',
+        },
+        {
+          id: 'prof_t2',
+          title: 'Normal Form Rapid Identification Ladder',
+          titleHi: 'नॉर्मल फॉर्म (1NF से 4NF) पहचानने की त्वरित सीढ़ी',
+          rule: '1NF = No multivalued attributes | 2NF = No partial dependency | 3NF = No transitive dependency | BCNF = Every determinant is a candidate key | 4NF = No multivalued dependency.',
+          ruleHi: '1NF = परमाण्विक मान | 2NF = आंशिक निर्भरता समाप्त | 3NF = संक्रामक निर्भरता समाप्त | BCNF = प्रत्येक निर्धारक कैंडिडेट कुंजी | 4NF = बहु-मान निर्भरता समाप्त।',
+          category: 'shortcut',
+        },
+        {
+          id: 'prof_t3',
+          title: 'Tree Traversal Root Position Mnemonic',
+          titleHi: 'ट्री ट्रैवर्सल (Inorder, Preorder, Postorder) नियम',
+          rule: 'Preorder = Root–Left–Right (Root first) | Inorder = Left–Root–Right (gives sorted ascending order in BST!) | Postorder = Left–Right–Root (Root last).',
+          ruleHi: 'BST का Inorder ट्रैवर्सल सदैव संख्याओं को आरोही (Sorted Ascending) क्रम में प्रिंट करता है।',
           category: 'shortcut',
         },
       ],
       commonMistakes: [
-        'Treating TRUNCATE as a DML command (TRUNCATE is a DDL command that resets table storage without row-by-row logging).',
+        'Treating TRUNCATE as a DML command (TRUNCATE is a DDL command that deallocates data pages and cannot use a WHERE clause, whereas DELETE is a row-by-row DML command).',
+        'Assuming Quick Sort has O(n log n) worst-case complexity (Quick Sort degrades to O(n²) on already sorted arrays if the pivot is the first/last element; Merge Sort and Heap Sort guarantee O(n log n) worst case).',
+        'Confusing Alpha Testing (performed at the developer’s site in a controlled environment) with Beta Testing (performed by real end-users at the customer’s site).',
+      ],
+      commonMistakesHi: [
+        'TRUNCATE को DML कमांड मानना (TRUNCATE एक DDL कमांड है जिसमें WHERE क्लॉज का उपयोग नहीं हो सकता, जबकि DELETE एक DML कमांड है)।',
+        'क्विक सॉर्ट की सबसे खराब स्थिति (Worst-case) को O(n log n) मानना (इसकी सबसे खराब स्थिति O(n²) होती है, जबकि मर्ज और हीप सॉर्ट हमेशा O(n log n) रहते हैं)।',
+        'अल्फा टेस्टिंग (डेवलपर साइट पर) और बीटा टेस्टिंग (ग्राहक के वास्तविक वातावरण में) में भ्रम करना।',
       ],
       solvedExamples: [
         {
           id: 'prof_ex1',
-          question: 'Which normal form eliminates transitive functional dependencies in a relational schema?',
-          solution: 'Third Normal Form (3NF).',
+          question: 'Which normal form eliminates transitive functional dependencies of non-prime attributes on candidate keys in a relational schema?',
+          questionHi: 'रिलेशनल स्कीमा में कैंडिडेट कुंजी पर गैर-प्राइम विशेषताओं की संक्रामक निर्भरता (Transitive Dependency) को कौन-सा नॉर्मल फॉर्म समाप्त करता है?',
+          solution:
+            'Step 1: Recall that 2NF removes partial dependencies (non-prime attribute depending on part of a composite key).\nStep 2: 3NF removes transitive dependencies (Candidate Key → Non-Prime A → Non-Prime B).\nStep 3: Therefore, Third Normal Form (3NF) is the correct answer.',
+          solutionHi:
+            'चरण 1: 2NF आंशिक निर्भरता (Partial Dependency) को हटाता है।\nचरण 2: 3NF संक्रामक निर्भरता (Transitive Dependency) को समाप्त करता है।\nअतः तृतीय नॉर्मल फॉर्म (3NF) सही उत्तर है।',
         },
+        {
+          id: 'prof_ex2',
+          question: 'A control flow graph of a software module has 11 edges and 9 nodes (single connected component). What is its McCabe Cyclomatic Complexity?',
+          questionHi: 'एक सॉफ्टवेयर मॉड्यूल के कंट्रोल फ्लो ग्राफ में 11 किनारे (Edges) और 9 नोड्स (Nodes) हैं। इसकी साइक्लोमैटिक जटिलता क्या होगी?',
+          solution:
+            'Using McCabe’s formula V(G) = E − N + 2P with E = 11, N = 9, P = 1:\nV(G) = 11 − 9 + 2(1) = 4.',
+          solutionHi:
+            'सूत्र V(G) = E − N + 2P का उपयोग करने पर: V(G) = 11 − 9 + 2(1) = 4।',
+        },
+      ],
+      importantFacts: [
+        'In a Binary Search Tree (BST), In-order traversal (Left → Root → Right) always produces elements in sorted ascending order.',
+        'B+ Trees store all data records exclusively in leaf nodes linked sequentially, making them the standard structure for RDBMS disk indexes.',
+        'The Spiral Model (proposed by Barry Boehm) explicitly incorporates Risk Analysis in every iterative loop.',
+        'FOREIGN KEY enforces Referential Integrity; PRIMARY KEY enforces Entity Integrity (UNIQUE + NOT NULL).',
+      ],
+      importantFactsHi: [
+        'बाइनरी सर्च ट्री (BST) का In-order ट्रैवर्सल सदैव तत्वों को आरोही क्रम में देता है।',
+        'B+ ट्री में सभी डेटा रिकॉर्ड केवल लीफ नोड्स में संग्रहीत होते हैं, इसलिए इसका उपयोग RDBMS इंडेक्सिंग में किया जाता है।',
+        'बैरी बोहम द्वारा प्रस्तावित स्पाइरल मॉडल में जोखिम विश्लेषण (Risk Analysis) प्रमुख विशेषता है।',
+        'फॉरेन की (Foreign Key) रेफरेंशियल इंटीग्रिटी और प्राइमरी की (Primary Key) एंटिटी इंटीग्रिटी सुनिश्चित करती है।',
       ],
     }),
     displayOrder: 1,
@@ -3171,6 +3273,142 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
     updatedAt: SEED_TIMESTAMP,
   },
   {
+    id: 'tax_topic_pk_os_networks',
+    subjectId: 'tax_subj_professional_knowledge',
+    parentTopicId: null,
+    chapterName: 'Operating Systems & Computer Networks',
+    chapterNameHi: 'ऑपरेटिंग सिस्टम एवं कंप्यूटर नेटवर्क',
+    slug: 'os-computer-networks',
+    name: 'Operating Systems & Computer Networks',
+    nameHi: 'ऑपरेटिंग सिस्टम एवं कंप्यूटर नेटवर्क',
+    description:
+      'OS process scheduling, synchronization, deadlocks, paging/virtual memory, disk scheduling, OSI & TCP/IP layers, IPv4/IPv6 CIDR subnetting, TCP/UDP, DNS/HTTP/SMTP protocols, and network security.',
+    applicableExamIds: ['tax_exam_banking'],
+    difficulty: 'medium',
+    learningContent: buildLearningContent({
+      introduction:
+        'Operating Systems and Computer Networks form the second core pillar of the IBPS SO (IT Officer) and SBI SO (IT) specialist curriculum. Questions test process management, CPU & disk scheduling, virtual memory paging, OSI/TCP-IP protocol suites, IPv4/IPv6 CIDR subnetting, and enterprise network security.',
+      introductionHi:
+        'ऑपरेटिंग सिस्टम और कंप्यूटर नेटवर्क IBPS SO (IT Officer) एवं SBI SO (IT) पाठ्यक्रम का दूसरा मुख्य स्तंभ हैं। इसमें प्रोसेस शेड्यूलिंग, डेडलॉक, वर्चुअल मेमोरी पेजिंग, OSI/TCP-IP मॉडल, IPv4/IPv6 सबनेटिंग और नेटवर्क सुरक्षा से प्रश्न पूछे जाते हैं।',
+      coreConcepts: [
+        'OS Processes, Threads & CPU Scheduling: Process Control Block (PCB), user vs kernel threads, context switching; Preemptive vs Non-preemptive scheduling — FCFS (Convoy effect), SJF/SRTF (provably optimal minimum average waiting time), Priority Scheduling (Starvation solved via Aging), and Round Robin (Time Quantum for time-sharing systems).',
+        'Process Synchronization & Deadlocks: Critical Section Problem (Mutual Exclusion, Progress, Bounded Waiting), Semaphores (wait/P and signal/V) & Mutex locks; Four necessary Coffman Deadlock conditions (Mutual Exclusion, Hold and Wait, No Preemption, Circular Wait) and Dijkstra’s Banker’s Algorithm for deadlock avoidance.',
+        'Memory Management, Virtual Memory & Disk Scheduling: Contiguous allocation (Internal vs External Fragmentation, Compaction), Paging (Page Table, TLB hit ratio) & Segmentation; Demand Paging & Page Replacement Algorithms — FIFO (suffers from Belady’s Anomaly), Optimal (lowest page faults), and LRU (Stack algorithm, immune to Belady’s Anomaly); Thrashing & Working Set Model; Disk Scheduling (FCFS, SSTF, SCAN/Elevator, C-SCAN, LOOK).',
+        'OSI 7-Layer & TCP/IP Architecture: Physical (bits, hubs/repeaters), Data Link (frames, MAC 48-bit address, switches/bridges, CSMA/CD, VLANs), Network (packets, IP logical routing, routers, ICMP, ARP/RARP, OSPF/BGP/RIP), Transport (segments/datagrams, port numbers, TCP reliable 3-way handshake vs UDP connectionless), Session, Presentation (encryption/compression), and Application (HTTP/443 HTTPS, DNS/53, DHCP/67-68, FTP/20-21, SSH/22, Telnet/23, SMTP/25, POP3/110, IMAP/143, SNMP/161).',
+        'IPv4, IPv6 & CIDR Subnetting: Classful addressing (Class A: 1–126, B: 128–191, C: 192–223, D: Multicast 224–239, E: 240–255; 127.0.0.1 loopback) and Classless Inter-Domain Routing (CIDR /n); Private IP ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) & NAT; IPv6 128-bit hexadecimal addressing.',
+        'Network Security, Cryptography & Cloud Virtualization: Symmetric encryption (AES, DES) vs Asymmetric public-key cryptography (RSA, Diffie-Hellman, ECC); Digital Signatures & SHA hashing; Packet-filtering vs Stateful Inspection Firewalls, IDS/IPS, VPN (IPsec), TLS/SSL, and Hypervisors (Type-1 Bare Metal vs Type-2 Hosted).',
+      ],
+      coreConceptsHi: [
+        'प्रोसेस, थ्रेड्स एवं CPU शेड्यूलिंग: PCB, FCFS, SJF/SRTF (न्यूनतम औसत प्रतीक्षा समय), प्रायोरिटी शेड्यूलिंग (Aging द्वारा Starvation का समाधान) और राउंड रॉबिन।',
+        'प्रोसेस सिंक्रोनाइज़ेशन एवं डेडलॉक: क्रिटिकल सेक्शन, सेमाफोर, और डेडलॉक की 4 कॉफमैन शर्तें (Mutual Exclusion, Hold & Wait, No Preemption, Circular Wait) तथा बैंकर्स एल्गोरिदम।',
+        'मेमोरी प्रबंधन एवं वर्चुअल मेमोरी: पेजिंग (TLB), सेगमेंटेशन, पेज रिप्लेसमेंट (FIFO में बेलाडी की विसंगति, LRU और Optimal) तथा डिस्क शेड्यूलिंग (SSTF, SCAN, C-SCAN)।',
+        'OSI 7-लेयर एवं TCP/IP मॉडल: फिजिकल, डेटा लिंक (MAC, स्विच), नेटवर्क (IP, राउटर, ARP), ट्रांसपोर्ट (TCP बनाम UDP), सेशन, प्रेजेंटेशन और एप्लीकेशन लेयर प्रोटोकॉल (DNS, HTTP, HTTPS, FTP, SSH, SMTP)।',
+        'IPv4, IPv6 एवं CIDR सबनेटिंग: क्लास A–E रेंज, प्राइवेट IP रेंज, CIDR (/n) में कुल होस्ट = 2^(32−n) − 2 तथा 128-बिट IPv6।',
+        'नेटवर्क सुरक्षा एवं क्लाउड वर्चुअलाइजेशन: सममित (AES) बनाम असममित (RSA) एन्क्रिप्शन, फ़ायरवॉल, VPN (IPsec), TLS/SSL और टाइप-1/टाइप-2 हाइपरवाइज़र।',
+      ],
+      formulas: [
+        {
+          id: 'pos_f1',
+          title: 'Usable Hosts & Subnets in IPv4 CIDR (/n)',
+          titleHi: 'IPv4 CIDR (/n) में उपयोग योग्य होस्ट का सूत्र',
+          expression: 'Host Bits h = 32 − n  |  Total IPv4 Addresses = 2^h  |  Usable Hosts = 2^(32 − n) − 2',
+          note: 'Subtract 2 for the Network Address (all host bits 0) and Broadcast Address (all host bits 1).',
+          noteHi: 'नेटवर्क आईडी और ब्रॉडकास्ट पते के लिए 2 घटाया जाता है।',
+        },
+        {
+          id: 'pos_f2',
+          title: 'Effective Memory Access Time (EMAT with TLB)',
+          titleHi: 'प्रभावी मेमोरी एक्सेस समय (EMAT)',
+          expression: 'EMAT = h × (T_tlb + T_mem) + (1 − h) × (T_tlb + 2 × T_mem)',
+          note: 'Where h is TLB hit ratio, T_tlb is TLB lookup time, and T_mem is main memory access time (single-level page table).',
+          noteHi: 'जहाँ h = TLB हिट अनुपात, T_tlb = TLB एक्सेस समय, और T_mem = मुख्य मेमोरी समय है।',
+        },
+        {
+          id: 'pos_f3',
+          title: 'CPU Scheduling Turnaround & Waiting Time',
+          titleHi: 'टर्नअराउंड समय और प्रतीक्षा समय सूत्र',
+          expression: 'Turnaround Time (TAT) = Completion Time − Arrival Time  |  Waiting Time (WT) = TAT − Burst Time',
+          note: 'Response Time = First CPU Allocation Time − Arrival Time.',
+          noteHi: 'प्रतीक्षा समय (WT) = टर्नअराउंड समय (TAT) − बर्स्ट समय (BT)।',
+        },
+      ],
+      shortcutsAndTricks: [
+        {
+          id: 'pos_t1',
+          title: 'TCP 3-Way Handshake & Standard Port Map',
+          titleHi: 'TCP 3-वे हैंडशेक एवं प्रमुख पोर्ट नंबर',
+          rule: 'Handshake: SYN → SYN-ACK → ACK. Key Ports: FTP (20 Data, 21 Control), SSH (22), Telnet (23), SMTP (25), DNS (53), DHCP (67/68), HTTP (80), POP3 (110), IMAP (143), HTTPS (443).',
+          ruleHi: 'प्रमुख पोर्ट: FTP (20/21), SSH (22), Telnet (23), SMTP (25), DNS (53), DHCP (67/68), HTTP (80), HTTPS (443)।',
+          category: 'shortcut',
+        },
+        {
+          id: 'pos_t2',
+          title: 'Belady’s Anomaly Immunity Rule',
+          titleHi: 'बेलाडी की विसंगति (Belady’s Anomaly) पहचान ट्रिक',
+          rule: 'Only FIFO page replacement suffers from Belady’s Anomaly (increasing page frames increases page faults). Stack algorithms like LRU and Optimal NEVER suffer from Belady’s Anomaly!',
+          ruleHi: 'केवल FIFO पेज रिप्लेसमेंट में बेलाडी की विसंगति होती है; LRU और Optimal एल्गोरिदम में यह कभी नहीं होती।',
+          category: 'trap',
+        },
+        {
+          id: 'pos_t3',
+          title: 'Collision Domain vs Broadcast Domain Device Split',
+          titleHi: 'हब, स्विच और राउटर का डोमेन नियम',
+          rule: 'Hub (Layer 1): 1 Collision Domain, 1 Broadcast Domain. Switch (Layer 2): Separate Collision Domain per port, 1 Broadcast Domain. Router (Layer 3): Separates BOTH Collision and Broadcast Domains.',
+          ruleHi: 'स्विच (Layer 2) कोलिजन डोमेन को विभाजित करता है, जबकि राउटर (Layer 3) ब्रॉडकास्ट डोमेन को भी विभाजित करता है।',
+          category: 'shortcut',
+        },
+      ],
+      commonMistakes: [
+        'Confusing Hub (Physical layer broadcast device) with Switch (Data Link layer MAC frame forwarding device) or Router (Network layer IP packet routing device).',
+        'Forgetting to subtract 2 when asked for "usable host addresses" in a subnet vs "total IP addresses" in a block.',
+        'Confusing Internal Fragmentation (wasted space inside fixed-size allocated partitions/pages) with External Fragmentation (scattered free memory blocks between variable partitions/segments).',
+      ],
+      commonMistakesHi: [
+        'हब (लेयर 1), स्विच (लेयर 2 - MAC पता) और राउटर (लेयर 3 - IP पता) की कार्यप्रणाली में भ्रम करना।',
+        'सबनेट में "उपयोग योग्य होस्ट" निकालते समय 2^(32−n) से 2 घटाना भूल जाना।',
+        'इंटरनल फ्रैगमेंटेशन (पेजिंग में) और एक्सटर्नल फ्रैगमेंटेशन (सेगमेंटेशन में) के बीच अंतर न समझना।',
+      ],
+      solvedExamples: [
+        {
+          id: 'pos_ex1',
+          question: 'How many usable host IPv4 addresses are available in a network with subnet mask 255.255.255.192 (/26)?',
+          questionHi: 'सबनेट मास्क 255.255.255.192 (/26) वाले नेटवर्क में कितने उपयोग योग्य (Usable) होस्ट IPv4 पते उपलब्ध हैं?',
+          solution:
+            'Step 1: 255.255.255.192 corresponds to prefix /26 (since 192 = 11000000₂ gives 2 network bits in the 4th octet: 24 + 2 = 26).\nStep 2: Remaining host bits h = 32 − 26 = 6.\nStep 3: Usable hosts = 2⁶ − 2 = 64 − 2 = 62.',
+          solutionHi:
+            'चरण 1: 255.255.255.192 का अर्थ /26 प्रीफिक्स है, अतः होस्ट बिट्स h = 32 − 26 = 6।\nचरण 2: कुल उपयोग योग्य होस्ट = 2⁶ − 2 = 64 − 2 = 62।',
+        },
+        {
+          id: 'pos_ex2',
+          question: 'If TLB hit ratio is 80%, TLB access time is 10 ns, and main memory access time is 100 ns, find the Effective Memory Access Time (EMAT).',
+          questionHi: 'यदि TLB हिट अनुपात 80% है, TLB एक्सेस समय 10 ns है, और मुख्य मेमोरी एक्सेस समय 100 ns है, तो प्रभावी मेमोरी एक्सेस समय (EMAT) ज्ञात करें।',
+          solution:
+            'EMAT = 0.80 × (10 + 100) + 0.20 × (10 + 2 × 100) = 0.80 × 110 + 0.20 × 210 = 88 + 42 = 130 ns.',
+          solutionHi:
+            'EMAT = 0.80 × (10 + 100) + 0.20 × (10 + 200) = 88 + 42 = 130 ns।',
+        },
+      ],
+      importantFacts: [
+        'Shortest Remaining Time First (SRTF) gives the minimum possible average waiting time among all CPU scheduling algorithms.',
+        'ARP (Address Resolution Protocol) resolves a known 32-bit IPv4 address into a 48-bit physical MAC address.',
+        'DHCP uses UDP ports 67 (Server) and 68 (Client) and follows the DORA sequence: Discover → Offer → Request → Acknowledge.',
+        'Thrashing occurs when a process spends more time paging (swapping pages in and out of disk) than executing instructions.',
+      ],
+      importantFactsHi: [
+        'SRTF (Shortest Remaining Time First) सभी CPU शेड्यूलिंग एल्गोरिदम में न्यूनतम औसत प्रतीक्षा समय प्रदान करता है।',
+        'ARP प्रोटोकॉल 32-बिट तार्किक IPv4 पते को 48-बिट भौतिक MAC पते में बदलता है।',
+        'DHCP प्रोटोकॉल DORA क्रम (Discover → Offer → Request → Acknowledge) का पालन करता है।',
+        'जब कोई प्रोसेस निष्पादन से अधिक समय पेज स्वैपिंग में बिताता है, तो उसे थ्रैशिंग (Thrashing) कहते हैं।',
+      ],
+    }),
+    displayOrder: 2,
+    isActive: true,
+    isArchived: false,
+    createdAt: SEED_TIMESTAMP,
+    updatedAt: SEED_TIMESTAMP,
+  },
+  // Retired non-IT Professional Knowledge records preserved as archived/inactive for safe historical attempt reconciliation
+  {
     id: 'tax_topic_prof_pedagogy',
     subjectId: 'tax_subj_professional_knowledge',
     parentTopicId: null,
@@ -3179,7 +3417,7 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
     slug: 'teaching-aptitude-cdp',
     name: 'Child Development, NEP 2020 & Teaching Pedagogy',
     nameHi: 'बाल विकास, NEP 2020 एवं शिक्षण शास्त्र',
-    description: 'Piaget, Vygotsky, Kohlberg theories, NEP 2020 (5+3+3+4), Bloom’s Taxonomy, and inclusive education.',
+    description: 'Retired non-IT historical topic retained for student attempt preservation.',
     applicableExamIds: ['tax_exam_state_govt'],
     difficulty: 'easy',
     learningContent: buildLearningContent({
@@ -3215,62 +3453,9 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
         },
       ],
     }),
-    displayOrder: 2,
-    isActive: true,
-    isArchived: false,
-    createdAt: SEED_TIMESTAMP,
-    updatedAt: SEED_TIMESTAMP,
-  },
-  {
-    id: 'tax_topic_pk_os_networks',
-    subjectId: 'tax_subj_professional_knowledge',
-    parentTopicId: null,
-    chapterName: 'Specialist Officer & Technical Core',
-    chapterNameHi: 'स्पेशलिस्ट ऑफिसर एवं तकनीकी ज्ञान',
-    slug: 'os-computer-networks',
-    name: 'Operating Systems & Computer Networks',
-    nameHi: 'ऑपरेटिंग सिस्टम एवं कंप्यूटर नेटवर्क',
-    description: 'Process scheduling, deadlocks (Banker’s algorithm), OSI 7-layer architecture, TCP/UDP, and IP subnetting.',
-    applicableExamIds: ['tax_exam_banking', 'tax_exam_railway'],
-    difficulty: 'medium',
-    learningContent: buildLearningContent({
-      introduction:
-        'Operating Systems and Computer Networks test core computing infrastructure principles in IT Specialist Officer exams (IBPS SO, SBI SO, RRB IT).',
-      coreConcepts: [
-        '4 Coffman Deadlock conditions: Mutual Exclusion, Hold and Wait, No Preemption, Circular Wait.',
-        'OSI 7 Layers: Physical → Data Link → Network → Transport → Session → Presentation → Application.',
-        'Transport layer protocols: TCP (Connection-oriented, reliable 3-way handshake) vs UDP (Connectionless, low-overhead streaming/DNS).',
-      ],
-      formulas: [
-        {
-          id: 'pos_f1',
-          title: 'Usable Hosts in Subnet Mask',
-          expression: 'Usable Hosts = 2^(32 - Prefix Length) - 2',
-          note: 'Subtract 2 for Network ID and Broadcast Address.',
-        },
-      ],
-      shortcutsAndTricks: [
-        {
-          id: 'pos_t1',
-          title: 'TCP 3-Way Handshake Mnemonic',
-          rule: 'SYN → SYN-ACK → ACK establishes a TCP socket connection.',
-          category: 'shortcut',
-        },
-      ],
-      commonMistakes: [
-        'Confusing Hub (Physical layer broadcast) with Switch (Data Link layer MAC frame forwarding).',
-      ],
-      solvedExamples: [
-        {
-          id: 'pos_ex1',
-          question: 'How many usable host IP addresses are available in a /26 IPv4 subnet?',
-          solution: 'Host bits = 32 - 26 = 6. Total addresses = 2⁶ = 64. Usable hosts = 64 - 2 = 62.',
-        },
-      ],
-    }),
     displayOrder: 3,
-    isActive: true,
-    isArchived: false,
+    isActive: false,
+    isArchived: true,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,
   },
@@ -3283,7 +3468,7 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
     slug: 'marketing-management-stp',
     name: 'Marketing Management, STP & Brand Strategy',
     nameHi: 'विपणन प्रबंधन, एसटीपी एवं ब्रांड रणनीति',
-    description: 'Segmentation, Targeting, Positioning (STP), 4Ps and 7Ps marketing mix, Product Life Cycle (PLC), and consumer buying behavior.',
+    description: 'Retired non-IT historical topic retained for student attempt preservation.',
     applicableExamIds: ['tax_exam_banking'],
     difficulty: 'medium',
     learningContent: buildLearningContent({
@@ -3292,7 +3477,6 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
       coreConcepts: [
         'Traditional 4Ps (Product, Price, Place, Promotion) expanded to 7Ps for Services (+ People, Process, Physical Evidence).',
         'STP Framework: Market Segmentation → Targeting → Market Positioning.',
-        'Product Life Cycle (PLC) Stages: Introduction → Growth → Maturity → Decline.',
       ],
       formulas: [
         {
@@ -3321,8 +3505,8 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
       ],
     }),
     displayOrder: 4,
-    isActive: true,
-    isArchived: false,
+    isActive: false,
+    isArchived: true,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,
   },
@@ -3335,16 +3519,15 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
     slug: 'agricultural-sciences-afo',
     name: 'Agronomy, Soil Science & Government Schemes',
     nameHi: 'सस्य विज्ञान, मृदा विज्ञान एवं कृषि योजनाएँ',
-    description: 'Kharif/Rabi/Zaid crop cycles, NPK nutrient management, soil pH, irrigation methods, and PM-KISAN / PMFBY schemes.',
+    description: 'Retired non-IT historical topic retained for student attempt preservation.',
     applicableExamIds: ['tax_exam_banking'],
     difficulty: 'medium',
     learningContent: buildLearningContent({
       introduction:
         'Agricultural Science forms the technical paper for IBPS AFO (Agricultural Field Officer) and state agriculture assistant director examinations.',
       coreConcepts: [
-        'Crop Seasons in India: Kharif (Sown June–July, harvested Sept–Oct: Rice, Maize, Cotton); Rabi (Sown Oct–Nov, harvested March–April: Wheat, Mustard, Gram); Zaid (Summer: Watermelon, Cucumber).',
+        'Crop Seasons in India: Kharif, Rabi, and Zaid.',
         'Ideal NPK ratio for cereal crops in India: 4 : 2 : 1.',
-        'Central Schemes: PM-KISAN (₹6,000/year in 3 equal installments), PMFBY (Pradhan Mantri Fasal Bima Yojana).',
       ],
       formulas: [
         {
@@ -3358,7 +3541,7 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
         {
           id: 'agr_t1',
           title: 'PMFBY Farmer Premium Rates Mnemonic',
-          rule: 'Kharif = 2% | Rabi = 1.5% | Commercial / Horticulture = 5%. Memorize the 2 - 1.5 - 5 sequence.',
+          rule: 'Kharif = 2% | Rabi = 1.5% | Commercial / Horticulture = 5%.',
           category: 'shortcut',
         },
       ],
@@ -3374,8 +3557,8 @@ const RAW_STARTER_TOPICS: TaxonomyTopicRecord[] = [
       ],
     }),
     displayOrder: 5,
-    isActive: true,
-    isArchived: false,
+    isActive: false,
+    isArchived: true,
     createdAt: SEED_TIMESTAMP,
     updatedAt: SEED_TIMESTAMP,
   },
@@ -4006,17 +4189,42 @@ export function resolveFallbackTopicLearningContent(
 }
 
 export const STARTER_TAXONOMY_TOPICS: TaxonomyTopicRecord[] = RAW_STARTER_TOPICS.map(
-  (topic) => ({
-    ...topic,
-    learningContent:
+  (topic) => {
+    const topicCode =
+      APPROVED_TOPIC_CODE_BY_ID[topic.id] ?? topic.id.toUpperCase();
+    const displayOrder =
+      APPROVED_TOPIC_DISPLAY_ORDER_BY_ID[topic.id] ?? topic.displayOrder;
+    const applicableExamStreams = PK_TOPIC_EXAM_STREAM_MAP[topicCode];
+    const baseContent =
       topic.learningContent ??
       resolveFallbackTopicLearningContent(
         topic.name,
         topic.description,
         topic.chapterName,
+      );
+
+    return {
+      ...topic,
+      topicCode,
+      displayOrder,
+      applicableExamStreams,
+      learningContent: enrichStarterTopicLearningContent(
+        topic.id,
+        topic.name,
+        topic.nameHi,
+        topic.chapterNameHi,
+        baseContent,
       ),
-  }),
-);
+    };
+  },
+).sort((a, b) => {
+  if (a.subjectId === b.subjectId) {
+    if (a.parentTopicId === null && b.parentTopicId !== null) return -1;
+    if (a.parentTopicId !== null && b.parentTopicId === null) return 1;
+    return a.displayOrder - b.displayOrder;
+  }
+  return 0;
+});
 
 export const STARTER_TAXONOMY_EXAMS: TaxonomyExamRecord[] = [
   {
