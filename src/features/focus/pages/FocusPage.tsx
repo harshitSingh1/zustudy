@@ -1,41 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  AlertCircle,
-  ArrowLeft,
-  History,
-  Maximize2,
-  Minimize2,
-  Plus,
-  Settings2,
-} from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { notify } from '@/components/ui/notify';
-import { Textarea } from '@/components/ui/textarea';
 import {
   FocusCompletionDialog,
   type PostCompletionAction,
 } from '@/features/focus/components/FocusCompletionDialog';
 import { FocusControlsBar } from '@/features/focus/components/FocusControlsBar';
 import { FocusRecoveryBanner } from '@/features/focus/components/FocusRecoveryBanner';
-import { FocusSessionHistorySection } from '@/features/focus/components/FocusSessionHistorySection';
-import { FocusSettingsDialog } from '@/features/focus/components/FocusSettingsDialog';
 import { FocusSetupPanel } from '@/features/focus/components/FocusSetupPanel';
 import { FocusTimerDial } from '@/features/focus/components/FocusTimerDial';
 import { AmbientSoundController } from '@/features/gamification/components/AmbientSoundController';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { computeTimerSnapshot } from '@/services/focus/timerEngine';
-import { VIRTUAL_STUDY_ENVIRONMENTS } from '@/services/gamification/rewardEngine';
 import {
   addDaysToDateKey,
   expandBlocksForDateRange,
   formatLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
 import { useFocusStore } from '@/store/useFocusStore';
-import { useGamificationStore } from '@/store/useGamificationStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
 import type { FocusTimerMode, TimetableSessionType } from '@/types/domain';
@@ -50,16 +44,7 @@ export function FocusPage() {
   const recoveredBannerVisible = useFocusStore((s) => s.recoveredBannerVisible);
   const completionDialogOpen = useFocusStore((s) => s.completionDialogOpen);
   const preferences = useFocusStore((s) => s.preferences);
-  const filteredSessions = useFocusStore((s) => s.filteredSessions);
-  const historyFilter = useFocusStore((s) => s.historyFilter);
-  const historySummary = useFocusStore((s) => s.historySummary);
-  const isDistractionFree = useFocusStore((s) => s.isDistractionFree);
   const externalTabActive = useFocusStore((s) => s.externalTabActive);
-  const personalization = useGamificationStore((s) => s.profile);
-  const activeStudyEnv =
-    VIRTUAL_STUDY_ENVIRONMENTS.find(
-      (e) => e.id === personalization.equippedEnvironmentId,
-    ) ?? VIRTUAL_STUDY_ENVIRONMENTS[0]!;
 
   const loadFocusModule = useFocusStore((s) => s.loadFocusModule);
   const startSession = useFocusStore((s) => s.startSession);
@@ -78,14 +63,7 @@ export function FocusPage() {
     (s) => s.saveAndFinishActiveSession,
   );
   const discardActiveSession = useFocusStore((s) => s.discardActiveSession);
-  const updateNotesDraft = useFocusStore((s) => s.updateNotesDraft);
   const savePreferences = useFocusStore((s) => s.savePreferences);
-  const setHistoryFilter = useFocusStore((s) => s.setHistoryFilter);
-  const resetHistoryFilter = useFocusStore((s) => s.resetHistoryFilter);
-  const updateRecordedSession = useFocusStore((s) => s.updateRecordedSession);
-  const deleteRecordedSession = useFocusStore((s) => s.deleteRecordedSession);
-  const logManualStudySession = useFocusStore((s) => s.logManualStudySession);
-  const setDistractionFree = useFocusStore((s) => s.setDistractionFree);
   const setCompletionDialogOpen = useFocusStore(
     (s) => s.setCompletionDialogOpen,
   );
@@ -100,7 +78,7 @@ export function FocusPage() {
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedTopicId, setSelectedTopicId] = useState('');
   const [mode, setMode] = useState<FocusTimerMode>('pomodoro');
-  const [countdownMinutes, setCountdownMinutes] = useState(45);
+  const [countdownMinutes, setCountdownMinutes] = useState(25);
   const [customMinutesInput, setCustomMinutesInput] = useState('');
   const [customDurationError, setCustomDurationError] = useState<string | null>(
     null,
@@ -114,8 +92,7 @@ export function FocusPage() {
     string | undefined
   >(undefined);
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [manualLogOpen, setManualLogOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Load modules on mount
@@ -249,6 +226,31 @@ export function FocusPage() {
     };
   }, [activeTimer, tickCheckCompletion, heartbeatActiveTimer]);
 
+  const isTimerActive = Boolean(activeTimer && activeTimer.status !== 'idle');
+
+  // Escape key to exit Focus Mode (prompts confirmation when session is active)
+  useEffect(() => {
+    function handleEscKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (completionDialogOpen || exitConfirmOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      if (isTimerActive) {
+        e.preventDefault();
+        setExitConfirmOpen(true);
+      }
+    }
+    window.addEventListener('keydown', handleEscKey);
+    return () => window.removeEventListener('keydown', handleEscKey);
+  }, [isTimerActive, completionDialogOpen, exitConfirmOpen]);
+
   const snapshot = useMemo(() => {
     if (!activeTimer) return null;
     return computeTimerSnapshot(activeTimer, nowMs);
@@ -282,6 +284,20 @@ export function FocusPage() {
       setCustomDurationError(null);
       setCountdownMinutes(Math.round(parsed));
     }
+  }
+
+  async function handleUpdatePomodoroMinutes(
+    focusMinutes: number,
+    shortBreakMinutes: number,
+  ) {
+    if (!preferences) return;
+    await savePreferences({
+      pomodoro: {
+        ...preferences.pomodoro,
+        focusDurationMinutes: focusMinutes,
+        shortBreakMinutes,
+      },
+    });
   }
 
   async function handleStartSession() {
@@ -340,313 +356,168 @@ export function FocusPage() {
       navigate(ROUTES.dashboard);
     } else if (options.nextAction === 'timetable') {
       navigate(ROUTES.timetable);
-    } else if (options.nextAction === 'same_subject' && saved) {
-      setSelectedSubjectId(saved.subjectId);
-      setSelectedTopicId(saved.topicId ?? '');
-      setLinkedTimetableSessionId(undefined);
-      setLinkedTimetableLabel(undefined);
-    } else if (options.nextAction === 'another_subject') {
-      const other = subjectsWithMetrics.find(
-        (s) => s.subject.id !== saved?.subjectId,
-      );
-      if (other) {
-        setSelectedSubjectId(other.subject.id);
-        setSelectedTopicId('');
-      }
-      setLinkedTimetableSessionId(undefined);
-      setLinkedTimetableLabel(undefined);
     }
   }
 
-  const isTimerActive = Boolean(activeTimer && activeTimer.status !== 'idle');
+  function handleExitClick() {
+    if (isTimerActive && activeTimer?.status !== 'completed') {
+      setExitConfirmOpen(true);
+    } else {
+      navigate(ROUTES.dashboard);
+    }
+  }
+
   const canStart =
     Boolean(currentSubjectItem) &&
     !(mode === 'countdown' && Boolean(customDurationError));
 
   return (
-    <PageContainer className="flex flex-col gap-6">
-      {/* Top Action Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <PageContainer className="flex flex-col items-center justify-center py-4 sm:py-6">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
+        {/* Compact Top Bar: Exit Focus + Focus Mode Title + Sound Popover */}
+        <header className="flex items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             data-testid="focus-exit-button"
             leadingIcon={<ArrowLeft className="size-4" />}
-            onClick={() => navigate(ROUTES.dashboard)}
+            onClick={handleExitClick}
+            className="rounded-xl font-bold"
           >
             {t('focus.action.exitFocus')}
           </Button>
-          {!isDistractionFree ? (
-            <div>
-              <h1 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-                {t('focus.pageTitle')}
-              </h1>
-              <p className="text-xs text-foreground-soft">
-                {t('focus.pageSubtitle')} • Space: {activeStudyEnv.name}
-              </p>
-            </div>
-          ) : null}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="focus-distraction-free-toggle"
-            leadingIcon={
-              isDistractionFree ? (
-                <Minimize2 className="size-4" />
-              ) : (
-                <Maximize2 className="size-4" />
-              )
-            }
-            onClick={() => setDistractionFree(!isDistractionFree)}
+          <h1 className="font-heading text-lg font-black tracking-tight text-slate-900 sm:text-xl dark:text-white">
+            {t('focus.pageTitle')}
+          </h1>
+
+          <AmbientSoundController variant="popover" />
+        </header>
+
+        {/* Multi-Tab Synchronization Notice */}
+        {externalTabActive ? (
+          <div
+            role="status"
+            data-testid="focus-multi-tab-banner"
+            className="flex items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs font-medium text-foreground"
           >
-            {isDistractionFree
-              ? t('focus.action.distractionFreeOff')
-              : t('focus.action.distractionFreeOn')}
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="focus-open-settings-button"
-            leadingIcon={<Settings2 className="size-4" />}
-            onClick={() => setSettingsOpen(true)}
-          >
-            {t('focus.action.openSettings')}
-          </Button>
-
-          {!isDistractionFree ? (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                data-testid="focus-open-manual-log-button"
-                leadingIcon={<Plus className="size-4" />}
-                onClick={() => setManualLogOpen(true)}
-              >
-                {t('focus.action.logManual')}
-              </Button>
-
-              <Link
-                to={ROUTES.focusHistory}
-                data-testid="focus-open-history-link"
-                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-              >
-                <History className="size-4" />
-                {t('focus.action.openHistory')}
-              </Link>
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Active Virtual Study Environment & Optional Ambient Sound Bar */}
-      <AmbientSoundController
-        defaultPreset={activeStudyEnv.ambientSoundPreset}
-        compact={isDistractionFree}
-      />
-
-      {/* Multi-Tab Synchronization Notice */}
-      {externalTabActive ? (
-        <div
-          role="status"
-          data-testid="focus-multi-tab-banner"
-          className="flex items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs font-medium text-foreground"
-        >
-          <AlertCircle className="size-4 shrink-0 text-primary" />
-          <span>{t('focus.multiTab.banner')}</span>
-        </div>
-      ) : null}
-
-      {/* Interrupted / Refreshed Session Recovery Banner */}
-      {recoveredBannerVisible && activeTimer && snapshot ? (
-        <FocusRecoveryBanner
-          activeTimer={activeTimer}
-          snapshot={snapshot}
-          onResume={() => void resumeSession()}
-          onFinishAndSave={(overrideActiveMs) => {
-            void saveAndFinishActiveSession({
-              overrideActiveMs,
-              status: 'completed',
-            }).then((saved) => {
-              if (saved) {
-                const mins = Math.max(1, Math.round(saved.activeMs / 60_000));
-                notify.success(
-                  t('focus.completion.toastSaved').replace(
-                    '{min}',
-                    String(mins),
-                  ),
-                );
-              }
-            });
-          }}
-          onDiscard={() => void discardActiveSession()}
-        />
-      ) : null}
-
-      {/* Main Focus Workspace Grid */}
-      <div
-        className={
-          isDistractionFree
-            ? 'mx-auto flex w-full max-w-2xl flex-col gap-6'
-            : 'grid grid-cols-1 gap-6 lg:grid-cols-12'
-        }
-      >
-        {/* Left/Center Column: Precision Timer Dial + Controls + Quick Notes */}
-        <div
-          className={
-            isDistractionFree
-              ? 'flex flex-col gap-5'
-              : 'flex flex-col gap-5 lg:col-span-7'
-          }
-        >
-          <FocusTimerDial
-            activeTimer={activeTimer}
-            snapshot={snapshot}
-            previewMode={mode}
-            previewSubjectName={
-              currentSubjectItem?.subject.name ?? 'Select Subject'
-            }
-            previewSubjectColorKey={
-              currentSubjectItem?.subject.colorKey ?? 'sky'
-            }
-            previewSubjectIconKey={
-              currentSubjectItem?.subject.iconKey ?? 'BookOpen'
-            }
-            previewTopicTitle={currentTopicItem?.name}
-            previewSessionTitle={sessionTitle}
-            previewTargetMinutes={
-              mode === 'pomodoro'
-                ? preferences?.pomodoro.focusDurationMinutes ?? 25
-                : countdownMinutes
-            }
-            previewPomodoroCycles={
-              preferences?.pomodoro.sessionsBeforeLongBreak ?? 4
-            }
-            todayTimerMinutes={historySummary?.todayTimerMinutes ?? 0}
-          />
-
-          <FocusControlsBar
-            activeTimer={activeTimer}
-            snapshot={snapshot}
-            canStart={canStart}
-            onStart={() => void handleStartSession()}
-            onPause={() => void pauseSession()}
-            onResume={() => void resumeSession()}
-            onStartBreak={() => void startBreak()}
-            onPauseBreak={() => void pauseBreak()}
-            onResumeBreak={() => void resumeBreak()}
-            onFinishBreakEarly={() => void finishBreakAndResumeFocus()}
-            onFinishSession={() => void openFinishSummary()}
-            onResetSession={() => void discardActiveSession()}
-          />
-
-          {/* Quick Session Notes during active session */}
-          {activeTimer ? (
-            <Card data-testid="focus-live-notes-card">
-              <CardContent className="flex flex-col gap-2 p-4">
-                <label
-                  htmlFor="focus-live-notes-textarea"
-                  className="text-xs font-semibold text-foreground"
-                >
-                  {t('focus.dial.notesLabel')}
-                </label>
-                <Textarea
-                  id="focus-live-notes-textarea"
-                  data-testid="focus-live-notes-textarea"
-                  rows={2}
-                  placeholder={t('focus.dial.notesPlaceholder')}
-                  value={activeTimer.notes}
-                  onChange={(e) => void updateNotesDraft(e.target.value)}
-                />
-              </CardContent>
-            </Card>
-          ) : null}
-        </div>
-
-        {/* Right Column: Session Configuration Panel (hidden in distraction-free mode) */}
-        {!isDistractionFree ? (
-          <div className="flex flex-col gap-5 lg:col-span-5">
-            <FocusSetupPanel
-              disabled={isTimerActive}
-              subjectsWithMetrics={subjectsWithMetrics}
-              selectedSubjectId={
-                selectedSubjectId || currentSubjectItem?.subject.id || ''
-              }
-              onSelectSubjectId={(subjId) => {
-                setSelectedSubjectId(subjId);
-                setSelectedTopicId('');
-              }}
-              selectedTopicId={selectedTopicId}
-              onSelectTopicId={setSelectedTopicId}
-              mode={mode}
-              onSelectMode={setMode}
-              countdownMinutes={countdownMinutes}
-              customMinutesInput={customMinutesInput}
-              customDurationError={customDurationError}
-              onSelectPresetMinutes={handleSelectPresetMinutes}
-              onChangeCustomMinutes={handleChangeCustomMinutes}
-              sessionTitle={sessionTitle}
-              onChangeSessionTitle={setSessionTitle}
-              sessionType={sessionType}
-              onChangeSessionType={setSessionType}
-              linkedTimetableSessionId={linkedTimetableSessionId}
-              linkedTimetableLabel={linkedTimetableLabel}
-              onUnlinkTimetableSession={() => {
-                setLinkedTimetableSessionId(undefined);
-                setLinkedTimetableLabel(undefined);
-                const next = new URLSearchParams(searchParams);
-                next.delete('sessionId');
-                next.delete('blockId');
-                setSearchParams(next, { replace: true });
-              }}
-              preferences={preferences}
-            />
+            <AlertCircle className="size-4 shrink-0 text-primary" />
+            <span>{t('focus.multiTab.banner')}</span>
           </div>
         ) : null}
+
+        {/* Interrupted / Refreshed Session Recovery Banner */}
+        {recoveredBannerVisible && activeTimer && snapshot ? (
+          <FocusRecoveryBanner
+            activeTimer={activeTimer}
+            snapshot={snapshot}
+            onResume={() => void resumeSession()}
+            onFinishAndSave={(overrideActiveMs) => {
+              void saveAndFinishActiveSession({
+                overrideActiveMs,
+                status: 'completed',
+              }).then((saved) => {
+                if (saved) {
+                  const mins = Math.max(
+                    1,
+                    Math.round(saved.activeMs / 60_000),
+                  );
+                  notify.success(
+                    t('focus.completion.toastSaved').replace(
+                      '{min}',
+                      String(mins),
+                    ),
+                  );
+                }
+              });
+            }}
+            onDiscard={() => void discardActiveSession()}
+          />
+        ) : null}
+
+        {/* Centerpiece Circular Timer Dial */}
+        <FocusTimerDial
+          activeTimer={activeTimer}
+          snapshot={snapshot}
+          previewMode={mode}
+          previewSubjectName={
+            currentSubjectItem?.subject.name ?? 'Select Subject'
+          }
+          previewSubjectColorKey={
+            currentSubjectItem?.subject.colorKey ?? 'sky'
+          }
+          previewSubjectIconKey={
+            currentSubjectItem?.subject.iconKey ?? 'BookOpen'
+          }
+          previewTopicTitle={currentTopicItem?.name}
+          previewSessionTitle={sessionTitle}
+          previewTargetMinutes={
+            mode === 'pomodoro'
+              ? preferences?.pomodoro.focusDurationMinutes ?? 25
+              : countdownMinutes
+          }
+          previewPomodoroCycles={
+            preferences?.pomodoro.sessionsBeforeLongBreak ?? 4
+          }
+        />
+
+        {/* STATE 1 ONLY: Compact Mode & Subject Setup Panel (Disappears during Active Focus) */}
+        {!isTimerActive && (
+          <FocusSetupPanel
+            disabled={false}
+            subjectsWithMetrics={subjectsWithMetrics}
+            selectedSubjectId={
+              selectedSubjectId || currentSubjectItem?.subject.id || ''
+            }
+            onSelectSubjectId={(subjId) => {
+              setSelectedSubjectId(subjId);
+              setSelectedTopicId('');
+            }}
+            selectedTopicId={selectedTopicId}
+            onSelectTopicId={setSelectedTopicId}
+            mode={mode}
+            onSelectMode={setMode}
+            countdownMinutes={countdownMinutes}
+            customMinutesInput={customMinutesInput}
+            customDurationError={customDurationError}
+            onSelectPresetMinutes={handleSelectPresetMinutes}
+            onChangeCustomMinutes={handleChangeCustomMinutes}
+            linkedTimetableSessionId={linkedTimetableSessionId}
+            linkedTimetableLabel={linkedTimetableLabel}
+            onUnlinkTimetableSession={() => {
+              setLinkedTimetableSessionId(undefined);
+              setLinkedTimetableLabel(undefined);
+              const next = new URLSearchParams(searchParams);
+              next.delete('sessionId');
+              next.delete('blockId');
+              setSearchParams(next, { replace: true });
+            }}
+            preferences={preferences}
+            onUpdatePomodoroMinutes={(focusMin, shortMin) =>
+              void handleUpdatePomodoroMinutes(focusMin, shortMin)
+            }
+          />
+        )}
+
+        {/* Primary Action Controls (Start Focusing / Pause / Resume / Finish / Skip Break) */}
+        <FocusControlsBar
+          activeTimer={activeTimer}
+          snapshot={snapshot}
+          canStart={canStart}
+          onStart={() => void handleStartSession()}
+          onPause={() => void pauseSession()}
+          onResume={() => void resumeSession()}
+          onStartBreak={() => void startBreak()}
+          onPauseBreak={() => void pauseBreak()}
+          onResumeBreak={() => void resumeBreak()}
+          onFinishBreakEarly={() => void finishBreakAndResumeFocus()}
+          onFinishSession={() => void openFinishSummary()}
+          onResetSession={() => void discardActiveSession()}
+        />
       </div>
 
-      {/* Inline Session History Section (when not in distraction-free mode) */}
-      {!isDistractionFree ? (
-        <section
-          aria-label={t('focus.history.pageTitle')}
-          className="flex flex-col gap-4 border-t border-border pt-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-heading text-lg font-extrabold text-foreground">
-                {t('focus.history.pageTitle')}
-              </h2>
-              <p className="text-xs text-foreground-soft">
-                {t('focus.history.pageSubtitle')}
-              </p>
-            </div>
-          </div>
-
-          <FocusSessionHistorySection
-            sessions={filteredSessions}
-            summary={historySummary}
-            filter={historyFilter}
-            subjectsWithMetrics={subjectsWithMetrics}
-            onFilterChange={setHistoryFilter}
-            onResetFilter={resetHistoryFilter}
-            onUpdateSession={updateRecordedSession}
-            onDeleteSession={deleteRecordedSession}
-            onLogManualSession={logManualStudySession}
-            manualDialogOpen={manualLogOpen}
-            onManualDialogOpenChange={setManualLogOpen}
-          />
-        </section>
-      ) : null}
-
-      {/* Completion Summary Dialog */}
+      {/* STATE 3: Compact Session Finished Dialog */}
       <FocusCompletionDialog
         open={completionDialogOpen}
         onOpenChange={setCompletionDialogOpen}
@@ -655,13 +526,52 @@ export function FocusPage() {
         onConfirmSave={handlePostCompletionSave}
       />
 
-      {/* Timer Preferences Dialog */}
-      <FocusSettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        preferences={preferences}
-        onSavePreferences={savePreferences}
-      />
+      {/* Exit Confirmation Dialog when leaving an active session */}
+      <Dialog open={exitConfirmOpen} onOpenChange={setExitConfirmOpen}>
+        <DialogContent
+          data-testid="focus-exit-confirm-dialog"
+          className="max-w-sm rounded-3xl"
+        >
+          <DialogHeader>
+            <DialogTitle>{t('focus.exitConfirm.title')}</DialogTitle>
+            <DialogDescription>{t('focus.exitConfirm.desc')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col gap-2 sm:flex-col">
+            <Button
+              type="button"
+              size="md"
+              data-testid="focus-exit-finish-save-button"
+              onClick={() => {
+                setExitConfirmOpen(false);
+                void openFinishSummary();
+              }}
+            >
+              {t('focus.exitConfirm.finishAndExit')}
+            </Button>
+            <Button
+              type="button"
+              size="md"
+              variant="secondary"
+              data-testid="focus-exit-keep-running-button"
+              onClick={() => {
+                setExitConfirmOpen(false);
+                navigate(ROUTES.dashboard);
+              }}
+            >
+              {t('focus.exitConfirm.keepRunning')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setExitConfirmOpen(false)}
+            >
+              {t('focus.exitConfirm.stay')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageContainer>
   );
 }
+

@@ -151,23 +151,30 @@ export function searchAndFilterQuestions(
 }
 
 /**
- * Student-safe Practice Arena retrieval service (ready for Prompt 16).
- * Strictly returns ONLY valid, published questions belonging to active, non-archived taxonomy entries.
- * Draft, pending_review, approved, rejected, and archived questions are never exposed.
+ * Student-safe Practice Arena retrieval service.
+ * Strictly returns ONLY valid, published 4-option single-choice MCQs belonging to active, non-archived taxonomy entries.
+ * Draft, pending_review, approved, rejected, archived, and legacy non-MCQ questions are never exposed to student practice.
  */
 export function getPublishedQuestionsForPractice(
   questions: QuestionRecord[],
   taxonomy: QuestionTaxonomySnapshot,
   filters: Omit<QuestionSearchFilters, 'status' | 'onlyPublished' | 'includeArchived'> = {},
 ): QuestionRecord[] {
-  return searchAndFilterQuestions(
+  const results = searchAndFilterQuestions(
     questions,
     {
       ...filters,
+      type: filters.type && filters.type !== 'all' ? filters.type : 'single_choice',
       onlyPublished: true,
       includeArchived: false,
     },
     taxonomy,
+  );
+  return results.filter(
+    (q) =>
+      q.type === 'single_choice' &&
+      q.answer.kind === 'single_choice' &&
+      q.options.length === 4,
   );
 }
 

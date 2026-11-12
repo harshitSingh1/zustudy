@@ -1,3 +1,4 @@
+import { STORAGE_PREFIX } from '@/lib/constants/app';
 import { ROUTES } from '@/lib/constants/routes';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import {
@@ -5,6 +6,143 @@ import {
   logSanitizedAuthDiagnostic,
   translateAuthError,
 } from '@/services/auth/authErrorHandler';
+import { isValidRealName } from '@/services/profile/profileCompletion';
+
+export const PENDING_SIGNUP_NAMES_KEY = 'zustudy.auth.pending_signup_name.v1';
+export const LATEST_AUTH_USER_NAME_KEY = `${STORAGE_PREFIX}auth.latest_user_name`;
+const ONBOARDING_PROFILE_STORAGE_KEY = `${STORAGE_PREFIX}onboarding.profile`;
+const GAMIFICATION_PROFILE_STORAGE_KEY = `${STORAGE_PREFIX}gamification.profile`;
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key: string, value: unknown): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function savePendingSignupName(email: string, fullName: string): void {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = fullName.trim();
+  if (!cleanEmail || !isValidRealName(cleanName)) return;
+  const map = readJsonStorage<Record<string, string>>(
+    PENDING_SIGNUP_NAMES_KEY,
+    {},
+  );
+  map[cleanEmail] = cleanName;
+  writeJsonStorage(PENDING_SIGNUP_NAMES_KEY, map);
+  try {
+    window.localStorage.setItem(LATEST_AUTH_USER_NAME_KEY, cleanName);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getPendingSignupName(
+  email: string | null | undefined,
+): string | null {
+  if (!email) return null;
+  const cleanEmail = email.trim().toLowerCase();
+  const map = readJsonStorage<Record<string, string>>(
+    PENDING_SIGNUP_NAMES_KEY,
+    {},
+  );
+  const candidate = map[cleanEmail];
+  return isValidRealName(candidate) ? candidate.trim() : null;
+}
+
+export function getLatestAuthenticatedUserName(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(LATEST_AUTH_USER_NAME_KEY);
+    return isValidRealName(raw) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLatestAuthenticatedUserName(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(LATEST_AUTH_USER_NAME_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function seedLocalProfileIdentityIfEmpty(
+  fullName: string | null | undefined,
+): void {
+  if (!isValidRealName(fullName)) return;
+  const cleanName = fullName.trim();
+
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const existingLatest = window.localStorage.getItem(LATEST_AUTH_USER_NAME_KEY);
+      if (!isValidRealName(existingLatest)) {
+        window.localStorage.setItem(LATEST_AUTH_USER_NAME_KEY, cleanName);
+      }
+    }
+
+    const onboardingEnvelope = readJsonStorage<{
+      schemaVersion?: number;
+      data?: Record<string, unknown>;
+    } | null>(ONBOARDING_PROFILE_STORAGE_KEY, null);
+
+    if (onboardingEnvelope?.data && typeof onboardingEnvelope.data === 'object') {
+      const currentFullName = onboardingEnvelope.data.fullName as string | undefined;
+      const currentDisplayName = onboardingEnvelope.data.displayName as string | undefined;
+      const hasRealFull = isValidRealName(currentFullName);
+      const hasRealDisplay = isValidRealName(currentDisplayName);
+      if (!hasRealFull || !hasRealDisplay) {
+        writeJsonStorage(ONBOARDING_PROFILE_STORAGE_KEY, {
+          ...onboardingEnvelope,
+          data: {
+            ...onboardingEnvelope.data,
+            fullName: hasRealFull ? currentFullName : cleanName,
+            displayName: hasRealDisplay ? currentDisplayName : cleanName,
+          },
+        });
+      }
+    }
+
+    const gamificationEnvelope = readJsonStorage<{
+      schemaVersion?: number;
+      data?: Record<string, unknown>;
+    } | null>(GAMIFICATION_PROFILE_STORAGE_KEY, null);
+
+    if (
+      gamificationEnvelope?.data &&
+      typeof gamificationEnvelope.data === 'object'
+    ) {
+      const currentDisplay = gamificationEnvelope.data.displayName as string | undefined;
+      if (!isValidRealName(currentDisplay)) {
+        writeJsonStorage(GAMIFICATION_PROFILE_STORAGE_KEY, {
+          ...gamificationEnvelope,
+          data: {
+            ...gamificationEnvelope.data,
+            displayName: cleanName,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
+    }
+  } catch {
+    // Non-fatal local seed
+  }
+}
 
 export interface AuthenticatedUserSummary {
   id: string;
@@ -167,12 +305,21 @@ export function extractSanitizedUser(rawUser: {
 }): AuthenticatedUserSummary {
   const metadata = rawUser.user_metadata ?? {};
   const appMeta = rawUser.app_metadata ?? {};
-  const rawName =
+  const metadataName =
     (typeof metadata.full_name === 'string' && metadata.full_name.trim()) ||
     (typeof metadata.name === 'string' && metadata.name.trim()) ||
     (typeof metadata.display_name === 'string' &&
       metadata.display_name.trim()) ||
-    (rawUser.email ? rawUser.email.split('@')[0] : 'Student');
+    '';
+
+  const pendingSignupName = getPendingSignupName(rawUser.email);
+  const rawName = isValidRealName(metadataName)
+    ? metadataName
+    : isValidRealName(pendingSignupName)
+      ? pendingSignupName
+      : rawUser.email
+        ? rawUser.email.split('@')[0]
+        : 'Student';
 
   const rawAvatar =
     typeof metadata.avatar_url === 'string' && metadata.avatar_url.trim()
@@ -213,6 +360,8 @@ export function extractSanitizedUser(rawUser: {
 export async function ensureAuthenticatedProfile(
   user: AuthenticatedUserSummary,
 ): Promise<void> {
+  seedLocalProfileIdentityIfEmpty(user.fullName);
+
   const client = getSupabaseClient();
   if (!client || !user.id) {
     return;
@@ -229,6 +378,9 @@ export async function ensureAuthenticatedProfile(
         };
       };
       insert: (row: Record<string, unknown>) => Promise<{ error: unknown }>;
+      update?: (
+        row: Record<string, unknown>,
+      ) => { eq: (col: string, val: string) => Promise<{ error: unknown }> };
     };
 
     const { data: existing, error: fetchError } = await profilesTable
@@ -253,6 +405,28 @@ export async function ensureAuthenticatedProfile(
         created_at: nowIso,
         updated_at: nowIso,
       });
+      return;
+    }
+
+    const existingRecord = existing as { display_name?: string | null };
+    const existingDisplayName =
+      typeof existingRecord.display_name === 'string'
+        ? existingRecord.display_name.trim()
+        : '';
+
+    if (isValidRealName(existingDisplayName)) {
+      user.fullName = existingDisplayName;
+      seedLocalProfileIdentityIfEmpty(existingDisplayName);
+    } else if (
+      isValidRealName(user.fullName) &&
+      typeof profilesTable.update === 'function'
+    ) {
+      await profilesTable
+        .update({
+          display_name: user.fullName.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', user.id);
     }
   } catch {
     // Non-fatal: SQL trigger `on_auth_user_created` also provisions `public.profiles`
@@ -309,6 +483,9 @@ export const authService = {
     );
     const client = requireConfiguredClient();
 
+    savePendingSignupName(normalizedEmail, trimmedName);
+    seedLocalProfileIdentityIfEmpty(trimmedName);
+
     const { data, error } = await client.auth.signUp({
       email: normalizedEmail,
       password: params.password,
@@ -340,6 +517,9 @@ export const authService = {
     }
 
     const summary = data.user ? extractSanitizedUser(data.user) : null;
+    if (summary && isValidRealName(trimmedName) && !isValidRealName(summary.fullName)) {
+      summary.fullName = trimmedName;
+    }
 
     if (data.session && summary && summary.emailVerified) {
       await ensureAuthenticatedProfile(summary);

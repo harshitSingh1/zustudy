@@ -275,4 +275,117 @@ export const enProgress = {
   'progress.empty.noPeriodActivityTitle': 'No study sessions in this date range',
   'progress.empty.noPeriodActivityDescription':
     'You have historical study records, but 0 minutes were recorded between {start} and {end}. Try selecting a broader period or start a focus session.',
+
+  // Redesigned Progress Page Elements
+  'progress.page.friendlySubtitle':
+    'Every day you study is a step forward.',
+  'progress.journey.greeting': 'Hey {name}!',
+  'progress.journey.title': 'Your Learning Journey',
+  'progress.journey.focusedStudyTime': 'Focused study time',
+  'progress.journey.onRoll':
+    "You're on a roll! Keep up the great consistency.",
+  'progress.journey.firstStep':
+    'Ready to start? Begin a focus session to build your journey.',
+  'progress.journey.steadyProgress':
+    'Steady progress! Every minute counts towards your exam goal.',
+  'progress.journey.prevComparison': '{delta} vs previous period',
+  'progress.cards.studyTime.title': 'Study Time',
+  'progress.cards.studyTime.sub': 'Past 12 months',
+  'progress.cards.studyTime.tooltip':
+    'Total verified study time recorded with the Focus Timer and Manual Study Logs over the past 12 months (excludes breaks and pauses).',
+  'progress.cards.studyDays.title': 'Study Days',
+  'progress.cards.studyDays.value': '{active} of {total} days active',
+  'progress.cards.studyDays.sub': 'Active days in the past year',
+  'progress.cards.studyDays.tooltip':
+    'Days where you recorded at least 1 minute of focused study during the past 12 months.',
+  'progress.cards.currentStreak.title': 'Current Streak',
+  'progress.cards.currentStreak.bestSub': 'Best streak: {best} days',
+  'progress.cards.currentStreak.startSub': 'Study today to start your streak',
+  'progress.cards.currentStreak.tooltip':
+    'Consecutive qualifying study days up to today. Your longest streak is {best} days.',
+  'progress.cards.goalsCompleted.title': 'Goals Progress',
+  'progress.calendar.title': 'Daily Study Activity',
+  'progress.calendar.subtitle':
+    '{days} active study days in the past 12 months',
+  'progress.calendar.viewYear': '12-Month Grid',
+  'progress.calendar.viewMonth': 'Month View',
+  'progress.calendar.legendLess': 'Less activity',
+  'progress.calendar.legendMore': 'More activity',
+  'progress.calendar.legendTooltip':
+    'Tile colour reflects how much you studied relative to your daily study target ({target}).',
+  'progress.calendar.tooltipStudied': '{duration} studied',
+  'progress.calendar.tooltipNoStudy': 'No study recorded',
+  'progress.calendar.tooltipSessions': '{count} session{plural}',
+  'progress.calendar.todayBadge': 'Today',
+  'progress.calendar.dayDrawerTitle': 'Study activity · {date}',
+  'progress.calendar.dayDrawerTotal': 'Total Study Time',
+  'progress.calendar.dayDrawerSubjects': 'Subjects Studied',
+  'progress.calendar.dayDrawerSessions': 'Recorded Sessions',
+  'progress.calendar.dayDrawerEmpty':
+    'No study sessions were recorded on this day.',
+  'progress.calendar.recordingTimer': 'Timer',
+  'progress.calendar.recordingManual': 'Manual',
+  'progress.calendar.closeDrawer': 'Close details',
+  'progress.weekly.clickHint': 'Click any day to see details',
+  'progress.weekly.daySelected':
+    '{day}: {duration} ({sessions} session{plural})',
+  'progress.weekly.noStudyOnDay': '{day}: No study logged',
+  'progress.subjects.gridTitle': 'Your Subjects',
+  'progress.subjects.gridSubtitle':
+    'Your study time this month and syllabus progress across enrolled subjects.',
+  'progress.subjects.thisMonthTime': '{duration} this month',
+  'progress.subjects.showAll': 'Show all subjects ({count})',
+  'progress.subjects.showFewer': 'Show fewer subjects',
+  'progress.subjects.viewDetails': 'View Details',
+  'progress.subjects.syllabusProgress': '{pct}% syllabus completed',
+  'progress.subjects.drawerTitle': 'Subject Breakdown',
+  'progress.subjects.drawerThisMonth': 'Studied This Month',
+  'progress.subjects.drawerTotalTime': 'Total Recorded Time',
+  'progress.subjects.drawerTopicsCompleted': '{completed} of {total} topics completed',
+  'progress.subjects.practiceAccuracy': 'Practice Accuracy',
+  'progress.subjects.noSubjectsFound':
+    'No subjects added yet. Add subjects in your Subjects workspace to track subject progress.',
+  'progress.subjects.noSyllabusYet': 'Topics available soon',
+  'progress.achievements.title': 'Your Achievements',
+  'progress.achievements.subtitle': 'Your current rank, badges, and next milestone.',
+  'progress.achievements.levelBadge': 'Level {level}',
+  'progress.achievements.xpToNext': '{xp} XP to Level {nextLevel}',
+  'progress.achievements.maxLevel': 'Max level reached ({xp} XP)',
+  'progress.achievements.viewAll': 'View Achievements',
+  'progress.achievements.recentUnlocked': 'Recently Unlocked',
+  'progress.achievements.noBadgesYet': 'Complete study sessions to unlock your first badge.',
+  'progress.achievements.nextMilestone': 'Next Milestone',
+  'progress.achievements.allMilestonesDone': 'All current milestones completed!',
+  'progress.recommendation.title': 'What to Focus on Next',
+  'progress.recommendation.startFocusCTA': 'Study Now',
+  'progress.recommendation.continueLearningCTA': 'Continue Learning',
+  'progress.recommendation.practiseNowCTA': 'Practise Now',
+  'progress.recommendation.openPlannerCTA': 'Open Study Planner',
+  'progress.recommendation.openTimetableCTA': 'View Timetable',
+  'progress.recommendation.studySubjectCTA': 'Study {subject}',
+  'progress.recommendation.firstStepTitle': 'Start your first study session',
+  'progress.recommendation.firstStepDesc':
+    'Begin a short 25-minute focus session to record your first study day on the activity calendar.',
+  'progress.recommendation.revisionTitle': 'Revise {subject} topics',
+  'progress.recommendation.revisionDesc':
+    'You have {count} topic(s) marked for revision in {subject}. A focused revision session will lock in your concepts.',
+  'progress.recommendation.unstudiedSubjectTitle': 'Start {subject} this month',
+  'progress.recommendation.unstudiedSubjectDesc':
+    'You have not logged study time for {subject} yet this month. A single focused session will keep your preparation balanced.',
+  'progress.recommendation.balanceSubjectTitle': 'Continue building momentum in {subject}',
+  'progress.recommendation.balanceSubjectDesc':
+    'You have studied {subject} for {duration} this month. Another focused block will move your syllabus forward.',
+  'progress.recommendation.steadyPracticeTitle': 'Reinforce {subject} with practice',
+  'progress.recommendation.steadyPracticeDesc':
+    'Great consistency in {subject} ({duration} this month). Test your understanding with a quick practice set.',
+  'progress.advanced.toggleOpen': 'Explore detailed insights',
+  'progress.advanced.toggleClose': 'Hide detailed insights',
+  'progress.advanced.tabOverview': 'Overview & Habits',
+  'progress.advanced.tabDaily': 'Daily Report',
+  'progress.advanced.tabWeekly': 'Weekly Report',
+  'progress.advanced.tabMonthly': 'Monthly Report',
+  'progress.advanced.tabSubjects': 'Subject Analytics',
+  'progress.advanced.tabPractice': 'Practice & Revision',
+  'progress.advanced.tabGoals': 'Goals & Gamification',
+  'progress.advanced.tabReports': 'Custom Reports',
 } as const;

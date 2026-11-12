@@ -1,9 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Sparkles, UserCheck } from 'lucide-react';
+import { BookOpen, UserCheck } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,6 +17,7 @@ import { calculateRangeAvailability } from '@/services/planner/availabilityCalcu
 import { computeMissedSessionRecoveryOverview } from '@/services/planner/missedSessionRecovery';
 import { scoreSubjectsForPlanning } from '@/services/planner/subjectPriorityScorer';
 import {
+  addDaysToDateKey,
   expandBlocksForDateRange,
   formatLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
@@ -179,6 +178,17 @@ export function StudyPlannerPage() {
     [masterBlocks, requestDraft.startDate, requestDraft.endDate],
   );
 
+  // 7-day saved occurrences for the weekly study plan strip
+  const weeklyOccurrences = useMemo(
+    () =>
+      expandBlocksForDateRange(
+        masterBlocks,
+        requestDraft.startDate,
+        addDaysToDateKey(requestDraft.startDate, 6),
+      ).filter((o) => o.status !== 'skipped'),
+    [masterBlocks, requestDraft.startDate],
+  );
+
   const priorityBreakdowns = useMemo(() => {
     const includedSet = new Set(requestDraft.includedSubjectIds);
     const filteredSubjects = activeSubjects.filter(
@@ -239,15 +249,18 @@ export function StudyPlannerPage() {
     requestDraft.dailyStudyTargetMinutes ||
     profile.goals?.dailyStudyMinutes ||
     240;
-  const weeklyTargetMinutes =
-    profile.goals?.weeklyStudyMinutes > 0
-      ? profile.goals.weeklyStudyMinutes
-      : dailyTargetMinutes *
-        Math.max(1, profile.availability?.availableDays?.length || 6);
+  const activeAvailableDaysInWeek = Math.max(
+    1,
+    profile.availability?.availableDays?.length || 7,
+  );
+  const weeklyTargetMinutes = dailyTargetMinutes * activeAvailableDaysInWeek;
 
   function handlePrimaryGenerateAction() {
     setActiveTab('generate');
     generatePreviewPlan();
+    setTimeout(() => {
+      handleScrollToPreview();
+    }, 60);
   }
 
   function handlePrimaryOptimizeAction() {
@@ -268,20 +281,10 @@ export function StudyPlannerPage() {
 
   return (
     <PageContainer className="flex flex-col gap-6">
-      <PageHeader
-        icon={<Sparkles className="size-5" />}
-        badge={
-          <Badge variant="primary" data-testid="planner-page-badge">
-            {t('planner.page.heading')}
-          </Badge>
-        }
-        description={t('planner.page.subtitle')}
-      />
-
       {status === 'loading' && activeSubjects.length === 0 ? (
         <div className="flex flex-col gap-4" aria-label={t('ui.loading')}>
-          <Skeleton className="h-48 w-full rounded-2xl" />
-          <Skeleton className="h-80 w-full rounded-2xl" />
+          <Skeleton className="h-44 w-full rounded-3xl" />
+          <Skeleton className="h-72 w-full rounded-3xl" />
         </div>
       ) : (
         <>
@@ -291,7 +294,7 @@ export function StudyPlannerPage() {
             endDate={requestDraft.endDate}
             totalAvailableMinutes={totalAvailableMinutes}
             totalPlannedMinutes={totalPlannedMinutes}
-            plannedSessionsCount={periodOccurrences.length}
+            plannedSessionsCount={weeklyOccurrences.length}
             unallocatedTargetMinutes={unallocatedTargetMinutes}
             includedSubjectsCount={requestDraft.includedSubjectIds.length}
             activeSubjectsCount={activeSubjects.length}
@@ -315,7 +318,7 @@ export function StudyPlannerPage() {
             onScrollToPreview={handleScrollToPreview}
           />
 
-          {/* Smart Revision & Spaced-Repetition Planner Recommendations (Prompt 17) */}
+          {/* Smart Revision & Spaced-Repetition Planner Recommendations (Only shown when due/overdue items exist) */}
           <PlannerRevisionSection />
 
           {/* Main Tab Content */}
@@ -353,6 +356,7 @@ export function StudyPlannerPage() {
                 requestDraft={requestDraft}
                 subjectsWithMetrics={subjectsWithMetrics}
                 priorityBreakdowns={priorityBreakdowns}
+                savedOccurrences={weeklyOccurrences}
                 proposedPlan={proposedPlan}
                 onUpdateDraft={updateRequestDraft}
                 onSelectHorizonPreset={(preset) => setHorizonPreset(preset)}

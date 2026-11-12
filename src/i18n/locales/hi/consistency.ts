@@ -1,9 +1,6 @@
 export const hiConsistency = {
-  'nav.goals': 'लक्ष्य',
   'nav.missions': 'मिशन',
   'nav.consistency': 'निरंतरता',
-  'routeMeta.goals.description':
-    'दैनिक, साप्ताहिक, विषय-वार, सेशन और टॉपिक अध्ययन लक्ष्य निर्धारित करें।',
   'routeMeta.missions.description':
     'निरंतरता बनाए रखने के लिए दैनिक मिशन और साप्ताहिक चुनौतियाँ पूरी करें।',
   'routeMeta.consistency.description':
@@ -145,19 +142,65 @@ export const hiConsistency = {
     'अपनी प्रगति ट्रैक करने के लिए दैनिक लक्ष्य, साप्ताहिक लक्ष्य या विषय-विशिष्ट लक्ष्य बनाएँ।',
 
   // Daily Missions & Weekly Challenges (/app/missions)
-  'consistency.missions.pageTitle': 'दैनिक मिशन और साप्ताहिक चुनौतियाँ',
+  'consistency.missions.pageTitle': 'आपके क्वेस्ट',
   'consistency.missions.pageSubtitle':
-    'आपके वास्तविक विषयों, लक्ष्यों और टाइमटेबल से तैयार छोटे और प्राप्त करने योग्य कार्य।',
-  'consistency.missions.summary.dailyTitle': 'आज के मिशन',
+    'हर अध्ययन सेशन आपको और आगे ले जाता है।',
+  'consistency.missions.questBoard.title': 'आपके क्वेस्ट',
+  'consistency.missions.questBoard.subtitle':
+    'हर अध्ययन सेशन आपको और आगे ले जाता है।',
+  'consistency.missions.questBoard.levelBadge': 'लेवल {level}',
+  'consistency.missions.questBoard.xpProgress':
+    'लेवल {nextLevel} के लिए {current} / {required} XP',
+  'consistency.missions.questBoard.totalXpLabel': 'कुल {xp} XP',
+  'consistency.missions.tabs.daily': 'दैनिक क्वेस्ट',
+  'consistency.missions.tabs.weekly': 'साप्ताहिक चुनौतियाँ',
+  'consistency.missions.dailyHeader.title': 'आज का एडवेंचर',
+  'consistency.missions.dailyHeader.allCompletedTitle':
+    'दैनिक क्वेस्ट पूरे हुए!',
+  'consistency.missions.dailyHeader.allCompletedSubtitle':
+    'आज का शानदार प्रयास! अपनी गति से पढ़ाई जारी रखें—नए दैनिक क्वेस्ट कल खुलेंगे।',
+  'consistency.missions.weeklyHeader.title': 'साप्ताहिक एडवेंचर',
+  'consistency.missions.weeklyHeader.daysRemaining':
+    'इस सप्ताह {days} दिन शेष',
+  'consistency.missions.weeklyHeader.oneDayRemaining':
+    'इस सप्ताह 1 दिन शेष',
+  'consistency.missions.weeklyHeader.lastDayRemaining':
+    'इस सप्ताह का अंतिम दिन',
+  'consistency.missions.weeklyHeader.allCompletedTitle':
+    'साप्ताहिक एडवेंचर पूरा हुआ!',
+  'consistency.missions.weeklyHeader.allCompletedSubtitle':
+    'आपने इस सप्ताह की हर चुनौती पूरी कर ली है! अपनी अध्ययन गति बनाए रखें।',
+  'consistency.missions.summary.dailyTitle': 'आज का एडवेंचर',
   'consistency.missions.summary.weeklyTitle': 'साप्ताहिक चुनौतियाँ',
   'consistency.missions.summary.completedCount':
     '{total} में से {completed} पूर्ण',
   'consistency.missions.summary.remainingCount': '{remaining} शेष',
   'consistency.missions.summary.allCompletedMessage':
-    'शानदार निरंतरता! आपने आज के सभी सक्रिय मिशन पूरे कर लिए हैं।',
+    'दैनिक क्वेस्ट पूरे हुए!',
   'consistency.missions.summary.encouragementMessage':
-    'हर केंद्रित सेशन मायने रखता है। सफल अध्ययन दिवस के लिए हर मिशन पूरा करना आवश्यक नहीं है।',
+    'हर केंद्रित सेशन मायने रखता है। आपकी वास्तविक पढ़ाई से प्रगति अपने आप अपडेट होती है।',
   'consistency.missions.summary.nextActionLabel': 'सुझाया गया अगला कदम',
+
+  // Quest Rarity & Rewards
+  'consistency.missions.rarity.common': 'सामान्य क्वेस्ट',
+  'consistency.missions.rarity.rare': 'रेयर क्वेस्ट',
+  'consistency.missions.rarity.epic': 'एपिक क्वेस्ट',
+  'consistency.missions.rarity.special': 'विशेष क्वेस्ट',
+  'consistency.missions.xpReward': '+{xp} XP',
+  'consistency.missions.xpAwarded': '+{xp} XP प्राप्त',
+  'consistency.missions.autoTrackedHint':
+    'वास्तविक अध्ययन पूरा करने पर यह अपने आप अपडेट होता है',
+  'consistency.missions.loadingQuests':
+    'आपका क्वेस्ट बोर्ड तैयार हो रहा है...',
+
+  // Progress Unit Labels
+  'consistency.missions.units.minutes': 'मिनट',
+  'consistency.missions.units.sessions': 'सेशन',
+  'consistency.missions.units.subjects': 'विषय',
+  'consistency.missions.units.topics': 'टॉपिक्स',
+  'consistency.missions.units.days': 'दिन',
+  'consistency.missions.units.questions': 'प्रश्न',
+  'consistency.missions.units.reviews': 'रिवीजन',
 
   // Daily Mission Titles & Descriptions
   'consistency.missions.daily.studyTime.title':
@@ -180,6 +223,14 @@ export const hiConsistency = {
     'टॉपिक आगे बढ़ाएँ: {topic} ({subject})',
   'consistency.missions.daily.topic.description':
     '{subject} वर्कस्पेस में "{topic}" का अध्ययन करें या प्रगति अपडेट करें।',
+  'consistency.missions.daily.practice.title':
+    'आज {count} अभ्यास प्रश्न हल करें',
+  'consistency.missions.daily.practice.description':
+    'प्रैक्टिस एरीना में कम से कम {count} प्रश्नों का क्विज़ पूरा करें।',
+  'consistency.missions.daily.revision.title':
+    'आज {count} रिवीजन आइटम दोहराएँ',
+  'consistency.missions.daily.revision.description':
+    'रिवीजन सेंटर में {count} स्पेस्ड-रिपीटिशन रिवीजन पूरे करें।',
   'consistency.missions.daily.consistency.title':
     'अपना {minutes} मिनट का दैनिक निरंतरता लक्ष्य पूरा करें',
   'consistency.missions.daily.consistency.description':
@@ -206,6 +257,10 @@ export const hiConsistency = {
     'इस सप्ताह {subject} में {minutes} मिनट पूरे करें',
   'consistency.missions.weekly.subjectTarget.description':
     'इस सप्ताह {subject} में {minutes} मिनट की केंद्रित पढ़ाई करें।',
+  'consistency.missions.weekly.practice.title':
+    'इस सप्ताह {count} अभ्यास प्रश्न हल करें',
+  'consistency.missions.weekly.practice.description':
+    'सप्ताह के दौरान प्रैक्टिस एरीना में कम से कम {count} प्रश्न हल करें।',
 
   // Mission Statuses & Actions
   'consistency.missions.status.available': 'उपलब्ध',
@@ -221,6 +276,8 @@ export const hiConsistency = {
   'consistency.missions.action.openSubjects': 'विषय देखें',
   'consistency.missions.action.openTimetable': 'टाइमटेबल खोलें',
   'consistency.missions.action.openConsistency': 'निरंतरता कैलेंडर',
+  'consistency.missions.action.startPractice': 'प्रैक्टिस एरीना खोलें',
+  'consistency.missions.action.startRevision': 'रिवीजन सेंटर खोलें',
   'consistency.missions.action.viewGoals': 'लक्ष्य देखें',
   'consistency.missions.action.dismiss': 'हटाएँ',
   'consistency.missions.action.restore': 'वापस लाएँ',
@@ -278,7 +335,7 @@ export const hiConsistency = {
   'consistency.recovery.bannerTitle':
     'वापसी पर स्वागत है! एक छूटा हुआ दिन आपकी प्रगति को मिटाता नहीं है।',
   'consistency.recovery.bannerDescription':
-    'हाल ही में आपके {missedCount} अध्ययन दिवस छूटे हैं। आज एक छोटा और आसान कदम उठाएँ—निरंतरता शांत वापसी से बनती है।',
+    'हाल ही में आपके {missedCount} अध्ययन दिवस छूटे हैं। आज एक छोटा और आसान कदम उठाएँ, निरंतरता शांत वापसी से बनती है।',
   'consistency.recovery.startShortFocusCta': '25 मि. फ़ोकस सेशन शुरू करें',
   'consistency.recovery.reviewTimetableCta': 'आज का टाइमटेबल देखें',
   'consistency.recovery.openPlannerCta': 'प्लानर में पुनर्गठित करें',
@@ -346,7 +403,7 @@ export const hiConsistency = {
   'consistency.notifications.weeklyGoalComplete.title':
     'आपने अपना साप्ताहिक लक्ष्य पूरा कर लिया!',
   'consistency.notifications.weeklyGoalComplete.description':
-    'शानदार निरंतरता—आपने {minutes} मिनट का साप्ताहिक लक्ष्य पूरा किया।',
+    'शानदार निरंतरता! आपने {minutes} मिनट का साप्ताहिक लक्ष्य पूरा किया।',
   'consistency.notifications.missionComplete.title': 'दैनिक मिशन पूर्ण!',
   'consistency.notifications.missionComplete.description':
     'आपने आज का एक अध्ययन मिशन पूरा कर लिया है।',

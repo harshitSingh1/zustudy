@@ -33,7 +33,7 @@ describe('formatDuration', () => {
 
 describe('formatDate', () => {
   it('returns a dash for invalid input', () => {
-    expect(formatDate('not-a-date')).toBe('—');
+    expect(formatDate('not-a-date')).toBe('–');
   });
 
   it('formats valid ISO dates', () => {

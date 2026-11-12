@@ -1,32 +1,50 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
   BookOpen,
   Check,
+  CheckCircle2,
   Clock,
+  Compass,
+  Edit3,
+  ExternalLink,
   Flame,
-  Mountain,
+  GraduationCap,
   Palette,
+  Save,
+  Settings,
   Shield,
   Sparkles,
   Target,
+  Trophy,
+  Zap,
 } from 'lucide-react';
-import { notify } from '@/components/ui/notify';
-import { GamificationHeaderNav } from '@/features/gamification/components/GamificationHeaderNav';
+import { PageContainer } from '@/components/layout/PageContainer';
+import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
+import {
+  AchievementBadge3D,
+  getLocalizedAchievementCopy,
+  getLocalizedRankCopy,
+  RankEmblem3D,
+} from '@/features/gamification/components/GamificationArtwork3D';
 import { StudentAvatarRenderer } from '@/features/gamification/components/StudentAvatarRenderer';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useAuth } from '@/hooks/useAuth';
 import { ROUTES } from '@/lib/constants/routes';
-import { cn } from '@/lib/utils';
-import { useConsistencyStore } from '@/store/useConsistencyStore';
+import {
+  calculateAcademicProfileCompletion,
+  resolveStudentDisplayName,
+} from '@/services/profile/profileCompletion';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 
 export const StudentProfilePage: React.FC = () => {
   const { t, language } = useTranslation();
-  const { user: authUser, isAuthenticated } = useAuth();
   const isHi = language === 'hi';
+  const editSectionRef = useRef<HTMLElement | null>(null);
+
   const hydrateAndSync = useGamificationStore((s) => s.hydrateAndSync);
   const profile = useGamificationStore((s) => s.profile);
   const levelSnapshot = useGamificationStore((s) => s.levelSnapshot);
@@ -38,349 +56,762 @@ export const StudentProfilePage: React.FC = () => {
   const updatePersonalizationProfile = useGamificationStore(
     (s) => s.updatePersonalizationProfile,
   );
-  const getActiveEnvironment = useGamificationStore(
-    (s) => s.getActiveEnvironment,
-  );
+
+  const onboardingProfile = useOnboardingStore((s) => s.profile);
+  const completedSteps = useOnboardingStore((s) => s.completedSteps);
+  const saveProfileDraft = useOnboardingStore((s) => s.saveProfileDraft);
+  const authUser = useAuthStore((s) => s.user);
 
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
-  const subjects = subjectsWithMetrics.map((m) => m.subject);
+  const subjects = useMemo(
+    () => (subjectsWithMetrics ?? []).map((item) => item.subject),
+    [subjectsWithMetrics],
+  );
   const loadSubjects = useSubjectStore((s) => s.loadSubjects);
-  const streakSummary = useConsistencyStore((s) => s.streakSummary);
-  const loadConsistencyModule = useConsistencyStore(
-    (s) => s.loadConsistencyModule,
+
+  const resolvedInitialDisplayName = resolveStudentDisplayName({
+    personalizationDisplayName: profile.displayName,
+    onboardingDisplayName: onboardingProfile.displayName,
+    onboardingFullName: onboardingProfile.fullName,
+    authFullName: authUser?.fullName,
+    fallback: t('gamification.profile.defaultScholarName'),
+  });
+
+  const completionSummary = calculateAcademicProfileCompletion(
+    onboardingProfile,
+    completedSteps,
   );
 
-  const [displayName, setDisplayName] = useState(profile.displayName);
+  const [displayName, setDisplayName] = useState(resolvedInitialDisplayName);
   const [bioStatus, setBioStatus] = useState(profile.bioStatus);
-  const [academicFocus, setAcademicFocus] = useState(profile.academicFocus);
+  const [academicFocus, setAcademicFocus] = useState(
+    profile.academicFocus || onboardingProfile.examOrCourseName || '',
+  );
   const [favoriteSubjectIds, setFavoriteSubjectIds] = useState<string[]>(
     profile.favoriteSubjectIds,
   );
+  const [savedBanner, setSavedBanner] = useState(false);
+  const [isEditingOpen, setIsEditingOpen] = useState(true);
 
   useEffect(() => {
     void hydrateAndSync();
-    void loadSubjects();
-    void loadConsistencyModule();
-  }, [hydrateAndSync, loadSubjects, loadConsistencyModule]);
+    if (subjects.length === 0) {
+      void loadSubjects();
+    }
+  }, [hydrateAndSync, loadSubjects, subjects.length]);
 
   useEffect(() => {
-    setDisplayName(profile.displayName);
+    setDisplayName(
+      resolveStudentDisplayName({
+        personalizationDisplayName: profile.displayName,
+        onboardingDisplayName: onboardingProfile.displayName,
+        onboardingFullName: onboardingProfile.fullName,
+        authFullName: authUser?.fullName,
+        fallback: t('gamification.profile.defaultScholarName'),
+      }),
+    );
     setBioStatus(profile.bioStatus);
-    setAcademicFocus(profile.academicFocus);
+    setAcademicFocus(
+      profile.academicFocus || onboardingProfile.examOrCourseName || '',
+    );
     setFavoriteSubjectIds(profile.favoriteSubjectIds);
   }, [
-    profile.displayName,
-    profile.bioStatus,
-    profile.academicFocus,
-    profile.favoriteSubjectIds,
+    profile,
+    onboardingProfile.displayName,
+    onboardingProfile.fullName,
+    onboardingProfile.examOrCourseName,
+    authUser?.fullName,
+    t,
   ]);
 
-  const activeEnv = getActiveEnvironment();
-  const pinnedAchievements = evaluatedAchievements.filter((a) =>
-    profile.showcaseAchievementIds.includes(a.definition.id),
-  );
-  const equippedTitle = evaluatedRewards.find(
+  const equippedTitleReward = evaluatedRewards.find(
     (r) => r.definition.id === profile.equippedTitleId,
   );
+  const equippedTitleLabel = equippedTitleReward
+    ? isHi
+      ? equippedTitleReward.definition.nameHi
+      : equippedTitleReward.definition.name
+    : isHi
+      ? 'समर्पित अभ्यर्थी'
+      : 'Dedicated Aspirant';
+
+  const currentRankCopy = getLocalizedRankCopy(levelSnapshot.rank, language);
+
+  const maxShowcaseSlots = useMemo(() => {
+    const hasExpandedShowcase = evaluatedRewards.some(
+      (r) => r.definition.id === 'reward_showcase_slot_6' && r.isUnlocked,
+    );
+    return hasExpandedShowcase ? 6 : 3;
+  }, [evaluatedRewards]);
+
+  const pinnedAchievements = useMemo(
+    () =>
+      profile.showcaseAchievementIds
+        .slice(0, maxShowcaseSlots)
+        .map((id) =>
+          evaluatedAchievements.find(
+            (a) => a.definition.id === id && a.isUnlocked,
+          ),
+        )
+        .filter((a): a is NonNullable<typeof a> => Boolean(a)),
+    [profile.showcaseAchievementIds, evaluatedAchievements, maxShowcaseSlots],
+  );
+
+  const favoriteSubjectsResolved = useMemo(() => {
+    const activeSubjects = subjects.filter((s) => !s.isArchived);
+    if (favoriteSubjectIds.length > 0) {
+      const matched = activeSubjects.filter((s) =>
+        favoriteSubjectIds.includes(s.id),
+      );
+      if (matched.length > 0) return matched;
+    }
+    return activeSubjects.slice(0, 4);
+  }, [subjects, favoriteSubjectIds]);
 
   const toggleFavoriteSubject = (subjectId: string) => {
     setFavoriteSubjectIds((prev) =>
       prev.includes(subjectId)
         ? prev.filter((id) => id !== subjectId)
-        : [...prev, subjectId],
+        : [...prev, subjectId].slice(0, 5),
     );
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedName =
+      displayName.trim() || t('gamification.profile.defaultScholarName');
+    const cleanedFocus = academicFocus.trim() || 'General Mastery';
     await updatePersonalizationProfile({
-      displayName,
-      bioStatus,
-      academicFocus,
+      displayName: cleanedName,
+      bioStatus: bioStatus.trim() || 'Consistent daily focus & revision.',
+      academicFocus: cleanedFocus,
       favoriteSubjectIds,
     });
-    notify.success(t('gamification.profile.savedSuccess'));
+    saveProfileDraft({
+      displayName: cleanedName,
+      examOrCourseName:
+        onboardingProfile.examOrCourseName || cleanedFocus,
+    });
+    setSavedBanner(true);
+    setTimeout(() => setSavedBanner(false), 3000);
   };
 
+  const handleEditButtonClick = () => {
+    setIsEditingOpen(true);
+    window.requestAnimationFrame(() => {
+      editSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
+  // Resolve equipped profile banner theme class
+  const bannerThemeClass =
+    profile.equippedThemeId === 'reward_theme_grandmaster_gold'
+      ? 'from-amber-100 via-orange-50/90 to-yellow-100/90 border-amber-500/40 dark:from-amber-950/90 dark:via-slate-900 dark:to-yellow-950/80 dark:border-amber-500/40'
+      : profile.equippedThemeId === 'reward_theme_aurora_horizon'
+        ? 'from-emerald-50 via-cyan-50/85 to-indigo-50/90 border-emerald-500/35 dark:from-emerald-950/85 dark:via-teal-950/80 dark:to-indigo-950/85 dark:border-emerald-500/40'
+        : profile.equippedThemeId === 'reward_theme_midnight_scholar'
+          ? 'from-indigo-50 via-slate-50 to-violet-50/90 border-indigo-500/35 dark:from-slate-900 dark:via-indigo-950 dark:to-violet-950 dark:border-indigo-500/40'
+          : 'from-sky-50 via-white to-indigo-50/85 border-slate-900/15 dark:from-sky-950/90 dark:via-slate-900 dark:to-indigo-950/85 dark:border-slate-700/80';
+
+  const currentLevelSpanXp = Math.max(
+    1,
+    levelSnapshot.nextLevelRequiredXp - levelSnapshot.currentLevelStartXp,
+  );
+
+  const resolvedTargetExam =
+    onboardingProfile.examOrCourseName ||
+    profile.academicFocus ||
+    t('gamification.profile.notConfiguredYet');
+
+  const resolvedAcademicStream =
+    profile.academicFocus ||
+    onboardingProfile.educationLevel ||
+    t('gamification.profile.notConfiguredYet');
+
+  const dailyStudyTargetMinutes =
+    onboardingProfile.dailyStudyTargetMinutes || 120;
+
   return (
-    <div className="space-y-6 pb-10">
-      <GamificationHeaderNav />
+    <PageContainer
+      className="space-y-6 pb-12"
+      data-testid="student-profile-page"
+    >
+      {/* A. PERSONAL IDENTITY HERO */}
+      <section
+        data-testid="student-profile-hero"
+        className={`relative overflow-hidden rounded-3xl border-2 bg-gradient-to-br ${bannerThemeClass} p-5 shadow-[0_10px_28px_rgba(15,23,42,0.08)] sm:p-7`}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-20 h-64 w-64 rounded-full bg-gradient-to-br from-amber-400/20 via-fuchsia-500/15 to-cyan-400/20 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-20 h-56 w-56 rounded-full bg-gradient-to-tr from-sky-400/20 via-indigo-500/15 to-emerald-400/15 blur-3xl"
+        />
 
-      {/* Student Identity Card & Real Statistics */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-col items-center text-center">
-            <StudentAvatarRenderer config={profile.avatar} size="xl" />
-            <span className="mt-3 rounded-full bg-amber-100 px-3 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-              {equippedTitle
-                ? isHi
-                  ? equippedTitle.definition.nameHi
-                  : equippedTitle.definition.name
-                : 'Dedicated Aspirant'}
+        {/* Top Identity Bar: Title + Compact Profile Completion Status + Essential Actions */}
+        <div className="relative z-10 flex flex-col gap-3 border-b border-slate-900/10 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-black tracking-widest text-indigo-700 uppercase dark:text-indigo-300">
+              <GraduationCap className="h-4 w-4 text-amber-500" />
+              {t('gamification.profile.title')}
             </span>
-            <h2 className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
-              {profile.displayName}
-            </h2>
-            <p className="text-xs font-medium text-sky-600 dark:text-sky-400">
-              {profile.academicFocus}
-            </p>
-            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              {profile.bioStatus}
-            </p>
 
-            <div className="mt-3 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-left text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
-              {isAuthenticated && authUser ? (
-                <div className="space-y-0.5">
-                  <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                    Cloud Verified Account ({authUser.provider.toUpperCase()})
-                  </p>
-                  <p className="truncate">{authUser.email}</p>
-                  <p className="text-[10px] text-slate-400">
-                    Joined {new Date(authUser.createdAt).toLocaleDateString()} •{' '}
-                    {authUser.emailVerified ? 'Email Verified' : 'Unverified'}
-                  </p>
-                </div>
-              ) : (
-                <p className="text-center font-medium text-slate-500 dark:text-slate-400">
-                  Local-Only Student Workspace (Offline Ready)
-                </p>
-              )}
-            </div>
+            {completionSummary.isComplete ? (
+              <span
+                data-testid="profile-complete-badge"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-3 py-0.5 text-xs font-black text-emerald-800 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                {t('gamification.profile.profileCompleteBadge')}
+              </span>
+            ) : (
+              <span
+                data-testid="profile-incomplete-badge"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 text-xs font-black text-amber-900 dark:text-amber-300"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                {t('gamification.profile.finishProfilePrompt', {
+                  percent: completionSummary.percent,
+                })}
+              </span>
+            )}
+          </div>
 
-            <div className="mt-5 flex w-full gap-2">
-              <Link
-                to={ROUTES.gamificationAvatar}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700"
-              >
-                <Palette className="h-3.5 w-3.5" />
-                <span>{t('gamification.tabs.avatar')}</span>
-              </Link>
-              <Link
-                to={ROUTES.gamificationEnvironments}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <Mountain className="h-3.5 w-3.5" />
-                <span>{isHi ? activeEnv.nameHi : activeEnv.name}</span>
-              </Link>
-            </div>
+          {/* Meaningful Profile Actions Only: Customize Avatar, Edit Profile, Settings */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={ROUTES.gamificationAvatar}
+              data-testid="student-profile-customize-avatar-link"
+              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900/20 bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 shadow-[2px_2px_0_rgba(15,23,42,0.9)] transition hover:bg-amber-300 dark:border-amber-300"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              {t('gamification.profile.customizeAvatar')}
+            </Link>
+
+            <button
+              type="button"
+              onClick={handleEditButtonClick}
+              data-testid="student-profile-edit-toggle"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white/90 px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-surface-elevated dark:border-slate-700 dark:bg-slate-800/90 dark:text-white"
+            >
+              <Edit3 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              {t('gamification.profile.editProfile')}
+            </button>
+
+            <Link
+              to={ROUTES.settings}
+              data-testid="student-profile-settings-link"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white/90 px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-surface-elevated dark:border-slate-700 dark:bg-slate-800/90 dark:text-white"
+            >
+              <Settings className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              {t('shell.profile.settings')}
+            </Link>
           </div>
         </div>
 
-        {/* Verified Academic & Gamification Metrics */}
-        <div className="space-y-6 lg:col-span-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              {t('gamification.profile.statsTitle')}
-            </h3>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  {t('gamification.hub.totalXpLabel')}
+        {/* Main Identity Content Row */}
+        <div className="relative z-10 mt-5 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          {/* Left: Personalized Avatar + Identity Details */}
+          <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
+            <div className="relative shrink-0">
+              <StudentAvatarRenderer config={profile.avatar} size="2xl" />
+              <div className="absolute -right-2 -bottom-2 rounded-full bg-white p-1 shadow-md dark:bg-slate-900">
+                <RankEmblem3D
+                  rankId={levelSnapshot.rank.id}
+                  size="sm"
+                  state="current"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900/15 bg-amber-400 px-3 py-1 text-xs font-black tracking-wide text-amber-950 uppercase shadow-[0_2px_0_rgba(15,23,42,0.18)]">
+                  <Zap className="h-3.5 w-3.5 fill-amber-950" />
+                  {t('gamification.hub.levelLabel')} {levelSnapshot.currentLevel}
                 </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {levelSnapshot.totalXp.toLocaleString()} XP
+
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3 py-1 text-xs font-extrabold text-indigo-900 dark:bg-indigo-400/20 dark:text-indigo-200">
+                  <Shield className="h-3.5 w-3.5" />
+                  {currentRankCopy.name}
+                </span>
+
+                <span className="inline-flex items-center gap-1 rounded-xl border border-amber-500/35 bg-white/85 px-2.5 py-1 text-xs font-bold text-amber-800 dark:border-amber-500/30 dark:bg-slate-800/85 dark:text-amber-300">
+                  <Sparkles className="h-3 w-3 text-amber-500" />
+                  {equippedTitleLabel}
+                </span>
+              </div>
+
+              <div>
+                <h1
+                  data-testid="student-profile-display-name"
+                  className="text-2xl font-black tracking-tight text-foreground sm:text-3xl dark:text-white"
+                >
+                  {displayName}
+                </h1>
+                <p className="mt-1 max-w-xl text-sm font-medium text-foreground-soft dark:text-slate-300">
+                  “{profile.bioStatus}”
                 </p>
               </div>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Clock className="h-3.5 w-3.5 text-sky-500" />
-                  Focus Hours
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs font-semibold text-foreground-soft dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white/80 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800/80">
+                  <Compass className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  {resolvedTargetExam}
                 </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {analyticsSummary?.focusHoursTotal ?? 0} hrs
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Flame className="h-3.5 w-3.5 text-orange-500" />
-                  Current Streak
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white/80 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800/80">
+                  <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  {t('gamification.profile.dailyTargetMinutes', {
+                    minutes: dailyStudyTargetMinutes,
+                  })}
                 </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {streakSummary?.currentStreakDays ?? 0} days
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Target className="h-3.5 w-3.5 text-emerald-500" />
-                  Quizzes Completed
-                </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {analyticsSummary?.completedQuizzesTotal ?? 0}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
-                  Mastered Questions
-                </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {analyticsSummary?.masteredRevisionQuestionsTotal ?? 0}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Award className="h-3.5 w-3.5 text-amber-500" />
-                  {t('gamification.tabs.achievements')}
-                </span>
-                <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                  {analyticsSummary?.unlockedAchievementsCount ?? 0}/
-                  {analyticsSummary?.totalAchievementsCount ?? 45}
-                </p>
               </div>
             </div>
           </div>
 
-          {/* Achievement Showcase */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {t('gamification.profile.showcaseTitle')}
-              </h3>
+          {/* Right: Compact Level & XP Progression Card */}
+          <div className="flex w-full flex-col gap-3 rounded-2xl border-2 border-slate-900/10 bg-white/90 p-4 backdrop-blur-md lg:max-w-sm dark:border-slate-700/80 dark:bg-slate-800/85">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
+                  {t('gamification.hub.totalXpLabel')}
+                </span>
+                <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
+                  {levelSnapshot.totalXp.toLocaleString()} XP
+                </div>
+              </div>
+              <span className="inline-flex items-center rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-800 dark:bg-sky-400/20 dark:text-sky-200">
+                {levelSnapshot.isMaxLevel
+                  ? t('gamification.hub.maxLevelReached')
+                  : `${levelSnapshot.xpNeededForNextLevel.toLocaleString()} ${t('gamification.hub.xpToNextLevel')}`}
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <div className="h-3 w-full overflow-hidden rounded-full border border-slate-900/15 bg-slate-200/90 p-0.5 dark:border-slate-700 dark:bg-slate-700/70">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-indigo-500 to-amber-500 transition-all duration-700"
+                  style={{
+                    width: `${Math.max(4, levelSnapshot.progressPercentage)}%`,
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-semibold text-foreground-soft dark:text-slate-300">
+                <span>
+                  {t('gamification.hub.levelLabel')} {levelSnapshot.currentLevel} (
+                  {levelSnapshot.xpIntoCurrentLevel.toLocaleString()} /{' '}
+                  {currentLevelSpanXp.toLocaleString()} XP)
+                </span>
+                <span>{levelSnapshot.progressPercentage}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* B. INCOMPLETE PROFILE PROMPT (Only shown when profile completion < 100%) */}
+      <AcademicProfileCompletionCard
+        profile={onboardingProfile}
+        completedSteps={completedSteps}
+        userId={authUser?.id}
+        hideWhenComplete
+      />
+
+      {/* C & D. ACADEMIC SUMMARY + ACHIEVEMENT SHOWCASE */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* C. Compact Academic Summary (5 cols) */}
+        <section
+          data-testid="student-academic-summary"
+          className="flex flex-col justify-between rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card lg:col-span-5 dark:border-slate-800"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-black text-foreground">
+                <BookOpen className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+                {t('gamification.profile.academicPortfolioTitle')}
+              </h2>
+              <button
+                type="button"
+                onClick={handleEditButtonClick}
+                className="text-xs font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                {t('gamification.profile.editProfile')}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-2xl border border-border bg-surface-elevated/60 p-3.5">
+                <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
+                  {t('gamification.profile.targetExamLabel')}
+                </div>
+                <div className="mt-1 truncate text-sm font-black text-foreground">
+                  {resolvedTargetExam}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-surface-elevated/60 p-3.5">
+                <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
+                  {t('gamification.profile.academicStreamLabel')}
+                </div>
+                <div className="mt-1 truncate text-sm font-black text-foreground">
+                  {resolvedAcademicStream}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-surface-elevated/60 p-3.5">
+                <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
+                  {t('gamification.profile.dailyTargetLabel')}
+                </div>
+                <div className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300">
+                  {t('gamification.profile.dailyTargetMinutes', {
+                    minutes: dailyStudyTargetMinutes,
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-surface-elevated/60 p-3.5">
+                <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
+                  {t('gamification.profile.equippedTitle')}
+                </div>
+                <div className="mt-1 truncate text-sm font-black text-amber-700 dark:text-amber-300">
+                  {equippedTitleLabel}
+                </div>
+              </div>
+            </div>
+
+            {/* Favorite Subjects */}
+            <div>
+              <div className="text-xs font-bold text-foreground-soft">
+                {t('gamification.profile.favoriteSubjects')}
+              </div>
+              {favoriteSubjectsResolved.length === 0 ? (
+                <p className="mt-1.5 text-xs text-foreground-muted">
+                  {t('gamification.profile.notConfiguredYet')}
+                </p>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {favoriteSubjectsResolved.map((subj) => (
+                    <span
+                      key={subj.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-bold text-foreground"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: subj.colorHex }}
+                      />
+                      {subj.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 px-3.5 py-2.5 text-xs text-foreground-soft">
+            <span className="font-bold text-foreground">
+              {t('gamification.profile.motto')}:
+            </span>{' '}
+            “{profile.bioStatus}”
+          </div>
+        </section>
+
+        {/* D. Achievement Showcase (7 cols) */}
+        <section
+          data-testid="student-achievement-showcase"
+          className="flex flex-col justify-between rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card lg:col-span-7 dark:border-slate-800"
+        >
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-black text-foreground">
+                  <Trophy className="h-5 w-5 text-amber-500" />
+                  {t('gamification.profile.showcaseTitle')}
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                    {pinnedAchievements.length} / {maxShowcaseSlots}
+                  </span>
+                </h2>
+              </div>
+
               <Link
                 to={ROUTES.gamificationBadges}
-                className="text-xs font-semibold text-sky-600 hover:underline dark:text-sky-400"
+                data-testid="student-profile-manage-showcase-link"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300"
               >
-                Manage Showcase
+                <span>{t('gamification.profile.manageShowcase')}</span>
+                <ExternalLink className="h-3.5 w-3.5" />
               </Link>
             </div>
 
             {pinnedAchievements.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                {t('gamification.profile.emptyShowcase')}
-              </p>
+              <div className="mt-4 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-surface-elevated/40 p-8 text-center">
+                <Award className="h-10 w-10 text-amber-500/60" />
+                <p className="mt-2 max-w-md text-xs font-semibold text-foreground-soft sm:text-sm">
+                  {t('gamification.profile.emptyShowcase', {
+                    max: maxShowcaseSlots,
+                  })}
+                </p>
+                <Link
+                  to={ROUTES.gamificationBadges}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-xs hover:bg-amber-300"
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  {t('gamification.profile.manageShowcase')}
+                </Link>
+              </div>
             ) : (
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {pinnedAchievements.map((item) => (
-                  <div
-                    key={item.definition.id}
-                    className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50/40 p-3 dark:border-sky-900/50 dark:bg-sky-950/20"
-                  >
-                    <Shield className="h-5 w-5 shrink-0 text-amber-500" />
-                    <div>
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">
-                        {isHi
-                          ? item.definition.badgeTitleHi
-                          : item.definition.badgeTitle}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {isHi ? item.definition.nameHi : item.definition.name}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+              <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                {pinnedAchievements.map((item) => {
+                  const copy = getLocalizedAchievementCopy(
+                    item.definition,
+                    language,
+                  );
+                  return (
+                    <Link
+                      key={item.definition.id}
+                      to={`${ROUTES.gamificationAchievements}?highlight=${item.definition.id}`}
+                      data-testid={`profile-pinned-badge-${item.definition.id}`}
+                      className="group flex flex-col items-center rounded-2xl border-2 border-amber-500/35 bg-gradient-to-b from-amber-500/10 via-surface to-surface-elevated p-4 text-center transition hover:-translate-y-0.5 hover:border-amber-500 hover:shadow-md"
+                    >
+                      <AchievementBadge3D
+                        category={item.definition.category}
+                        rarity={item.definition.rarity}
+                        iconName={item.definition.iconKey}
+                        isUnlocked={true}
+                        size="md"
+                      />
+                      <div className="mt-2.5 line-clamp-1 text-xs font-black text-amber-700 uppercase dark:text-amber-300">
+                        {copy.badgeTitle}
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-sm font-bold text-foreground">
+                        {copy.name}
+                      </div>
+                      <span className="mt-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black text-amber-800 uppercase dark:text-amber-200">
+                        {t(`gamification.rarity.${item.definition.rarity}`)} • +
+                        {item.definition.xpReward} XP
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>
-        </div>
+
+          <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-foreground-soft">
+            <span>
+              {t('gamification.badges.slotsDisplayed', {
+                count: pinnedAchievements.length,
+                max: maxShowcaseSlots,
+              })}
+            </span>
+            <Link
+              to={ROUTES.gamificationAchievements}
+              className="font-bold text-sky-600 hover:underline dark:text-sky-400"
+            >
+              {t('gamification.hub.viewAllAchievements')} →
+            </Link>
+          </div>
+        </section>
       </div>
 
-      {/* Edit Student Identity Form */}
-      <form
-        onSubmit={(e) => void handleSaveProfile(e)}
-        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+      {/* E. SMALL ACADEMIC MILESTONES */}
+      <section
+        data-testid="student-academic-milestones"
+        className="rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card dark:border-slate-800"
       >
-        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-          {t('gamification.profile.title')}
-        </h3>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {t('gamification.profile.subtitle')}
-        </p>
+        <h2 className="text-lg font-black text-foreground">
+          {t('gamification.profile.milestonesTitle')}
+        </h2>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="profile-display-name"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              {t('gamification.profile.displayName')}
-            </label>
-            <input
-              id="profile-display-name"
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="profile-academic-focus"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              {t('gamification.profile.academicFocus')}
-            </label>
-            <input
-              id="profile-academic-focus"
-              type="text"
-              value={academicFocus}
-              onChange={(e) => setAcademicFocus(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label
-              htmlFor="profile-bio-status"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              {t('gamification.profile.bioStatus')}
-            </label>
-            <input
-              id="profile-bio-status"
-              type="text"
-              value={bioStatus}
-              onChange={(e) => setBioStatus(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-        </div>
-
-        {subjects.length > 0 && (
-          <div className="mt-4">
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              {t('gamification.profile.favoriteSubjects')}
-            </span>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {subjects.map((subj) => {
-                const selected = favoriteSubjectIds.includes(subj.id);
-                return (
-                  <button
-                    key={subj.id}
-                    type="button"
-                    onClick={() => toggleFavoriteSubject(subj.id)}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition',
-                      selected
-                        ? 'border-sky-600 bg-sky-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
-                    )}
-                  >
-                    {selected && <Check className="h-3.5 w-3.5" />}
-                    <span>{subj.name}</span>
-                  </button>
-                );
-              })}
+        <div className="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+              <Award className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {t('gamification.hub.achievementsUnlocked')}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xl font-black text-foreground">
+              {analyticsSummary?.unlockedAchievementsCount ?? 0} /{' '}
+              {analyticsSummary?.totalAchievementsCount ?? 45}
             </div>
           </div>
-        )}
 
-        <div className="mt-5 flex justify-end">
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-sky-700"
-          >
-            <Check className="h-4 w-4" />
-            <span>{t('gamification.profile.saveProfile')}</span>
-          </button>
+          <div className="rounded-2xl border border-violet-500/30 bg-violet-500/10 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-violet-800 dark:text-violet-300">
+              <Target className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {t('gamification.profile.quizzesCompleted')}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xl font-black text-foreground">
+              {analyticsSummary?.completedQuizzesCount ?? 0}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {t('gamification.profile.masteredQuestions')}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xl font-black text-foreground">
+              {analyticsSummary?.masteredQuestionsCount ?? 0}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-800 dark:text-cyan-300">
+              <Clock className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {t('gamification.profile.focusHours')}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xl font-black text-foreground">
+              {analyticsSummary?.totalFocusHours ?? 0}h
+            </div>
+          </div>
+
+          <div className="col-span-2 rounded-2xl border border-orange-500/30 bg-orange-500/10 p-3.5 sm:col-span-1">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-orange-800 dark:text-orange-300">
+              <Flame className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {t('gamification.profile.currentStreakDays')}
+              </span>
+            </div>
+            <div className="mt-1.5 text-xl font-black text-foreground">
+              {analyticsSummary?.currentStreakDays ?? 0}d
+            </div>
+          </div>
         </div>
-      </form>
-    </div>
+      </section>
+
+      {/* F. COMPACT EDIT PROFILE SECTION */}
+      {isEditingOpen && (
+        <section
+          ref={editSectionRef}
+          data-testid="student-profile-edit-section"
+          className="rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card dark:border-slate-800"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-black text-foreground">
+              <Edit3 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              {t('gamification.profile.editIdentityTitle')}
+            </h2>
+          </div>
+
+          <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="profile-display-name"
+                  className="block text-xs font-bold text-foreground-soft"
+                >
+                  {t('gamification.profile.displayName')}
+                </label>
+                <input
+                  id="profile-display-name"
+                  type="text"
+                  maxLength={40}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-foreground focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="profile-academic-focus"
+                  className="block text-xs font-bold text-foreground-soft"
+                >
+                  {t('gamification.profile.academicFocus')}
+                </label>
+                <input
+                  id="profile-academic-focus"
+                  type="text"
+                  maxLength={60}
+                  value={academicFocus}
+                  onChange={(e) => setAcademicFocus(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-foreground focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-bio-status"
+                className="block text-xs font-bold text-foreground-soft"
+              >
+                {t('gamification.profile.bioStatus')}
+              </label>
+              <input
+                id="profile-bio-status"
+                type="text"
+                maxLength={110}
+                value={bioStatus}
+                onChange={(e) => setBioStatus(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-foreground focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            {subjects.length > 0 && (
+              <div>
+                <span className="block text-xs font-bold text-foreground-soft">
+                  {t('gamification.profile.favoriteSubjects')} (Max 5)
+                </span>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {subjects
+                    .filter((s) => !s.isArchived)
+                    .map((subj) => {
+                      const isSelected = favoriteSubjectIds.includes(subj.id);
+                      return (
+                        <button
+                          key={subj.id}
+                          type="button"
+                          onClick={() => toggleFavoriteSubject(subj.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                            isSelected
+                              ? 'border-sky-600 bg-sky-600 text-white'
+                              : 'border-border bg-surface-elevated text-foreground-soft hover:text-foreground'
+                          }`}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          {subj.name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="submit"
+                data-testid="student-profile-save-button"
+                className="inline-flex items-center gap-2 rounded-xl border-2 border-slate-900/20 bg-amber-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow-[3px_3px_0_rgba(15,23,42,0.95)] transition hover:bg-amber-300 dark:border-amber-300"
+              >
+                <Save className="h-4 w-4" />
+                {t('gamification.profile.saveProfile')}
+              </button>
+
+              {savedBanner && (
+                <span
+                  data-testid="student-profile-saved-banner"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400"
+                >
+                  <Check className="h-4 w-4" />
+                  {t('gamification.profile.savedBanner')}
+                </span>
+              )}
+            </div>
+          </form>
+        </section>
+      )}
+    </PageContainer>
   );
 };

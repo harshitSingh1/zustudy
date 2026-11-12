@@ -1,573 +1,520 @@
-import { useEffect, useRef, useState } from 'react';
-import { addDays, format, startOfWeek } from 'date-fns';
-import {
-  CalendarPlus,
-  CheckCircle2,
-  FastForward,
-  GripHorizontal,
-  Plus,
-  Repeat,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Play, Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
+import { FreeDayEmptyState } from '@/features/timetable/components/FreeDayEmptyState';
+import {
+  resolveSubjectVisualTheme,
+  type TimetableSubjectOption,
+} from '@/features/timetable/components/TimetableSubjectGrid';
 import { useTranslation } from '@/hooks/useTranslation';
-import { formatDuration } from '@/lib/date/format';
 import { cn } from '@/lib/utils/cn';
 import {
   assignOverlapColumns,
   computeVisibleHourRange,
+  getFixedCommitmentsForDate,
+  minutesToTime,
+  timeToMinutes,
 } from '@/services/timetable/conflictDetector';
 import {
-  calculateDurationMinutes,
-  formatLocalDateKey,
-  minutesToTime,
-  parseLocalDateKey,
-  snapMinutesToIncrement,
-  timeToMinutes,
+  formatDateHeading,
+  getTodayDateKey,
+  getWeekDaysMondayFirst,
+  parseDateKeyToLocal,
 } from '@/services/timetable/recurrenceEngine';
-import type {
-  ExpandedTimetableOccurrence,
-  StudentOnboardingProfile,
-} from '@/types/domain';
-
-const HOUR_HEIGHT_PX = 56; // 56px per hour in week view
-
-interface WeekDragPreviewState {
-  occurrence: ExpandedTimetableOccurrence;
-  mode: 'move' | 'resize';
-  initialClientX: number;
-  initialClientY: number;
-  initialDayIndex: number;
-  columnWidth: number;
-  initialStartMin: number;
-  initialEndMin: number;
-  currentDayIndex: number;
-  currentStartMin: number;
-  currentEndMin: number;
-  hasMoved: boolean;
-}
+import type { StudentOnboardingProfile } from '@/types/onboarding';
+import type { ExpandedTimetableOccurrence } from '@/types/timetable';
 
 interface WeeklyCalendarViewProps {
-  selectedDate: string; // YYYY-MM-DD
+  selectedDate: string;
   occurrences: ExpandedTimetableOccurrence[];
+  subjects: TimetableSubjectOption[];
   profile: StudentOnboardingProfile;
   showFullDayHours: boolean;
-  hasSubjectFilter: boolean;
-  onClearSubjectFilter: () => void;
   onSelectDate: (dateKey: string) => void;
-  onSlotClick: (dateKey: string, startTime: string) => void;
+  onCreateAtSlot: (dateKey: string, startTime: string) => void;
   onSelectOccurrence: (occurrence: ExpandedTimetableOccurrence) => void;
-  onMoveOrResizeOccurrence: (
+  onMoveOccurrence: (
     occurrence: ExpandedTimetableOccurrence,
-    changes: {
-      date: string;
-      startTime: string;
-      endTime: string;
-      plannedMinutes: number;
-    },
+    newDate: string,
+    newStartTime: string,
+    newEndTime: string,
   ) => void;
+}
+
+const HOUR_ROW_HEIGHT = 56; // px per hour
+
+const WEEKDAY_SHORT_KEYS = [
+  'timetable.weekday.sun',
+  'timetable.weekday.mon',
+  'timetable.weekday.tue',
+  'timetable.weekday.wed',
+  'timetable.weekday.thu',
+  'timetable.weekday.fri',
+  'timetable.weekday.sat',
+] as const;
+
+function snapTo15(minutes: number): number {
+  return Math.round(minutes / 15) * 15;
+}
+
+function formatDurationBadge(minutes: number): string {
+  const safe = Math.max(15, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
 }
 
 export function WeeklyCalendarView({
   selectedDate,
   occurrences,
+  subjects,
   profile,
   showFullDayHours,
-  hasSubjectFilter,
-  onClearSubjectFilter,
   onSelectDate,
-  onSlotClick,
+  onCreateAtSlot,
   onSelectOccurrence,
-  onMoveOrResizeOccurrence,
+  onMoveOccurrence,
 }: WeeklyCalendarViewProps) {
   const { t, language } = useTranslation();
-  const gridContainerRef = useRef<HTMLDivElement | null>(null);
-  const [dragState, setDragState] = useState<WeekDragPreviewState | null>(null);
-  const [nowMinutes, setNowMinutes] = useState<number>(() => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
-  });
-
-  const dragRef = useRef<WeekDragPreviewState | null>(null);
-  dragRef.current = dragState;
-
-  const weekStart = startOfWeek(parseLocalDateKey(selectedDate), { weekStartsOn: 1 });
-  const weekDays = Array.from({ length: 7 }, (_, idx) => {
-    const dateObj = addDays(weekStart, idx);
-    const dateKey = formatLocalDateKey(dateObj);
-    const isoDay = idx + 1; // 1 = Mon .. 7 = Sun
-    return {
-      dateObj,
-      dateKey,
-      isoDay,
-    };
-  });
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const now = new Date();
-      setNowMinutes(now.getHours() * 60 + now.getMinutes());
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (!dragState) return;
-
-    function handlePointerMove(e: PointerEvent) {
-      const current = dragRef.current;
-      if (!current) return;
-
-      const deltaX = e.clientX - current.initialClientX;
-      const deltaY = e.clientY - current.initialClientY;
-      const movedEnough =
-        current.hasMoved || Math.abs(deltaX) >= 5 || Math.abs(deltaY) >= 5;
-
-      const rawDeltaMinutes = (deltaY / HOUR_HEIGHT_PX) * 60;
-      const snappedDelta = snapMinutesToIncrement(rawDeltaMinutes, 15);
-
-      if (current.mode === 'move') {
-        const colDelta =
-          current.columnWidth > 20
-            ? Math.round(deltaX / current.columnWidth)
-            : 0;
-        const nextDayIndex = Math.max(
-          0,
-          Math.min(6, current.initialDayIndex + colDelta),
-        );
-        const duration = current.initialEndMin - current.initialStartMin;
-        const nextStart = Math.max(
-          0,
-          Math.min(24 * 60 - duration, current.initialStartMin + snappedDelta),
-        );
-        const nextEnd = Math.min(23 * 60 + 59, nextStart + duration);
-
-        setDragState({
-          ...current,
-          currentDayIndex: nextDayIndex,
-          currentStartMin: nextStart,
-          currentEndMin: nextEnd,
-          hasMoved: movedEnough,
-        });
-      } else {
-        const nextEnd = Math.max(
-          current.initialStartMin + 15,
-          Math.min(23 * 60 + 59, current.initialEndMin + snappedDelta),
-        );
-        setDragState({
-          ...current,
-          currentEndMin: nextEnd,
-          hasMoved: movedEnough,
-        });
-      }
-    }
-
-    function handlePointerUp() {
-      const finalDrag = dragRef.current;
-      setDragState(null);
-      if (!finalDrag) return;
-
-      if (!finalDrag.hasMoved) {
-        onSelectOccurrence(finalDrag.occurrence);
-        return;
-      }
-
-      const targetDay = weekDays[finalDrag.currentDayIndex];
-      const targetDateKey = targetDay ? targetDay.dateKey : finalDrag.occurrence.date;
-
-      if (
-        targetDateKey !== finalDrag.occurrence.date ||
-        finalDrag.currentStartMin !== finalDrag.initialStartMin ||
-        finalDrag.currentEndMin !== finalDrag.initialEndMin
-      ) {
-        const nextStartTime = minutesToTime(finalDrag.currentStartMin);
-        const nextEndTime = minutesToTime(finalDrag.currentEndMin);
-        const nextPlannedMinutes = Math.max(
-          15,
-          calculateDurationMinutes(nextStartTime, nextEndTime),
-        );
-        onMoveOrResizeOccurrence(finalDrag.occurrence, {
-          date: targetDateKey,
-          startTime: nextStartTime,
-          endTime: nextEndTime,
-          plannedMinutes: nextPlannedMinutes,
-        });
-      }
-    }
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-    };
-  }, [dragState, onMoveOrResizeOccurrence, onSelectOccurrence, weekDays]);
+  const locale = language === 'hi' ? 'hi-IN' : 'en-IN';
+  const todayKey = getTodayDateKey();
+  const weekDays = getWeekDaysMondayFirst(selectedDate);
+  const isSelectedToday = selectedDate === todayKey;
 
   const { startHour, endHour } = computeVisibleHourRange(
     profile,
     occurrences,
     showFullDayHours,
   );
-  const hoursCount = Math.max(1, endHour - startHour);
-  const hours = Array.from({ length: hoursCount }, (_, idx) => startHour + idx);
+  const hours = Array.from(
+    { length: Math.max(1, endHour - startHour) },
+    (_, i) => startHour + i,
+  );
+  const totalHeight = hours.length * HOUR_ROW_HEIGHT;
 
-  const todayKey = format(new Date(), 'yyyy-MM-dd');
-  const localeCode = language === 'hi' ? 'hi-IN' : 'en-IN';
-  const availableDaysSet = new Set(profile.availability?.availableDays ?? []);
+  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
-  function startWeekPointerDrag(
-    e: React.PointerEvent,
-    occurrence: ExpandedTimetableOccurrence,
-    dayIndex: number,
-    mode: 'move' | 'resize',
-  ) {
-    e.stopPropagation();
-    const containerWidth = gridContainerRef.current?.clientWidth ?? 700;
-    const colWidth = Math.max(80, (containerWidth - 56) / 7);
-    const startMin = timeToMinutes(occurrence.startTime);
-    const endMin = Math.max(startMin + 15, timeToMinutes(occurrence.endTime));
+  // Live current time indicator
+  const [nowMinutes, setNowMinutes] = useState<number>(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
 
-    setDragState({
-      occurrence,
-      mode,
-      initialClientX: e.clientX,
-      initialClientY: e.clientY,
-      initialDayIndex: dayIndex,
-      columnWidth: colWidth,
-      initialStartMin: startMin,
-      initialEndMin: endMin,
-      currentDayIndex: dayIndex,
-      currentStartMin: startMin,
-      currentEndMin: endMin,
-      hasMoved: false,
-    });
-  }
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = new Date();
+      setNowMinutes(now.getHours() * 60 + now.getMinutes());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Drag / Resize state
+  const [dragState, setDragState] = useState<{
+    occurrence: ExpandedTimetableOccurrence;
+    mode: 'move' | 'resize';
+    initialY: number;
+    initialStartMin: number;
+    initialEndMin: number;
+    previewDate: string;
+    previewStartMin: number;
+    previewEndMin: number;
+    hasMoved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const deltaPx = e.clientY - dragState.initialY;
+      const deltaMinutes = snapTo15((deltaPx / HOUR_ROW_HEIGHT) * 60);
+      if (Math.abs(deltaPx) > 4) {
+        setDragState((prev) => {
+          if (!prev) return null;
+          if (prev.mode === 'move') {
+            const duration = prev.initialEndMin - prev.initialStartMin;
+            const nextStart = Math.max(
+              startHour * 60,
+              Math.min(endHour * 60 - duration, prev.initialStartMin + deltaMinutes),
+            );
+            return {
+              ...prev,
+              previewStartMin: nextStart,
+              previewEndMin: nextStart + duration,
+              hasMoved: true,
+            };
+          } else {
+            const nextEnd = Math.max(
+              prev.initialStartMin + 15,
+              Math.min(endHour * 60, prev.initialEndMin + deltaMinutes),
+            );
+            return {
+              ...prev,
+              previewEndMin: nextEnd,
+              hasMoved: true,
+            };
+          }
+        });
+      }
+    };
+
+    const handleMouseUp = () => {
+      if (
+        dragState.hasMoved &&
+        (dragState.previewDate !== dragState.occurrence.date ||
+          dragState.previewStartMin !== dragState.initialStartMin ||
+          dragState.previewEndMin !== dragState.initialEndMin)
+      ) {
+        onMoveOccurrence(
+          dragState.occurrence,
+          dragState.previewDate,
+          minutesToTime(dragState.previewStartMin),
+          minutesToTime(dragState.previewEndMin),
+        );
+      }
+      setDragState(null);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [dragState, startHour, endHour, onMoveOccurrence]);
+
+  const selectedDayOccurrences = occurrences.filter(
+    (occ) => occ.date === selectedDate && occ.status !== 'skipped',
+  );
+  const selectedDateLabel = formatDateHeading(selectedDate, locale);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="timetable-weekly-view">
-      {occurrences.length === 0 ? (
-        <EmptyState
-          icon={<CalendarPlus className="size-6" />}
-          title={
-            hasSubjectFilter
-              ? t('timetable.empty.filteredTitle')
-              : t('timetable.empty.weekTitle')
-          }
-          description={
-            hasSubjectFilter
-              ? t('timetable.empty.filteredDescription')
-              : t('timetable.empty.weekDescription')
-          }
-          primaryAction={
-            <Button
-              type="button"
-              size="sm"
-              leadingIcon={<Plus className="size-4" />}
-              onClick={() => onSlotClick(selectedDate, '09:00')}
-            >
-              {t('timetable.page.addSession')}
-            </Button>
-          }
-          secondaryAction={
-            hasSubjectFilter ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onClearSubjectFilter}
-              >
-                {t('timetable.page.clearFilter')}
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : null}
+    <div
+      className="flex flex-col gap-3.5 rounded-2xl border border-border/80 bg-card/95 p-3.5 shadow-xs sm:p-4 dark:bg-[#111A2D]/95"
+      data-testid="weekly-calendar-view"
+    >
+      {/* Today's / Selected Day's Study Timeline Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+        <div>
+          <h2 className="text-base font-bold tracking-tight text-foreground sm:text-lg">
+            {isSelectedToday
+              ? t('timetable.calendar.timelineHeading')
+              : t('timetable.calendar.selectedDayTimelineHeading', {
+                  date: selectedDateLabel,
+                })}
+          </h2>
+          <p className="text-xs text-foreground-muted">{selectedDateLabel}</p>
+        </div>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5 text-xs text-foreground-subtle">
-            <span>{t('timetable.grid.clickSlotPrompt')}</span>
-            <span className="hidden md:inline">{t('timetable.grid.dragHint')}</span>
+        <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-xs font-semibold">
+          {selectedDayOccurrences.length > 0
+            ? t('timetable.calendar.sessionsScheduledCount', {
+                count: String(selectedDayOccurrences.length),
+              })
+            : t('timetable.calendar.freeDayBadge')}
+        </Badge>
+      </div>
+
+      {/* Friendly Empty State when the selected day has no scheduled sessions */}
+      {selectedDayOccurrences.length === 0 && (
+        <FreeDayEmptyState
+          testId="daily-empty-state"
+          onAddSession={() => onCreateAtSlot(selectedDate, '09:00')}
+        />
+      )}
+
+      {/* Interactive Weekly Schedule Grid */}
+      <div className="overflow-x-auto rounded-xl border border-border/60 bg-background/50 dark:bg-[#0B1222]/60">
+        <div className="min-w-[680px] select-none">
+          {/* Sticky 7-Day Column Header Row */}
+          <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-border/70 bg-muted/25 dark:bg-[#151F36]/70">
+            <div className="border-r border-border/50 p-2 text-center font-mono text-[10px] text-foreground-muted">
+              IST
+            </div>
+            {weekDays.map((dateKey) => {
+              const d = parseDateKeyToLocal(dateKey);
+              const dayShort = t(WEEKDAY_SHORT_KEYS[d.getDay()]);
+              const dayNum = d.getDate();
+              const isToday = dateKey === todayKey;
+              const isSelected = dateKey === selectedDate;
+              const dayTotalMin = occurrences
+                .filter((o) => o.date === dateKey && o.status !== 'skipped')
+                .reduce((acc, o) => acc + o.plannedMinutes, 0);
+
+              return (
+                <button
+                  key={dateKey}
+                  type="button"
+                  onClick={() => onSelectDate(dateKey)}
+                  data-testid={`weekly-day-header-${dateKey}`}
+                  className={cn(
+                    'flex flex-col items-center justify-center border-r border-border/50 px-1.5 py-2 text-center transition-colors last:border-r-0 hover:bg-muted/50',
+                    isSelected && 'bg-primary/[0.08] dark:bg-primary/[0.15]',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'text-[10px] font-semibold uppercase tracking-wider',
+                      isToday || isSelected ? 'text-primary' : 'text-foreground-muted',
+                    )}
+                  >
+                    {dayShort}
+                  </span>
+                  <span
+                    className={cn(
+                      'mt-0.5 inline-flex size-6 items-center justify-center rounded-full text-xs font-bold',
+                      isToday
+                        ? 'bg-primary text-primary-foreground'
+                        : isSelected
+                          ? 'bg-primary/15 text-primary ring-1 ring-primary/40'
+                          : 'text-foreground',
+                    )}
+                  >
+                    {dayNum}
+                  </span>
+                  {dayTotalMin > 0 && (
+                    <span className="mt-0.5 text-[10px] font-medium text-foreground-muted">
+                      {formatDurationBadge(dayTotalMin)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
+          {/* Scrollable Time Grid Body */}
           <div
-            ref={gridContainerRef}
-            className="overflow-x-auto select-none"
+            className="relative grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]"
+            style={{ height: `${totalHeight}px` }}
           >
-            <div className="min-w-[760px]">
-              {/* 7-Day Header Strip */}
-              <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-border pb-2">
-                <div className="p-1" />
-                {weekDays.map(({ dateObj, dateKey, isoDay }) => {
-                  const isToday = dateKey === todayKey;
-                  const isSelected = dateKey === selectedDate;
-                  const isPast = dateKey < todayKey;
-                  const isAvailable =
-                    availableDaysSet.size === 0 || availableDaysSet.has(isoDay);
+            {/* Left Time Axis */}
+            <div className="relative border-r border-border/50 bg-muted/10">
+              {hours.map((hour) => {
+                const topPx = (hour - startHour) * HOUR_ROW_HEIGHT;
+                return (
+                  <div
+                    key={hour}
+                    style={{ top: `${topPx}px`, height: `${HOUR_ROW_HEIGHT}px` }}
+                    className="absolute inset-x-0 border-b border-border/40 pr-1.5 pt-1 text-right font-mono text-[10px] text-foreground-muted"
+                  >
+                    {minutesToTime(hour * 60)}
+                  </div>
+                );
+              })}
+            </div>
 
-                  const dayPlannedMinutes = occurrences
-                    .filter((occ) => occ.date === dateKey && occ.status !== 'skipped')
-                    .reduce((acc, occ) => acc + occ.plannedMinutes, 0);
+            {/* 7 Day Columns */}
+            {weekDays.map((dateKey) => {
+              const isToday = dateKey === todayKey;
+              const isSelected = dateKey === selectedDate;
+              const dayOccurrences = occurrences.filter((o) => o.date === dateKey);
+              const positioned = assignOverlapColumns(dayOccurrences);
+              const fixedCommitments = getFixedCommitmentsForDate(profile, dateKey);
 
-                  const dayShort = new Intl.DateTimeFormat(localeCode, {
-                    weekday: 'short',
-                  }).format(dateObj);
-
-                  return (
-                    <button
-                      key={dateKey}
-                      type="button"
-                      data-testid={`weekly-day-header-${dateKey}`}
-                      onClick={() => onSelectDate(dateKey)}
-                      className={cn(
-                        'mx-0.5 flex flex-col items-center gap-1 rounded-xl border p-2 text-center transition-colors',
-                        isToday
-                          ? 'border-primary/60 bg-primary/10'
-                          : isSelected
-                            ? 'border-border-strong bg-surface'
-                            : 'border-transparent hover:bg-surface/60',
-                        isPast && !isToday && 'opacity-75',
-                      )}
-                    >
-                      <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">
-                        <span>{dayShort}</span>
-                        {!isAvailable ? (
-                          <span
-                            title={t('timetable.grid.unavailableDayBadge')}
-                            className="size-1.5 rounded-full bg-warning"
-                          />
-                        ) : null}
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            'font-heading text-base font-extrabold numeric-tabular',
-                            isToday ? 'text-primary' : 'text-foreground',
-                          )}
-                        >
-                          {dateObj.getDate()}
-                        </span>
-                        {isToday ? (
-                          <Badge variant="primary" className="px-1.5 py-0 text-[10px]">
-                            {t('timetable.grid.todayBadge')}
-                          </Badge>
-                        ) : null}
-                      </div>
-
-                      <span
-                        data-testid={`weekly-day-total-${dateKey}`}
-                        className="text-[11px] font-medium text-foreground-soft numeric-tabular"
-                      >
-                        {dayPlannedMinutes > 0
-                          ? formatDuration(dayPlannedMinutes * 60_000)
-                          : '0m'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 7-Day Vertical Time Grid */}
-              <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))]">
-                {/* Left Hour Labels */}
-                <div className="flex flex-col border-r border-border pr-2">
-                  {hours.map((hour) => (
-                    <div
-                      key={hour}
-                      style={{ height: `${HOUR_HEIGHT_PX}px` }}
-                      className="flex items-start justify-end pt-1 text-[11px] font-medium text-foreground-subtle numeric-tabular"
-                    >
-                      {`${String(hour).padStart(2, '0')}:00`}
-                    </div>
-                  ))}
-                </div>
-
-                {/* 7 Day Columns */}
-                {weekDays.map(({ dateKey }, dayIndex) => {
-                  const isToday = dateKey === todayKey;
-                  const isPast = dateKey < todayKey;
-                  const showNowLine =
-                    isToday &&
-                    nowMinutes >= startHour * 60 &&
-                    nowMinutes <= endHour * 60;
-                  const nowTopPx =
-                    ((nowMinutes - startHour * 60) / 60) * HOUR_HEIGHT_PX;
-
-                  // Include occurrences that belong to this column (or are currently being dragged into this column)
-                  const rawDayOccurrences = occurrences.filter((occ) => {
-                    if (dragState?.occurrence.id === occ.id) {
-                      return dragState.currentDayIndex === dayIndex;
+              return (
+                <div
+                  key={dateKey}
+                  onMouseEnter={() => {
+                    if (dragState && dragState.mode === 'move') {
+                      setDragState((prev) =>
+                        prev ? { ...prev, previewDate: dateKey, hasMoved: true } : null,
+                      );
                     }
-                    return occ.date === dateKey;
-                  });
-                  const positionedDayOccurrences =
-                    assignOverlapColumns(rawDayOccurrences);
+                  }}
+                  className={cn(
+                    'relative border-r border-border/50 last:border-r-0',
+                    isSelected && 'bg-primary/[0.03] dark:bg-primary/[0.06]',
+                    isToday && 'bg-primary/[0.02]',
+                  )}
+                  data-testid={`weekly-column-${dateKey}`}
+                >
+                  {/* Hour clickable slots */}
+                  {hours.map((hour) => {
+                    const topPx = (hour - startHour) * HOUR_ROW_HEIGHT;
+                    const slotStart = minutesToTime(hour * 60);
+                    return (
+                      <button
+                        key={hour}
+                        type="button"
+                        onClick={() => onCreateAtSlot(dateKey, slotStart)}
+                        style={{ top: `${topPx}px`, height: `${HOUR_ROW_HEIGHT}px` }}
+                        data-testid={`weekly-slot-${dateKey}-${hour}`}
+                        aria-label={`${t('timetable.page.addSession')} ${dateKey} ${slotStart}`}
+                        className="absolute inset-x-0 w-full border-b border-border/40 text-left transition-colors hover:bg-primary/[0.05] focus-visible:bg-primary/[0.08] focus-visible:outline-none"
+                      />
+                    );
+                  })}
 
-                  return (
+                  {/* Fixed Commitments */}
+                  {fixedCommitments.map((comm) => {
+                    const sMin = Math.max(startHour * 60, timeToMinutes(comm.startTime));
+                    const eMin = Math.min(endHour * 60, timeToMinutes(comm.endTime));
+                    if (eMin <= sMin) return null;
+                    const topPx = ((sMin - startHour * 60) / 60) * HOUR_ROW_HEIGHT;
+                    const heightPx = Math.max(18, ((eMin - sMin) / 60) * HOUR_ROW_HEIGHT);
+
+                    return (
+                      <div
+                        key={comm.id}
+                        style={{ top: `${topPx}px`, height: `${heightPx}px` }}
+                        className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-lg border border-dashed border-foreground-muted/35 bg-muted/60 px-1.5 py-0.5 text-[10px] text-foreground-muted"
+                      >
+                        <p className="truncate font-medium">{comm.title}</p>
+                      </div>
+                    );
+                  })}
+
+                  {/* Current Time Line */}
+                  {isToday && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60 && (
                     <div
-                      key={dateKey}
-                      data-testid={`weekly-day-column-${dateKey}`}
-                      style={{ height: `${hoursCount * HOUR_HEIGHT_PX}px` }}
-                      className={cn(
-                        'relative border-r border-border/70 last:border-r-0',
-                        isToday && 'bg-primary/[0.02]',
-                        isPast && !isToday && 'bg-background/40',
-                      )}
+                      style={{
+                        top: `${((nowMinutes - startHour * 60) / 60) * HOUR_ROW_HEIGHT}px`,
+                      }}
+                      className="pointer-events-none absolute inset-x-0 z-30 flex items-center"
                     >
-                      {/* Clickable Hour Cells */}
-                      {hours.map((hour) => {
-                        const slotTime = `${String(hour).padStart(2, '0')}:00`;
-                        return (
-                          <button
-                            key={hour}
-                            type="button"
-                            data-testid={`weekly-slot-${dateKey}-${slotTime}`}
-                            aria-label={`${t('timetable.page.addSession')} ${dateKey} ${slotTime}`}
-                            style={{ height: `${HOUR_HEIGHT_PX}px` }}
-                            onClick={() => onSlotClick(dateKey, slotTime)}
-                            className="block w-full border-b border-border/60 text-left transition-colors hover:bg-primary/5 focus-visible:bg-primary/10 focus-visible:outline-none"
-                          />
-                        );
-                      })}
+                      <span className="-ml-1 size-2 rounded-full bg-rose-500" />
+                      <div className="h-[1.5px] flex-1 bg-rose-500" />
+                    </div>
+                  )}
 
-                      {/* Current Time Line */}
-                      {showNowLine ? (
-                        <div
-                          style={{ top: `${nowTopPx}px` }}
-                          className="pointer-events-none absolute inset-x-0 z-30 flex items-center"
-                        >
-                          <span className="size-2 -ml-1 rounded-full bg-danger" />
-                          <span className="h-[2px] flex-1 bg-danger/80" />
-                        </div>
-                      ) : null}
+                  {/* Scheduled Study Sessions */}
+                  {positioned.map((occ) => {
+                    const isDragging = dragState?.occurrence.id === occ.id;
+                    const startMin = isDragging
+                      ? dragState.previewStartMin
+                      : timeToMinutes(occ.startTime);
+                    const endMin = isDragging
+                      ? dragState.previewEndMin
+                      : Math.max(startMin + 15, timeToMinutes(occ.endTime));
 
-                      {/* Day's Scheduled Sessions */}
-                      {positionedDayOccurrences.map((occ) => {
-                        const isDraggingThis = dragState?.occurrence.id === occ.id;
-                        const effectiveStartMin = isDraggingThis
-                          ? dragState.currentStartMin
-                          : timeToMinutes(occ.startTime);
-                        const effectiveEndMin = isDraggingThis
-                          ? dragState.currentEndMin
-                          : Math.max(
-                              effectiveStartMin + 15,
-                              timeToMinutes(occ.endTime),
-                            );
-                        const effectiveDurationMin = Math.max(
-                          15,
-                          effectiveEndMin - effectiveStartMin,
-                        );
+                    const clampedStart = Math.max(startHour * 60, startMin);
+                    const clampedEnd = Math.min(endHour * 60, endMin);
+                    if (clampedEnd <= clampedStart) return null;
 
-                        const topPx =
-                          ((effectiveStartMin - startHour * 60) / 60) *
-                          HOUR_HEIGHT_PX;
-                        const heightPx = Math.max(
-                          32,
-                          (effectiveDurationMin / 60) * HOUR_HEIGHT_PX,
-                        );
+                    const topPx = ((clampedStart - startHour * 60) / 60) * HOUR_ROW_HEIGHT;
+                    const heightPx = Math.max(
+                      32,
+                      ((clampedEnd - clampedStart) / 60) * HOUR_ROW_HEIGHT - 2,
+                    );
 
-                        const colIdx = occ.columnIndex ?? 0;
-                        const totalCols = Math.max(1, occ.totalColumns ?? 1);
-                        const widthPct = 100 / totalCols;
-                        const leftPct = colIdx * widthPct;
+                    const subject = subjectMap.get(occ.subjectId);
+                    const visual = resolveSubjectVisualTheme(
+                      subject
+                        ? {
+                            name: subject.name,
+                            colorKey: occ.colorKey || subject.colorKey,
+                            iconKey: subject.iconKey,
+                          }
+                        : { name: occ.title, colorKey: occ.colorKey },
+                      occ.colorKey,
+                    );
+                    const widthPercent = 100 / Math.max(1, occ.totalColumns ?? 1);
+                    const leftPercent = (occ.columnIndex ?? 0) * widthPercent;
+                    const durationMins = endMin - startMin;
 
-                        const colorMeta =
-                          SUBJECT_COLORS.find((c) => c.key === occ.colorKey) ??
-                          SUBJECT_COLORS[0];
-
-                        const displayStart = minutesToTime(effectiveStartMin);
-                        const displayEnd = minutesToTime(effectiveEndMin);
-
-                        return (
-                          <div
-                            key={occ.id}
-                            role="button"
-                            tabIndex={0}
-                            data-testid={`weekly-session-block-${occ.id}`}
-                            aria-label={`${occ.title || occ.subjectName} ${dateKey} ${displayStart} - ${displayEnd}`}
-                            style={{
-                              top: `${topPx}px`,
-                              height: `${heightPx}px`,
-                              left: `calc(${leftPct}% + 2px)`,
-                              width: `calc(${widthPct}% - 4px)`,
-                            }}
-                            onPointerDown={(e) =>
-                              startWeekPointerDrag(e, occ, dayIndex, 'move')
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                onSelectOccurrence(occ);
-                              }
-                            }}
-                            className={cn(
-                              'group absolute z-20 flex flex-col justify-between overflow-hidden rounded-lg border p-1.5 text-left shadow-xs cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                              colorMeta.badgeClass,
-                              occ.status === 'completed' && 'border-success/60',
-                              occ.status === 'skipped' && 'opacity-60 line-through',
-                              isPast && !isToday && 'opacity-85',
-                              isDraggingThis && 'z-40 ring-2 ring-primary shadow-md',
-                            )}
-                          >
-                            <div className="flex flex-col gap-0.5 min-w-0">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="inline-flex items-center gap-1 truncate font-heading text-[11px] font-bold text-foreground">
-                                  <OnboardingIcon
-                                    iconKey={occ.iconKey}
-                                    className="size-3 shrink-0"
-                                  />
-                                  <span className="truncate">
-                                    {occ.title || occ.subjectName}
-                                  </span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-0.5">
-                                  {occ.isRecurring ? (
-                                    <Repeat className="size-2.5 text-primary" />
-                                  ) : null}
-                                  {occ.status === 'completed' ? (
-                                    <CheckCircle2 className="size-3 text-success" />
-                                  ) : occ.status === 'skipped' ? (
-                                    <FastForward className="size-3 text-warning" />
-                                  ) : null}
-                                </span>
-                              </div>
-
-                              <span className="truncate text-[10px] font-medium text-foreground-soft numeric-tabular">
-                                {displayStart} – {displayEnd}
-                              </span>
-                            </div>
-
-                            {/* Bottom Resize Handle */}
-                            <div
-                              role="separator"
-                              aria-label="Resize session duration"
-                              data-testid={`weekly-session-resize-${occ.id}`}
-                              onPointerDown={(e) =>
-                                startWeekPointerDrag(e, occ, dayIndex, 'resize')
-                              }
-                              className="absolute inset-x-0 bottom-0 flex h-2.5 cursor-ns-resize items-center justify-center bg-background/40 opacity-0 transition-opacity group-hover:opacity-100"
-                            >
-                              <GripHorizontal
-                                aria-hidden="true"
-                                className="size-2.5 text-foreground-subtle"
-                              />
+                    return (
+                      <div
+                        key={occ.id}
+                        style={{
+                          top: `${topPx}px`,
+                          height: `${heightPx}px`,
+                          left: `calc(${leftPercent}% + 2px)`,
+                          width: `calc(${widthPercent}% - 4px)`,
+                        }}
+                        onMouseDown={(e) => {
+                          if (e.button !== 0) return;
+                          setDragState({
+                            occurrence: occ,
+                            mode: 'move',
+                            initialY: e.clientY,
+                            initialStartMin: startMin,
+                            initialEndMin: endMin,
+                            previewDate: occ.date,
+                            previewStartMin: startMin,
+                            previewEndMin: endMin,
+                            hasMoved: false,
+                          });
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!dragState?.hasMoved) {
+                            onSelectOccurrence(occ);
+                          }
+                        }}
+                        data-testid={`weekly-occurrence-${occ.id}`}
+                        className={cn(
+                          'group/block absolute z-20 flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border border-l-4 px-2 py-1 text-[11px] shadow-2xs transition-shadow hover:shadow-md',
+                          visual.cardClass,
+                          visual.timelineAccentBorder,
+                          occ.status === 'completed' && 'opacity-85',
+                          occ.status === 'skipped' && 'opacity-50 line-through',
+                          isDragging && 'z-40 opacity-90 shadow-lg ring-2 ring-primary',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate font-mono text-[10px] font-semibold opacity-80">
+                              {isDragging ? minutesToTime(startMin) : occ.startTime} (
+                              {formatDurationBadge(durationMins)})
+                            </span>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {occ.status === 'completed' && (
+                                <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
+                              )}
+                              {occ.status === 'in_progress' && (
+                                <Play className="size-3 text-sky-600 dark:text-sky-400" />
+                              )}
+                              {occ.isRecurring && (
+                                <Repeat className="size-2.5 opacity-75" />
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                          <div className="mt-0.5 flex items-center gap-1">
+                            <OnboardingIcon
+                              iconKey={visual.iconKey}
+                              className="size-3 shrink-0 opacity-85"
+                            />
+                            <p className="truncate font-bold leading-tight">
+                              {occ.title || occ.subjectName}
+                            </p>
+                          </div>
+                          {heightPx >= 48 && subject && (
+                            <p className="truncate text-[10px] font-medium opacity-75">
+                              {subject.name} • {t(`timetable.status.${occ.status}`)}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Subtle bottom resize handle */}
+                        <div
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            if (e.button !== 0) return;
+                            setDragState({
+                              occurrence: occ,
+                              mode: 'resize',
+                              initialY: e.clientY,
+                              initialStartMin: startMin,
+                              initialEndMin: endMin,
+                              previewDate: occ.date,
+                              previewStartMin: startMin,
+                              previewEndMin: endMin,
+                              hasMoved: false,
+                            });
+                          }}
+                          className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize bg-transparent hover:bg-foreground/15"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

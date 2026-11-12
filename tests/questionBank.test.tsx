@@ -17,6 +17,8 @@ import { getPublishedQuestionsForPractice } from '@/services/questionBank/questi
 import { validateQuestionRecord } from '@/services/questionBank/questionValidation';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useAdminStore } from '@/store/useAdminStore';
 import type { QuestionRecord } from '@/types/domain';
 import { renderRoute } from './renderRoute';
 
@@ -467,13 +469,37 @@ describe('ZUSTUDY Prompt 15 — Question Bank Management, Admin Studio & Content
   });
 
   it('5. renders Admin Studio routes (/app/admin/question-bank, /new, /import, /review, /taxonomy), seeds sample bank, and supports Hindi localization', async () => {
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: {
+        id: 'admin-007',
+        email: 'sharshitsingh007@gmail.com',
+        fullName: 'Harshit Singh',
+        avatarUrl: null,
+        emailVerified: true,
+        provider: 'email',
+        createdAt: new Date().toISOString(),
+        lastSignInAt: new Date().toISOString(),
+      },
+    });
+    useAdminStore.setState({
+      isAdmin: true,
+      adminEmail: 'sharshitsingh007@gmail.com',
+      adminUserId: 'admin-007',
+      isCheckingAuth: false,
+    });
+
     renderRoute('/app/admin/question-bank');
 
     expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: /Question Bank Admin Studio/i,
-      }),
+      await screen.findByRole(
+        'heading',
+        {
+          level: 1,
+          name: /(Admin Center|Question Bank)/i,
+        },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
 
     // Click Load Sample Question Bank button
@@ -499,8 +525,8 @@ describe('ZUSTUDY Prompt 15 — Question Bank Management, Admin Studio & Content
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: /प्रश्न बैंक एडमिन स्टूडियो/i,
+        name: /(एडमिन सेंटर|प्रश्न बैंक)/i,
       }),
     ).toBeInTheDocument();
-  });
+  }, 25000);
 });

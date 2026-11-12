@@ -4,7 +4,15 @@ import { computeProgressAnalyticsSnapshot } from '@/services/analytics/analytics
 import {
   addDaysToDateKey,
   formatLocalDateKey,
+  getMonthBounds,
 } from '@/services/analytics/dateRangeUtils';
+import {
+  buildTwelveMonthActivitySummary,
+  filterSlicesForDateRange,
+  normalizeAndSplitSessions,
+  type TwelveMonthActivitySummary,
+} from '@/services/analytics/studyTimeAggregator';
+import { computeSubjectAnalytics } from '@/services/analytics/subjectAnalytics';
 import {
   consistencyRepository,
   focusSessionRepository,
@@ -22,6 +30,7 @@ import type {
   ProgressAnalyticsSnapshot,
   RecordedStudySession,
   StudentOnboardingProfile,
+  SubjectAnalyticsItem,
   SubjectAnalyticsSortKey,
   SubjectCategoryKey,
   SubjectRecord,
@@ -52,6 +61,8 @@ interface ProgressStoreState {
   rawComebackState: ComebackModeState | null;
   rawGoals: GoalRecord[];
   snapshot: ProgressAnalyticsSnapshot | null;
+  twelveMonthSummary: TwelveMonthActivitySummary | null;
+  thisMonthSubjectAnalytics: SubjectAnalyticsItem[];
 
   loadProgressAnalytics: (referenceDateKey?: string) => Promise<void>;
   refreshAnalytics: () => Promise<void>;
@@ -132,6 +143,8 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
   rawComebackState: null,
   rawGoals: [],
   snapshot: null,
+  twelveMonthSummary: null,
+  thisMonthSubjectAnalytics: [],
 
   loadProgressAnalytics: async (referenceDateKey) => {
     const refKey = referenceDateKey || formatLocalDateKey(new Date());
@@ -183,6 +196,44 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
       };
 
       const snapshot = buildSnapshotFromState(nextState);
+      const allValidSlices = normalizeAndSplitSessions(sessions, refKey);
+
+      const twelveMonthSummary = buildTwelveMonthActivitySummary({
+        allValidSlices,
+        referenceDateKey: refKey,
+        dailyTargetMinutes: profile?.goals?.dailyStudyMinutes ?? 120,
+        preferences: consistencyPreferences,
+        comebackState,
+        goals,
+        profile,
+      });
+
+      const currentMonthKey = refKey.slice(0, 7);
+      const monthBounds = getMonthBounds(currentMonthKey);
+      const effectiveMonthEnd =
+        monthBounds.endDate > refKey ? refKey : monthBounds.endDate;
+      const thisMonthSlices = filterSlicesForDateRange(
+        allValidSlices,
+        monthBounds.startDate,
+        effectiveMonthEnd,
+      );
+      const prevMonthSlices = filterSlicesForDateRange(
+        allValidSlices,
+        monthBounds.previousStartDate,
+        monthBounds.previousEndDate,
+      );
+
+      const thisMonthSubjectAnalytics = computeSubjectAnalytics({
+        subjects,
+        onboardingSubjects: profile?.subjects ?? [],
+        topics,
+        periodSlices: thisMonthSlices,
+        previousPeriodSlices: prevMonthSlices,
+        allHistoricalSlices: allValidSlices,
+        occurrenceEvaluations: [],
+        elapsedCalendarDays: Math.max(1, Number(refKey.slice(8, 10)) || 1),
+      });
+
       set({
         status: 'ready',
         referenceDateKey: nextState.referenceDateKey,
@@ -198,6 +249,8 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
         rawComebackState: comebackState,
         rawGoals: goals,
         snapshot,
+        twelveMonthSummary,
+        thisMonthSubjectAnalytics,
       });
     } catch {
       set({ status: 'error' });

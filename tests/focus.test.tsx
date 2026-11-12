@@ -315,7 +315,7 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
     expect(dashSnap.overview.manualStudyMinutes).toBe(0);
   });
 
-  it('5. renders FocusPage (/app/focus), pre-populates from URL query parameters, supports mode switching, custom duration validation, start/pause/resume/finish, and distraction-free toggle', async () => {
+  it('5. renders FocusPage (/app/focus), pre-populates from URL query parameters, supports mode switching, custom duration validation, sound popover, and 3-state start/pause/resume/finish flow', async () => {
     const subjects =
       await subjectRepository.getSubjectsWithMetrics(DEMO_USER_ID);
     const physics = subjects.find((s) => s.subject.id === 'subj-physics')!;
@@ -346,6 +346,13 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
       'Countdown',
     );
 
+    // Verify top bar sound popover opens and closes
+    const soundTrigger = screen.getByTestId('focus-sound-popover-trigger');
+    fireEvent.click(soundTrigger);
+    expect(screen.getByTestId('focus-sound-popover')).toBeInTheDocument();
+    fireEvent.click(soundTrigger);
+    expect(screen.queryByTestId('focus-sound-popover')).not.toBeInTheDocument();
+
     // Validate custom duration error for invalid value 0
     const customInput = screen.getByTestId('focus-custom-duration-input');
     fireEvent.change(customInput, { target: { value: '0' } });
@@ -359,18 +366,15 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
       screen.queryByTestId('focus-custom-duration-error'),
     ).not.toBeInTheDocument();
 
-    // Toggle distraction-free mode on and off
-    const dfToggle = screen.getByTestId('focus-distraction-free-toggle');
-    fireEvent.click(dfToggle);
-    expect(screen.queryByTestId('focus-setup-panel')).not.toBeInTheDocument();
-    fireEvent.click(dfToggle);
+    // State 1 (Ready to Focus): setup panel is visible
     expect(screen.getByTestId('focus-setup-panel')).toBeInTheDocument();
 
-    // Start session -> Pause -> Resume -> Finish & Save
+    // Start session -> transitions to State 2 (Active Focus) and hides setup panel
     fireEvent.click(screen.getByTestId('focus-start-button'));
     await waitFor(() => {
       expect(screen.getByTestId('focus-pause-button')).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('focus-setup-panel')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('focus-pause-button'));
     await waitFor(() => {
@@ -382,14 +386,12 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
       expect(screen.getByTestId('focus-pause-button')).toBeInTheDocument();
     });
 
+    // Finish session -> transitions to State 3 (Session Finished)
     fireEvent.click(screen.getByTestId('focus-finish-button'));
     await waitFor(() => {
       expect(screen.getByTestId('focus-completion-dialog')).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByTestId('completion-notes-textarea'), {
-      target: { value: 'Completed electrostatics derivations.' },
-    });
     fireEvent.click(screen.getByTestId('completion-save-finish-button'));
 
     await waitFor(() => {
@@ -400,7 +402,7 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
 
     const recorded = await focusSessionRepository.getRecordedSessions();
     expect(recorded.length).toBeGreaterThanOrEqual(1);
-    expect(recorded[0].notes).toBe('Completed electrostatics derivations.');
+    expect(recorded[0].subjectId).toBe('subj-physics');
   });
 
   it('6. supports session history filtering, controlled session editing, manual study logging, and deletion on /app/focus/history', async () => {

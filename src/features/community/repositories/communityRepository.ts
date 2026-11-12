@@ -6,11 +6,17 @@ import {
   createStudyCircleSchema,
   createStudyRoomSchema,
   sanitizeCommunityText,
+  updateStudyRoomSchema,
   type CreateCircleGoalInput,
   type CreateCommunityReportInput,
   type CreateStudyCircleInput,
   type CreateStudyRoomInput,
+  type UpdateStudyRoomInput,
 } from '../schemas/communitySchemas';
+import {
+  checkMessageRateLimit,
+  validateCommunityMessageContent,
+} from '../services/moderationEngine';
 import {
   assertOwnerCanLeaveCircle,
   canActorAssignCircleRole,
@@ -24,11 +30,13 @@ import {
 import type {
   CommunityChatMessage,
   CommunityModerationActionRecord,
+  CommunityOverviewMetrics,
   CommunityProfile,
   CommunityReportRecord,
   FriendConnectionState,
   FriendRequestRecord,
   FriendshipRecord,
+  RoomStudyRecord,
   SharedRoomSessionRecord,
   StudyCircleGoalRecord,
   StudyCircleInvitationRecord,
@@ -36,6 +44,7 @@ import type {
   StudyCircleMemberRecord,
   StudyCircleRecord,
   StudyCircleRole,
+  StudyRoomInvitationRecord,
   StudyRoomMemberRecord,
   StudyRoomMemberRole,
   StudyRoomRecord,
@@ -59,6 +68,8 @@ interface PersistedCommunityDatabase {
   roomMembers: StudyRoomMemberRecord[];
   roomSessions: Record<string, SharedRoomSessionRecord>;
   roomMessages: CommunityChatMessage[];
+  roomInvitations: StudyRoomInvitationRecord[];
+  roomStudyRecords: RoomStudyRecord[];
   reports: CommunityReportRecord[];
   moderationActions: CommunityModerationActionRecord[];
 }
@@ -79,6 +90,8 @@ function createEmptyDb(): PersistedCommunityDatabase {
     roomMembers: [],
     roomSessions: {},
     roomMessages: [],
+    roomInvitations: [],
+    roomStudyRecords: [],
     reports: [],
     moderationActions: [],
   };
@@ -1493,11 +1506,40 @@ export const communityRepository = {
   // 6. Collaborative Focus Rooms & Authoritative Shared Timer
   //    (Strictly separated from personal Focus Timer & Dashboard analytics)
   // ---------------------------------------------------------------------------
-  createRoom(hostId: string, input: CreateStudyRoomInput): {
+  createRoom(
+    hostId: string,
+    input: CreateStudyRoomInput,
+    options?: { isAdmin?: boolean },
+  ): {
     room: StudyRoomRecord;
     session: SharedRoomSessionRecord;
   } {
     const validated = createStudyRoomSchema.parse(input);
+    const isAdmin = Boolean(options?.isAdmin);
+    const now = new Date().toISOString();
+
+    const activeRooms = Object.values(memoryDb.rooms).filter(
+      (r) => r.hostId === hostId && r.status !== 'ended' && r.status !== 'archived',
+    );
+
+    // Limit enforcement for normal users: max 1 public and max 1 private
+    if (!isAdmin) {
+      const publicCount = activeRooms.filter((r) => r.visibility === 'public').length;
+      const privateCount = activeRooms.filter((r) => r.visibility === 'private').length;
+      const reqVisibility = validated.visibility ?? (validated.roomType === 'private' ? 'private' : 'public');
+
+      if (reqVisibility === 'public' && publicCount >= 1) {
+        throw new Error(
+          'Active public room limit reached: You can host at most 1 active public study room. Please edit or delete your existing public room.',
+        );
+      }
+      if (reqVisibility === 'private' && privateCount >= 1) {
+        throw new Error(
+          'Active private room limit reached: You can host at most 1 active private study room. Please edit or delete your existing private room.',
+        );
+      }
+    }
+
     if (validated.circleId) {
       const circleMember = getActiveCircleMember(validated.circleId, hostId);
       if (!circleMember) {
@@ -1508,18 +1550,25 @@ export const communityRepository = {
     }
 
     const hostProfile = this.getOrCreateProfile(hostId);
-    const now = new Date().toISOString();
-    const roomId = makeId('room');
+    // Generate unique, unpredictable Room ID (e.g. room_7k9x2m4p)
+    const randomSuffix = Math.random().toString(36).slice(2, 10);
+    const roomId = `room_${randomSuffix}`;
+
+    const finalVisibility =
+      validated.visibility ??
+      (validated.roomType === 'private' ? 'private' : 'public');
 
     const room: StudyRoomRecord = {
       id: roomId,
       hostId,
       hostDisplayName: hostProfile.displayName,
+      hostLevel: 5,
       circleId: validated.circleId ?? null,
       name: validated.name,
       description: validated.description,
       subjectOrExam: validated.subjectOrExam ?? null,
-      roomType: validated.roomType,
+      roomType: finalVisibility === 'private' ? 'private' : 'public',
+      visibility: finalVisibility,
       accessPolicy: validated.accessPolicy,
       maxParticipants: validated.maxParticipants,
       sessionDurationMinutes: validated.sessionDurationMinutes,
@@ -1528,9 +1577,11 @@ export const communityRepository = {
       scheduledStartAt: validated.scheduledStartAt ?? null,
       roomRules: validated.roomRules ?? null,
       isLocked: false,
+      isOfficialAdmin: isAdmin,
       chatEnabled: validated.chatEnabled,
       status: validated.scheduledStartAt ? 'scheduled' : 'active',
       participantCount: 1,
+      popularityScore: isAdmin ? 9999 : 10,
       createdAt: now,
       updatedAt: now,
     };
@@ -1561,6 +1612,11 @@ export const communityRepository = {
       role: 'host',
       status: 'joined',
       personalStudyGoal: null,
+      activeSubjectId: null,
+      activeSubjectName: null,
+      todayStudyMinutes: 0,
+      userLevel: 5,
+      userTotalXp: 450,
       joinedAt: now,
       leftAt: null,
       updatedAt: now,
@@ -1570,10 +1626,191 @@ export const communityRepository = {
     return { room: { ...room }, session: { ...session } };
   },
 
+  updateRoom(
+    actorUserId: string,
+    roomId: string,
+    input: UpdateStudyRoomInput,
+    options?: { isAdmin?: boolean },
+  ): StudyRoomRecord {
+    const room = memoryDb.rooms[roomId];
+    if (!room) throw new Error('Study Room not found.');
+
+    const isHost = room.hostId === actorUserId;
+    const isAdmin = Boolean(options?.isAdmin);
+    if (!isHost && !isAdmin) {
+      throw new Error('Permission denied: Only the room host or an administrator can edit room settings.');
+    }
+
+    const validated = updateStudyRoomSchema.parse(input);
+    const now = new Date().toISOString();
+
+    if (validated.name !== undefined) room.name = validated.name;
+    if (validated.description !== undefined) room.description = validated.description;
+    if (validated.visibility !== undefined) {
+      room.visibility = validated.visibility;
+      room.roomType = validated.visibility === 'private' ? 'private' : 'public';
+    }
+    if (validated.focusDurationMinutes !== undefined) {
+      room.focusDurationMinutes = validated.focusDurationMinutes;
+      const sess = memoryDb.roomSessions[roomId];
+      if (sess && sess.phase === 'idle') {
+        sess.focusDurationMinutes = validated.focusDurationMinutes;
+      }
+    }
+    if (validated.breakDurationMinutes !== undefined) {
+      room.breakDurationMinutes = validated.breakDurationMinutes;
+      const sess = memoryDb.roomSessions[roomId];
+      if (sess && sess.phase === 'idle') {
+        sess.breakDurationMinutes = validated.breakDurationMinutes;
+      }
+    }
+    if (validated.chatEnabled !== undefined) {
+      room.chatEnabled = validated.chatEnabled;
+    }
+
+    room.updatedAt = now;
+    saveDb();
+    return { ...room };
+  },
+
+  deleteRoom(
+    actorUserId: string,
+    roomId: string,
+    options?: { isAdmin?: boolean },
+  ): void {
+    const room = memoryDb.rooms[roomId];
+    if (!room) throw new Error('Study Room not found.');
+
+    const isHost = room.hostId === actorUserId;
+    const isAdmin = Boolean(options?.isAdmin);
+    if (!isHost && !isAdmin) {
+      throw new Error(
+        'Permission denied: Only the room host or an administrator can delete this Study Room.',
+      );
+    }
+
+    // Cascade delete all room-owned records
+    delete memoryDb.rooms[roomId];
+    delete memoryDb.roomSessions[roomId];
+    memoryDb.roomMembers = memoryDb.roomMembers.filter((m) => m.roomId !== roomId);
+    memoryDb.roomMessages = memoryDb.roomMessages.filter(
+      (m) => m.containerId !== roomId || m.containerType !== 'room',
+    );
+    memoryDb.roomInvitations = memoryDb.roomInvitations.filter(
+      (inv) => inv.roomId !== roomId,
+    );
+    // Note: personal study session records in focusSessionRepository are strictly preserved.
+    // roomStudyRecords are room-specific history and can be cleaned up
+    memoryDb.roomStudyRecords = memoryDb.roomStudyRecords.filter(
+      (r) => r.roomId !== roomId,
+    );
+
+    saveDb();
+  },
+
+  listDiscoverRooms(
+    viewerId: string,
+    searchQuery: string = '',
+  ): StudyRoomRecord[] {
+    const trimmed = searchQuery.trim().toLowerCase();
+    const allRooms = Object.values(memoryDb.rooms).filter(
+      (r) => r.status !== 'ended' && r.status !== 'archived',
+    );
+
+    // Exact ID match or partial name match
+    const filtered = allRooms.filter((room) => {
+      const isHost = room.hostId === viewerId;
+      const isParticipant = memoryDb.roomMembers.some(
+        (m) => m.roomId === room.id && m.userId === viewerId && m.status === 'joined',
+      );
+      const isInvited = memoryDb.roomInvitations.some(
+        (inv) =>
+          inv.roomId === room.id &&
+          inv.inviteeId === viewerId &&
+          inv.status === 'pending',
+      );
+
+      // Visibility filter: public rooms are visible to all; private rooms visible ONLY if host, participant, or invited
+      if (room.visibility === 'private' && !isHost && !isParticipant && !isInvited) {
+        // If user searched exact room ID, allow discovering the private room to join
+        if (trimmed && room.id.toLowerCase() === trimmed) {
+          return true;
+        }
+        return false;
+      }
+
+      if (!trimmed) return true;
+      return (
+        room.id.toLowerCase() === trimmed ||
+        room.name.toLowerCase().includes(trimmed) ||
+        room.description.toLowerCase().includes(trimmed) ||
+        room.hostDisplayName.toLowerCase().includes(trimmed) ||
+        (room.subjectOrExam?.toLowerCase().includes(trimmed) ?? false)
+      );
+    });
+
+    // Sorting:
+    // 1) Administrator-created public rooms at top (popularity, then oldest)
+    // 2) Normal public rooms (popularity, then oldest)
+    return filtered.sort((a, b) => {
+      const aAdmin = Boolean(a.isOfficialAdmin);
+      const bAdmin = Boolean(b.isOfficialAdmin);
+      if (aAdmin && !bAdmin) return -1;
+      if (!aAdmin && bAdmin) return 1;
+
+      // Both admin or both normal -> sort by popularity descending
+      const aPop = a.participantCount * 10 + (a.popularityScore ?? 0);
+      const bPop = b.participantCount * 10 + (b.popularityScore ?? 0);
+      if (bPop !== aPop) return bPop - aPop;
+
+      // Oldest creation date first
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    }).map((r) => ({ ...r }));
+  },
+
+  listMyRooms(userId: string): {
+    createdRooms: StudyRoomRecord[];
+    joinedRooms: StudyRoomRecord[];
+    publicCreatedCount: number;
+    privateCreatedCount: number;
+  } {
+    const allRooms = Object.values(memoryDb.rooms).filter(
+      (r) => r.status !== 'ended' && r.status !== 'archived',
+    );
+
+    const createdRooms = allRooms
+      .filter((r) => r.hostId === userId)
+      .map((r) => ({ ...r }));
+
+    const joinedRooms = allRooms
+      .filter(
+        (r) =>
+          r.hostId !== userId &&
+          memoryDb.roomMembers.some(
+            (m) => m.roomId === r.id && m.userId === userId && m.status === 'joined',
+          ),
+      )
+      .map((r) => ({ ...r }));
+
+    const publicCreatedCount = createdRooms.filter(
+      (r) => r.visibility === 'public',
+    ).length;
+    const privateCreatedCount = createdRooms.filter(
+      (r) => r.visibility === 'private',
+    ).length;
+
+    return {
+      createdRooms,
+      joinedRooms,
+      publicCreatedCount,
+      privateCreatedCount,
+    };
+  },
+
   listRooms(viewerId: string, filters?: { circleId?: string }): StudyRoomRecord[] {
     return Object.values(memoryDb.rooms)
       .filter((room) => {
-        if (room.status === 'archived') return false;
+        if (room.status === 'archived' || room.status === 'ended') return false;
         if (filters?.circleId && room.circleId !== filters.circleId) {
           return false;
         }
@@ -1586,7 +1823,7 @@ export const communityRepository = {
         );
         if (isParticipant || room.hostId === viewerId) return true;
 
-        if (room.roomType === 'public') return true;
+        if (room.visibility === 'public' || room.roomType === 'public') return true;
         if (
           room.roomType === 'circle' &&
           room.circleId &&
@@ -1611,7 +1848,7 @@ export const communityRepository = {
     );
     if (isParticipant || room.hostId === viewerId) return { ...room };
 
-    if (room.roomType === 'public') return { ...room };
+    if (room.visibility === 'public' || room.roomType === 'public') return { ...room };
     if (
       room.roomType === 'circle' &&
       room.circleId &&
@@ -1623,12 +1860,210 @@ export const communityRepository = {
       return { ...room };
     }
 
+    // Check if user has an active invitation to this private room
+    const hasInvitation = memoryDb.roomInvitations.some(
+      (inv) => inv.roomId === roomId && inv.inviteeId === viewerId && inv.status === 'pending',
+    );
+    if (hasInvitation) return { ...room };
+
     return null;
   },
 
   getRoomSession(roomId: string): SharedRoomSessionRecord | null {
     const session = memoryDb.roomSessions[roomId];
     return session ? { ...session } : null;
+  },
+
+  inviteToRoom(params: {
+    inviterId: string;
+    roomId: string;
+    inviteeId: string;
+  }): StudyRoomInvitationRecord {
+    const room = memoryDb.rooms[params.roomId];
+    if (!room) throw new Error('Study Room not found.');
+
+    const inviterProfile = this.getOrCreateProfile(params.inviterId);
+    const inviteeProfile = this.getOrCreateProfile(params.inviteeId);
+
+    const isMember = memoryDb.roomMembers.some(
+      (m) => m.roomId === params.roomId && m.userId === params.inviterId && m.status === 'joined',
+    );
+    if (!isMember && room.hostId !== params.inviterId) {
+      throw new Error('Only joined room members can invite friends to this room.');
+    }
+
+    const existingPending = memoryDb.roomInvitations.find(
+      (inv) =>
+        inv.roomId === params.roomId &&
+        inv.inviteeId === params.inviteeId &&
+        inv.status === 'pending',
+    );
+    if (existingPending) {
+      return { ...existingPending };
+    }
+
+    const now = new Date().toISOString();
+    const inv: StudyRoomInvitationRecord = {
+      id: makeId('rinv'),
+      roomId: params.roomId,
+      roomName: room.name,
+      inviterId: params.inviterId,
+      inviterDisplayName: inviterProfile.displayName,
+      inviteeId: params.inviteeId,
+      inviteeDisplayName: inviteeProfile.displayName,
+      status: 'pending',
+      createdAt: now,
+      respondedAt: null,
+    };
+
+    memoryDb.roomInvitations.unshift(inv);
+    saveDb();
+    return { ...inv };
+  },
+
+  listRoomInvitations(userId: string): {
+    received: StudyRoomInvitationRecord[];
+    sent: StudyRoomInvitationRecord[];
+  } {
+    const received = memoryDb.roomInvitations
+      .filter((inv) => inv.inviteeId === userId)
+      .map((inv) => ({ ...inv }));
+    const sent = memoryDb.roomInvitations
+      .filter((inv) => inv.inviterId === userId)
+      .map((inv) => ({ ...inv }));
+    return { received, sent };
+  },
+
+  respondToRoomInvitation(params: {
+    actorUserId: string;
+    invitationId: string;
+    decision: 'accept' | 'decline';
+  }): StudyRoomInvitationRecord {
+    const inv = memoryDb.roomInvitations.find((i) => i.id === params.invitationId);
+    if (!inv) throw new Error('Invitation not found.');
+    if (inv.inviteeId !== params.actorUserId) {
+      throw new Error('Permission denied: You can only respond to invitations sent to you.');
+    }
+    if (inv.status !== 'pending') {
+      throw new Error('This invitation has already been resolved.');
+    }
+
+    const now = new Date().toISOString();
+    inv.status = params.decision === 'accept' ? 'accepted' : 'declined';
+    inv.respondedAt = now;
+
+    if (params.decision === 'accept') {
+      this.joinRoom({
+        userId: params.actorUserId,
+        roomId: inv.roomId,
+      });
+    }
+
+    saveDb();
+    return { ...inv };
+  },
+
+  cancelRoomInvitation(params: {
+    actorUserId: string;
+    invitationId: string;
+  }): StudyRoomInvitationRecord {
+    const inv = memoryDb.roomInvitations.find((i) => i.id === params.invitationId);
+    if (!inv) throw new Error('Invitation not found.');
+    if (inv.inviterId !== params.actorUserId) {
+      throw new Error('Permission denied: Only the inviter can cancel this invitation.');
+    }
+    if (inv.status !== 'pending') {
+      throw new Error('Cannot cancel an invitation that has already been resolved.');
+    }
+
+    inv.status = 'cancelled';
+    inv.respondedAt = new Date().toISOString();
+    saveDb();
+    return { ...inv };
+  },
+
+  setParticipantActiveSubject(params: {
+    roomId: string;
+    userId: string;
+    subjectId: string | null;
+    subjectName: string | null;
+  }): StudyRoomMemberRecord {
+    const member = memoryDb.roomMembers.find(
+      (m) => m.roomId === params.roomId && m.userId === params.userId && m.status === 'joined',
+    );
+    if (!member) throw new Error('Participant not in room.');
+
+    member.activeSubjectId = params.subjectId;
+    member.activeSubjectName = params.subjectName;
+    member.updatedAt = new Date().toISOString();
+    saveDb();
+    return { ...member };
+  },
+
+  recordRoomStudyMinutes(params: {
+    roomId: string;
+    userId: string;
+    subjectId: string;
+    subjectName: string;
+    minutes: number;
+    startedAt: string;
+    endedAt: string;
+  }): void {
+    if (params.minutes <= 0) return;
+    const room = memoryDb.rooms[params.roomId];
+    const roomName = room?.name ?? 'Study Room';
+    const localDate = new Date().toISOString().slice(0, 10);
+
+    // Update participant member todayStudyMinutes
+    const member = memoryDb.roomMembers.find(
+      (m) => m.roomId === params.roomId && m.userId === params.userId,
+    );
+    if (member) {
+      member.todayStudyMinutes = (member.todayStudyMinutes ?? 0) + params.minutes;
+      member.updatedAt = new Date().toISOString();
+    }
+
+    // Record study log
+    memoryDb.roomStudyRecords.push({
+      id: makeId('rstud'),
+      roomId: params.roomId,
+      roomName,
+      userId: params.userId,
+      subjectId: params.subjectId,
+      subjectName: params.subjectName,
+      startedAt: params.startedAt,
+      endedAt: params.endedAt,
+      durationMinutes: params.minutes,
+      localDate,
+    });
+
+    saveDb();
+  },
+
+  getCommunityOverviewMetrics(userId: string): CommunityOverviewMetrics {
+    const allRooms = Object.values(memoryDb.rooms).filter(
+      (r) => r.status !== 'ended' && r.status !== 'archived',
+    );
+
+    const createdRoomsCount = allRooms.filter((r) => r.hostId === userId).length;
+    const joinedRoomsCount = allRooms.filter(
+      (r) =>
+        r.hostId !== userId &&
+        memoryDb.roomMembers.some(
+          (m) => m.roomId === r.id && m.userId === userId && m.status === 'joined',
+        ),
+    ).length;
+
+    const myLogs = memoryDb.roomStudyRecords.filter((r) => r.userId === userId);
+    const totalRoomStudyMinutes = myLogs.reduce((acc, l) => acc + l.durationMinutes, 0);
+    const distinctRoomSubjectsCount = new Set(myLogs.map((l) => l.subjectId)).size;
+
+    return {
+      createdRoomsCount,
+      joinedRoomsCount,
+      totalRoomStudyMinutes,
+      distinctRoomSubjectsCount,
+    };
   },
 
   getRoomMembers(roomId: string): StudyRoomMemberRecord[] {
@@ -1893,7 +2328,23 @@ export const communityRepository = {
       throw new Error('Only joined room participants can send room messages.');
     }
 
+    // Rate limiting (max 5 messages per 10s)
+    const rateCheck = checkMessageRateLimit(params.senderId);
+    if (!rateCheck.allowed) {
+      throw new Error(rateCheck.error ?? 'Please wait a few seconds before sending another message.');
+    }
+
     const validated = communityMessageSchema.parse({ content: params.content });
+
+    // Anti-abuse moderation check (English, Hindi, Hinglish, leetspeak, obf)
+    const modResult = validateCommunityMessageContent(validated.content);
+    if (!modResult.allowed) {
+      throw new Error(
+        modResult.reason ??
+          'Your message could not be sent because it violates community safety guidelines.',
+      );
+    }
+
     const now = new Date().toISOString();
     const msg: CommunityChatMessage = {
       id: makeId('rmsg'),
@@ -1901,7 +2352,7 @@ export const communityRepository = {
       containerType: 'room',
       senderId: params.senderId,
       senderDisplayName: member.displayName,
-      content: validated.content,
+      content: modResult.sanitized,
       isEdited: false,
       editedAt: null,
       isDeleted: false,

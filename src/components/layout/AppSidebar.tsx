@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { BrandLogo } from '@/components/layout/BrandLogo';
@@ -7,14 +8,23 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
-import { primaryNavItems, secondaryNavItems } from '@/app/navigation';
+import { useAdminStore } from '@/store/useAdminStore';
+import { adminNavItem, primaryNavItems, secondaryNavItems } from '@/app/navigation';
 import { motionTransition } from '@/lib/motion/variants';
 import { cn } from '@/lib/utils/cn';
 
 export function AppSidebar() {
   const { t } = useTranslation();
+  const isAdmin = useAdminStore((state) => state.isAdmin);
   const collapsed = usePreferenceStore((state) => state.preference.sidebarCollapsed);
   const setSidebarCollapsed = usePreferenceStore((state) => state.setSidebarCollapsed);
+
+  const secondary = useMemo(() => {
+    if (isAdmin) {
+      return [...secondaryNavItems, adminNavItem];
+    }
+    return secondaryNavItems;
+  }, [isAdmin]);
 
   const toggleLabel = collapsed ? t('shell.sidebar.expand') : t('shell.sidebar.collapse');
 
@@ -25,7 +35,11 @@ export function AppSidebar() {
       onClick={() => void setSidebarCollapsed(!collapsed)}
       aria-label={toggleLabel}
     >
-      {collapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+      {collapsed ? (
+        <PanelLeftOpen aria-hidden="true" className="size-4" />
+      ) : (
+        <PanelLeftClose aria-hidden="true" className="size-4" />
+      )}
     </Button>
   );
 
@@ -33,34 +47,46 @@ export function AppSidebar() {
     <motion.aside
       animate={{ width: collapsed ? 80 : 256 }}
       transition={motionTransition.standard}
+      data-testid="app-sidebar"
       className={cn(
         'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-surface lg:flex',
       )}
       aria-label={t('shell.sidebar.mainSection')}
     >
-      {/* Brand */}
-      <div className={cn('flex h-16 items-center px-4', collapsed && 'justify-center px-0')}>
+      {/* Fixed Header: Brand + Collapse Control */}
+      <div
+        className={cn(
+          'flex h-16 shrink-0 items-center justify-between border-b border-border px-4',
+          collapsed && 'justify-center px-2',
+        )}
+      >
         <BrandLogo collapsed={collapsed} />
+        {!collapsed && toggleButton}
       </div>
 
-      {/* Navigation — scrollable */}
-      <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-4">
-        <SidebarNavigationGroup primary={primaryNavItems} secondary={secondaryNavItems} collapsed={collapsed} />
-      </div>
+      {/* Coherent Scrollable Navigation Area (includes primary, secondary, and bottom items) */}
+      <div
+        data-testid="sidebar-scroll-container"
+        className="sidebar-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3"
+      >
+        <SidebarNavigationGroup
+          primary={primaryNavItems}
+          secondary={secondary}
+          collapsed={collapsed}
+        />
 
-      {/* Footer */}
-      <div className="px-3 pb-3">
-        <SidebarFooter collapsed={collapsed} />
-        <div className={cn('mt-2 flex', collapsed ? 'justify-center' : 'justify-end')}>
-          {collapsed ? (
+        <div className="mt-4 pt-2">
+          <SidebarFooter collapsed={collapsed} />
+        </div>
+
+        {collapsed && (
+          <div className="mt-3 flex justify-center">
             <Tooltip>
               <TooltipTrigger asChild>{toggleButton}</TooltipTrigger>
               <TooltipContent side="right">{toggleLabel}</TooltipContent>
             </Tooltip>
-          ) : (
-            toggleButton
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </motion.aside>
   );

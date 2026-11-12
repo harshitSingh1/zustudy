@@ -1,0 +1,62 @@
+export const enPwa = {
+  // PWA Update Notification
+  'pwa.updateAvailableTitle': 'A new version is available',
+  'pwa.updateAvailableDesc': 'Update ZUSTUDY to enjoy the latest improvements.',
+  'pwa.updateLater': 'Later',
+  'pwa.updateNow': 'Update now',
+  'pwa.updateDeferredFocus': 'Update postponed to protect your active focus session.',
+  'pwa.dismiss': 'Dismiss',
+
+  // Installation
+  'pwa.installOnIos': 'Install on iOS',
+  'pwa.installApp': 'Install App',
+  'pwa.installOnIosTitle': 'Install ZUSTUDY on iPhone / iPad',
+  'pwa.installOnIosSubtitle': 'Run full-screen without address bars',
+  'pwa.iosStep1': 'Tap the ',
+  'pwa.iosShare': 'Share',
+  'pwa.iosStep1End': ' button in Safari toolbar.',
+  'pwa.iosStep2': 'Scroll down and tap ',
+  'pwa.iosAddToHome': 'Add to Home Screen',
+  'pwa.iosStep3': 'Tap ',
+  'pwa.iosAdd': 'Add',
+  'pwa.iosStep3End': ' at top right to launch anytime offline!',
+
+  // Network & Offline Status
+  'pwa.offlineBanner': 'You are working offline. Changes are saved locally on your device and will sync when reconnected.',
+  'pwa.backOnlineBanner': 'Back online! Syncing your latest study sessions and progress...',
+  'pwa.savedLocallyNotice': 'All study progress safely cached on this device.',
+  'pwa.dataSaverHint': 'Low-data connection detected. Data Saver mode is recommended.',
+
+  // Backup & Restore
+  'pwa.importBackupTitle': 'Restore Student Data Backup',
+  'pwa.importBackupDesc': 'Select a valid ZUSTUDY JSON backup file from your device.',
+  'pwa.chooseBackupFile': 'Click to select .json backup file',
+  'pwa.backupPreview': 'Backup Contents Preview',
+  'pwa.restoreWarning': 'Restoring a backup will merge records into your current local storage. Ensure this backup is from your own account.',
+  'pwa.restoreSuccess': 'Data restored successfully! Refreshing app...',
+  'pwa.restoring': 'Restoring...',
+  'pwa.confirmRestore': 'Restore Backup',
+
+  // Offline Settings Card
+  'pwa.settingsTitle': 'Offline & PWA Management',
+  'pwa.settingsSubtitle': 'Configure offline storage, data caching, data saver mode, and device backups.',
+  'pwa.installedBadge': 'Installed (Standalone)',
+  'pwa.offlineReadiness': 'Offline Readiness',
+  'pwa.online': 'Online',
+  'pwa.offline': 'Offline Mode',
+  'pwa.offlineDesc': 'Core study features, flashcards, and timers work completely offline without an active internet connection.',
+  'pwa.dataSaverTitle': 'Data Saver Mode',
+  'pwa.dataSaverDesc': 'Reduces network bandwidth and optimizes asset loading for low-data mobile connections.',
+  'pwa.dataSaverActive': 'Data Saver is currently active.',
+  'pwa.dataSaverInactive': 'Full-fidelity assets enabled.',
+  'pwa.backupSectionTitle': 'Student Data Backup & Export',
+  'pwa.backupSectionDesc': 'Create an offline snapshot of your study timetable, notes, flashcards, and session history.',
+  'pwa.exporting': 'Exporting...',
+  'pwa.exportBackup': 'Export Backup (.json)',
+  'pwa.restoreBackup': 'Restore Backup',
+  'pwa.clearing': 'Clearing...',
+  'pwa.clearCache': 'Clear App Cache',
+  'pwa.cacheClearedSuccess': 'Cache cleared successfully. Next load will fetch fresh assets.',
+  'pwa.syncTitle': 'Supabase Backend & Synchronization',
+  'pwa.clearOutbox': 'Reset Outbox',
+} as const;

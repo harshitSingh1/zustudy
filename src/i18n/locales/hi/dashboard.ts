@@ -4,8 +4,7 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.greeting.morning': 'सुप्रभात, {name}!',
   'dashboard.greeting.afternoon': 'नमस्कार, {name}!',
   'dashboard.greeting.evening': 'शुभ संध्या, {name}!',
-  'dashboard.greeting.subtitle':
-    'फ़ोकस्ड पढ़ाई और लगातार प्रगति के लिए आपका व्यक्तिगत ZUSTUDY कमांड सेंटर।',
+  'dashboard.greeting.subtitle': 'आइए आज के दिन को सार्थक बनाएँ।',
   'dashboard.welcome.examGoalsLabel': 'लक्ष्य परीक्षाएँ',
   'dashboard.welcome.exploringExams': 'परीक्षा विकल्प देख रहे हैं',
   'dashboard.welcome.generalFocus': 'सामान्य शैक्षणिक लक्ष्य',
@@ -21,9 +20,36 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.welcome.completeNowCta': 'ऑनबोर्डिंग पूरी करें',
   'dashboard.welcome.resumeCta': 'प्रोफ़ाइल सेटअप जारी रखें',
 
+  'dashboard.hero.eyebrow': 'आज का पढ़ाई लक्ष्य',
+  'dashboard.hero.startStudyingCta': 'पढ़ाई शुरू करें',
+  'dashboard.hero.completedPercent': '{percent}% पूरा हुआ',
+  'dashboard.hero.remainingLabel': 'दैनिक लक्ष्य पूरा करने के लिए {remaining} शेष',
+
+  'dashboard.profileCompletion.band0_24': 'आइए आपकी स्टडी प्रोफ़ाइल की शुरुआत करें।',
+  'dashboard.profileCompletion.band25_49':
+    'आप एक बेहतर पढ़ाई की दिनचर्या की मजबूत नींव बना रहे हैं।',
+  'dashboard.profileCompletion.band50_74':
+    'आप अच्छी प्रगति कर रहे हैं। कुछ और विवरण आपके अनुभव को व्यक्तिगत बनाने में मदद करेंगे।',
+  'dashboard.profileCompletion.band75_99':
+    'लगभग पूरा हो गया है। ZUSTUDY का पूरा लाभ उठाने के लिए अपनी प्रोफ़ाइल पूरी करें।',
+  'dashboard.profileCompletion.band100':
+    'आपकी शैक्षणिक प्रोफ़ाइल पूरी हो चुकी है। आप ZUSTUDY का पूरा लाभ उठाने के लिए तैयार हैं।',
+  'dashboard.profileCompletion.nextLabel': 'अगला कदम',
+  'dashboard.profileCompletion.next.identity': 'अपना पूरा नाम और डिस्प्ले नाम जोड़ें',
+  'dashboard.profileCompletion.next.examinations': 'अपनी लक्ष्य परीक्षा जोड़ें',
+  'dashboard.profileCompletion.next.education': 'अपनी शिक्षा का विवरण पूरा करें',
+  'dashboard.profileCompletion.next.subjects': 'अपने विषय चुनें',
+  'dashboard.profileCompletion.next.availability': 'अपना दैनिक अध्ययन समय निर्धारित करें',
+  'dashboard.profileCompletion.next.preferences': 'अपनी अध्ययन प्राथमिकताएँ पूरी करें',
+  'dashboard.profileCompletion.continueSetupCta': 'सेटअप जारी रखें',
+  'dashboard.profileCompletion.completeProfileCta': 'प्रोफ़ाइल पूरी करें',
+  'dashboard.profileCompletion.completedTitle': 'आपकी ZUSTUDY शैक्षणिक प्रोफ़ाइल पूरी हो गई है',
+  'dashboard.profileCompletion.celebrationBadge': '100% प्रोफ़ाइल पूरी',
+  'dashboard.profileCompletion.statusLabel': 'प्रोफ़ाइल सेटअप प्रगति',
+
   'dashboard.overview.title': 'आज की पढ़ाई का सारांश',
   'dashboard.overview.subtitle':
-    'तय समय बनाम वास्तविक दर्ज पढ़ाई — कभी मिलाया या काल्पनिक नहीं दिखाया जाता।',
+    'तय समय बनाम वास्तविक दर्ज पढ़ाई, कभी मिलाया या काल्पनिक नहीं दिखाया जाता।',
   'dashboard.overview.plannedDuration': 'तय पढ़ाई समय',
   'dashboard.overview.plannedHint': 'आज टाइमटेबल में निर्धारित (लक्ष्य: {goal})',
   'dashboard.overview.actualDuration': 'वास्तविक दर्ज समय',
@@ -39,7 +65,7 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.overview.targetCompletionHint': 'आज {target} में से {actual} दर्ज किया गया',
   'dashboard.overview.honestyBadge': 'केवल वास्तविक छात्र डेटा',
 
-  'dashboard.timetable.title': 'आज का टाइमटेबल',
+  'dashboard.timetable.title': 'आज की अध्ययन योजना',
   'dashboard.timetable.subtitle': 'कालानुक्रमिक क्रम में आज के निर्धारित अध्ययन सेशन।',
   'dashboard.timetable.viewFull': 'पूरा टाइमटेबल',
   'dashboard.timetable.status.planned': 'निर्धारित',
@@ -51,17 +77,17 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.timetable.plannedBadge': 'निर्धारित: {duration}',
   'dashboard.timetable.emptyTitle': 'आज के लिए अभी कोई स्टडी सेशन शेड्यूल नहीं है',
   'dashboard.timetable.emptyDescription':
-    'आपका आज का टाइमटेबल अभी खाली है। अपने स्टडी ब्लॉक व्यवस्थित करने के लिए टाइमटेबल खोलें या तुरंत फ़ोकस सेशन शुरू करें।',
+    'आज के लिए एक सरल योजना बनाएँ या अभी पढ़ाई शुरू करें।',
   'dashboard.timetable.createScheduleCta': 'स्टडी शेड्यूल बनाएँ',
   'dashboard.timetable.quickFocusCta': 'फ़ोकस सेशन शुरू करें',
 
-  'dashboard.subjects.title': 'विषय प्रगति विवरण',
+  'dashboard.subjects.title': 'आपके विषय',
   'dashboard.subjects.subtitle':
-    'ऑनबोर्डिंग में चुने गए आपके विषय, दैनिक लक्ष्य और आज का दर्ज समय।',
-  'dashboard.subjects.manageAll': 'विषय प्रबंधित करें',
+    'अपने परीक्षा विषयों की दैनिक प्रगति ट्रैक करें और किसी भी विषय की पढ़ाई शुरू करें।',
+  'dashboard.subjects.manageAll': 'सभी विषय देखें',
   'dashboard.subjects.dailyTarget': 'दैनिक लक्ष्य',
   'dashboard.subjects.recordedToday': 'आज दर्ज समय',
-  'dashboard.subjects.openWorkspace': 'विषय खोलें',
+  'dashboard.subjects.openWorkspace': 'विषय पढ़ें',
   'dashboard.subjects.priority.high': 'उच्च प्राथमिकता',
   'dashboard.subjects.priority.medium': 'मध्यम प्राथमिकता',
   'dashboard.subjects.priority.low': 'कम प्राथमिकता',
@@ -89,9 +115,10 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.quickActions.reviewGoals.title': 'आज के लक्ष्य देखें',
   'dashboard.quickActions.reviewGoals.desc': 'दैनिक लक्ष्य और प्रेरणा की समीक्षा करें',
 
-  'dashboard.goals.title': 'लक्ष्य और निरंतरता',
+  'dashboard.goals.title': 'साप्ताहिक प्रगति',
   'dashboard.goals.subtitle':
-    'आपके दैनिक व साप्ताहिक लक्ष्य, वास्तविक सेशन स्ट्रीक और 7-दिन की अध्ययन लय।',
+    'आपकी 7-दिन की अध्ययन गतिविधि, साप्ताहिक लक्ष्य प्रगति और सक्रिय स्टडी स्ट्रीक।',
+  'dashboard.goals.viewProgressCta': 'प्रगति देखें',
   'dashboard.goals.dailyTarget': 'दैनिक अध्ययन लक्ष्य',
   'dashboard.goals.weeklyTarget': 'साप्ताहिक अध्ययन लक्ष्य',
   'dashboard.goals.weeklyProgress': 'इस सप्ताह {target} में से {actual} दर्ज',
@@ -108,6 +135,10 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.goals.reviewModalDescription':
     'अपने सक्रिय शैक्षणिक लक्ष्यों और दैनिक अध्ययन विभाजन की समीक्षा करें।',
 
+  'dashboard.practiceAndRevision.title': 'त्वरित अभ्यास और रिवीजन',
+  'dashboard.practiceAndRevision.subtitle':
+    'टॉपिक-वार प्रश्न हल करें या अपनी मिस्टेक नोटबुक से रिवीजन पूरा करें।',
+
   'dashboard.motivation.eyebrow': 'अध्ययन सुझाव',
   'dashboard.motivation.personalNoteLabel': 'आपकी व्यक्तिगत प्रेरणा',
   'dashboard.motivation.tipIncomplete':
@@ -117,5 +148,5 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.motivation.tipInProgress':
     'अंतिम समय की हड़बड़ी से लगातार गति बेहतर होती है। हर फ़ोकस्ड सेशन आपको आपके लक्ष्य के करीब लाता है।',
   'dashboard.motivation.tipCompleted':
-    'शानदार निरंतरता! आपने आज का दैनिक अध्ययन लक्ष्य पूरा कर लिया है—मुख्य नोट्स दोहराएँ और उचित विश्राम करें।',
+    'शानदार निरंतरता! आपने आज का दैनिक अध्ययन लक्ष्य पूरा कर लिया है। मुख्य नोट्स दोहराएँ और उचित विश्राम करें।',
 };

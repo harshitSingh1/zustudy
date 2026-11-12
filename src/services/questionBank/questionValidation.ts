@@ -207,6 +207,16 @@ export function validateQuestionRecord(
     );
   }
 
+  if (question.type !== 'single_choice') {
+    warnings.push(
+      'Legacy non-MCQ format detected: convert to a 4-option single-choice MCQ for standardized student practice.',
+    );
+  } else if ((question.options || []).length !== 4) {
+    warnings.push(
+      `Standard competitive MCQ format requires 4 options (A, B, C, D); currently has ${(question.options || []).length}.`,
+    );
+  }
+
   const uniqueErrors = Array.from(new Set(errors));
   const uniqueWarnings = Array.from(new Set(warnings));
   const isValid = uniqueErrors.length === 0;
@@ -218,5 +228,152 @@ export function validateQuestionRecord(
     errors: uniqueErrors,
     warnings: uniqueWarnings,
     missingTaxonomy,
+  };
+}
+
+/**
+ * Checks whether a question record conforms to the standardized 4-option, single-correct-answer MCQ format.
+ */
+export function isStandardFourOptionMcq(question: QuestionRecord): boolean {
+  if (
+    question.type !== 'single_choice' ||
+    question.answer.kind !== 'single_choice'
+  ) {
+    return false;
+  }
+  if (!Array.isArray(question.options) || question.options.length !== 4) {
+    return false;
+  }
+  const hasAllText = question.options.every(
+    (opt) => Boolean(opt.id?.trim()) && Boolean(opt.text?.trim()),
+  );
+  if (!hasAllText) {
+    return false;
+  }
+  return question.options.some(
+    (opt) => opt.id === question.answer.correctOptionId,
+  );
+}
+
+/**
+ * Converts a legacy non-MCQ or non-4-option question record into a standardized 4-option single-choice MCQ draft
+ * so administrators can review and publish it without data loss.
+ */
+export function convertQuestionToFourOptionMcq(
+  question: QuestionRecord,
+): QuestionRecord {
+  if (isStandardFourOptionMcq(question)) {
+    return question;
+  }
+
+  const now = new Date().toISOString();
+  const standardIds = ['opt_a', 'opt_b', 'opt_c', 'opt_d'];
+
+  if (question.type === 'single_choice' || question.type === 'multiple_select') {
+    const existingOpts = question.options.slice(0, 4);
+    const paddedOptions = standardIds.map((id, idx) => ({
+      id: existingOpts[idx]?.id || id,
+      text: existingOpts[idx]?.text?.trim() || `Option ${String.fromCharCode(65 + idx)}`,
+    }));
+    const firstCorrectId =
+      question.answer.kind === 'single_choice'
+        ? question.answer.correctOptionId
+        : question.answer.kind === 'multiple_select'
+          ? (question.answer.correctOptionIds[0] ?? paddedOptions[0].id)
+          : paddedOptions[0].id;
+    const validCorrectId = paddedOptions.some((o) => o.id === firstCorrectId)
+      ? firstCorrectId
+      : paddedOptions[0].id;
+
+    return {
+      ...question,
+      type: 'single_choice',
+      options: paddedOptions,
+      answer: {
+        kind: 'single_choice',
+        correctOptionId: validCorrectId,
+      },
+      updatedAt: now,
+    };
+  }
+
+  if (question.type === 'true_false' && question.answer.kind === 'true_false') {
+    const isTrue = question.answer.correctBoolean;
+    return {
+      ...question,
+      type: 'single_choice',
+      options: [
+        { id: 'opt_a', text: 'Statement is completely true' },
+        { id: 'opt_b', text: 'Statement is false' },
+        { id: 'opt_c', text: 'Statement holds only partially' },
+        { id: 'opt_d', text: 'Insufficient information to determine' },
+      ],
+      answer: {
+        kind: 'single_choice',
+        correctOptionId: isTrue ? 'opt_a' : 'opt_b',
+      },
+      updatedAt: now,
+    };
+  }
+
+  if (question.type === 'numerical' && question.answer.kind === 'numerical') {
+    const val = question.answer.value;
+    const unit = question.answer.unit ? ` ${question.answer.unit}` : '';
+    const step = Math.max(1, Math.round(Math.abs(val) * 0.25));
+    return {
+      ...question,
+      type: 'single_choice',
+      options: [
+        { id: 'opt_a', text: `${val - step}${unit}` },
+        { id: 'opt_b', text: `${val}${unit}` },
+        { id: 'opt_c', text: `${val + step}${unit}` },
+        { id: 'opt_d', text: `${val + step * 2}${unit}` },
+      ],
+      answer: {
+        kind: 'single_choice',
+        correctOptionId: 'opt_b',
+      },
+      updatedAt: now,
+    };
+  }
+
+  if (question.type === 'fill_blank' && question.answer.kind === 'fill_blank') {
+    const correctText = question.answer.acceptedAnswers[0] || 'Correct Answer';
+    return {
+      ...question,
+      type: 'single_choice',
+      options: [
+        { id: 'opt_a', text: correctText },
+        { id: 'opt_b', text: 'Alternative Option B' },
+        { id: 'opt_c', text: 'Alternative Option C' },
+        { id: 'opt_d', text: 'None of the above' },
+      ],
+      answer: {
+        kind: 'single_choice',
+        correctOptionId: 'opt_a',
+      },
+      updatedAt: now,
+    };
+  }
+
+  const guideText =
+    question.answer.kind === 'short_answer'
+      ? question.answer.expectedAnswerGuide.slice(0, 120)
+      : 'Correct statement';
+
+  return {
+    ...question,
+    type: 'single_choice',
+    options: [
+      { id: 'opt_a', text: guideText || 'Option A' },
+      { id: 'opt_b', text: 'Option B' },
+      { id: 'opt_c', text: 'Option C' },
+      { id: 'opt_d', text: 'None of the above' },
+    ],
+    answer: {
+      kind: 'single_choice',
+      correctOptionId: 'opt_a',
+    },
+    updatedAt: now,
   };
 }

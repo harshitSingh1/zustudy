@@ -12,7 +12,6 @@ import { ModulePlaceholder } from '@/components/common/ModulePlaceholder';
 import { NotFoundPage } from '@/components/common/NotFoundPage';
 import { GuestRoute } from '@/components/auth/GuestRoute';
 import { RequireSession } from '@/features/auth/components/RequireSession';
-import { ConsistencyPage } from '@/features/consistency/pages/ConsistencyPage';
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage';
 import { FocusHistoryPage } from '@/features/focus/pages/FocusHistoryPage';
 import { FocusPage } from '@/features/focus/pages/FocusPage';
@@ -23,9 +22,8 @@ import { GamificationHubPage } from '@/features/gamification/pages/GamificationH
 import { RewardsVaultPage } from '@/features/gamification/pages/RewardsVaultPage';
 import { SettingsPage } from '@/features/gamification/pages/SettingsPage';
 import { StudentProfilePage } from '@/features/gamification/pages/StudentProfilePage';
-import { StudyEnvironmentsPage } from '@/features/gamification/pages/StudyEnvironmentsPage';
-import { GoalsPage } from '@/features/goals/pages/GoalsPage';
 import { LandingPage } from '@/features/landing/pages/LandingPage';
+import { PrivacyPolicyPage, TermsOfServicePage } from '@/features/landing/pages/LegalPage';
 import { MissionsPage } from '@/features/missions/pages/MissionsPage';
 import { OnboardingPage } from '@/features/onboarding/pages/OnboardingPage';
 import { StudyPlannerPage } from '@/features/planner/pages/StudyPlannerPage';
@@ -35,6 +33,11 @@ import { PracticeSubjectDiscoveryPage } from '@/features/practice/pages/Practice
 import { QuizResultsPage } from '@/features/practice/pages/QuizResultsPage';
 import { QuizSessionPage } from '@/features/practice/pages/QuizSessionPage';
 import { ProgressDashboardPage } from '@/features/progress/pages/ProgressDashboardPage';
+import { RequireAdmin } from '@/components/auth/RequireAdmin';
+import { AdminOverviewPage } from '@/features/admin/pages/AdminOverviewPage';
+import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage';
+import { AdminUserDetailPage } from '@/features/admin/pages/AdminUserDetailPage';
+import { AdminAuditLogsPage } from '@/features/admin/pages/AdminAuditLogsPage';
 import { QuestionBankDashboardPage } from '@/features/question-bank/pages/QuestionBankDashboardPage';
 import { QuestionEditorPage } from '@/features/question-bank/pages/QuestionEditorPage';
 import { QuestionImportPage } from '@/features/question-bank/pages/QuestionImportPage';
@@ -55,9 +58,6 @@ import { NotificationCentrePage } from '@/features/notifications/pages/Notificat
 import { NotificationSettingsPage } from '@/features/notifications/pages/NotificationSettingsPage';
 import { TimetablePage } from '@/features/timetable/pages/TimetablePage';
 import { CommunityHubPage } from '@/features/community/pages/CommunityHubPage';
-import { StudyCirclesPage } from '@/features/community/pages/StudyCirclesPage';
-import { StudyCircleDetailPage } from '@/features/community/pages/StudyCircleDetailPage';
-import { StudyRoomsPage } from '@/features/community/pages/StudyRoomsPage';
 import { StudyRoomWorkspacePage } from '@/features/community/pages/StudyRoomWorkspacePage';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
@@ -94,10 +94,8 @@ const authRoutes: RouteObject[] = [
 ];
 
 const publicRoutes: RouteObject[] = [
-  placeholder(ROUTES.features, 'page.features'),
-  placeholder(ROUTES.howItWorks, 'page.howItWorks'),
   placeholder(ROUTES.about, 'page.about'),
-  placeholder(ROUTES.help, 'nav.help'),
+  { path: ROUTES.help, element: <HelpCentrePage /> },
 ];
 
 const applicationRoutes: RouteObject[] = [
@@ -112,15 +110,25 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.subjectDetail, element: <SubjectWorkspacePage /> },
   { path: ROUTES.focus, element: <FocusPage /> },
   { path: ROUTES.focusHistory, element: <FocusHistoryPage /> },
-  { path: ROUTES.goals, element: <GoalsPage /> },
+  { path: '/app/goals', element: <Navigate to={ROUTES.dashboard} replace /> },
   { path: ROUTES.missions, element: <MissionsPage /> },
-  { path: ROUTES.consistency, element: <ConsistencyPage /> },
-  { path: ROUTES.adminQuestionBank, element: <QuestionBankDashboardPage /> },
-  { path: ROUTES.adminQuestionNew, element: <QuestionEditorPage /> },
-  { path: ROUTES.adminQuestionEdit, element: <QuestionEditorPage /> },
-  { path: ROUTES.adminQuestionImport, element: <QuestionImportPage /> },
-  { path: ROUTES.adminQuestionReview, element: <QuestionReviewQueuePage /> },
-  { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
+  { path: ROUTES.consistency, element: <Navigate to={ROUTES.progress} replace /> },
+  {
+    element: <RequireAdmin />,
+    children: [
+      { path: ROUTES.admin, element: <AdminOverviewPage /> },
+      { path: ROUTES.adminOverview, element: <AdminOverviewPage /> },
+      { path: ROUTES.adminUsers, element: <AdminUsersPage /> },
+      { path: ROUTES.adminUserDetail, element: <AdminUserDetailPage /> },
+      { path: ROUTES.adminAuditLogs, element: <AdminAuditLogsPage /> },
+      { path: ROUTES.adminQuestionBank, element: <QuestionBankDashboardPage /> },
+      { path: ROUTES.adminQuestionNew, element: <QuestionEditorPage /> },
+      { path: ROUTES.adminQuestionEdit, element: <QuestionEditorPage /> },
+      { path: ROUTES.adminQuestionImport, element: <QuestionImportPage /> },
+      { path: ROUTES.adminQuestionReview, element: <QuestionReviewQueuePage /> },
+      { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
+    ],
+  },
   { path: ROUTES.practice, element: <PracticeArenaPage /> },
   { path: ROUTES.practiceSetup, element: <PracticeArenaPage /> },
   { path: ROUTES.practiceHistory, element: <PracticeHistoryPage /> },
@@ -139,19 +147,19 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.revisionCalendar, element: <RevisionCalendarPage /> },
   { path: ROUTES.revisionInsights, element: <RevisionInsightsPage /> },
   { path: ROUTES.revisionQuestionDetail, element: <RevisionQuestionDetailPage /> },
-  { path: ROUTES.analytics, element: <ProgressDashboardPage /> },
+  { path: ROUTES.analytics, element: <Navigate to={ROUTES.progress} replace /> },
   { path: ROUTES.progress, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressDaily, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressWeekly, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressMonthly, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressSubjects, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressReports, element: <ProgressDashboardPage /> },
+  { path: ROUTES.progressDaily, element: <Navigate to={ROUTES.progress} replace /> },
+  { path: ROUTES.progressWeekly, element: <Navigate to={ROUTES.progress} replace /> },
+  { path: ROUTES.progressMonthly, element: <Navigate to={ROUTES.progress} replace /> },
+  { path: ROUTES.progressSubjects, element: <Navigate to={ROUTES.progress} replace /> },
+  { path: ROUTES.progressReports, element: <Navigate to={ROUTES.progress} replace /> },
   { path: ROUTES.gamification, element: <GamificationHubPage /> },
   { path: ROUTES.gamificationAchievements, element: <AchievementsCollectionPage /> },
   { path: ROUTES.gamificationBadges, element: <BadgesShowcasePage /> },
   { path: ROUTES.gamificationRewards, element: <RewardsVaultPage /> },
   { path: ROUTES.gamificationAvatar, element: <AvatarStudioPage /> },
-  { path: ROUTES.gamificationEnvironments, element: <StudyEnvironmentsPage /> },
+  { path: ROUTES.gamificationEnvironments, element: <Navigate to={ROUTES.gamification} replace /> },
   { path: ROUTES.achievements, element: <GamificationHubPage /> },
   { path: ROUTES.profile, element: <StudentProfilePage /> },
   { path: ROUTES.settings, element: <SettingsPage /> },
@@ -163,23 +171,27 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.communityDiscover, element: <CommunityHubPage /> },
   { path: ROUTES.communityFriends, element: <CommunityHubPage /> },
   { path: ROUTES.communityFriendsRequests, element: <CommunityHubPage /> },
-  { path: ROUTES.communityCircles, element: <StudyCirclesPage /> },
-  { path: ROUTES.communityCircleCreate, element: <StudyCirclesPage /> },
-  { path: ROUTES.communityCircleDetail, element: <StudyCircleDetailPage /> },
-  { path: ROUTES.communityCircleMembers, element: <StudyCircleDetailPage /> },
-  { path: ROUTES.communityRooms, element: <StudyRoomsPage /> },
-  { path: ROUTES.communityRoomCreate, element: <StudyRoomsPage /> },
+  { path: ROUTES.communityCircles, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.communityCircleCreate, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.communityCircleDetail, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.communityCircleMembers, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.communityRooms, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.communityRoomCreate, element: <Navigate to={ROUTES.community} replace /> },
   { path: ROUTES.communityRoomDetail, element: <StudyRoomWorkspacePage /> },
   { path: ROUTES.communityInvitations, element: <CommunityHubPage /> },
   { path: ROUTES.communityNotifications, element: <CommunityHubPage /> },
   { path: ROUTES.communityReports, element: <CommunityHubPage /> },
-  { path: ROUTES.groups, element: <StudyCirclesPage /> },
-  { path: ROUTES.focusRooms, element: <StudyRoomsPage /> },
+  { path: ROUTES.groups, element: <Navigate to={ROUTES.community} replace /> },
+  { path: ROUTES.focusRooms, element: <Navigate to={ROUTES.community} replace /> },
   { path: '*', element: <NotFoundPage /> },
 ];
 
 export const appRoutes: RouteObject[] = [
   { path: ROUTES.home, element: <LandingPage /> },
+  { path: ROUTES.features, element: <LandingPage /> },
+  { path: ROUTES.howItWorks, element: <LandingPage /> },
+  { path: ROUTES.privacy, element: <PrivacyPolicyPage /> },
+  { path: ROUTES.terms, element: <TermsOfServicePage /> },
   ...authRoutes,
   {
     element: <PublicLayout />,
@@ -191,8 +203,8 @@ export const appRoutes: RouteObject[] = [
       { path: ROUTES.onboarding, element: <OnboardingPage /> },
       { path: ROUTES.app, element: <AppLayout />, children: applicationRoutes },
       {
-        path: ROUTES.admin,
-        element: <Navigate to={ROUTES.adminQuestionBank} replace />,
+        path: '/admin',
+        element: <Navigate to={ROUTES.admin} replace />,
       },
     ],
   },

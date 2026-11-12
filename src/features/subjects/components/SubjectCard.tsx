@@ -1,15 +1,7 @@
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  BarChart3,
-  Clock,
-  Layers,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { BarChart3, Clock, Layers, Pencil } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/progress';
 import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
@@ -28,25 +20,37 @@ import type {
 interface SubjectCardProps {
   item: SubjectWithMetrics;
   viewMode: SubjectViewMode;
-  onEdit: (subject: SubjectRecord) => void;
-  onDelete: (item: SubjectWithMetrics) => void;
-  onAddTopic: (subject: SubjectRecord) => void;
+  onEdit?: (subject: SubjectRecord) => void;
 }
 
 export function SubjectCard({
   item,
   viewMode,
   onEdit,
-  onDelete,
-  onAddTopic,
 }: SubjectCardProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  const { subject, topicProgress, actualMinutesToday, storyProgressPercentage } = item;
+  const {
+    subject,
+    topicProgress,
+    actualMinutesToday,
+    storyProgressPercentage,
+  } = item;
   const colorMeta =
     SUBJECT_COLORS.find((c) => c.key === subject.colorKey) ?? SUBJECT_COLORS[0];
   const workspaceUrl = `/app/subjects/${encodeURIComponent(subject.id)}`;
+
+  function handleOpenWorkspace() {
+    navigate(workspaceUrl);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      navigate(workspaceUrl);
+    }
+  }
 
   function getCategoryLabel(category: SubjectCategoryKey): string {
     switch (category) {
@@ -85,14 +89,19 @@ export function SubjectCard({
   if (viewMode === 'list') {
     return (
       <Card
+        role="link"
+        tabIndex={0}
+        aria-label={subject.name}
         data-testid={`subject-card-${subject.id}`}
-        className="transition-colors hover:border-border-strong"
+        onClick={handleOpenWorkspace}
+        onKeyDown={handleKeyDown}
+        className="group cursor-pointer transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <CardContent className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span
               className={cn(
-                'flex size-11 shrink-0 items-center justify-center rounded-xl border',
+                'flex size-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105',
                 colorMeta.badgeClass,
               )}
             >
@@ -101,12 +110,9 @@ export function SubjectCard({
 
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  to={workspaceUrl}
-                  className="truncate font-heading text-base font-bold text-foreground hover:text-primary"
-                >
+                <span className="truncate font-heading text-base font-bold text-foreground transition-colors group-hover:text-primary">
                   {subject.name}
-                </Link>
+                </span>
                 <Badge
                   variant={
                     subject.priority === 'high'
@@ -119,7 +125,9 @@ export function SubjectCard({
                   {getPriorityLabel(subject.priority)}
                 </Badge>
                 {!subject.isActive ? (
-                  <Badge variant="warning">{t('subjects.card.inactiveBadge')}</Badge>
+                  <Badge variant="warning">
+                    {t('subjects.card.inactiveBadge')}
+                  </Badge>
                 ) : null}
               </div>
 
@@ -157,45 +165,24 @@ export function SubjectCard({
               />
             </div>
 
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('subjects.card.addTopic')}
-                title={t('subjects.card.addTopic')}
-                onClick={() => onAddTopic(subject)}
+            {onEdit && (
+              <div
+                className="flex items-center gap-1"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
               >
-                <Plus aria-hidden="true" className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('subjects.card.editSubject')}
-                title={t('subjects.card.editSubject')}
-                onClick={() => onEdit(subject)}
-              >
-                <Pencil aria-hidden="true" className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('subjects.card.deleteSubject')}
-                title={t('subjects.card.deleteSubject')}
-                onClick={() => onDelete(item)}
-              >
-                <Trash2 aria-hidden="true" className="size-4 text-danger" />
-              </Button>
-              <Link
-                to={workspaceUrl}
-                className={buttonVariants({ variant: 'outline', size: 'xs' })}
-              >
-                {t('subjects.card.openWorkspace')}
-                <ArrowRight aria-hidden="true" className="size-3.5" />
-              </Link>
-            </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('subjects.card.editSubject')}
+                  title={t('subjects.card.editSubject')}
+                  onClick={() => onEdit(subject)}
+                >
+                  <Pencil aria-hidden="true" className="size-4" />
+                </Button>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -204,8 +191,13 @@ export function SubjectCard({
 
   return (
     <Card
+      role="link"
+      tabIndex={0}
+      aria-label={subject.name}
       data-testid={`subject-card-${subject.id}`}
-      className="flex flex-col justify-between transition-colors hover:border-border-strong"
+      onClick={handleOpenWorkspace}
+      onKeyDown={handleKeyDown}
+      className="group flex cursor-pointer flex-col justify-between transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
     >
       <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
         <div className="flex flex-col gap-3.5">
@@ -214,19 +206,16 @@ export function SubjectCard({
             <div className="flex items-center gap-3">
               <span
                 className={cn(
-                  'flex size-11 shrink-0 items-center justify-center rounded-xl border',
+                  'flex size-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105',
                   colorMeta.badgeClass,
                 )}
               >
                 <OnboardingIcon iconKey={subject.iconKey} className="size-5" />
               </span>
               <div className="flex flex-col">
-                <Link
-                  to={workspaceUrl}
-                  className="font-heading text-base font-bold text-foreground hover:text-primary"
-                >
+                <span className="font-heading text-base font-bold text-foreground transition-colors group-hover:text-primary">
                   {subject.name}
-                </Link>
+                </span>
                 <span className="text-xs text-foreground-subtle">
                   {getCategoryLabel(subject.category)}
                 </span>
@@ -235,7 +224,9 @@ export function SubjectCard({
 
             <div className="flex flex-wrap items-center gap-1.5">
               {!subject.isActive ? (
-                <Badge variant="warning">{t('subjects.card.inactiveBadge')}</Badge>
+                <Badge variant="warning">
+                  {t('subjects.card.inactiveBadge')}
+                </Badge>
               ) : null}
               <Badge
                 variant={
@@ -248,6 +239,23 @@ export function SubjectCard({
               >
                 {getPriorityLabel(subject.priority)}
               </Badge>
+              {onEdit && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('subjects.card.editSubject')}
+                    title={t('subjects.card.editSubject')}
+                    onClick={() => onEdit(subject)}
+                  >
+                    <Pencil aria-hidden="true" className="size-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -282,7 +290,18 @@ export function SubjectCard({
               </span>
             </div>
 
-            <div className="flex flex-col gap-0.5">
+            <div
+              className="flex flex-col gap-0.5"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(
+                  `${ROUTES.progressSubjects}?subjectId=${encodeURIComponent(
+                    subject.id,
+                  )}`,
+                );
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
               <span className="flex items-center gap-1 text-foreground-subtle">
                 <BarChart3 aria-hidden="true" className="size-3" />
                 {t('subjects.storyViewer.todayStudied')}
@@ -305,65 +324,6 @@ export function SubjectCard({
             tone={storyProgressPercentage >= 100 ? 'success' : 'primary'}
             valueText={`${storyProgressPercentage}%`}
           />
-        </div>
-
-        {/* Quick Actions Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              leadingIcon={<Plus className="size-3.5" />}
-              onClick={() => onAddTopic(subject)}
-            >
-              {t('subjects.card.addTopic')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('subjects.card.editSubject')}
-              title={t('subjects.card.editSubject')}
-              onClick={() => onEdit(subject)}
-            >
-              <Pencil aria-hidden="true" className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('subjects.card.viewProgress')}
-              title={t('subjects.card.viewProgress')}
-              onClick={() =>
-                navigate(
-                  `${ROUTES.progressSubjects}?subjectId=${encodeURIComponent(
-                    subject.id,
-                  )}`,
-                )
-              }
-            >
-              <BarChart3 aria-hidden="true" className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('subjects.card.deleteSubject')}
-              title={t('subjects.card.deleteSubject')}
-              onClick={() => onDelete(item)}
-            >
-              <Trash2 aria-hidden="true" className="size-3.5 text-danger" />
-            </Button>
-          </div>
-
-          <Link
-            to={workspaceUrl}
-            className={buttonVariants({ variant: 'outline', size: 'xs' })}
-          >
-            {t('subjects.card.openWorkspace')}
-            <ArrowRight aria-hidden="true" className="size-3.5" />
-          </Link>
         </div>
       </CardContent>
     </Card>

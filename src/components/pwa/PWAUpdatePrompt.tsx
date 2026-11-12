@@ -27,8 +27,14 @@ export function PWAUpdatePrompt() {
   return (
     <div
       role="alert"
-      aria-live="assertive"
-      className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2 rounded-2xl border border-primary/40 bg-card/95 p-4 shadow-2xl backdrop-blur-md"
+      aria-live="polite"
+      data-testid="pwa-update-prompt"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          dismissUpdate();
+        }
+      }}
+      className="fixed bottom-20 left-4 right-4 z-50 flex max-w-sm flex-col gap-2.5 rounded-2xl border border-primary/40 bg-card/95 p-4 shadow-2xl backdrop-blur-md transition-all sm:left-auto sm:right-4 lg:bottom-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -36,27 +42,37 @@ export function PWAUpdatePrompt() {
             <RefreshCw className="size-4" />
           </div>
           <div>
-            <h4 className="font-heading text-xs font-bold text-foreground">
-              {t('pwa.updateAvailableTitle') || 'Update Available'}
+            <h4
+              data-testid="pwa-update-title"
+              className="font-heading text-xs font-bold text-foreground"
+            >
+              {t('pwa.updateAvailableTitle') || 'A new version is available'}
             </h4>
-            <p className="text-[11px] text-foreground-subtle leading-snug">
+            <p
+              data-testid="pwa-update-desc"
+              className="text-[11px] text-foreground-subtle leading-snug"
+            >
               {t('pwa.updateAvailableDesc') ||
-                'A new version of ZUSTUDY is ready with performance improvements.'}
+                'Update ZUSTUDY to enjoy the latest improvements.'}
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={dismissUpdate}
-          aria-label="Dismiss"
-          className="rounded p-1 text-foreground-subtle hover:bg-muted hover:text-foreground"
+          data-testid="pwa-update-dismiss"
+          aria-label={t('pwa.dismiss') || 'Dismiss'}
+          className="rounded p-1 text-foreground-subtle hover:bg-muted hover:text-foreground transition-colors"
         >
           <X className="size-3.5" />
         </button>
       </div>
 
       {sessionBlocked && (
-        <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-500">
+        <div
+          data-testid="pwa-update-blocked-notice"
+          className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-500"
+        >
           <AlertCircle className="size-3.5 shrink-0" />
           <span>
             {t('pwa.updateDeferredFocus') ||
@@ -71,6 +87,7 @@ export function PWAUpdatePrompt() {
           variant="ghost"
           size="sm"
           onClick={dismissUpdate}
+          data-testid="pwa-update-later"
           className="h-7 text-xs"
         >
           {t('pwa.updateLater') || 'Later'}
@@ -81,10 +98,11 @@ export function PWAUpdatePrompt() {
           size="sm"
           disabled={updating}
           onClick={handleUpdate}
+          data-testid="pwa-update-now"
           className="h-7 gap-1.5 text-xs font-medium"
         >
           <RefreshCw className={`size-3 ${updating ? 'animate-spin' : ''}`} />
-          {t('pwa.updateNow') || 'Update Now'}
+          {t('pwa.updateNow') || 'Update now'}
         </Button>
       </div>
     </div>

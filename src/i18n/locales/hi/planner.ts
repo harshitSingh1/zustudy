@@ -3,22 +3,37 @@ import type { enPlanner } from '@/i18n/locales/en/planner';
 export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'nav.planner': 'स्टडी प्लानर',
   'routeMeta.planner.description':
-    'संतुलित अध्ययन योजना बनाएँ, टाइमटेबल को अनुकूलित करें और छूटे हुए सत्रों को री-शेड्यूल करें।',
+    'संतुलित अध्ययन योजना बनाएँ, टाइमटेबल व्यवस्थित करें और छूटे हुए सत्रों को री-शेड्यूल करें।',
 
   // Page Header & Overview
-  'planner.page.heading': 'इंटेलिजेंट स्टडी प्लानर',
-  'planner.page.subtitle':
-    'आपके लक्ष्यों के अनुसार पारदर्शी अध्ययन शेड्यूल निर्माण और छूटे हुए सत्रों की रिकवरी।',
+  'planner.page.heading': 'स्टडी प्लानर',
+  'planner.page.subtitle': 'आपका अध्ययन सप्ताह, बिल्कुल व्यवस्थित।',
   'planner.page.greeting': 'अपनी पढ़ाई की योजना बनाने के लिए तैयार हैं, {name}?',
   'planner.page.greetingDefault': 'अपनी पढ़ाई की योजना बनाने के लिए तैयार हैं?',
-  'planner.page.viewTimetable': 'टाइमटेबल देखें',
+  'planner.page.viewTimetable': 'मेरा टाइमटेबल देखें',
   'planner.page.generateCta': 'मेरा स्टडी प्लान बनाएँ',
+  'planner.page.refreshCta': 'मेरा प्लान रीफ़्रेश करें',
   'planner.page.optimizeCta': 'मौजूदा टाइमटेबल सुधारें',
   'planner.page.recoverCta': 'छूटे सत्र री-शेड्यूल करें',
-  'planner.page.previewCta': 'प्रस्तावित बदलाव देखें',
+  'planner.page.previewCta': 'प्लान प्रीव्यू देखें',
+
+  // Weekly Plan Section (B)
+  'planner.weekly.title': 'आपका साप्ताहिक प्लान',
+  'planner.weekly.emptyTitle': 'आपका सप्ताह तैयार है!',
+  'planner.weekly.emptyDesc': 'अपनी दिनचर्या के अनुसार एक अध्ययन योजना बनाएँ।',
+  'planner.weekly.noDaySessionsTitle': 'इस दिन के लिए कोई सत्र शेड्यूल नहीं है',
+  'planner.weekly.noDaySessionsDesc': 'हल्के दिन का आनंद लें या अध्ययन सत्र जोड़ने के लिए अपना प्लान अपडेट करें।',
+  'planner.weekly.sessionsCount': '{count} सत्र',
+  'planner.weekly.CustomizeSetup': 'प्लान कस्टमाइज़ करें',
+  'planner.weekly.hideSetup': 'सेटअप छुपाएँ',
+  'planner.weekly.moreTools': 'अन्य प्लानर विकल्प',
+
+  // Missed Session Banner
+  'planner.missedBanner.message': 'आपके {count} अध्ययन सत्र छूट गए हैं। क्या उन्हें री-शेड्यूल करें?',
+  'planner.missedBanner.action': 'री-शेड्यूल करें',
 
   // Overview Metrics
-  'planner.overview.planningPeriod': 'वर्तमान योजना अवधि',
+  'planner.overview.planningPeriod': 'योजना अवधि',
   'planner.overview.availableTime': 'उपलब्ध अध्ययन समय',
   'planner.overview.availableTimeSub': 'अवधि में खाली समय स्लॉट',
   'planner.overview.plannedTime': 'नियोजित अध्ययन समय',
@@ -28,13 +43,13 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.overview.subjectsIncluded': 'शामिल विषय',
   'planner.overview.subjectsIncludedSub': '{active} सक्रिय विषय',
   'planner.overview.targetsLabel': 'दैनिक: {daily} · साप्ताहिक: {weekly}',
-  'planner.overview.warningsBadge': '{count} शेड्यूल सुझाव',
+  'planner.overview.warningsBadge': '{count} सुझाव',
 
   // Tabs
-  'planner.tabs.generate': 'स्टडी प्लान बनाएँ',
-  'planner.tabs.optimize': 'टाइमटेबल ऑप्टिमाइज़ करें',
-  'planner.tabs.recovery': 'छूटे सत्र रिकवरी',
-  'planner.tabs.settings': 'प्लानर सेटिंग्स',
+  'planner.tabs.generate': 'साप्ताहिक प्लान',
+  'planner.tabs.optimize': 'शेड्यूल संतुलन',
+  'planner.tabs.recovery': 'छूटे सत्र',
+  'planner.tabs.settings': 'प्राथमिकताएँ',
 
   // Empty States
   'planner.empty.noSubjectsTitle': 'योजना शुरू करने के लिए विषय जोड़ें',
@@ -43,17 +58,18 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.empty.goToSubjects': 'विषय प्रबंधित करें',
   'planner.empty.goToOnboarding': 'अकादमिक प्रोफ़ाइल पूरी करें',
 
-  // Plan Generation Form
-  'planner.generate.configTitle': 'स्टडी प्लान सेटअप',
+  // Plan Generation Form (C)
+  'planner.generate.configTitle': 'अपना स्टडी प्लान बनाएँ',
   'planner.generate.configSubtitle':
-    'आपकी प्रोफ़ाइल और प्राथमिकताओं से स्वतः भरा गया। प्रीव्यू बनाने से पहले किसी भी विकल्प को समायोजित करें।',
-  'planner.generate.horizonLabel': 'योजना अवधि',
+    'अपनी अवधि और विषय चुनें। आपकी अध्ययन दिनचर्या आपकी प्रोफ़ाइल सेटिंग्स का स्वतः उपयोग करती है।',
+  'planner.generate.horizonLabel': 'प्लान की अवधि',
   'planner.generate.horizon.today': 'आज',
   'planner.generate.horizon.tomorrow': 'कल',
   'planner.generate.horizon.next_7_days': 'अगले 7 दिन',
-  'planner.generate.horizon.custom': 'कस्टम तारीख़ सीमा',
+  'planner.generate.horizon.custom': 'कस्टम तारीख़',
   'planner.generate.startDate': 'प्रारंभ तिथि',
   'planner.generate.endDate': 'समाप्ति तिथि',
+  'planner.generate.customizeRoutine': 'दिनचर्या कस्टमाइज़ करें',
   'planner.generate.dailyTargetLabel': 'दैनिक अध्ययन लक्ष्य (मिनट)',
   'planner.generate.sessionDurationLabel': 'पसंदीदा सत्र अवधि (मिनट)',
   'planner.generate.breakDurationLabel': 'सत्रों के बीच ब्रेक (मिनट)',
@@ -63,7 +79,7 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.generate.revisionFrequency.balanced': 'संतुलित (हर 3रा सत्र)',
   'planner.generate.revisionFrequency.high': 'सघन (हर 2रा सत्र)',
   'planner.generate.preferredPeriodsLabel': 'पसंदीदा अध्ययन समय',
-  'planner.generate.subjectsToIncludeLabel': 'शामिल किए जाने वाले विषय',
+  'planner.generate.subjectsToIncludeLabel': 'कवर किए जाने वाले विषय',
   'planner.generate.selectAllSubjects': 'सभी चुनें',
   'planner.generate.includeRevisionLabel': 'नियमित रिवीजन सत्र शामिल करें',
   'planner.generate.includeNeedsRevisionLabel':
@@ -72,35 +88,38 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
     'इस अवधि के पुराने ऑटो-प्लान सत्रों को बदलें',
   'planner.generate.protectManualLabel':
     'मैन्युअल रूप से बनाए गए सत्रों को हमेशा सुरक्षित रखें',
-  'planner.generate.generateButton': 'प्रस्तावित प्लान प्रीव्यू बनाएँ',
-  'planner.generate.regenerateButton': 'प्रीव्यू फिर से बनाएँ',
+  'planner.generate.generateButton': 'मेरा प्लान जनरेट करें',
+  'planner.generate.regenerateButton': 'प्लान फिर से बनाएँ',
 
   // Priority Breakdown Section
-  'planner.priority.title': 'विषय प्राथमिकता और स्कोरिंग विवरण',
+  'planner.priority.title': 'विषय फ़ोकस',
   'planner.priority.subtitle':
-    'परीक्षा महत्व, विषय प्राथमिकता, अधूरे टॉपिक्स, रिवीजन आवश्यकता और लक्ष्य अंतर के आधार पर गणना।',
+    'आपकी परीक्षाओं, सिलेबस टॉपिक्स और रिवीजन के अनुसार संतुलित।',
   'planner.priority.scoreBadge': 'स्कोर: {score}',
   'planner.priority.primaryExamBadge': 'मुख्य परीक्षा',
   'planner.priority.secondaryExamBadge': 'लक्षित परीक्षा',
   'planner.priority.incompleteTopics': '{count} अधूरे टॉपिक्स',
   'planner.priority.needsRevisionTopics': '{count} रिवीजन आवश्यक',
-  'planner.priority.targetVsPlanned': 'नियोजित: {planned} / लक्ष्य: {target}',
+  'planner.priority.targetVsPlanned': '{planned} / {target}',
 
-  // Proposed Schedule Preview
-  'planner.preview.badge': 'प्रीव्यू मोड — अभी सेव नहीं हुआ',
-  'planner.preview.title': 'प्रस्तावित स्टडी प्लान प्रीव्यू',
+  // Proposed Schedule Preview (D)
+  'planner.preview.badge': 'प्लान प्रीव्यू',
+  'planner.preview.title': 'आपका स्टडी प्लान तैयार है!',
   'planner.preview.subtitle':
-    'प्रस्तावित सत्रों की जाँच करें, प्रत्येक सत्र का कारण देखें, समय बदलें या लॉक करें, और टाइमटेबल में सेव करें।',
-  'planner.preview.acceptButton': 'स्वीकार करें और टाइमटेबल में सेव करें',
-  'planner.preview.rejectButton': 'प्रीव्यू रद्द करें',
-  'planner.preview.regenerateButton': 'फिर से जनरेट करें',
-  'planner.preview.comparisonTitle': 'मौजूदा बनाम प्रस्तावित शेड्यूल तुलना',
-  'planner.preview.keptSessions': 'सुरक्षित मौजूदा सत्र',
+    'नीचे अपने दैनिक सत्रों की समीक्षा करें और उन्हें अपने टाइमटेबल में जोड़ें।',
+  'planner.preview.acceptButton': 'मेरे टाइमटेबल में जोड़ें',
+  'planner.preview.rejectButton': 'प्रीव्यू हटाएँ',
+  'planner.preview.regenerateButton': 'प्रीव्यू रीफ़्रेश करें',
+  'planner.preview.comparisonTitle': 'प्लान सारांश',
+  'planner.preview.keptSessions': 'सुरक्षित मैन्युअल सत्र',
   'planner.preview.replacedSessions': 'बदले जाने वाले ऑटो-प्लान सत्र',
-  'planner.preview.newProposedSessions': 'नए प्रस्तावित सत्र',
+  'planner.preview.newProposedSessions': 'नियोजित सत्र',
+  'planner.preview.totalStudyTime': 'कुल अध्ययन समय',
+  'planner.preview.subjectsCovered': 'शामिल विषय',
   'planner.preview.totalAfterSave': 'सेव करने के बाद कुल नियोजित समय',
-  'planner.preview.subjectAllocationTitle': 'विषय और टॉपिक समय वितरण',
-  'planner.preview.dailyScheduleTitle': 'प्रस्तावित दैनिक शेड्यूल',
+  'planner.preview.subjectAllocationTitle': 'विषय समय वितरण',
+  'planner.preview.dailyScheduleTitle': 'दैनिक शेड्यूल प्रीव्यू',
+  'planner.preview.whyScheduled': 'यह सत्र क्यों शेड्यूल किया गया है?',
   'planner.preview.breakIndicator': 'सत्र के बाद {min} मि. का ब्रेक',
   'planner.preview.preferredSlotBadge': 'पसंदीदा समय',
   'planner.preview.lockedBadge': 'लॉक किया गया',
@@ -112,17 +131,21 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.preview.noProposedSessions':
     'इस अवधि में कोई नया सत्र फिट नहीं हो सका। तारीख़ सीमा बढ़ाएँ या उपलब्ध अध्ययन दिन जाँचें।',
   'planner.preview.savedToast':
-    'स्टडी प्लान आपके टाइमटेबल में सेव हो गया! आपके मैन्युअल और पूर्ण सत्र सुरक्षित रखे गए।',
+    'आपके सत्र आपके टाइमटेबल में जोड़ दिए गए हैं।',
+  'planner.preview.savedTitle': 'आपका स्टडी प्लान तैयार है!',
+  'planner.preview.savedSubtitle': 'आपके सत्र आपके टाइमटेबल में जोड़ दिए गए हैं।',
+  'planner.preview.replaceConfirmNotice':
+    'सेव करने पर इस अवधि के {count} पुराने ऑटो-प्लान सत्र बदल दिए जाएँगे। आपके मैन्युअल और पूर्ण सत्र सुरक्षित रहेंगे।',
   'planner.preview.discardedToast': 'प्रस्तावित स्टडी प्लान प्रीव्यू हटा दिया गया।',
 
   // Optimize Existing Timetable (Part D)
-  'planner.optimize.title': 'स्मार्ट टाइमटेबल ऑप्टिमाइज़ेशन',
+  'planner.optimize.title': 'स्मार्ट टाइमटेबल संतुलन',
   'planner.optimize.subtitle':
-    'टकराव, लंबे लगातार सत्र, कम समय वाले मुख्य विषयों और छूटी हुई दोहराई के लिए अपने टाइमटेबल का विश्लेषण करें।',
+    'टकराव, लंबे लगातार सत्र और कम समय वाले विषयों के लिए अपने टाइमटेबल की जाँच करें।',
   'planner.optimize.runButton': 'शेड्यूल का विश्लेषण और सुधार करें',
   'planner.optimize.safeguardsNote':
     'सुरक्षा नियम सक्रिय: पूर्ण सत्र, लॉक किए गए सत्र और मैन्युअल सत्र डिफ़ॉल्ट रूप से सुरक्षित रहते हैं।',
-  'planner.optimize.issuesTitle': 'पहचाने गए शेड्यूल बिंदु ({count})',
+  'planner.optimize.issuesTitle': 'शेड्यूल सुझाव ({count})',
   'planner.optimize.noIssuesTitle': 'आपका टाइमटेबल संतुलित दिख रहा है!',
   'planner.optimize.noIssuesDesc':
     'वर्तमान योजना अवधि में कोई टकराव या असंतुलन नहीं मिला।',
@@ -142,17 +165,17 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.recovery.title': 'छूटे हुए सत्रों की रिकवरी',
   'planner.recovery.subtitle':
     'पुराने रिकॉर्ड को सुरक्षित रखते हुए छूटे हुए अध्ययन सत्रों को खाली समय स्लॉट में री-शेड्यूल करें।',
-  'planner.recovery.metric.overdueCount': 'लंबित छूटे सत्र',
-  'planner.recovery.metric.outstandingTime': 'बकाया नियोजित समय',
+  'planner.recovery.metric.overdueCount': 'छूटे सत्र',
+  'planner.recovery.metric.outstandingTime': 'री-शेड्यूल करने का समय',
   'planner.recovery.metric.highPriority': 'उच्च प्राथमिकता वाले सत्र',
   'planner.recovery.metric.completionRate': 'रिकवरी पूर्णता दर',
   'planner.recovery.metric.completionRateSub':
     '{total} में से {completed} रिकवर सत्र पूरे हुए',
-  'planner.recovery.bulkRecoverButton': 'सभी के लिए बल्क रिकवरी प्रीव्यू ({count})',
+  'planner.recovery.bulkRecoverButton': 'सभी छूटे सत्र री-शेड्यूल करें ({count})',
   'planner.recovery.emptyTitle': 'कोई छूटा हुआ सत्र बाकी नहीं है',
   'planner.recovery.emptyDesc':
     'पिछले सभी निर्धारित सत्र पूरे हो चुके हैं, स्किप किए गए हैं या री-शेड्यूल हो चुके हैं।',
-  'planner.recovery.daysOverdue': '{days} दिन पहले छूटा',
+  'planner.recovery.daysOverdue': '{days} दिन पहले',
   'planner.recovery.originalSlot': 'मूल समय: {date} · {start}–{end}',
   'planner.recovery.alreadyRecoveredBadge': 'री-शेड्यूल किया गया',
   'planner.recovery.dismissedBadge': 'खारिज किया गया',
@@ -162,50 +185,50 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
   'planner.recovery.strategy.next_week': 'अगले सप्ताह के प्लान में जोड़ें',
   'planner.recovery.strategy.selected_date': 'चुनी गई तारीख़ पर ले जाएँ',
   'planner.recovery.strategy.split_sessions': '2 छोटे सत्रों में बाँटें',
-  'planner.recovery.skipIntentionally': 'जानबूझकर स्किप करें',
+  'planner.recovery.skipIntentionally': 'सत्र स्किप करें',
   'planner.recovery.dismissSuggestion': 'सुझाव हटाएँ',
-  'planner.recovery.previewModalTitle': 'छूटे सत्र की रिकवरी प्रीव्यू की पुष्टि करें',
+  'planner.recovery.previewModalTitle': 'री-शेड्यूल सत्रों की पुष्टि करें',
   'planner.recovery.previewModalDesc':
-    'नीचे दिए गए टकराव-मुक्त रिकवरी स्लॉट की समीक्षा करें। आपका मूल ऐतिहासिक सत्र सुरक्षित रहेगा।',
-  'planner.recovery.confirmRecoveryButton': 'पुष्टि करें और रिकवरी शेड्यूल करें',
+    'नीचे दिए गए खाली स्लॉट की समीक्षा करें। आपका मूल ऐतिहासिक सत्र सुरक्षित रहेगा।',
+  'planner.recovery.confirmRecoveryButton': 'पुष्टि करें और री-शेड्यूल करें',
   'planner.recovery.noSlotFoundToast':
     'उस विकल्प के लिए कोई खाली स्लॉट नहीं मिला। कृपया दूसरी तारीख़ या विकल्प चुनें।',
   'planner.recovery.confirmedToast':
-    'रिकवरी सत्र आपके टाइमटेबल में शेड्यूल कर दिए गए!',
+    'री-शेड्यूल सत्र आपके टाइमटेबल में जोड़ दिए गए!',
   'planner.recovery.skippedToast': 'सत्र को स्किप के रूप में चिह्नित किया गया।',
-  'planner.recovery.dismissedToast': 'रिकवरी सुझाव हटा दिया गया।',
+  'planner.recovery.dismissedToast': 'सुझाव हटा दिया गया।',
 
   // Planner Settings (Part G)
-  'planner.settings.title': 'प्लानर प्राथमिकताएँ और वैयक्तिकरण',
+  'planner.settings.title': 'दिनचर्या और प्लानर सेटिंग्स',
   'planner.settings.subtitle':
-    'अपने डिफ़ॉल्ट शेड्यूलिंग नियम सेट करें। जब तक आप नया प्लान जनरेट या ऑप्टिमाइज़ नहीं करते, आपका मौजूदा टाइमटेबल नहीं बदलेगा।',
+    'अपनी डिफ़ॉल्ट अध्ययन दिनचर्या सेट करें। जब तक आप नया प्लान जनरेट या रीफ़्रेश नहीं करते, आपका सेव किया गया टाइमटेबल नहीं बदलेगा।',
   'planner.settings.minGapLabel': 'प्रतिबद्धताओं के बीच न्यूनतम अंतराल (मिनट)',
   'planner.settings.maxConsecutiveLabel':
     'अधिकतम लगातार अध्ययन समय (मिनट)',
   'planner.settings.autoRefreshLabel':
-    'प्रीव्यू में पुराने ऑटो-जनरेटेड सत्रों को बदलने का विकल्प डिफ़ॉल्ट रखें',
+    'रीफ़्रेश करते समय पुराने ऑटो-जनरेटेड सत्रों को बदलें',
   'planner.settings.protectManualLabel':
-    'जनरेशन और ऑप्टिमाइज़ेशन के दौरान मैन्युअल सत्रों को हमेशा सुरक्षित रखें',
-  'planner.settings.saveButton': 'प्लानर प्राथमिकताएँ सेव करें',
-  'planner.settings.savedToast': 'प्लानर प्राथमिकताएँ सेव हो गईं।',
+    'मैन्युअल सत्रों को हमेशा सुरक्षित रखें',
+  'planner.settings.saveButton': 'दिनचर्या सेटिंग्स सेव करें',
+  'planner.settings.savedToast': 'प्लानर सेटिंग्स सेव हो गईं।',
 
   // Dashboard & Subject Workspace Integration (Part F)
-  'planner.dashboard.cardTitle': 'इंटेलिजेंट स्टडी प्लानर और रिकवरी',
+  'planner.dashboard.cardTitle': 'स्टडी प्लानर और दिनचर्या',
   'planner.dashboard.cardSubtitle':
-    'आज की अनुशंसित अध्ययन योजना, शेष लक्ष्य समय और छूटे हुए सत्रों की रिकवरी।',
+    'आज की अनुशंसित अध्ययन योजना और त्वरित साप्ताहिक प्लानिंग।',
   'planner.dashboard.nextRecommended': 'अगला अनुशंसित सत्र',
   'planner.dashboard.noUpcomingRecommended':
     'आज के लिए अभी कोई आगामी सत्र शेड्यूल नहीं है।',
-  'planner.dashboard.unallocatedToday': 'आज का अनियोजित लक्ष्य समय',
-  'planner.dashboard.overdueAttention': '{count} छूटे हुए सत्रों पर ध्यान दें',
+  'planner.dashboard.unallocatedToday': 'आज का शेष लक्ष्य',
+  'planner.dashboard.overdueAttention': '{count} छूटे हुए सत्र री-शेड्यूल करें',
   'planner.dashboard.noOverdue': '0 छूटे हुए सत्र',
   'planner.dashboard.openPlannerCta': 'स्टडी प्लानर खोलें',
   'planner.dashboard.generateQuickCta': 'स्टडी प्लान बनाएँ',
-  'planner.dashboard.recoverQuickCta': 'छूटे सत्र रिकवर करें ({count})',
+  'planner.dashboard.recoverQuickCta': 'री-शेड्यूल करें ({count})',
 
   'planner.workspace.cardTitle': 'स्टडी प्लानर सुझाव',
   'planner.workspace.cardSubtitle':
-    'इस विषय के लिए अगला अनुशंसित टॉपिक, लक्ष्य गति और ऑटो-प्लान सत्र।',
+    'इस विषय के लिए अगला अनुशंसित टॉपिक, लक्ष्य गति और नियोजित सत्र।',
   'planner.workspace.nextTopicLabel': 'अगला अनुशंसित टॉपिक',
   'planner.workspace.generalStudyFallback': 'सामान्य विषय अध्ययन और अभ्यास',
   'planner.workspace.suggestedDurationLabel': 'सुझाई गई सत्र अवधि',
@@ -221,7 +244,7 @@ export const hiPlanner: Record<keyof typeof enPlanner, string> = {
 
   // Generation Source Badges
   'planner.source.manual': 'मैन्युअल',
-  'planner.source.generated': 'ऑटो-प्लान',
-  'planner.source.optimized': 'ऑप्टिमाइज़्ड',
-  'planner.source.recovered': 'रिकवर किया गया',
+  'planner.source.generated': 'नियोजित',
+  'planner.source.optimized': 'संतुलित',
+  'planner.source.recovered': 'री-शेड्यूल',
 };

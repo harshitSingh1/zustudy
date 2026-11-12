@@ -1,0 +1,938 @@
+# ZUSTUDY — Achievements Page Redesign
+## Phase 1: Overview Hub + Achievement Collection
+### Fantasy RPG Progression × 3D Collectibles × Modern Gen Z Brutalism
+
+Redesign the existing ZUSTUDY Achievements page, focusing ONLY on these two sections:
+
+1. Overview Hub.
+2. Achievement Collection.
+
+Make the overall experience visually stunning, colourful, immersive, and gamified, with meaningful 3D illustrations, collectible badge designs, vector artwork, and smooth interactions.
+
+This should feel like a premium fantasy RPG progression system combined with a modern academic achievement platform.
+
+**IMPORTANT: Do not reduce, remove, simplify away, or replace any existing achievements, badges, rewards, milestone requirements, XP values, or achievement categories. The existing complete achievement collection is important for future development.**
+
+This is a visual and interaction redesign that must preserve existing backend functionality.
+
+---
+
+# 1. Global ZUSTUDY design requirements
+
+Apply the established ZUSTUDY design philosophy:
+
+- Complete English, Hindi, and Hinglish localization.
+- Full backend and database integration.
+- Proper Light Mode and Dark Mode.
+- Controlled hypercolor gradients.
+- Modern Gen Z brutalist design language.
+- Meaningful 3D-style illustrations, icons, and vector artwork.
+- Smooth animations and micro-interactions.
+- Compact, student-friendly layouts.
+- Animated hover tooltips.
+- Minimal unnecessary text, buttons, filters, and statistics.
+- Mobile-first responsive design.
+- Actual XP, achievements, and user progress only.
+
+Make this page visually exciting without making it confusing or excessively dense.
+
+Use:
+- Cyan and blue for progression.
+- Violet and purple for learning achievements.
+- Emerald for completed milestones.
+- Amber and gold for valuable rewards.
+- Rose and pink for special achievements.
+- Distinct materials and lighting effects for badge rarities.
+
+Avoid:
+- Plain generic icon grids.
+- Repeated identical medal graphics.
+- Excessive sparkle icons.
+- Unnecessary cards inside cards.
+- Large paragraphs.
+- Random decorative graphics.
+- Excessive glow.
+- Too many buttons.
+
+Use the existing Framer Motion, CSS, SVG, Lucide, and component systems. Do not introduce unnecessary heavy dependencies.
+
+# 2. Scope restriction: Update only two sections
+
+The existing Achievements area contains these navigation sections:
+
+- Overview Hub.
+- Achievements.
+- Badges & Showcase.
+- Rewards Vault.
+- Avatar Studio.
+- Study Spaces.
+- Student Profile.
+- Settings.
+
+For this development phase, redesign ONLY:
+
+1. Overview Hub.
+2. Achievement Collection under Achievements.
+
+Keep every other section functional and visually intact for now.
+
+Do not redesign Rewards Vault, Avatar Studio, Badges & Showcase, Study Spaces, Student Profile, or Settings in this update.
+
+Preserve the existing navigation and ensure the redesigned sections remain correctly connected to the other tabs.
+
+Do not remove any content from the other sections.
+
+# 3. First inspect the existing implementation
+
+Before editing, inspect:
+
+- Achievements page layout and navigation.
+- Overview Hub components.
+- Achievement Collection components.
+- XP and level calculation services.
+- Current rank and level progression.
+- All achievement definitions.
+- Achievement IDs and categories.
+- Achievement rarity tiers.
+- Achievement unlock conditions.
+- Achievement progress calculations.
+- XP reward values.
+- Achievement unlock history.
+- Pin-to-showcase functionality.
+- Rewards Vault integration.
+- XP ledger.
+- Focus session XP.
+- Manual study XP.
+- Practice and quiz XP.
+- Revision XP.
+- Mission XP.
+- Streak milestone XP.
+- Syllabus topic XP.
+- Existing user repositories and Zustand stores.
+- Supabase tables, functions, triggers, RLS, and synchronization.
+- Localization files.
+- Theme tokens and reusable visual components.
+
+Understand the existing architecture and calculations before changing anything.
+
+Do not create a second achievement system, duplicate XP service, or new disconnected badge collection.
+
+# 4. Preserve the complete achievement collection
+
+This is a strict requirement.
+
+The current achievement collection contains **45 achievements**.
+
+Preserve all 45 achievements, including their:
+
+- Names.
+- Unique IDs.
+- Descriptions.
+- Categories.
+- Rarity tiers.
+- XP rewards.
+- Progress requirements.
+- Unlock conditions.
+- Unlock dates.
+- Completion state.
+- Achievement history.
+- Pin-to-showcase functionality.
+
+Preserve every current category:
+
+1. Getting Started.
+2. Study Consistency.
+3. Focus Mastery.
+4. Practice Excellence.
+5. Revision Mastery.
+6. Subject Explorer.
+7. Goal Crusher.
+8. Streak Legends.
+9. Productivity Milestones.
+10. Special Milestones.
+
+Preserve all existing rarity tiers:
+
+- Bronze.
+- Silver.
+- Gold.
+- Diamond.
+
+Do not reduce the number of achievements or remove any future milestones just because they are currently locked.
+
+Do not delete achievement definitions that are not yet unlocked.
+
+Do not change XP reward values or unlock requirements merely to make the interface appear balanced.
+
+Do not silently reset existing users' achievement progress.
+
+If additional achievement definitions are added in the future, the collection must be able to display them dynamically without a UI redesign.
+
+The achievement count shown in the interface must come from the actual backend catalogue, not a hardcoded number.
+
+# 5. New overall visual identity
+
+Create an original fantasy RPG-inspired achievement experience.
+
+Imagine a combination of:
+- A fantasy adventurer's progression journal.
+- A premium collectible badge collection.
+- A modern gaming achievement system.
+- A beautifully illustrated character progression interface.
+
+Use original ZUSTUDY artwork rather than copying any existing game's characters, designs, or branding.
+
+### 3D design direction
+
+Use more meaningful 3D visual elements than the current page.
+
+Examples:
+- A dimensional XP crystal or energy orb.
+- A stylized rank emblem.
+- Layered 3D collectible medals.
+- Floating geometric achievement symbols.
+- A fantasy progression path.
+- Glowing milestone markers.
+- Illustrated trophy and reward objects.
+
+Choose a coherent visual language.
+
+Do not place unrelated 3D objects randomly across the page.
+
+Use:
+- SVG vector artwork.
+- CSS 3D transforms.
+- Layered gradients.
+- Carefully controlled shadows.
+- Soft volumetric-style lighting.
+- Perspective.
+- Subtle depth.
+- Animated highlights.
+
+The illustrations should remain crisp, attractive, and recognizable at different screen sizes.
+
+Do not use a plain emoji or a generic Lucide icon as a substitute for a proper achievement illustration.
+
+# 6. Section A — Overview Hub redesign
+
+The Overview Hub should immediately communicate the student's academic gaming progression.
+
+Create a premium hero area.
+
+### A. Main progression hero
+
+Display the student's actual:
+
+**Level 3**
+
+**Beginner**
+
+**Dedicated Aspirant**
+
+**302 XP**
+
+**58 XP to next level**
+
+These are example values from the current implementation. Always use the authenticated student's actual records.
+
+Create a large, beautiful 3D-style rank emblem or progression crystal as the main visual highlight.
+
+Show:
+- Current level.
+- Current rank title.
+- Total XP.
+- XP remaining to the next level.
+- Animated progress bar or circular progression indicator.
+
+Make the current rank the primary visual focus.
+
+Add a beautiful gradient and a slightly dimensional design.
+
+The title should have a premium RPG-style appearance.
+
+Do not show multiple repeated XP progress bars.
+
+### B. Rank progression roadmap
+
+Retain the complete current rank roadmap from Level 1 to Level 100:
+
+| Levels | Rank |
+|---|---|
+| 1–4 | Beginner |
+| 5–9 | Explorer |
+| 10–19 | Learner |
+| 20–29 | Achiever |
+| 30–39 | Scholar |
+| 40–49 | Expert |
+| 50–59 | Master |
+| 60–74 | Champion |
+| 75–89 | Elite Scholar |
+| 90–99 | Legend |
+| 100 | ZUSTUDY Grandmaster |
+
+Do not remove any rank or change its level range.
+
+### Visual redesign
+
+Replace the current plain list of rank descriptions with a beautiful RPG progression journey.
+
+Possible design:
+- A horizontal or vertical illustrated progression path.
+- Distinct rank emblems.
+- A connected glowing route.
+- Current rank highlighted.
+- Previously unlocked ranks shown as completed.
+- Future ranks shown as upcoming milestones.
+- Unique colour identity for important rank tiers.
+
+Each rank can have its own emblem, material, or visual style.
+
+Examples:
+- Beginner: Bronze.
+- Explorer: Teal.
+- Learner: Cyan.
+- Achiever: Violet.
+- Scholar: Sapphire.
+- Expert: Blue crystal.
+- Master: Gold.
+- Champion: Emerald/gold.
+- Elite Scholar: Amethyst.
+- Legend: Diamond.
+- Grandmaster: Extraordinary premium crystal.
+
+These are visual design choices, not changes to the underlying rank logic.
+
+### Interactions
+
+- Hovering over a rank reveals its level range and description.
+- Clicking a rank can reveal its milestone requirements.
+- The current rank should have a subtle animated highlight.
+- Future ranks should feel aspirational.
+- Completed ranks should look earned.
+
+On mobile, show a compact vertical or horizontal progression path with smooth scrolling rather than shrinking the desktop roadmap excessively.
+
+### C. Next achievement milestone
+
+Retain the existing **Next Close Milestone** functionality.
+
+Display the most relevant incomplete achievement based on actual progress.
+
+Example:
+- Knowledge Explorer.
+- +45 XP.
+- 2 / 3 subjects studied.
+- 67%.
+
+Show at most three close milestones in the overview, using beautiful compact collectible cards.
+
+Each card should have:
+- Its actual achievement badge artwork.
+- Achievement title.
+- XP reward.
+- A short requirement.
+- Progress indicator.
+
+Do not invent achievement progress.
+
+Provide one route to the complete Achievement Collection.
+
+# 7. Overview Hub — Student progression overview
+
+Retain useful information from the existing Overview Hub, but improve its visual hierarchy.
+
+The following existing information must remain available:
+
+### Student identity
+- Current level.
+- Current rank.
+- Total XP.
+- Next level progress.
+
+### Achievement summary
+- Total achievements unlocked.
+- Total achievements available.
+- Rewards Vault count.
+- Badges and showcase count.
+
+### Study Avatar and active space preview
+Retain the existing:
+- Student Avatar Studio preview.
+- Active Study Space.
+
+These are currently visible on the Overview Hub.
+
+Keep them visually compact and functional.
+
+Do not redesign their underlying experiences because those sections are reserved for a later phase.
+
+### XP Breakdown by Study Activity
+
+Preserve every existing XP category:
+
+1. Focus Sessions.
+2. Manual Study Logs.
+3. Practice & Quizzes.
+4. Spaced Revision.
+5. Missions & Goals.
+6. Streak Milestones.
+7. Syllabus Topics.
+8. Achievement Bonuses.
+
+Do not remove or merge categories.
+
+Display them in a visually attractive compact XP distribution visualization.
+
+Suggested visual:
+- A colourful horizontal stacked bar or ring.
+- A small legend with icons.
+- Actual XP for each category.
+
+Allow detailed category values to appear through a tooltip or compact expansion.
+
+The visualization must use actual backend values.
+
+Do not mix XP with:
+- Study hours.
+- Quiz duration.
+- Revision accuracy.
+- Timetable completion.
+
+Preserve the existing conceptual distinction between XP and actual academic performance.
+
+### Recent XP Ledger
+
+Preserve the complete XP ledger and transaction history.
+
+Do not delete old records or hide them permanently.
+
+Redesign the presentation as a compact activity feed with:
+- Activity icon.
+- Short activity description.
+- Category.
+- Date.
+- Actual XP earned.
+
+Use:
+- Gold for achievement rewards.
+- Cyan for focus activity.
+- Violet for practice.
+- Emerald for revision.
+- Appropriate distinct colours for other categories.
+
+Display a sensible number of recent entries initially and provide a compact way to view older entries.
+
+Preserve any existing category filtering if useful, but keep it compact and avoid duplicating filters elsewhere.
+
+Each ledger entry must be traceable to its actual backend source.
+
+Do not invent activities or XP transactions.
+
+# 8. Section B — Achievement Collection redesign
+
+This is the second primary redesign target.
+
+The existing collection of 45 achievements should feel like a premium collection of unlockable RPG artefacts.
+
+Do not present it as a plain list of rectangular text cards.
+
+### Collection header
+
+Display:
+
+**Achievement Collection**
+
+A short subtitle:
+
+"Every milestone tells a story."
+
+Show a compact genuine progress summary:
+- Unlocked achievements.
+- Total available achievements.
+
+Example:
+
+7 / 45 Unlocked
+
+Use an attractive collection progress indicator.
+
+Do not add unnecessary statistics.
+
+### Search and filters
+
+Preserve the ability to search and filter achievements.
+
+Keep the following existing categories:
+
+- All Categories.
+- Getting Started.
+- Study Consistency.
+- Focus Mastery.
+- Practice Excellence.
+- Revision Mastery.
+- Subject Explorer.
+- Goal Crusher.
+- Streak Legends.
+- Productivity Milestones.
+- Special Milestones.
+
+Preserve rarity filters:
+
+- Bronze.
+- Silver.
+- Gold.
+- Diamond.
+
+Preserve the existing Closest to Unlock sorting behaviour.
+
+Make the filters compact:
+- Search field.
+- A tidy category selector.
+- A compact rarity selector.
+- Sorting control.
+
+Avoid showing a large row of filters that consumes excessive vertical space on mobile.
+
+Do not remove any category or rarity.
+
+The search must work with achievement titles, descriptions, requirements, and localized strings where appropriate.
+
+### Achievement card design
+
+Redesign each achievement as a distinctive collectible badge.
+
+Each card should have:
+
+1. A beautiful 3D-style badge or medal.
+2. Achievement title.
+3. Rarity label.
+4. Category.
+5. XP reward.
+6. Short requirement.
+7. Actual completion progress.
+8. Unlocked state and date, if earned.
+
+### Badge illustration system
+
+Make the achievement artworks more interesting and diverse.
+
+Do not use the same generic medal for all 45 achievements.
+
+Create an original illustration system in which each achievement has a distinct visual identity.
+
+Use category-specific visual motifs.
+
+Examples:
+
+| Category | Visual motif |
+|---|---|
+| Getting Started | Open book, first-step path, spark of discovery |
+| Study Consistency | Calendar, connected day markers, rhythm emblem |
+| Focus Mastery | Hourglass, focus crystal, concentration symbol |
+| Practice Excellence | Target, compass, accuracy emblem |
+| Revision Mastery | Memory crystal, recall scroll, knowledge lock |
+| Subject Explorer | Map, telescope, connected subject symbols |
+| Goal Crusher | Quest flag, trophy, mission emblem |
+| Streak Legends | Flame path, phoenix-inspired emblem |
+| Productivity Milestones | Gear, schedule compass, progress mechanism |
+| Special Milestones | Crown, legendary crystal, unique artefact |
+
+These are illustration directions, not changes to achievement definitions.
+
+Each badge should have category-specific artwork combined with its rarity treatment.
+
+### Rarity visual treatments
+
+Use distinctive visual treatments:
+
+**Bronze**
+- Warm bronze metal.
+- Subtle copper highlights.
+- Dimensional engraved details.
+
+**Silver**
+- Polished silver.
+- Cool metallic reflections.
+- Elegant depth.
+
+**Gold**
+- Rich gold material.
+- Warm highlights.
+- Premium embossed appearance.
+
+**Diamond**
+- Crystal-like geometry.
+- Cyan, violet, and icy highlights.
+- Beautiful refractive-style gradients.
+
+Use subtle animation based on rarity:
+- Bronze: gentle light reflection.
+- Silver: soft metallic shine.
+- Gold: warm animated highlight.
+- Diamond: controlled crystal illumination.
+
+Keep the effects tasteful and lightweight.
+
+Do not make all locked achievements glow as brightly as unlocked achievements.
+
+### Locked achievements
+
+Locked achievements must remain visible.
+
+They are future goals for the student.
+
+Display:
+- Badge artwork in a muted or partially revealed treatment.
+- Title.
+- Rarity.
+- XP reward.
+- Requirement.
+- Actual progress.
+
+Do not completely hide locked achievements.
+
+Use visually interesting silhouettes and dimmed artwork so students feel motivated to unlock them.
+
+### Unlocked achievements
+
+Unlocked achievements should look special.
+
+Display:
+- Full-colour badge artwork.
+- Rarity material.
+- Unlock date.
+- XP reward.
+- Completed status.
+
+Add a small elegant unlock treatment.
+
+Preserve existing Pin to Showcase functionality.
+
+Do not add duplicate pin buttons in multiple places.
+
+When a badge is already pinned, show the correct pinned state.
+
+# 9. Achievement progress accuracy and data validation
+
+The supplied current page contains suspicious progress examples:
+
+- First Step shows 2 / 1 focus sessions.
+- First Quiz shows 2 / 1 completed quizzes.
+- Organized Mind shows 55 / 1 scheduled blocks.
+- Goal Setter shows 12 / 1 study goals.
+
+Some achievements display progress exceeding 100%.
+
+Investigate the underlying calculations and record handling.
+
+Do not merely hide errors by limiting the percentage visually.
+
+### Requirements
+
+- Verify each achievement's unlock condition.
+- Verify its authoritative data source.
+- Verify that duplicate events are not being counted.
+- Verify that each achievement is unlocked only once.
+- Verify that XP bonuses are granted only once.
+- Verify progress numerator and target denominator.
+- Verify the recorded unlock date.
+- Verify that unlocked achievements remain unlocked.
+- Verify that old achievements do not become locked again after data synchronization.
+
+For a one-time achievement already earned, show the completed state rather than misleadingly displaying 2 / 1 or 55 / 1.
+
+For multi-step achievements, display the correctly calculated progress and cap the visible completion indicator at 100% only when the achievement has genuinely been reached.
+
+Do not arbitrarily modify existing requirements or user data.
+
+If the underlying activity records are duplicated or corrupted, investigate and correct the relevant calculation or use a safe reconciliation process.
+
+Preserve original records for investigation.
+
+Do not create duplicate XP rewards as a side effect of recalculating achievements.
+
+# 10. Achievement interactions
+
+Make the collection feel like a living collectible gallery.
+
+Add:
+- Subtle 3D perspective on badge hover.
+- Soft shadow and lighting changes.
+- Gentle card lift.
+- Smooth progress animation.
+- A larger badge preview when a card is selected.
+- A clean detail popover or modal with the badge artwork, achievement requirement, and unlock details.
+
+For mobile, use tap-based interactions and a bottom sheet instead of hover-only behavior.
+
+Keep interactions lightweight.
+
+Do not automatically award an achievement when someone opens the detail view.
+
+# 11. Overview Hub and Achievement navigation
+
+Keep the existing achievements navigation:
+
+- Overview Hub.
+- Achievements.
+- Badges & Showcase.
+- Rewards Vault.
+- Avatar Studio.
+- Study Spaces.
+- Student Profile.
+- Settings.
+
+Do not duplicate these links inside the redesigned hero.
+
+When a student clicks the next milestone in Overview Hub, open the corresponding achievement in the Achievement Collection.
+
+When a student clicks View All Achievements, open the complete collection.
+
+When a student opens an unlocked badge, preserve the existing connection to Badges & Showcase if applicable.
+
+Preserve Rewards Vault and all other existing experiences without redesigning them in this phase.
+
+# 12. XP and level calculation integrity
+
+This is critical.
+
+The current example shows:
+- Level 3.
+- 302 XP.
+- 58 XP to next level.
+
+Ensure these values are calculated consistently by the existing progression engine.
+
+Verify:
+- XP required for each level.
+- Current level.
+- Remaining XP.
+- Progress toward the next level.
+- Rank title.
+- XP granted by achievements.
+- XP ledger totals.
+
+XP totals must reconcile with the actual XP ledger and existing progression rules.
+
+The Overview Hub and Achievement Collection must use the same authoritative progression data.
+
+Do not create separate frontend calculations that produce different values on different sections.
+
+Never mix XP with actual study time or practice duration.
+
+# 13. Light Mode and Dark Mode
+
+Use established ZUSTUDY theme tokens.
+
+### Light Mode
+
+- Background: #F8FAFC.
+- White and subtle tinted surfaces.
+- Dark readable typography.
+- Cyan: #0284C7.
+- Violet: #7C3AED.
+- Colourful achievement artwork.
+- Controlled metallic and jewel gradients.
+
+### Dark Mode
+
+- Background: #080D1B.
+- Surfaces: #111A2D and #151F36.
+- Cyan: #38BDF8.
+- Violet: #8B5CF6.
+- Stronger crystal illumination.
+- Carefully controlled gold, silver, and bronze reflections.
+
+Design both themes intentionally.
+
+Do not merely invert colours.
+
+Make sure the 3D badge artwork remains attractive and readable on both light and dark surfaces.
+
+Check:
+- Main hero.
+- Rank roadmap.
+- Achievement cards.
+- XP distribution.
+- XP ledger.
+- Locked badge states.
+- Unlocked badge states.
+- Tooltips.
+- Modal and bottom sheets.
+
+# 14. English, Hindi, and Hinglish localization
+
+Support all three existing ZUSTUDY languages.
+
+All new text must use the existing localization architecture.
+
+Translate:
+- Overview Hub headings.
+- Rank names and descriptions where localized.
+- XP labels.
+- Level progression.
+- Milestone descriptions.
+- Achievement titles and descriptions.
+- Achievement categories.
+- Rarity labels.
+- Locked and unlocked states.
+- Progress labels.
+- Search and filter labels.
+- XP ledger labels.
+- Tooltips.
+- Modal and accessibility text.
+
+Do not hardcode new English strings inside React components.
+
+Use natural Hindi and conversational Hinglish.
+
+Avoid awkward machine translations or artificially elongated vowels.
+
+Preserve user-generated profile names and any existing custom content.
+
+Achievement definitions must have localized text fields or localization keys with the existing fallback behavior.
+
+Switching language must update both sections immediately without losing the currently selected filter or view unnecessarily.
+
+# 15. Motion, 3D, and performance
+
+Use existing Framer Motion, CSS 3D transforms, and SVG.
+
+Add:
+- Elegant hero entrance.
+- Subtle floating rank crystal.
+- Animated XP progression.
+- Rank roadmap transitions.
+- Achievement badges with dimensional hover effects.
+- Material-specific badge shine.
+- Smooth filter transitions.
+- Gentle achievement unlock feedback.
+- Responsive modal and drawer animations.
+
+Avoid:
+- Heavy WebGL.
+- Large animation dependencies.
+- Aggressive continuous movement.
+- Flashing lights.
+- Excessive particles.
+- Random sparkles everywhere.
+
+Respect reduced-motion preferences and optimize for lower-end Android devices.
+
+# 16. Mobile-first responsive design
+
+### Desktop
+Use available width creatively:
+- Attractive rank hero.
+- Visually connected progression roadmap.
+- Compact next milestone cards.
+- XP visualization.
+- Beautiful multi-column achievement gallery.
+
+### Mobile
+- Compact hero.
+- Readable level progression.
+- Horizontally accessible category filters or compact selectors.
+- Two-column badge grid when space permits, otherwise one column.
+- Touch-friendly badge details.
+- No horizontal overflow.
+- No oversized 3D illustrations consuming the viewport.
+- Proper safe-area handling.
+
+The experience should remain premium and interactive without sacrificing usability.
+
+# 17. Backend and database integration
+
+All displayed information must come from the existing authenticated user's data and authoritative backend systems.
+
+Preserve:
+- The full achievement catalogue.
+- All 45 current achievement definitions.
+- User achievement unlock records.
+- Achievement progress.
+- Rarity tiers.
+- XP reward values.
+- User rank.
+- XP ledger.
+- Showcase pin records.
+- Avatar and active space preview integrations.
+- Rewards Vault counts.
+- Existing synchronization mechanisms.
+
+Do not replace existing records with hardcoded values.
+
+Do not create a separate achievement database.
+
+Do not expose service-role credentials in frontend code.
+
+Preserve Supabase RLS and existing user data ownership rules.
+
+Important:
+- Achievements must be unlocked only through valid activity.
+- XP bonuses must be awarded idempotently.
+- Frontend-only state must never authorize an unlock.
+- Refreshing must not award XP again.
+- Multiple tabs must not duplicate rewards.
+- Historical unlock dates must remain intact.
+
+Only introduce database migrations if necessary for a genuine technical requirement.
+
+# 18. Verification checklist
+
+After implementation, verify:
+
+### Overview Hub
+- Correct user level.
+- Correct rank.
+- Correct XP.
+- Correct XP required for next level.
+- Correct rank roadmap.
+- Correct next milestone.
+- Correct achievement count.
+- Correct Vault and showcase counts.
+- Correct XP distribution.
+- XP ledger entries reconcile with backend records.
+- Avatar and Study Space previews still work.
+
+### Achievement Collection
+- All 45 achievements still exist.
+- No categories have disappeared.
+- No rarity tier has disappeared.
+- Locked achievements remain visible.
+- Unlocked achievements remain unlocked.
+- Every achievement retains its reward.
+- Requirements are unchanged.
+- Progress calculations are correct.
+- Pin to Showcase still works.
+- Search works.
+- Category filtering works.
+- Rarity filtering works.
+- Closest to Unlock sorting works.
+
+### Product quality
+- English, Hindi, and Hinglish.
+- Light Mode and Dark Mode.
+- Desktop, tablet, and mobile.
+- 3D artwork and animations.
+- Accessible tooltips.
+- No fake values or placeholder achievements.
+- No duplicate XP awards.
+- Existing tests, typecheck, lint, and production build run where available.
+
+Do not claim live database verification or successful tests unless actually executed.
+
+Report any outstanding issues honestly.
+
+---
+
+# FINAL DESIGN EXPECTATION
+
+Create an unforgettable ZUSTUDY achievements experience.
+
+The Overview Hub should make the student feel proud of their current rank and excited about their next milestone.
+
+The Achievement Collection should feel like opening a premium RPG badge inventory, where every badge represents an actual academic accomplishment.
+
+**More beautiful 3D badges. More distinctive artwork. A visually exciting progression journey. Real rewards. All 45 achievements preserved.**
+
+Do not redesign the other Achievements tabs in this phase. We will improve those sections separately.

@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils/cn';
 
@@ -26,6 +26,7 @@ export const buttonVariants = cva(
       size: {
         xs: 'h-8 px-3 text-sm',
         sm: 'h-9 px-3.5 text-sm',
+        md: 'h-10 px-4 text-sm',
         default: 'h-11 px-4 text-sm sm:h-10',
         lg: 'h-12 px-6 text-base',
         icon: 'size-11 p-0 sm:size-10',
@@ -49,6 +50,7 @@ type ButtonVariantProps = VariantProps<typeof buttonVariants>;
 export interface ButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>,
     ButtonVariantProps {
+  ref?: Ref<HTMLButtonElement>;
   children?: ReactNode;
   loading?: boolean;
   leadingIcon?: ReactNode;
@@ -56,6 +58,7 @@ export interface ButtonProps
 }
 
 export function Button({
+  ref,
   variant,
   size,
   fullWidth,
@@ -72,6 +75,7 @@ export function Button({
 
   return (
     <button
+      ref={ref}
       type={type}
       disabled={isInert}
       aria-busy={loading || undefined}

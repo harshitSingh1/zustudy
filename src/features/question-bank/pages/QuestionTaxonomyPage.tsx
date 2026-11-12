@@ -3,8 +3,10 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Edit3,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -15,6 +17,11 @@ import { QuestionBankHeaderNav } from '@/features/question-bank/components/Quest
 import { useTranslation } from '@/i18n';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import type { CompetitiveExamCategoryKey } from '@/types/domain';
+import type {
+  TaxonomyTopicRecord,
+  TopicContentPublishStatus,
+  TopicLearningContent,
+} from '@/types/questionTaxonomy';
 
 export function QuestionTaxonomyPage() {
   const { t } = useTranslation();
@@ -58,7 +65,18 @@ export function QuestionTaxonomyPage() {
   const [editingTopicId, setEditingTopicId] = useState<string | null>(null);
   const [topicName, setTopicName] = useState('');
   const [topicNameHi, setTopicNameHi] = useState('');
+  const [topicChapterName, setTopicChapterName] = useState('');
   const [topicParentId, setTopicParentId] = useState<string>('');
+  const [showLearningEditor, setShowLearningEditor] = useState(false);
+  const [contentStatus, setContentStatus] =
+    useState<TopicContentPublishStatus>('published');
+  const [contentIntro, setContentIntro] = useState('');
+  const [contentConceptsText, setContentConceptsText] = useState('');
+  const [contentFormulasText, setContentFormulasText] = useState('');
+  const [contentShortcutsText, setContentShortcutsText] = useState('');
+  const [contentMistakesText, setContentMistakesText] = useState('');
+  const [contentImportantPointsText, setContentImportantPointsText] =
+    useState('');
 
   // Exam form state
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
@@ -91,6 +109,56 @@ export function QuestionTaxonomyPage() {
   const countQuestionsForExam = (exId: string) =>
     questions.filter((q) => q.examCategoryIds.includes(exId)).length;
 
+  const populateTopicEditor = (top: TaxonomyTopicRecord) => {
+    setEditingTopicId(top.id);
+    setTopicName(top.name);
+    setTopicNameHi(top.nameHi ?? '');
+    setTopicChapterName(top.chapterName ?? '');
+    setTopicParentId(top.parentTopicId ?? '');
+    const lc = top.learningContent;
+    if (lc) {
+      setContentStatus(lc.status ?? 'published');
+      setContentIntro(lc.introduction ?? '');
+      setContentConceptsText((lc.coreConcepts ?? []).join('\n'));
+      setContentFormulasText(
+        (lc.formulas ?? [])
+          .map((f) => `${f.title} | ${f.expression} | ${f.note ?? ''}`)
+          .join('\n'),
+      );
+      setContentShortcutsText(
+        (lc.shortcuts ?? [])
+          .map((s) => `${s.title} | ${s.rule}`)
+          .join('\n'),
+      );
+      setContentMistakesText((lc.commonMistakes ?? []).join('\n'));
+      setContentImportantPointsText((lc.importantPoints ?? []).join('\n'));
+    } else {
+      setContentStatus('published');
+      setContentIntro('');
+      setContentConceptsText('');
+      setContentFormulasText('');
+      setContentShortcutsText('');
+      setContentMistakesText('');
+      setContentImportantPointsText('');
+    }
+  };
+
+  const resetTopicEditor = () => {
+    setEditingTopicId(null);
+    setTopicName('');
+    setTopicNameHi('');
+    setTopicChapterName('');
+    setTopicParentId('');
+    setShowLearningEditor(false);
+    setContentStatus('published');
+    setContentIntro('');
+    setContentConceptsText('');
+    setContentFormulasText('');
+    setContentShortcutsText('');
+    setContentMistakesText('');
+    setContentImportantPointsText('');
+  };
+
   const handleSaveSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -121,17 +189,105 @@ export function QuestionTaxonomyPage() {
     e.preventDefault();
     setFeedback(null);
     try {
+      const existingTopic = editingTopicId
+        ? taxonomy.topics.find((item) => item.id === editingTopicId)
+        : undefined;
+
+      let learningContent: TopicLearningContent | undefined =
+        existingTopic?.learningContent;
+
+      if (
+        showLearningEditor ||
+        contentIntro.trim() ||
+        contentConceptsText.trim() ||
+        contentFormulasText.trim() ||
+        contentShortcutsText.trim()
+      ) {
+        const coreConcepts = contentConceptsText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const formulas = contentFormulasText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line, index) => {
+            const [titlePart, exprPart, notePart] = line
+              .split('|')
+              .map((part) => part.trim());
+            return {
+              id: `f_${index + 1}`,
+              title: titlePart || `Formula ${index + 1}`,
+              expression: exprPart || titlePart || '',
+              note: notePart || undefined,
+            };
+          });
+        const shortcuts = contentShortcutsText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line, index) => {
+            const [titlePart, rulePart] = line
+              .split('|')
+              .map((part) => part.trim());
+            return {
+              id: `s_${index + 1}`,
+              title: titlePart || `Shortcut ${index + 1}`,
+              rule: rulePart || titlePart || '',
+              tag: 'trick' as const,
+            };
+          });
+        const commonMistakes = contentMistakesText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const importantPoints = contentImportantPointsText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean);
+
+        learningContent = {
+          status: contentStatus,
+          introduction:
+            contentIntro.trim() ||
+            existingTopic?.learningContent?.introduction ||
+            `Core competitive exam concepts and quick tricks for ${topicName.trim()}.`,
+          coreConcepts:
+            coreConcepts.length > 0
+              ? coreConcepts
+              : existingTopic?.learningContent?.coreConcepts ?? [],
+          formulas:
+            formulas.length > 0
+              ? formulas
+              : existingTopic?.learningContent?.formulas ?? [],
+          shortcuts:
+            shortcuts.length > 0
+              ? shortcuts
+              : existingTopic?.learningContent?.shortcuts ?? [],
+          commonMistakes:
+            commonMistakes.length > 0
+              ? commonMistakes
+              : existingTopic?.learningContent?.commonMistakes ?? [],
+          importantPoints:
+            importantPoints.length > 0
+              ? importantPoints
+              : existingTopic?.learningContent?.importantPoints ?? [],
+          solvedExamples:
+            existingTopic?.learningContent?.solvedExamples ?? [],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
       await upsertTopic({
         id: editingTopicId ?? undefined,
         subjectId: selectedSubjectId,
         parentTopicId: topicParentId || null,
         name: topicName,
         nameHi: topicNameHi || undefined,
+        chapterName: topicChapterName.trim() || undefined,
+        learningContent,
       });
-      setEditingTopicId(null);
-      setTopicName('');
-      setTopicNameHi('');
-      setTopicParentId('');
+      resetTopicEditor();
       setFeedback({ tone: 'success', message: 'Taxonomy topic saved.' });
     } catch (err) {
       setFeedback({
@@ -375,15 +531,15 @@ export function QuestionTaxonomyPage() {
           </div>
         </Card>
 
-        {/* Column 2: Hierarchical Topics & Subtopics for Selected Subject */}
+        {/* Column 2: Hierarchical Topics, Chapters & Learning Content for Selected Subject */}
         <Card className="space-y-4 p-5 lg:col-span-7">
           <h3 className="text-sm font-bold text-foreground">
             2. Hierarchical Topics & Subtopics (
             {taxonomy.subjects.find((s) => s.id === selectedSubjectId)?.name})
           </h3>
 
-          <form onSubmit={(e) => void handleSaveTopic(e)} className="space-y-2.5">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <form onSubmit={(e) => void handleSaveTopic(e)} className="space-y-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input
                 aria-label="Topic Name"
                 value={topicName}
@@ -395,6 +551,12 @@ export function QuestionTaxonomyPage() {
                 value={topicNameHi}
                 onChange={(e) => setTopicNameHi(e.target.value)}
                 placeholder="Hindi name (optional)"
+              />
+              <Input
+                aria-label="Chapter Name"
+                value={topicChapterName}
+                onChange={(e) => setTopicChapterName(e.target.value)}
+                placeholder="Chapter (e.g. Arithmetic)"
               />
               <select
                 aria-label="Parent Topic (optional for subtopic)"
@@ -410,22 +572,97 @@ export function QuestionTaxonomyPage() {
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-2">
+
+            {showLearningEditor && (
+              <div className="space-y-2.5 rounded-xl border border-border bg-surface-elevated p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-foreground flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-primary" />
+                    Topic Learning Content & Quick Tricks Studio
+                  </span>
+                  <select
+                    aria-label="Learning Content Status"
+                    value={contentStatus}
+                    onChange={(e) =>
+                      setContentStatus(
+                        e.target.value as TopicContentPublishStatus,
+                      )
+                    }
+                    className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs font-semibold text-foreground"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="review">In Review</option>
+                    <option value="published">Published</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+
+                <Input
+                  aria-label="Topic Introduction"
+                  value={contentIntro}
+                  onChange={(e) => setContentIntro(e.target.value)}
+                  placeholder="Topic introduction summary for students"
+                />
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <textarea
+                    aria-label="Core Concepts (one per line)"
+                    value={contentConceptsText}
+                    onChange={(e) => setContentConceptsText(e.target.value)}
+                    rows={3}
+                    placeholder="Core concepts (one per line)"
+                    className="w-full rounded-lg border border-border bg-surface p-2 text-xs text-foreground"
+                  />
+                  <textarea
+                    aria-label="Formulas (Title | Expression | Note per line)"
+                    value={contentFormulasText}
+                    onChange={(e) => setContentFormulasText(e.target.value)}
+                    rows={3}
+                    placeholder="Formulas: Title | Expression | Note (one per line)"
+                    className="w-full rounded-lg border border-border bg-surface p-2 text-xs text-foreground"
+                  />
+                  <textarea
+                    aria-label="Shortcuts & Tricks (Title | Rule per line)"
+                    value={contentShortcutsText}
+                    onChange={(e) => setContentShortcutsText(e.target.value)}
+                    rows={3}
+                    placeholder="Shortcuts & Tricks: Title | Rule (one per line)"
+                    className="w-full rounded-lg border border-border bg-surface p-2 text-xs text-foreground"
+                  />
+                  <textarea
+                    aria-label="Common Mistakes (one per line)"
+                    value={contentMistakesText}
+                    onChange={(e) => setContentMistakesText(e.target.value)}
+                    rows={3}
+                    placeholder="Common exam mistakes / traps (one per line)"
+                    className="w-full rounded-lg border border-border bg-surface p-2 text-xs text-foreground"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" size="sm" variant="primary">
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 {editingTopicId ? 'Update Topic' : 'Add Topic / Subtopic'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowLearningEditor((prev) => !prev)}
+              >
+                <Sparkles className="mr-1 h-3.5 w-3.5" />
+                {showLearningEditor
+                  ? 'Hide Learning Content Editor'
+                  : 'Edit Learn & Tricks Content'}
               </Button>
               {editingTopicId && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => {
-                    setEditingTopicId(null);
-                    setTopicName('');
-                    setTopicNameHi('');
-                    setTopicParentId('');
-                  }}
+                  onClick={resetTopicEditor}
                 >
                   Cancel
                 </Button>
@@ -433,16 +670,22 @@ export function QuestionTaxonomyPage() {
             </div>
           </form>
 
-          <div className="divide-y divide-border text-xs">
+          <div className="divide-y divide-border text-xs max-h-[540px] overflow-y-auto pr-1">
             {parentTopicsForSelectedSubject.map((top) => {
               const subtopics = taxonomy.topics.filter(
                 (st) => st.parentTopicId === top.id,
               );
               const qCount = countQuestionsForTopic(top.id);
+              const contentBadge = top.learningContent?.status ?? 'published';
               return (
                 <div key={top.id} className="py-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
+                      {top.chapterName && (
+                        <span className="mr-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                          {top.chapterName}
+                        </span>
+                      )}
                       <span className="font-semibold text-foreground">
                         {top.name}
                       </span>
@@ -455,7 +698,7 @@ export function QuestionTaxonomyPage() {
                         <span className="ml-1.5 text-warning">(Archived)</span>
                       )}
                       <span className="ml-2 numeric-tabular text-foreground-muted">
-                        · {qCount} questions
+                        · {qCount} questions · {contentBadge}
                       </span>
                     </div>
 
@@ -481,10 +724,8 @@ export function QuestionTaxonomyPage() {
                         size="sm"
                         variant="ghost"
                         onClick={() => {
-                          setEditingTopicId(top.id);
-                          setTopicName(top.name);
-                          setTopicNameHi(top.nameHi ?? '');
-                          setTopicParentId('');
+                          populateTopicEditor(top);
+                          setShowLearningEditor(true);
                         }}
                       >
                         <Edit3 className="h-3.5 w-3.5" />
@@ -537,12 +778,7 @@ export function QuestionTaxonomyPage() {
                               type="button"
                               size="sm"
                               variant="ghost"
-                              onClick={() => {
-                                setEditingTopicId(sub.id);
-                                setTopicName(sub.name);
-                                setTopicNameHi(sub.nameHi ?? '');
-                                setTopicParentId(top.id);
-                              }}
+                              onClick={() => populateTopicEditor(sub)}
                             >
                               <Edit3 className="h-3 w-3" />
                             </Button>
@@ -599,6 +835,7 @@ export function QuestionTaxonomyPage() {
             <option value="defence">Defence</option>
             <option value="teaching">Teaching</option>
             <option value="civil_services">Civil Services</option>
+            <option value="cuet">CUET</option>
             <option value="other">Other Competitive Exams</option>
           </select>
           <Button type="submit" size="sm" variant="primary">

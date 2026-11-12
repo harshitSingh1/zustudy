@@ -1,10 +1,11 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { formatLocalDateKey } from '@/services/repositories/local/localDashboardRepository';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { renderRoute } from './renderRoute';
 
 describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
@@ -50,7 +51,9 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Complete Onboarding' }),
+      screen.getByRole('button', {
+        name: /Complete (Profile|Onboarding)|Continue Profile Setup/i,
+      }),
     ).toBeInTheDocument();
 
     // Empty timetable and empty subjects states
@@ -132,8 +135,17 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
 
     // Personalized greeting and exam badge
     expect(await screen.findByText(/Ananya!/)).toBeInTheDocument();
+    expect(screen.getByText("Let's make today count.")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your personalized ZUSTUDY command center/i),
+    ).not.toBeInTheDocument();
     expect(screen.getByText('SSC CGL · 2027')).toBeInTheDocument();
-    expect(screen.getByText('50m focus · 10m break')).toBeInTheDocument();
+
+    // Daily Study Hero Card with Start Studying CTA
+    expect(screen.getByTestId('dashboard-daily-hero-card')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('dashboard-hero-start-studying-btn'),
+    ).toHaveTextContent('Start Studying');
 
     // Incomplete onboarding banner should NOT appear when onboarding is completed
     expect(
@@ -147,7 +159,7 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
       screen.getByText('Make my parents proud with AIR under 100.'),
     ).toBeInTheDocument();
 
-    // Selected subjects rendered as subject progress cards
+    // Selected subjects rendered as subject progress cards in Section C
     expect(
       screen.getByRole('heading', { name: 'Quantitative Aptitude' }),
     ).toBeInTheDocument();
@@ -298,6 +310,47 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
       await screen.findByRole('heading', {
         name: "Today's Goals & Study Commitment",
       }),
+    ).toBeInTheDocument();
+  });
+
+  it('navigates to /app/dashboard when clicking Go to Dashboard from home page even with incomplete onboarding', async () => {
+    useOnboardingStore.setState({
+      profile: {
+        ...useOnboardingStore.getState().profile,
+        onboardingCompleted: false,
+      },
+    });
+
+    renderRoute('/');
+
+    act(() => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        workspaceMode: 'cloud_authenticated',
+        isInitialized: true,
+        user: {
+          id: 'usr-fresh-001',
+          email: 'sharsendra@gmail.com',
+          fullName: 'Sharsendra',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    const goToDashboardLink = await screen.findByRole('link', {
+      name: /Go to Dashboard/i,
+    });
+    expect(goToDashboardLink).toBeInTheDocument();
+    expect(goToDashboardLink).toHaveAttribute('href', '/app/dashboard');
+
+    fireEvent.click(goToDashboardLink);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Dashboard' }),
     ).toBeInTheDocument();
   });
 });

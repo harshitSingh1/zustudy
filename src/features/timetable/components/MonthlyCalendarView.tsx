@@ -1,345 +1,201 @@
-import { addDays, differenceInCalendarDays, format } from 'date-fns';
+import { CheckCircle2, Play, Repeat } from 'lucide-react';
 import {
-  ArrowRight,
-  CalendarPlus,
-  CheckCircle2,
-  Clock,
-  FastForward,
-  Plus,
-  Repeat,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
-import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
+  resolveSubjectVisualTheme,
+  type TimetableSubjectOption,
+} from '@/features/timetable/components/TimetableSubjectGrid';
 import { useTranslation } from '@/hooks/useTranslation';
-import { formatDuration } from '@/lib/date/format';
 import { cn } from '@/lib/utils/cn';
 import {
-  formatLocalDateKey,
-  parseLocalDateKey,
+  addDaysToDateKey,
+  getMonthGridRange,
+  getTodayDateKey,
+  parseDateKeyToLocal,
 } from '@/services/timetable/recurrenceEngine';
-import { getVisibleDateRange } from '@/store/useTimetableStore';
-import type { ExpandedTimetableOccurrence } from '@/types/domain';
+import type { ExpandedTimetableOccurrence } from '@/types/timetable';
 
 interface MonthlyCalendarViewProps {
-  selectedDate: string; // YYYY-MM-DD
+  selectedDate: string;
   occurrences: ExpandedTimetableOccurrence[];
-  onSelectDate: (dateKey: string) => void;
-  onOpenDayView: (dateKey: string) => void;
-  onScheduleOnDate: (dateKey: string) => void;
+  subjects: TimetableSubjectOption[];
+  onSelectDay: (dateKey: string, openDayView?: boolean) => void;
   onSelectOccurrence: (occurrence: ExpandedTimetableOccurrence) => void;
 }
+
+const WEEKDAY_HEADERS = [
+  'timetable.weekday.mon',
+  'timetable.weekday.tue',
+  'timetable.weekday.wed',
+  'timetable.weekday.thu',
+  'timetable.weekday.fri',
+  'timetable.weekday.sat',
+  'timetable.weekday.sun',
+] as const;
 
 export function MonthlyCalendarView({
   selectedDate,
   occurrences,
-  onSelectDate,
-  onOpenDayView,
-  onScheduleOnDate,
+  subjects,
+  onSelectDay,
   onSelectOccurrence,
 }: MonthlyCalendarViewProps) {
-  const { t, language } = useTranslation();
-  const localeCode = language === 'hi' ? 'hi-IN' : 'en-IN';
-  const todayKey = format(new Date(), 'yyyy-MM-dd');
+  const { t } = useTranslation();
+  const todayKey = getTodayDateKey();
+  const selectedMonth = parseDateKeyToLocal(selectedDate).getMonth();
+  const { start, end } = getMonthGridRange(selectedDate);
 
-  const { startDateKey, endDateKey, calendarStartKey, calendarEndKey } =
-    getVisibleDateRange(selectedDate, 'month');
-
-  const calStart = parseLocalDateKey(calendarStartKey);
-  const calEnd = parseLocalDateKey(calendarEndKey);
-  const totalCalendarDays = Math.max(
-    28,
-    differenceInCalendarDays(calEnd, calStart) + 1,
-  );
-
-  const calendarDays = Array.from({ length: totalCalendarDays }, (_, idx) => {
-    const dateObj = addDays(calStart, idx);
-    const dateKey = formatLocalDateKey(dateObj);
-    const inCurrentMonth = dateKey >= startDateKey && dateKey <= endDateKey;
-    return {
-      dateObj,
-      dateKey,
-      inCurrentMonth,
-    };
-  });
-
-  // Group occurrences by dateKey
-  const occurrencesByDate = new Map<string, ExpandedTimetableOccurrence[]>();
-  for (const occ of occurrences) {
-    const list = occurrencesByDate.get(occ.date) ?? [];
-    list.push(occ);
-    occurrencesByDate.set(occ.date, list);
+  const days: string[] = [];
+  let cursor = start;
+  while (cursor <= end && days.length < 42) {
+    days.push(cursor);
+    cursor = addDaysToDateKey(cursor, 1);
   }
 
-  const weekdayHeaders = Array.from({ length: 7 }, (_, idx) => {
-    const d = addDays(calStart, idx);
-    return new Intl.DateTimeFormat(localeCode, { weekday: 'short' }).format(d);
-  });
-
-  const selectedDayOccurrences = occurrencesByDate.get(selectedDate) ?? [];
+  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
   return (
     <div
-      className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]"
-      data-testid="timetable-monthly-view"
+      className="flex flex-col rounded-2xl border border-border/80 bg-card/95 shadow-xs dark:bg-[#111A2D]/95"
+      data-testid="monthly-calendar-view"
     >
-      {/* Left: Month Calendar Grid */}
-      <Card>
-        <CardContent className="flex flex-col gap-2 p-3 sm:p-4">
-          {/* Weekday Headers */}
-          <div className="grid grid-cols-7 gap-1 border-b border-border pb-2 text-center">
-            {weekdayHeaders.map((label, idx) => (
-              <div
-                key={idx}
-                className="text-xs font-semibold uppercase tracking-wider text-foreground-subtle"
-              >
-                {label}
-              </div>
-            ))}
+      {/* Weekday Header Row */}
+      <div className="grid grid-cols-7 border-b border-border/70 bg-muted/25 dark:bg-[#151F36]/70">
+        {WEEKDAY_HEADERS.map((key) => (
+          <div
+            key={key}
+            className="border-r border-border/50 px-2 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-foreground-muted last:border-r-0"
+          >
+            {t(key)}
           </div>
+        ))}
+      </div>
 
-          {/* Month Days Grid */}
-          <div className="grid grid-cols-7 gap-1.5">
-            {calendarDays.map(({ dateObj, dateKey, inCurrentMonth }) => {
-              const dayOccurrences = occurrencesByDate.get(dateKey) ?? [];
-              const activeDayOccurrences = dayOccurrences.filter(
-                (o) => o.status !== 'skipped',
-              );
-              const plannedMinutes = activeDayOccurrences.reduce(
-                (acc, o) => acc + o.plannedMinutes,
-                0,
-              );
+      {/* 6-week Day Cells Grid */}
+      <div className="grid grid-cols-7">
+        {days.map((dateKey) => {
+          const d = parseDateKeyToLocal(dateKey);
+          const isCurrentMonth = d.getMonth() === selectedMonth;
+          const isToday = dateKey === todayKey;
+          const isSelected = dateKey === selectedDate;
+          const dayOccurrences = occurrences.filter((o) => o.date === dateKey);
+          const visibleItems = dayOccurrences.slice(0, 3);
+          const extraCount = Math.max(
+            0,
+            dayOccurrences.length - visibleItems.length,
+          );
+          const totalMin = dayOccurrences
+            .filter((o) => o.status !== 'skipped')
+            .reduce((acc, o) => acc + o.plannedMinutes, 0);
 
-              const isToday = dateKey === todayKey;
-              const isSelected = dateKey === selectedDate;
-              const visibleItems = dayOccurrences.slice(0, 3);
-              const extraCount = Math.max(0, dayOccurrences.length - visibleItems.length);
-
-              return (
+          return (
+            <div
+              key={dateKey}
+              onClick={() => onSelectDay(dateKey, false)}
+              onDoubleClick={() => onSelectDay(dateKey, true)}
+              data-testid={`monthly-day-cell-${dateKey}`}
+              className={cn(
+                'flex min-h-[112px] cursor-pointer flex-col justify-between border-b border-r border-border/50 p-2 transition-colors hover:bg-muted/30',
+                !isCurrentMonth && 'bg-muted/15 text-foreground-muted/60',
+                isSelected &&
+                  'bg-primary/[0.06] ring-1 ring-inset ring-primary/40 dark:bg-primary/[0.12]',
+              )}
+            >
+              <div className="flex items-center justify-between gap-1">
                 <button
-                  key={dateKey}
                   type="button"
-                  data-testid={`monthly-day-cell-${dateKey}`}
-                  onClick={() => onSelectDate(dateKey)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectDay(dateKey, true);
+                  }}
+                  data-testid={`monthly-day-number-${dateKey}`}
                   className={cn(
-                    'flex min-h-[104px] flex-col justify-between rounded-xl border p-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    isSelected
-                      ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
-                      : isToday
-                        ? 'border-primary/60 bg-primary/5'
-                        : 'border-border bg-surface hover:border-border-strong',
-                    !inCurrentMonth && 'opacity-45 bg-background/40',
+                    'inline-flex size-6 items-center justify-center rounded-full text-xs font-bold transition-colors hover:bg-primary/15',
+                    isToday
+                      ? 'bg-primary text-primary-foreground'
+                      : isCurrentMonth
+                        ? 'text-foreground'
+                        : 'text-foreground-muted/60',
                   )}
                 >
-                  {/* Top Row: Date number + session count */}
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span
+                  {d.getDate()}
+                </button>
+
+                {totalMin > 0 && (
+                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                    {Math.round((totalMin / 60) * 10) / 10}h
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1.5 flex flex-1 flex-col gap-1">
+                {visibleItems.map((occ) => {
+                  const subj = subjectMap.get(occ.subjectId);
+                  const visual = resolveSubjectVisualTheme(
+                    subj
+                      ? {
+                          name: subj.name,
+                          colorKey: occ.colorKey || subj.colorKey,
+                          iconKey: subj.iconKey,
+                        }
+                      : { name: occ.title, colorKey: occ.colorKey },
+                    occ.colorKey,
+                  );
+
+                  return (
+                    <button
+                      key={occ.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectOccurrence(occ);
+                      }}
+                      data-testid={`monthly-occurrence-${occ.id}`}
                       className={cn(
-                        'inline-flex size-6 items-center justify-center rounded-full font-heading text-xs font-extrabold numeric-tabular',
-                        isToday
-                          ? 'bg-primary text-background'
-                          : 'text-foreground',
+                        'flex w-full items-center justify-between gap-1 truncate rounded-lg border px-1.5 py-0.5 text-left text-[10px] font-medium transition-opacity hover:opacity-90',
+                        visual.pillClass,
+                        occ.status === 'completed' && 'opacity-80',
+                        occ.status === 'skipped' && 'opacity-45 line-through',
                       )}
                     >
-                      {dateObj.getDate()}
-                    </span>
-
-                    {dayOccurrences.length > 0 ? (
-                      <span
-                        data-testid={`monthly-day-count-${dateKey}`}
-                        className="rounded-md bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-foreground-soft numeric-tabular"
-                      >
-                        {dayOccurrences.length === 1
-                          ? t('timetable.grid.singleSessionCount')
-                          : t('timetable.grid.sessionsCount').replace(
-                              '{count}',
-                              String(dayOccurrences.length),
-                            )}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {/* Middle: Compact Subject-Colored Session Indicators */}
-                  <div className="my-1.5 flex w-full flex-col gap-1">
-                    {visibleItems.map((occ) => {
-                      const colorMeta =
-                        SUBJECT_COLORS.find((c) => c.key === occ.colorKey) ??
-                        SUBJECT_COLORS[0];
-                      return (
-                        <div
-                          key={occ.id}
-                          className={cn(
-                            'flex items-center justify-between gap-1 truncate rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
-                            colorMeta.badgeClass,
-                            occ.status === 'skipped' && 'opacity-55 line-through',
-                          )}
-                        >
-                          <span className="truncate">
-                            {occ.title || occ.subjectName}
-                          </span>
-                          <span className="shrink-0 numeric-tabular opacity-85">
-                            {occ.startTime}
-                          </span>
-                        </div>
-                      );
-                    })}
-
-                    {extraCount > 0 ? (
-                      <span className="text-[10px] font-semibold text-primary numeric-tabular">
-                        {t('timetable.grid.moreSessions').replace(
-                          '{count}',
-                          String(extraCount),
-                        )}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {/* Bottom: Total Planned Duration */}
-                  <div className="flex w-full items-center justify-between text-[10px] text-foreground-subtle numeric-tabular">
-                    {plannedMinutes > 0 ? (
-                      <span data-testid={`monthly-day-duration-${dateKey}`}>
-                        {t('timetable.grid.dayTotal').replace(
-                          '{duration}',
-                          formatDuration(plannedMinutes * 60_000),
-                        )}
-                      </span>
-                    ) : (
-                      <span>&nbsp;</span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Right: Selected Day Schedule Inspector */}
-      <Card data-testid="monthly-selected-day-panel">
-        <CardContent className="flex flex-col gap-4 p-4">
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-            <div>
-              <h3 className="font-heading text-base font-bold text-foreground numeric-tabular">
-                {t('timetable.grid.selectedDaySchedule').replace(
-                  '{date}',
-                  selectedDate,
-                )}
-              </h3>
-              <p className="text-xs text-foreground-soft numeric-tabular">
-                {selectedDayOccurrences.length === 1
-                  ? t('timetable.grid.singleSessionCount')
-                  : t('timetable.grid.sessionsCount').replace(
-                      '{count}',
-                      String(selectedDayOccurrences.length),
-                    )}
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => onOpenDayView(selectedDate)}
-              trailingIcon={<ArrowRight className="size-3.5" />}
-            >
-              {t('timetable.view.day')}
-            </Button>
-          </div>
-
-          <Button
-            type="button"
-            size="sm"
-            data-testid="monthly-schedule-on-day-button"
-            leadingIcon={<Plus className="size-4" />}
-            onClick={() => onScheduleOnDate(selectedDate)}
-          >
-            {t('timetable.grid.scheduleOnDay').replace('{date}', selectedDate)}
-          </Button>
-
-          {selectedDayOccurrences.length === 0 ? (
-            <EmptyState
-              icon={<CalendarPlus className="size-5" />}
-              title={t('timetable.empty.dayTitle')}
-              description={t('timetable.empty.dayDescription')}
-            />
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              {selectedDayOccurrences.map((occ) => {
-                const colorMeta =
-                  SUBJECT_COLORS.find((c) => c.key === occ.colorKey) ??
-                  SUBJECT_COLORS[0];
-                const durationText = formatDuration(occ.plannedMinutes * 60_000);
-
-                return (
-                  <button
-                    key={occ.id}
-                    type="button"
-                    data-testid={`monthly-inspector-session-${occ.id}`}
-                    onClick={() => onSelectOccurrence(occ)}
-                    className="flex flex-col gap-2 rounded-xl border border-border bg-background/60 p-3 text-left transition-colors hover:border-border-strong"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={cn(
-                            'flex size-7 shrink-0 items-center justify-center rounded-lg border',
-                            colorMeta.badgeClass,
-                          )}
-                        >
-                          <OnboardingIcon
-                            iconKey={occ.iconKey}
-                            className="size-3.5"
-                          />
+                      <span className="truncate">
+                        <span className="mr-1 font-mono opacity-80">
+                          {occ.startTime}
                         </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={cn(
-                                'truncate font-heading text-xs font-bold text-foreground sm:text-sm',
-                                occ.status === 'skipped' && 'line-through opacity-70',
-                              )}
-                            >
-                              {occ.title || occ.subjectName}
-                            </span>
-                            {occ.isRecurring ? (
-                              <Repeat className="size-3 shrink-0 text-primary" />
-                            ) : null}
-                          </div>
-                          <span className="text-[11px] text-foreground-soft">
-                            {occ.subjectName}
-                            {occ.topicTitle ? ` · ${occ.topicTitle}` : ''}
-                          </span>
-                        </div>
-                      </div>
-
-                      {occ.status === 'completed' ? (
-                        <CheckCircle2 className="size-4 shrink-0 text-success" />
-                      ) : occ.status === 'skipped' ? (
-                        <FastForward className="size-4 shrink-0 text-warning" />
-                      ) : (
-                        <Badge variant="outline" className="text-[10px]">
-                          {t('timetable.status.planned')}
-                        </Badge>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-foreground-soft numeric-tabular">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock aria-hidden="true" className="size-3 text-primary" />
-                        {occ.startTime} – {occ.endTime}
+                        {occ.title}
                       </span>
-                      <span>{durationText}</span>
-                    </div>
+                      <span className="flex shrink-0 items-center gap-0.5">
+                        {occ.status === 'completed' && (
+                          <CheckCircle2 className="size-2.5 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                        {occ.status === 'in_progress' && (
+                          <Play className="size-2.5 text-sky-600 dark:text-sky-400" />
+                        )}
+                        {occ.isRecurring && (
+                          <Repeat className="size-2.5 opacity-70" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {extraCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectDay(dateKey, true);
+                    }}
+                    className="text-left text-[10px] font-semibold text-primary hover:underline"
+                  >
+                    {t('timetable.calendar.moreSessions', {
+                      count: String(extraCount),
+                    })}
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }

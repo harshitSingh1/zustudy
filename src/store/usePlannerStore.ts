@@ -27,6 +27,7 @@ import type {
   PlanningHorizonPreset,
   PlanningRequest,
   ProposedSchedulePlan,
+  ProposedStudySession,
   RecoverySessionProposal,
   RecoveryStrategy,
   ScheduleOptimizationResult,
@@ -34,6 +35,52 @@ import type {
 
 export type PlannerTabKey = 'generate' | 'optimize' | 'recovery' | 'settings';
 export type PlannerStoreStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+function recomputeProposedPlanTotals(
+  current: ProposedSchedulePlan,
+  updatedSessions: ProposedStudySession[],
+): ProposedSchedulePlan {
+  const totalProposedNewMinutes = updatedSessions
+    .filter((s) => s.selected)
+    .reduce((sum, s) => sum + s.plannedMinutes, 0);
+  const totalPlannedMinutesAfterSave =
+    current.totalExistingKeptMinutes + totalProposedNewMinutes;
+
+  const subjectAllocations = current.subjectAllocations.map((alloc) => {
+    const subjectProposed = updatedSessions.filter(
+      (s) => s.subjectId === alloc.subjectId && s.selected,
+    );
+    const proposedNewMinutes = subjectProposed.reduce(
+      (sum, s) => sum + s.plannedMinutes,
+      0,
+    );
+    const topicsSet = new Set<string>();
+    for (const s of subjectProposed) {
+      if (s.topicTitle) {
+        topicsSet.add(s.topicTitle);
+      }
+    }
+    return {
+      ...alloc,
+      proposedNewMinutes,
+      totalAllocatedMinutes: alloc.existingKeptMinutes + proposedNewMinutes,
+      sessionsCount: subjectProposed.length,
+      topicsCovered: Array.from(topicsSet),
+    };
+  });
+
+  return {
+    ...current,
+    proposedSessions: updatedSessions,
+    subjectAllocations,
+    totalProposedNewMinutes,
+    totalPlannedMinutesAfterSave,
+    unallocatedTargetMinutes: Math.max(
+      0,
+      current.totalTargetMinutes - totalPlannedMinutesAfterSave,
+    ),
+  };
+}
 
 export function resolveHorizonDates(
   preset: PlanningHorizonPreset,
@@ -345,23 +392,8 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     const updatedSessions = current.proposedSessions.map((s) =>
       s.id === sessionId ? { ...s, selected: !s.selected } : s,
     );
-    const totalProposedNewMinutes = updatedSessions
-      .filter((s) => s.selected)
-      .reduce((sum, s) => sum + s.plannedMinutes, 0);
-    const totalPlannedMinutesAfterSave =
-      current.totalExistingKeptMinutes + totalProposedNewMinutes;
-
     set({
-      proposedPlan: {
-        ...current,
-        proposedSessions: updatedSessions,
-        totalProposedNewMinutes,
-        totalPlannedMinutesAfterSave,
-        unallocatedTargetMinutes: Math.max(
-          0,
-          current.totalTargetMinutes - totalPlannedMinutesAfterSave,
-        ),
-      },
+      proposedPlan: recomputeProposedPlanTotals(current, updatedSessions),
     });
   },
 
@@ -372,23 +404,8 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     const updatedSessions = current.proposedSessions.filter(
       (s) => s.id !== sessionId,
     );
-    const totalProposedNewMinutes = updatedSessions
-      .filter((s) => s.selected)
-      .reduce((sum, s) => sum + s.plannedMinutes, 0);
-    const totalPlannedMinutesAfterSave =
-      current.totalExistingKeptMinutes + totalProposedNewMinutes;
-
     set({
-      proposedPlan: {
-        ...current,
-        proposedSessions: updatedSessions,
-        totalProposedNewMinutes,
-        totalPlannedMinutesAfterSave,
-        unallocatedTargetMinutes: Math.max(
-          0,
-          current.totalTargetMinutes - totalPlannedMinutesAfterSave,
-        ),
-      },
+      proposedPlan: recomputeProposedPlanTotals(current, updatedSessions),
     });
   },
 
@@ -428,23 +445,8 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
           a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
       );
 
-    const totalProposedNewMinutes = updatedSessions
-      .filter((s) => s.selected)
-      .reduce((sum, s) => sum + s.plannedMinutes, 0);
-    const totalPlannedMinutesAfterSave =
-      current.totalExistingKeptMinutes + totalProposedNewMinutes;
-
     set({
-      proposedPlan: {
-        ...current,
-        proposedSessions: updatedSessions,
-        totalProposedNewMinutes,
-        totalPlannedMinutesAfterSave,
-        unallocatedTargetMinutes: Math.max(
-          0,
-          current.totalTargetMinutes - totalPlannedMinutesAfterSave,
-        ),
-      },
+      proposedPlan: recomputeProposedPlanTotals(current, updatedSessions),
     });
   },
 

@@ -11,7 +11,6 @@ import { SubjectsPage } from '@/features/subjects/pages/SubjectsPage';
 import { SubjectWorkspacePage } from '@/features/subjects/pages/SubjectWorkspacePage';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
-  dashboardRepository,
   onboardingRepository,
   preferenceRepository,
   subjectRepository,
@@ -324,66 +323,18 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
       expect(metrics?.topicProgress.completionPercentage).toBe(100);
     });
 
-    it('renders SubjectWorkspacePage separating planned, timer-recorded, and manually logged time and handles invalid IDs', async () => {
+    it('renders SubjectWorkspacePage as a dedicated Subject Learning Studio and handles invalid IDs', async () => {
       const subject = await subjectRepository.saveSubject({
-        id: 'subj-physics-1',
-        name: 'Electrodynamics',
-        description: 'Fields, Gauss Law, and Circuits',
+        id: 'subj-quant-test',
+        name: 'Quantitative Aptitude',
+        description: 'Number systems, arithmetic, algebra, and geometry',
         category: 'competitive',
-        iconKey: 'zap',
+        iconKey: 'calculator',
         colorKey: 'sky',
         priority: 'high',
         difficulty: 'hard',
         dailyTargetMinutes: 120,
       });
-
-      const todayKey = new Date().toISOString().slice(0, 10);
-      await dashboardRepository.saveTimetableBlocks(DEMO_USER_ID, [
-        {
-          id: 'blk-1',
-          userId: DEMO_USER_ID,
-          subjectId: subject.id,
-          subjectName: subject.name,
-          iconKey: subject.iconKey,
-          colorKey: subject.colorKey,
-          topicTitle: 'Gauss Law',
-          date: todayKey,
-          startTime: '09:00',
-          endTime: '10:30',
-          plannedMinutes: 90,
-          status: 'planned',
-          source: 'user',
-          createdAt: `${todayKey}T08:00:00.000Z`,
-          updatedAt: `${todayKey}T08:00:00.000Z`,
-        },
-      ]);
-
-      await dashboardRepository.saveRecordedSessions(DEMO_USER_ID, [
-        {
-          id: 'sess-timer-1',
-          userId: DEMO_USER_ID,
-          subjectId: subject.id,
-          localDate: todayKey,
-          startedAt: `${todayKey}T09:00:00.000Z`,
-          endedAt: `${todayKey}T09:50:00.000Z`,
-          activeMs: 50 * 60_000,
-          status: 'completed',
-          recordingMethod: 'timer',
-          source: 'user',
-        },
-        {
-          id: 'sess-manual-1',
-          userId: DEMO_USER_ID,
-          subjectId: subject.id,
-          localDate: todayKey,
-          startedAt: `${todayKey}T14:00:00.000Z`,
-          endedAt: `${todayKey}T14:25:00.000Z`,
-          activeMs: 25 * 60_000,
-          status: 'completed',
-          recordingMethod: 'manual',
-          source: 'user',
-        },
-      ]);
 
       render(
         <MemoryRouter initialEntries={[`/app/subjects/${subject.id}`]}>
@@ -400,10 +351,11 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
         expect(screen.getByTestId('subject-workspace-header')).toBeInTheDocument();
       });
 
-      expect(screen.getByText('Electrodynamics')).toBeInTheDocument();
-      expect(screen.getByTestId('workspace-planned-minutes')).toHaveTextContent('90m');
-      expect(screen.getByTestId('workspace-timer-minutes')).toHaveTextContent('50m');
-      expect(screen.getByTestId('workspace-manual-minutes')).toHaveTextContent('25m');
+      expect(screen.getByText('Quantitative Aptitude')).toBeInTheDocument();
+      expect(screen.getByTestId('subject-topic-explorer')).toBeInTheDocument();
+      expect(screen.getByTestId('topic-learning-studio')).toBeInTheDocument();
+      expect(screen.queryByTestId('subject-workspace-overview')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('subject-workspace-recent-sessions')).not.toBeInTheDocument();
     });
 
     it('renders a graceful not-found state when navigating to an invalid subject ID', async () => {

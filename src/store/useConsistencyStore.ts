@@ -21,6 +21,7 @@ import {
   generateDailyMissionsForDate,
   generateWeeklyMissionsForWeek,
   recomputeMissionsProgress,
+  resolveRealisticWeeklyChallengeMinutes,
 } from '@/services/consistency/missionEngine';
 import {
   aggregateDailyStudyStatsByDate,
@@ -33,6 +34,8 @@ import {
   goalRepository,
   missionRepository,
   onboardingRepository,
+  quizAttemptRepository,
+  revisionRepository,
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
@@ -190,6 +193,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         storedPreferences,
         storedComeback,
         storedNotifications,
+        quizAttempts,
+        revisionSchedules,
       ] = await Promise.all([
         focusSessionRepository.getRecordedSessions(),
         timetableRepository.getMasterBlocks(),
@@ -201,6 +206,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         consistencyRepository.getPreferences(DEMO_USER_ID),
         consistencyRepository.getComebackState(DEMO_USER_ID),
         consistencyRepository.getNotifications(DEMO_USER_ID),
+        quizAttemptRepository.getAll(),
+        revisionRepository.getSchedules(),
       ]);
 
       const subjects = subjectsWithMetrics.map((m) => m.subject);
@@ -251,7 +258,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       );
 
       let missionsToPersist = [...storedMissions];
-      if (existingDailyForToday.length === 0) {
+      if (existingDailyForToday.length < 4) {
         const generatedDaily = generateDailyMissionsForDate({
           userId: DEMO_USER_ID,
           referenceDateKey: refKey,
@@ -262,9 +269,30 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
           goals,
           preferences: storedPreferences,
           comebackState,
+          revisionSchedules,
         });
-        missionsToPersist = [...missionsToPersist, ...generatedDaily];
+        const existingIds = new Set(existingDailyForToday.map((m) => m.id));
+        const existingCategories = new Set(
+          existingDailyForToday.map((m) => m.category),
+        );
+        for (const candidate of generatedDaily) {
+          if (
+            existingDailyForToday.length >= 4 ||
+            existingIds.has(candidate.id) ||
+            existingCategories.has(candidate.category)
+          ) {
+            continue;
+          }
+          existingDailyForToday.push(candidate);
+          missionsToPersist.push(candidate);
+        }
       }
+
+      const realisticWeeklyTarget = resolveRealisticWeeklyChallengeMinutes({
+        goals,
+        profile,
+        preferences: storedPreferences,
+      });
 
       if (existingWeeklyForWeek.length === 0) {
         const generatedWeekly = generateWeeklyMissionsForWeek({
@@ -276,6 +304,31 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
           preferences: storedPreferences,
         });
         missionsToPersist = [...missionsToPersist, ...generatedWeekly];
+      } else {
+        // Repair any legacy 1,440-minute weekly study-time challenge if realistic target is lower
+        missionsToPersist = missionsToPersist.map((m) => {
+          if (
+            m.horizon === 'weekly' &&
+            m.periodKey === weekStartDate &&
+            m.category === 'weekly_study_time' &&
+            m.targetValue === 1440 &&
+            realisticWeeklyTarget < 1440
+          ) {
+            return {
+              ...m,
+              targetValue: realisticWeeklyTarget,
+              params: {
+                ...m.params,
+                minutes: realisticWeeklyTarget,
+                hours: Math.max(
+                  1,
+                  Math.round((realisticWeeklyTarget / 60) * 10) / 10,
+                ),
+              },
+            };
+          }
+          return m;
+        });
       }
 
       // Recompute progress for all missions
@@ -288,6 +341,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         preferences: storedPreferences,
         comebackState,
         referenceDateKey: refKey,
+        quizAttempts,
+        revisionSchedules,
       });
 
       const savedAllMissions = await missionRepository.saveMissions(
@@ -389,7 +444,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
               params: { minutes: dailyGoalEval.targetValue },
               timestamp: nowIso,
               read: false,
-              route: ROUTES.goals,
+              route: ROUTES.dashboard,
             });
             notify.success('Your daily study goal is complete!');
           }
@@ -416,7 +471,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
               params: { minutes: weeklyGoalEval.targetValue },
               timestamp: nowIso,
               read: false,
-              route: ROUTES.goals,
+              route: ROUTES.dashboard,
             });
           }
         }
@@ -459,7 +514,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
                 params: { days: ms.days },
                 timestamp: nowIso,
                 read: false,
-                route: ROUTES.consistency,
+                route: ROUTES.progress,
               });
             }
           }
@@ -628,13 +683,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
     await get().refreshConsistencyModule(false);
   },
 
-  dismissMission: async (missionId) => {
-    await missionRepository.updateMissionStatus(
-      DEMO_USER_ID,
-      missionId,
-      'dismissed',
-    );
-    await get().refreshConsistencyModule(false);
+  dismissMission: async () => {
+    // Non-deletion rule: system-generated missions cannot be deleted or dismissed by users.
   },
 
   restoreMission: async (missionId) => {

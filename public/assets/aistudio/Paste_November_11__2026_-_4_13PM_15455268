@@ -1,0 +1,907 @@
+# ZUSTUDY — Phase 2 Achievements Redesign
+## Badges & Showcase + Cosmetic Rewards Vault
+### Fantasy Collectibles × 3D RPG Inventory × Hypercolor × Gen Z Brutalism
+
+Redesign the existing **Badges & Showcase** and **Rewards Vault** sections of the ZUSTUDY Achievements area.
+
+The objective is to transform these sections into a visually stunning collectible experience inspired by premium RPG inventory systems, fantasy achievement galleries, and modern gaming interfaces.
+
+The two sections should have distinct visual personalities:
+
+1. **Badges & Showcase:** A gallery of academic accomplishments and collectible achievement medals.
+2. **Rewards Vault:** A personal inventory of cosmetic rewards, profile customizations, avatar accessories, frames, themes, and study environments.
+
+Students should feel proud of their achievements and excited to unlock new cosmetic items through genuine academic progress.
+
+**IMPORTANT: Preserve every existing badge, cosmetic reward, unlock condition, XP requirement, rarity, and database record. Do not reduce the collection or remove locked future rewards.**
+
+---
+
+# 1. Global design requirements
+
+Follow the established ZUSTUDY design direction across both sections:
+
+- Full English, Hindi, and Hinglish localization.
+- Complete backend and database integration.
+- Proper Light Mode and Dark Mode.
+- Beautiful, controlled hypercolor gradients.
+- Modern Gen Z brutalist design language.
+- Meaningful 3D-style artwork and interactive elements.
+- Smooth animations and micro-interactions.
+- Premium gaming-inspired collectible visuals.
+- Compact, student-friendly layouts.
+- Animated hover tooltips.
+- Minimal unnecessary buttons, text, filters, and statistics.
+- Mobile-first responsive experience.
+- Real authenticated-user ownership and reward status only.
+
+Use a coherent visual system across both sections.
+
+Avoid:
+- Repetitive generic medal icons.
+- Plain emoji replacing actual badge artwork.
+- Excessive sparkle effects.
+- Too many cards within cards.
+- Long descriptions.
+- Random decoration.
+- Excessive neon glow.
+- Repeated buttons for the same action.
+
+Use existing Framer Motion, CSS 3D transforms, SVG, Lucide, and existing component infrastructure.
+
+Do not add unnecessary heavy dependencies.
+
+# 2. Inspect existing implementation first
+
+Before making changes, inspect:
+
+- Badges & Showcase page and components.
+- Achievement Collection integration.
+- Unlocked and locked badge definitions.
+- Badge artwork and metadata.
+- Badge rarity and category.
+- Pinned achievement records.
+- Showcase slot capacity.
+- Existing 3-slot and 6-slot expansion logic.
+- Rewards Vault and its 22 cosmetic definitions.
+- Cosmetic categories and unlock requirements.
+- Equipped reward records.
+- Avatar customization system.
+- Profile themes and frames.
+- Study environment selection.
+- Rewards Vault repositories and state.
+- XP and level progression.
+- Backend unlock validation.
+- Supabase tables, functions, RLS, and synchronization.
+- Existing localization and theme architecture.
+
+Understand the existing data model before changing the UI.
+
+Do not create duplicate badge inventories, cosmetic reward systems, or user equipment records.
+
+# 3. Scope restriction
+
+Update only:
+
+1. Badges & Showcase.
+2. Rewards Vault.
+
+Do not redesign:
+- Overview Hub.
+- Achievement Collection.
+- Avatar Studio.
+- Study Spaces.
+- Student Profile.
+- Settings.
+
+Keep all other navigation tabs and their existing functionality intact.
+
+Ensure the two redesigned sections continue to connect correctly with the existing Achievement Collection, Avatar Studio, and Student Profile.
+
+---
+
+# SECTION A — BADGES & SHOWCASE
+
+# 4. New visual concept: The Achievement Gallery
+
+Turn Badges & Showcase into a premium collectible gallery.
+
+Think of a fantasy RPG trophy hall where every achievement earned becomes a collectible artefact.
+
+Use:
+- Distinct 3D medal artwork.
+- Floating badge pedestals.
+- Subtle dimensional shadows.
+- Metallic and crystal-like materials.
+- Category-specific colour identities.
+- Elegant lighting.
+- A beautiful gallery layout.
+- Smooth badge interactions.
+
+Do not create a static grid of identical circles.
+
+Each badge must retain its original achievement identity and rarity.
+
+Use the existing 45-achievement catalogue as the source of truth.
+
+# 5. Showcase hero
+
+At the top, create a visually attractive section:
+
+**Achievement Showcase**
+
+"Your proudest milestones, on display."
+
+Show the student's currently pinned badges in a beautiful showcase arrangement.
+
+### Showcase layout
+
+Create a premium display area that resembles a collection of floating collectible medals.
+
+Each pinned badge should appear on its own elegant visual pedestal or dimensional tile.
+
+Use:
+- Original badge artwork.
+- Rarity-based materials.
+- Soft lighting.
+- A subtle background pattern.
+- Beautiful spacing.
+- Smooth entrance transitions.
+
+Make the student's pinned badges the central visual element.
+
+### Slot capacity
+
+Preserve the existing showcase capacity system.
+
+Important:
+- Verify the current default capacity from the backend.
+- The existing page currently shows 0/3.
+- The Rewards Vault includes a locked 6-Slot Achievement Showcase Expansion requiring 500 XP.
+
+Preserve the intended progression:
+- Base showcase capacity: 3 slots, if confirmed by the existing implementation.
+- After unlocking the expansion reward: up to 6 slots.
+
+Do not assume the expansion is unlocked merely because the Rewards Vault contains it.
+
+Display the actual available capacity dynamically.
+
+Example:
+- 0 / 3 badges displayed before expansion.
+- 0 / 6 badges displayed after successfully unlocking the expansion.
+
+The showcase capacity must not be hardcoded independently from the reward ownership/equipment system.
+
+### Pinning rules
+
+Students can pin only achievements they have genuinely unlocked.
+
+Students must not pin locked achievements.
+
+Display the existing pinned state clearly.
+
+Each earned badge should have one contextual action:
+
+- Pin to Showcase.
+- Remove from Showcase, if already pinned.
+
+Do not show both actions simultaneously.
+
+Do not duplicate pin buttons in multiple sections of the interface.
+
+The user can pin up to their currently unlocked showcase capacity.
+
+If all slots are occupied, display a small localized explanation and allow the user to replace or unpin an existing badge.
+
+Do not delete the achievement itself when unpinning it.
+
+Unpinning only changes its showcase visibility.
+
+# 6. Earned badges gallery
+
+Preserve all currently earned badges.
+
+The supplied page contains seven earned badges:
+
+| Badge title | Achievement |
+|---|---|
+| Focus Initiate | First Step |
+| Quiz Challenger | First Quiz |
+| Active Recaller | First Revision |
+| Time Architect | Organized Mind |
+| Target Setter | Goal Setter |
+| Precision Ace | Accuracy Ace |
+| Reflective Learner | Mistake Learner |
+
+Use actual backend unlock records rather than hardcoding these seven as permanent user-owned badges.
+
+### Visual design
+
+Create a beautiful collectible badge grid.
+
+Every badge should have:
+- Distinctive illustration.
+- Badge name.
+- Linked achievement name.
+- Original rarity.
+- Small unlocked indicator.
+- Contextual showcase action.
+
+Use different original illustrations and visual identities, such as:
+- Focus crystal.
+- Quiz target.
+- Memory scroll.
+- Time compass.
+- Goal insignia.
+- Precision crystal.
+- Reflection mirror.
+
+These are artwork directions, not changes to badge metadata.
+
+### Interaction
+
+Clicking or tapping a badge opens a compact detail view featuring:
+- Large 3D badge artwork.
+- Badge title.
+- Linked achievement.
+- Unlock date.
+- XP reward where applicable.
+- Pin/unpin action.
+
+Use a smooth animation when opening and closing the detail view.
+
+Do not duplicate the full achievement requirement system here.
+
+Provide a compact route to the original Achievement Collection if the student wants complete achievement details.
+
+# 7. Locked badges gallery
+
+Preserve all 38 currently locked badges.
+
+Never remove, hide permanently, or reduce locked achievements.
+
+These locked badges represent future collectible goals.
+
+### Visual presentation
+
+Display locked badges as partially revealed collectible artefacts.
+
+Use:
+- Dimmed or muted artwork.
+- Beautiful silhouettes.
+- Distinct rarity treatments.
+- A subtle locked indicator.
+- Visible badge titles.
+- Actual unlock requirements.
+- Real progress percentage.
+
+Do not make locked badges look broken or disabled in an unattractive way.
+
+Students should feel motivated to earn them.
+
+### Rarity appearance
+
+Use the existing rarity system:
+
+**Bronze**
+- Copper and bronze metallic details.
+
+**Silver**
+- Polished silver surfaces.
+
+**Gold**
+- Rich warm gold highlights.
+
+**Diamond**
+- Geometric crystal artwork with cyan and violet reflections.
+
+Do not change the existing rarity assigned to any badge.
+
+### Locked badge interaction
+
+When a user selects a locked badge, show:
+- Large badge preview.
+- Achievement name.
+- Original unlock requirement.
+- Actual progress.
+- XP reward.
+- Rarity.
+
+Do not show a Pin action for locked badges.
+
+Provide an optional action to open the corresponding full achievement in the Achievement Collection.
+
+### Preservation requirement
+
+Preserve all original locked badge definitions, including the existing 38 badge titles and their linked achievements.
+
+Do not invent replacement achievements or remove milestones because they are currently far from completion.
+
+# 8. Rarity-based visual language
+
+Create a unified badge artwork system.
+
+Each rarity must feel different without changing its underlying reward:
+
+| Rarity | Visual appearance |
+|---|---|
+| Bronze | Warm copper, engraved metal, subtle depth |
+| Silver | Polished silver, cool reflections |
+| Gold | Premium gold, embossed surface and warm highlights |
+| Diamond | Faceted crystal, cyan-violet illumination |
+
+Use category-specific illustrations combined with rarity materials.
+
+Do not use the same medal template for every achievement.
+
+Badge artwork should be original, consistent, recognizable, and scalable.
+
+If using SVG/CSS artwork, make it reusable through a central badge renderer rather than duplicating 45 components.
+
+# 9. Showcase interaction and animation
+
+Add:
+- Gentle floating effect for pinned badges.
+- Subtle 3D hover tilt.
+- Soft pedestal lighting.
+- Smooth pin/unpin transitions.
+- Elegant badge reveal animation.
+- Controlled metallic shine.
+- A tasteful visual celebration when a newly earned badge is pinned.
+
+Do not animate every badge continuously.
+
+Respect reduced-motion settings and lower-end Android performance.
+
+---
+
+# SECTION B — REWARDS VAULT
+
+# 10. New visual concept: Cosmetic Rewards Inventory
+
+Transform the existing Cosmetic Rewards Vault into a fantasy RPG-style cosmetic inventory.
+
+It should feel like opening a premium collection of earned character customizations.
+
+Students should be able to:
+- Browse available rewards.
+- See which rewards they own.
+- Preview locked rewards.
+- Understand their unlock requirements.
+- Equip unlocked cosmetics.
+- Preview their equipped appearance.
+
+The vault is exclusively an earned-reward system.
+
+The current product explicitly promises:
+
+**Every cosmetic is earned through real study levels, streaks, and achievements, with zero paid or random mechanics.**
+
+Preserve this principle.
+
+Do not add:
+- Paid items.
+- Premium currency.
+- Loot boxes.
+- Random drops.
+- Gambling mechanics.
+- Real-money purchases.
+- Artificial scarcity.
+
+Every reward must remain achievable through its original requirement.
+
+# 11. Rewards Vault hero
+
+Create a compact, attractive hero:
+
+**Rewards Vault**
+
+"Your achievements unlock your style."
+
+Show a small collection summary:
+- Total cosmetic rewards.
+- Unlocked items.
+- Currently equipped items.
+
+Use actual inventory records.
+
+Do not add excessive statistics.
+
+### Visual direction
+
+Use:
+- A dimensional treasure chest or fantasy inventory container.
+- Stylized collectible objects.
+- Elegant lighting.
+- Jewel-inspired accents.
+- Layered surfaces.
+- Soft gradients.
+- A subtle opening animation.
+
+The illustration must be tasteful, premium, and compact.
+
+It should not occupy half the screen.
+
+# 12. Reward categories
+
+Preserve all existing reward categories:
+
+1. Profile Titles.
+2. Avatar Frames.
+3. Avatar Accessories.
+4. Profile Themes.
+5. Study Environments.
+6. Showcase Expansion.
+
+The current catalogue contains 22 rewards.
+
+Preserve all 22 reward definitions and their unlock requirements.
+
+Do not remove locked items.
+
+### Category navigation
+
+Use compact category tabs or an attractive filter.
+
+Show category item counts when available.
+
+Avoid displaying a large row of filters on mobile.
+
+Default to All Categories.
+
+Search or category selection must not remove items from the actual inventory.
+
+# 13. Reward item cards
+
+Redesign the reward cards into premium collectible inventory items.
+
+Each card should show:
+
+- Original reward artwork or illustration.
+- Reward name.
+- Category.
+- Locked or unlocked state.
+- Requirement.
+- Equipped indicator, when applicable.
+
+Use original themed artwork instead of generic icons.
+
+### Unlocked rewards
+
+For unlocked items, display one clear action:
+
+**Equip**
+
+If the item is already equipped, display:
+
+**Equipped**
+
+Do not show an active Equip button beside an already equipped item.
+
+Do not duplicate Equip buttons on both the card and an expanded detail view unless there is a clear interaction reason.
+
+### Locked rewards
+
+Show:
+- Beautiful muted preview.
+- Requirement.
+- Current progress toward the requirement, when genuine progress can be calculated.
+
+Examples:
+- Reach Level 5.
+- Earn 100 Total XP.
+- Unlock Week Warrior.
+- Unlock Focus Starter.
+
+Use the real progression backend to determine whether a reward is unlocked.
+
+Do not allow students to bypass requirements.
+
+Do not display fake unlock progress.
+
+### Reward details
+
+Selecting a reward can open a compact detail preview containing:
+- Larger illustration.
+- Name and category.
+- Unlock requirement.
+- Actual unlock progress.
+- Current ownership state.
+- Equip action, where unlocked.
+
+Keep the preview compact and visually attractive.
+
+# 14. Preserve all 22 cosmetic rewards
+
+Preserve the entire current reward catalogue, including:
+
+| Category | Existing reward |
+|---|---|
+| Profile Titles | Dedicated Aspirant Title |
+| Avatar Frames | Classic Slate Ring |
+| Profile Themes | Classic Academic Theme |
+| Avatar Accessories | Scholar Fountain Pen |
+| Avatar Accessories | Rising Star Lapel Pin |
+| Profile Titles | Syllabus Explorer Title |
+| Study Environments | Nature Study Veranda Environment |
+| Avatar Frames | Explorer Compass Frame |
+| Avatar Accessories | Navigator Compass Emblem |
+| Profile Titles | Relentless Scholar Title |
+| Avatar Accessories | Athena Owl Scholar Crest |
+| Avatar Frames | Scholar Emerald Laurel Frame |
+| Avatar Frames | Master Gold Crest Frame |
+| Profile Themes | Aurora Horizon Profile Theme |
+| Profile Themes | Grandmaster Imperial Theme |
+| Avatar Frames | Grandmaster Diamond Halo Frame |
+| Avatar Accessories | ZUSTUDY Grandmaster Insignia |
+| Study Environments | Night Sky Observatory Environment |
+| Study Environments | University Study Hall Environment |
+| Study Environments | Cyber Study Lab Environment |
+| Profile Titles | Memory Architect Title |
+| Showcase Expansion | 6-Slot Achievement Showcase Expansion |
+
+Preserve:
+- Every reward ID.
+- Every title.
+- Every description.
+- Every category.
+- Every unlock requirement.
+- Every ownership state.
+- Every equipped state.
+- Every existing visual asset reference.
+- All future unlockability.
+
+Do not replace or remove these rewards.
+
+Do not grant rewards automatically unless their real requirement has been fulfilled.
+
+Do not change the XP or level requirement of any cosmetic item.
+
+# 15. Reward preview and equipment experience
+
+Add a unified cosmetic preview experience.
+
+When students select a reward, display its appearance clearly.
+
+For avatar-related items:
+- Show a preview using the existing student avatar.
+- Apply the selected frame or accessory temporarily to the preview.
+- Allow students to see the visual result before equipping.
+- Do not save preview changes until the student explicitly selects Equip.
+
+For profile themes:
+- Show a miniature preview of the actual profile appearance.
+- Use the real theme asset or existing design system.
+- Do not alter the global Light/Dark setting.
+
+For Study Environments:
+- Show a large-enough preview of the environment artwork.
+- Display its actual appearance.
+- Allow selection only when the reward is owned.
+
+For Showcase Expansion:
+- Explain that it increases available pinned achievement slots from the base capacity to six, according to the existing entitlement logic.
+- Do not allow equipping it as an avatar accessory.
+- Apply the expansion through the existing showcase-capacity entitlement system.
+
+### Equipment rules
+
+- A user can equip only rewards they own.
+- A user cannot equip a locked item.
+- Exclusive equipment slots must enforce the existing single-active-item or slot rules.
+- Equipping a new frame should replace the currently equipped frame where only one frame is supported.
+- Different accessory slots should not overwrite unrelated accessory slots.
+- Profile themes should use their own equipment state.
+- Study environments should use the existing active-space selection.
+- Showcase Expansion should update the badge capacity entitlement, not ordinary avatar equipment.
+
+Use existing backend equipment records.
+
+Do not create a separate cosmetic equipment system.
+
+# 16. Distinctive reward illustrations
+
+The Rewards Vault should include meaningful original vector and 3D artwork.
+
+Examples:
+
+**Profile Titles**
+- Premium title scroll.
+- Engraved nameplate.
+- Metallic title crest.
+
+**Avatar Frames**
+- Circular dimensional frame previews.
+- Compass-inspired borders.
+- Emerald and gold laurel designs.
+- Crystal halo designs.
+
+**Avatar Accessories**
+- 3D fountain pen.
+- Gold lapel pin.
+- Compass emblem.
+- Owl scholar crest.
+- Grandmaster insignia.
+
+**Profile Themes**
+- Miniature profile banner previews.
+- Aurora gradients.
+- Imperial gold and obsidian composition.
+
+**Study Environments**
+- Botanical veranda.
+- Night sky observatory.
+- University study hall.
+- Cyber study lab.
+
+**Showcase Expansion**
+- A visual representation of the extra badge display slots.
+
+These are visual concepts only. Preserve the original reward definitions and eligibility.
+
+Use a reusable renderer and original artwork rather than loading unrelated stock illustrations.
+
+---
+
+# 17. Light Mode and Dark Mode
+
+Use established ZUSTUDY semantic theme tokens.
+
+### Light Mode
+- Background: #F8FAFC.
+- White and softly tinted cards.
+- Dark typography.
+- Cyan: #0284C7.
+- Violet: #7C3AED.
+- Rich bronze, silver, gold, and crystal visual treatments.
+
+The gallery should feel bright, premium, and collectible.
+
+### Dark Mode
+- Background: #080D1B.
+- Surfaces: #111A2D and #151F36.
+- Cyan: #38BDF8.
+- Violet: #8B5CF6.
+- Richer metallic reflections.
+- Controlled luminous outlines.
+- Strong visual contrast around unlocked rewards.
+
+Dark Mode should feel like a premium fantasy inventory at night.
+
+Do not merely invert Light Mode.
+
+Check:
+- Earned badge gallery.
+- Locked badge gallery.
+- Showcase slots.
+- Reward cards.
+- Reward previews.
+- Equipment states.
+- Tooltips.
+- Modal and bottom sheet.
+- Empty states.
+- Active and selected states.
+
+---
+
+# 18. English, Hindi, and Hinglish localization
+
+Support the three existing ZUSTUDY languages:
+
+1. English.
+2. Hindi.
+3. Hinglish.
+
+All interface strings must use the existing localization architecture.
+
+Translate:
+- Section headings.
+- Badge titles and descriptions where localized data exists.
+- Rarity labels.
+- Locked and unlocked states.
+- Pin/unpin labels.
+- Showcase capacity.
+- Reward names and descriptions where translations exist.
+- Category labels.
+- Unlock requirements.
+- Equip and Equipped states.
+- Reward previews.
+- Confirmation and error messages.
+- Tooltips.
+- Accessibility labels.
+
+Do not hardcode new English strings inside React components.
+
+Use natural Hindi and conversational Hinglish.
+
+Avoid artificial vowel elongation and machine-generated translations.
+
+Preserve the original user-entered profile content and all existing reward metadata.
+
+Language switching must immediately update both sections.
+
+Ensure translations fit compact badge cards and mobile previews.
+
+---
+
+# 19. Backend, database, and entitlement integrity
+
+Both sections must use actual authenticated-user data.
+
+Preserve the existing backend systems for:
+- Achievement ownership.
+- Badge ownership.
+- Showcase pinning.
+- Showcase capacity.
+- Cosmetic reward ownership.
+- Reward unlock eligibility.
+- Equipped cosmetics.
+- Active profile theme.
+- Active study environment.
+- Avatar customization.
+- XP totals.
+- Level progression.
+
+### Security requirements
+
+- Do not trust client-provided XP or level values.
+- Do not let the frontend unlock a reward independently.
+- Validate every unlock through authoritative backend logic.
+- Validate ownership before equipment changes.
+- Prevent duplicate reward grants.
+- Prevent duplicate badge unlocks.
+- Preserve user-specific data isolation.
+- Preserve Supabase RLS.
+- Never expose service-role credentials.
+
+### Showcase capacity
+
+The 6-slot Showcase Expansion reward must work correctly with the existing default capacity.
+
+Verify the relationship between:
+- Default 3-slot capacity.
+- Reward ownership.
+- Actual entitlement state.
+- Currently pinned badges.
+
+Do not make the expansion available simply by displaying it as an unlocked visual.
+
+### Reward equipment
+
+When a user equips a cosmetic:
+- Persist the selection.
+- Update the correct equipment slot.
+- Reflect the change in the existing Avatar Studio or profile.
+- Avoid overwriting unrelated equipped items.
+- Recover accurately after refresh or multi-device synchronization.
+
+Do not introduce destructive database migrations for a visual redesign.
+
+Only make schema changes when a genuine backend requirement exists.
+
+---
+
+# 20. Animation and interaction design
+
+Use existing Framer Motion, CSS 3D transforms, and SVG.
+
+### Badges & Showcase
+- Gentle floating movement for showcased badges.
+- Elegant medal entrance.
+- Subtle 3D hover tilt.
+- Distinct rarity lighting.
+- Smooth pin/unpin animation.
+- Beautiful detail preview transitions.
+
+### Rewards Vault
+- Subtle treasure vault opening animation.
+- Reward cards with depth on hover.
+- Dimensional cosmetic previews.
+- Smooth category transitions.
+- Equip confirmation feedback.
+- Small reward-unlock celebration where appropriate.
+
+Do not make every object move continuously.
+
+Avoid:
+- Flashing effects.
+- Aggressive bouncing.
+- Constant rotation.
+- Heavy WebGL.
+- Huge animation dependencies.
+- Excessive sparkles and particles.
+
+Respect reduced-motion preferences and optimize for lower-end Android devices.
+
+---
+
+# 21. Mobile-first responsive experience
+
+### Desktop
+- Beautiful showcase gallery.
+- Clearly visible earned and locked badge collections.
+- Balanced rewards inventory layout.
+- Generous artwork previews.
+
+### Mobile
+- Compact hero.
+- Responsive badge grid.
+- Simple category selector.
+- Tap-based badge and reward previews.
+- Mobile-friendly bottom sheets.
+- Large enough Pin and Equip actions.
+- No horizontal overflow.
+- No oversized illustrations taking up too much vertical space.
+- Proper safe-area handling.
+
+Do not shrink the desktop interface onto mobile.
+
+Create an appropriately adapted mobile layout.
+
+---
+
+# 22. Implementation and verification
+
+Implement the redesign in the existing codebase.
+
+### Badges & Showcase verification
+- All seven example earned badges remain present for the correct user.
+- All 38 currently locked badges remain available.
+- All 45 original achievement relationships remain intact.
+- Only unlocked achievements can be pinned.
+- Pinned badges persist after refresh.
+- Unpinning does not remove achievement ownership.
+- Default showcase capacity works correctly.
+- Showcase Expansion unlocks the correct extra capacity.
+- Existing capacity is respected.
+
+### Rewards Vault verification
+- All 22 cosmetic rewards remain present.
+- All six categories remain available.
+- All unlock requirements remain unchanged.
+- Locked rewards cannot be equipped.
+- Unlocked rewards can be equipped.
+- Equipped state persists.
+- Equipment slots behave correctly.
+- Profile themes preview correctly.
+- Study environments preview and activate correctly.
+- Showcase Expansion changes capacity through the correct entitlement logic.
+
+### Product quality
+- English, Hindi, and Hinglish.
+- Light Mode and Dark Mode.
+- Desktop, tablet, and mobile.
+- Tooltips and 3D interactions.
+- No duplicate buttons.
+- No missing badges or rewards.
+- No fake ownership or unlock progress.
+- Existing backend integration remains intact.
+- Tests, typecheck, lint, and production build run where available.
+
+Do not claim live database verification or successful tests unless actually performed.
+
+Provide an honest implementation summary explaining:
+- What components were changed.
+- Which artwork/rendering components were added.
+- Whether any backend changes were necessary.
+- Whether all 45 achievements and 22 rewards were verified.
+- Which tests actually ran.
+
+---
+
+# FINAL DESIGN EXPECTATION
+
+**Badges & Showcase should feel like a premium trophy gallery.**
+
+Students should be proud to display their earned medals and excited by the locked badges waiting ahead.
+
+**Rewards Vault should feel like a fantasy RPG inventory.**
+
+Students should enjoy previewing their next avatar frame, title, accessory, profile theme, and study environment, then equipping items they have genuinely earned.
+
+Preserve the complete existing collections and every unlock rule.
+
+More original 3D badge artwork, more attractive cosmetic previews, better interactions, beautiful rarity treatments, and a coherent Light/Dark visual system.
+
+**Do not reduce the number of rewards or badges. Make the existing collection feel worth collecting.**

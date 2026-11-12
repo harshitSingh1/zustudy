@@ -5,7 +5,7 @@ import {
   markTimerCompletedState,
   pauseBreakTimer,
   pauseFocusTimer,
-  playFocusCompletionChime,
+  playFocusSoundCue,
   reconstructRecoveredTimer,
   resumeBreakTimer,
   resumeFocusTimer,
@@ -268,6 +268,8 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
       }
     }
 
+    playFocusSoundCue('start', Boolean(prefs?.soundEnabled));
+
     set({
       activeTimer: saved,
       recoveredBannerVisible: false,
@@ -285,6 +287,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const paused = pauseFocusTimer(current, nowMs);
     const saved = await focusSessionRepository.saveActiveTimer(paused);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('pause', Boolean(get().preferences?.soundEnabled));
     set({ activeTimer: saved });
   },
 
@@ -304,6 +307,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     };
     const saved = await focusSessionRepository.saveActiveTimer(resumed);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('resume', Boolean(get().preferences?.soundEnabled));
     set({
       activeTimer: saved,
       recoveredBannerVisible: false,
@@ -318,6 +322,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const next = startBreakTimer(current, nowMs, kind);
     const saved = await focusSessionRepository.saveActiveTimer(next);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('break_start', Boolean(get().preferences?.soundEnabled));
     set({
       activeTimer: saved,
       completionDialogOpen: false,
@@ -332,6 +337,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const next = pauseBreakTimer(current, nowMs);
     const saved = await focusSessionRepository.saveActiveTimer(next);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('pause', Boolean(get().preferences?.soundEnabled));
     set({ activeTimer: saved });
   },
 
@@ -342,6 +348,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const next = resumeBreakTimer(current, nowMs);
     const saved = await focusSessionRepository.saveActiveTimer(next);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('resume', Boolean(get().preferences?.soundEnabled));
     set({ activeTimer: saved });
   },
 
@@ -358,6 +365,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const next = startNextFocusFromBreak(current, cycleMinutes, nowMs);
     const saved = await focusSessionRepository.saveActiveTimer(next);
     focusTabCoordinator.broadcastTimerUpdate(saved);
+    playFocusSoundCue('break_complete', Boolean(prefs?.soundEnabled));
     set({
       activeTimer: saved,
       completionDialogOpen: false,
@@ -373,9 +381,8 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const prefs = get().preferences;
 
     if (current.status === 'running' && snap.isTargetReached) {
-      playFocusCompletionChime(Boolean(prefs?.soundEnabled));
-
       if (current.mode === 'pomodoro' && current.autoStartBreaks) {
+        playFocusSoundCue('interval_complete', Boolean(prefs?.soundEnabled));
         const onBreak = startBreakTimer(current, nowMs);
         const saved = await focusSessionRepository.saveActiveTimer(onBreak);
         focusTabCoordinator.broadcastTimerUpdate(saved);
@@ -383,6 +390,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
         return;
       }
 
+      playFocusSoundCue('session_complete', Boolean(prefs?.soundEnabled));
       const completed = markTimerCompletedState(current, nowMs);
       const saved = await focusSessionRepository.saveActiveTimer(completed);
       focusTabCoordinator.broadcastTimerUpdate(saved);
@@ -391,7 +399,7 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
         completionDialogOpen: true,
       });
     } else if (current.status === 'break_running' && snap.isBreakTargetReached) {
-      playFocusCompletionChime(Boolean(prefs?.soundEnabled));
+      playFocusSoundCue('break_complete', Boolean(prefs?.soundEnabled));
 
       if (current.autoStartFocus) {
         await get().finishBreakAndResumeFocus(nowMs);
@@ -427,6 +435,10 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     const current = get().activeTimer;
     if (!current) return;
 
+    playFocusSoundCue(
+      'session_complete',
+      Boolean(get().preferences?.soundEnabled),
+    );
     const completed = markTimerCompletedState(current, nowMs);
     const saved = await focusSessionRepository.saveActiveTimer(completed);
     focusTabCoordinator.broadcastTimerUpdate(saved);
@@ -443,10 +455,13 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
 
     const nowMs = options.nowMs ?? Date.now();
     const snap = computeTimerSnapshot(current, nowMs);
-    const finalActiveMs =
+    const MAX_SINGLE_SESSION_MS = 12 * 60 * 60 * 1000;
+    const finalActiveMs = Math.min(
+      MAX_SINGLE_SESSION_MS,
       options.overrideActiveMs !== undefined
         ? Math.max(0, Math.round(options.overrideActiveMs))
-        : snap.focusedMs;
+        : snap.focusedMs,
+    );
 
     const finalNotes =
       options.notes !== undefined ? options.notes : current.notes;
@@ -611,7 +626,8 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
   },
 
   logManualStudySession: async (input) => {
-    const durationMs = Math.max(1, Math.round(input.durationMinutes)) * 60_000;
+    const durationMs =
+      Math.min(720, Math.max(1, Math.round(input.durationMinutes))) * 60_000;
     const endedAt = new Date().toISOString();
     const startedAt = new Date(Date.now() - durationMs).toISOString();
 

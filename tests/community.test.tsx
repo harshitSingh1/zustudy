@@ -571,10 +571,13 @@ describe('Prompt 23 — Student Community, Study Circles & Collaborative Focus R
         </MemoryRouter>,
       );
       expect(
-        screen.getByText(/Student Community, Study Circles & Focus Rooms/i),
+        screen.getByText(/Study Community/i),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/GATE CS Algorithms Circle/i),
+        screen.getByText(/Find your study squad/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Algorithms Pomodoro Sprint/i),
       ).toBeInTheDocument();
       u1();
 

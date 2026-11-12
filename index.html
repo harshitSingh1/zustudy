@@ -1,26 +1,53 @@
 <!doctype html>
-<html lang="en" data-theme="light" class="light">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#080D1B" />
-    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#2563EB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B1020" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="description"
+      content="ZUSTUDY is a personal study companion for students. Build smart study timetables, run Pomodoro focus sessions, practice topic quizzes, revise mistakes, and track academic growth."
+    />
+    <meta name="application-name" content="ZUSTUDY" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="ZUSTUDY" />
-    <meta
-      name="description"
-      content="A personalized study planner, productivity and practice platform for students."
-    />
-    <meta property="og:title" content="ZUSTUDY — Your Personal Study Operating System" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta property="og:title" content="ZUSTUDY - Your Personal Study Companion" />
     <meta
       property="og:description"
-      content="A personalized study planner, productivity and practice platform for students."
+      content="Plan your subjects, run focused study sessions, practice topic quizzes, and track your academic growth in one calm workspace."
     />
-    <title>ZUSTUDY</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ZUSTUDY" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ZUSTUDY - Your Personal Study Companion" />
+    <meta
+      name="twitter:description"
+      content="Plan your subjects, run focused study sessions, practice topic quizzes, and track your academic growth in one calm workspace."
+    />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>ZUSTUDY - Your Personal Study Companion</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ZUSTUDY",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Web, Android, iOS, Windows, macOS",
+        "description": "ZUSTUDY is a personal study companion for students to plan study schedules, run Pomodoro focus sessions, practice questions, revise mistakes, and track progress.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

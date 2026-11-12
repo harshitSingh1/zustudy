@@ -173,7 +173,7 @@ export function RevisionInsightsPage() {
                       <div className="font-bold text-slate-900 dark:text-slate-100">
                         {topic.accuracyPercentage !== null
                           ? `${topic.accuracyPercentage}%`
-                          : '—'}
+                          : '–'}
                         {topic.isSmallSample && topic.attemptEvaluatedCount > 0
                           ? ' (low sample)'
                           : ''}

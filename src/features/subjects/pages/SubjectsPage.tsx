@@ -4,22 +4,18 @@ import {
   BookOpen,
   LayoutGrid,
   List,
-  Plus,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
-import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/search-input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DeleteSubjectConfirmDialog } from '@/features/subjects/components/DeleteSubjectConfirmDialog';
 import { SubjectCard } from '@/features/subjects/components/SubjectCard';
 import { SubjectFormDialog } from '@/features/subjects/components/SubjectFormDialog';
 import { SubjectStoriesStrip } from '@/features/subjects/components/SubjectStoriesStrip';
-import { TopicFormDialog } from '@/features/subjects/components/TopicFormDialog';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
@@ -31,9 +27,7 @@ import {
 } from '@/store/useSubjectStore';
 import type {
   SubjectCategoryKey,
-  SubjectPriority,
   SubjectRecord,
-  SubjectWithMetrics,
 } from '@/types/domain';
 
 export function SubjectsPage() {
@@ -52,7 +46,6 @@ export function SubjectsPage() {
   const loadSubjects = useSubjectStore((s) => s.loadSubjects);
   const setSearchQuery = useSubjectStore((s) => s.setSearchQuery);
   const setCategoryFilter = useSubjectStore((s) => s.setCategoryFilter);
-  const setPriorityFilter = useSubjectStore((s) => s.setPriorityFilter);
   const setStatusFilter = useSubjectStore((s) => s.setStatusFilter);
   const setSortBy = useSubjectStore((s) => s.setSortBy);
   const setViewMode = useSubjectStore((s) => s.setViewMode);
@@ -60,10 +53,6 @@ export function SubjectsPage() {
 
   const [subjectFormOpen, setSubjectFormOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<SubjectRecord | null>(null);
-  const [deletingItem, setDeletingItem] = useState<SubjectWithMetrics | null>(null);
-  const [topicDialogSubject, setTopicDialogSubject] = useState<SubjectRecord | null>(
-    null,
-  );
 
   useEffect(() => {
     void loadSubjects();
@@ -83,11 +72,6 @@ export function SubjectsPage() {
     priorityFilter !== 'all' ||
     statusFilter !== 'all';
 
-  function handleOpenCreateSubject() {
-    setEditingSubject(null);
-    setSubjectFormOpen(true);
-  }
-
   function handleOpenEditSubject(subject: SubjectRecord) {
     setEditingSubject(subject);
     setSubjectFormOpen(true);
@@ -95,38 +79,10 @@ export function SubjectsPage() {
 
   return (
     <PageContainer className="flex flex-col gap-6">
-      <PageHeader
-        icon={<BookOpen className="size-5" />}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="subjects-open-planner-button"
-              leadingIcon={<Sparkles className="size-4 text-primary" />}
-              onClick={() => navigate(ROUTES.planner)}
-            >
-              {t('nav.planner')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              data-testid="add-subject-button"
-              leadingIcon={<Plus className="size-4" />}
-              onClick={handleOpenCreateSubject}
-            >
-              {t('subjects.page.addSubject')}
-            </Button>
-          </div>
-        }
-      />
+      <h1 className="sr-only">{t('nav.subjects')}</h1>
 
       {/* Subject Stories Strip at the top of /app/subjects */}
-      <SubjectStoriesStrip
-        subjectsWithMetrics={subjectsWithMetrics}
-        onAddSubjectClick={handleOpenCreateSubject}
-      />
+      <SubjectStoriesStrip subjectsWithMetrics={subjectsWithMetrics} />
 
       {/* Search, Filter, Sort & View Controls */}
       <Card>
@@ -143,6 +99,16 @@ export function SubjectsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="subjects-open-planner-button"
+                leadingIcon={<Sparkles className="size-3.5 text-primary" />}
+                onClick={() => navigate(ROUTES.planner)}
+              >
+                {t('nav.planner')}
+              </Button>
               {/* Category Filter */}
               <select
                 aria-label={t('subjects.page.filterCategory')}
@@ -160,22 +126,6 @@ export function SubjectsPage() {
                 <option value="college">{t('subjects.filter.category.college')}</option>
                 <option value="school">{t('subjects.filter.category.school')}</option>
                 <option value="custom">{t('subjects.filter.category.custom')}</option>
-              </select>
-
-              {/* Priority Filter */}
-              <select
-                aria-label={t('subjects.page.filterPriority')}
-                data-testid="subjects-priority-filter"
-                value={priorityFilter}
-                onChange={(e) =>
-                  setPriorityFilter(e.target.value as SubjectPriority | 'all')
-                }
-                className="h-9 rounded-lg border border-border-input bg-surface px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <option value="all">{t('subjects.filter.allPriorities')}</option>
-                <option value="high">{t('subjects.filter.priority.high')}</option>
-                <option value="medium">{t('subjects.filter.priority.medium')}</option>
-                <option value="low">{t('subjects.filter.priority.low')}</option>
               </select>
 
               {/* Status Filter */}
@@ -282,16 +232,6 @@ export function SubjectsPage() {
           icon={<BookOpen className="size-6" />}
           title={t('subjects.empty.title')}
           description={t('subjects.empty.description')}
-          primaryAction={
-            <Button
-              type="button"
-              size="sm"
-              leadingIcon={<Plus className="size-4" />}
-              onClick={handleOpenCreateSubject}
-            >
-              {t('subjects.empty.addFirst')}
-            </Button>
-          }
         />
       ) : filteredSubjects.length === 0 ? (
         <EmptyState
@@ -324,40 +264,19 @@ export function SubjectsPage() {
               item={item}
               viewMode={viewMode}
               onEdit={handleOpenEditSubject}
-              onDelete={(target) => setDeletingItem(target)}
-              onAddTopic={(subj) => setTopicDialogSubject(subj)}
             />
           ))}
         </div>
       )}
 
-      {/* Add / Edit Subject Modal */}
-      <SubjectFormDialog
-        open={subjectFormOpen}
-        onOpenChange={setSubjectFormOpen}
-        editingSubject={editingSubject}
-      />
-
-      {/* Delete Subject Confirmation Modal */}
-      <DeleteSubjectConfirmDialog
-        open={Boolean(deletingItem)}
-        onOpenChange={(open) => {
-          if (!open) setDeletingItem(null);
-        }}
-        subjectWithMetrics={deletingItem}
-      />
-
-      {/* Quick Add Topic Modal from Subject Card */}
-      {topicDialogSubject ? (
-        <TopicFormDialog
-          open={Boolean(topicDialogSubject)}
-          onOpenChange={(open) => {
-            if (!open) setTopicDialogSubject(null);
-          }}
-          subjectId={topicDialogSubject.id}
-          editingTopic={null}
+      {/* Edit Subject Focus / Target Minutes Modal */}
+      {editingSubject && (
+        <SubjectFormDialog
+          open={subjectFormOpen}
+          onOpenChange={setSubjectFormOpen}
+          editingSubject={editingSubject}
         />
-      ) : null}
+      )}
     </PageContainer>
   );
 }

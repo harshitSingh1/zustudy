@@ -105,6 +105,9 @@ export const examCategorySchema = z.enum([
   'ssc',
   'banking',
   'railway',
+  'upsc_psc',
+  'defence_police',
+  'teaching',
   'state_govt',
   'other',
 ]);
@@ -164,8 +167,17 @@ export const educationTypeSchema = z.enum([
   'independent',
 ]);
 
+export const educationStageSchema = z.enum([
+  'school',
+  'college',
+  'graduate',
+  'working_professional',
+  'other',
+]);
+
 export const studentEducationSchema = z.object({
   type: educationTypeSchema,
+  educationStage: educationStageSchema.optional(),
   institutionName: z.string().max(120).optional(),
   course: z.string().max(80).optional(),
   branch: z.string().max(80).optional(),

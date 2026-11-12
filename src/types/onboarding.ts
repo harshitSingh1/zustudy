@@ -14,7 +14,23 @@ export type OnboardingStepId =
 
 export type EducationType = 'college' | 'school' | 'aspirant' | 'independent';
 
-export type ExamCategoryKey = 'ssc' | 'banking' | 'railway' | 'state_govt' | 'other';
+export type EducationStageKey =
+  | 'school'
+  | 'college'
+  | 'graduate'
+  | 'working_professional'
+  | 'other';
+
+export type ExamCategoryKey =
+  | 'ssc'
+  | 'banking'
+  | 'railway'
+  | 'upsc_psc'
+  | 'defence_police'
+  | 'teaching'
+  | 'cuet'
+  | 'state_govt'
+  | 'other';
 
 export type ExamPreparationStage = 'beginner' | 'foundation' | 'revision' | 'mock_ready';
 
@@ -114,6 +130,7 @@ export type StudyChallengeKey =
 
 export interface StudentEducationDetails {
   type: EducationType;
+  educationStage?: EducationStageKey;
   institutionName?: string;
   course?: string;
   branch?: string;
@@ -162,6 +179,7 @@ export interface StudentOnboardingProfile {
   timezone: string;
   exploringExaminations: boolean;
   examinations: ExamSelection[];
+  catalogRequestNote?: string;
   education: StudentEducationDetails;
   subjects: StudentSubject[];
   availability: StudentAvailabilityDetails;

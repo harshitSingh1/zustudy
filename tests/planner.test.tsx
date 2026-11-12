@@ -736,9 +736,12 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
       expect(
         screen.getByText('Ready to plan your study routine, Riya?'),
       ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('planner-weekly-empty-state'),
+      ).toBeInTheDocument();
 
-      // Click Generate Proposed Plan Preview
-      const generateBtn = screen.getByTestId('generate-plan-preview-button');
+      // Click Create My Study Plan
+      const generateBtn = screen.getByTestId('planner-primary-generate-btn');
       fireEvent.click(generateBtn);
 
       await waitFor(() => {
@@ -752,6 +755,12 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
       await waitFor(async () => {
         const blocks = await timetableRepository.getMasterBlocks(DEMO_USER_ID);
         expect(blocks.length).toBeGreaterThan(0);
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('planner-save-success-banner'),
+        ).toBeInTheDocument();
       });
     });
 
@@ -775,7 +784,7 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
 
       expect(document.documentElement.dataset.theme).toBe('light');
       expect(screen.getByTestId('planner-heading-badge')).toHaveTextContent(
-        'इंटेलिजेंट स्टडी प्लानर',
+        'स्टडी प्लानर',
       );
 
       // Switch to Recovery tab
@@ -822,24 +831,25 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
 
       await waitFor(() => {
         expect(
-          screen.getByTestId('subject-workspace-planner-recommendations'),
+          screen.getByTestId('workspace-recommended-next-topic'),
         ).toBeInTheDocument();
       });
 
-      // Recommended next topic should prioritize Rotational Mechanics (needs_revision)
+      // Recommended next topic should prioritize Rotational Mechanics (needs_revision) inside Your Learning Path
       expect(
         screen.getByTestId('workspace-recommended-next-topic'),
       ).toHaveTextContent('Rotational Mechanics (60m)');
 
-      // Toggle subject inclusion in next plan
-      const toggleBtn = screen.getByTestId('workspace-toggle-planner-inclusion');
-      expect(toggleBtn).toHaveTextContent('Included in Planner');
+      // Open Subject Options menu and toggle subject inclusion in next plan
+      fireEvent.click(screen.getByTestId('workspace-more-actions-trigger'));
+      const toggleBtn = await screen.findByTestId('workspace-toggle-planner-inclusion');
+      expect(toggleBtn).toHaveTextContent('Included in Study Plan');
       fireEvent.click(toggleBtn);
 
       await waitFor(() => {
         expect(
           screen.getByTestId('workspace-toggle-planner-inclusion'),
-        ).toHaveTextContent('Excluded from Planner');
+        ).toHaveTextContent('Paused in Study Plan');
       });
     });
   });

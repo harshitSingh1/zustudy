@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, Globe2, Sparkles } from 'lucide-react';
+import { ArrowRight, Globe2, Languages } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { FormDescription, FormMessage } from '@/components/ui/form-message';
@@ -302,7 +302,7 @@ export function Step1WelcomeProfile() {
                     )}
                   >
                     <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Sparkles aria-hidden="true" className="size-4 text-primary" />
+                      <Languages aria-hidden="true" className="size-4 text-primary" />
                       {t(option.labelKey)}
                     </span>
                     <span className="text-xs text-foreground-soft">

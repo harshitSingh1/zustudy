@@ -23,7 +23,6 @@ import { useSubjectStore } from '@/store/useSubjectStore';
 import type {
   SubjectCategoryKey,
   SubjectColorKey,
-  SubjectDifficulty,
   SubjectPriority,
   SubjectRecord,
 } from '@/types/domain';
@@ -67,10 +66,7 @@ export function SubjectFormDialog({
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<SubjectCategoryKey>('competitive');
   const [priority, setPriority] = useState<SubjectPriority>('medium');
-  const [difficulty, setDifficulty] = useState<SubjectDifficulty>('medium');
   const [dailyTargetMinutes, setDailyTargetMinutes] = useState(60);
-  const [targetCompletionDate, setTargetCompletionDate] = useState('');
-  const [examTagsText, setExamTagsText] = useState('');
   const [colorKey, setColorKey] = useState<SubjectColorKey>('sky');
   const [iconKey, setIconKey] = useState<string>('book-open');
   const [isActive, setIsActive] = useState(true);
@@ -85,10 +81,7 @@ export function SubjectFormDialog({
       setDescription(editingSubject.description ?? '');
       setCategory(editingSubject.category);
       setPriority(editingSubject.priority);
-      setDifficulty(editingSubject.difficulty);
       setDailyTargetMinutes(editingSubject.dailyTargetMinutes);
-      setTargetCompletionDate(editingSubject.targetCompletionDate ?? '');
-      setExamTagsText(editingSubject.examIds.join(', '));
       setColorKey(editingSubject.colorKey);
       setIconKey(editingSubject.iconKey);
       setIsActive(editingSubject.isActive);
@@ -97,10 +90,7 @@ export function SubjectFormDialog({
       setDescription('');
       setCategory('competitive');
       setPriority('medium');
-      setDifficulty('medium');
       setDailyTargetMinutes(60);
-      setTargetCompletionDate('');
-      setExamTagsText('');
       setColorKey('sky');
       setIconKey('book-open');
       setIsActive(true);
@@ -128,11 +118,6 @@ export function SubjectFormDialog({
       return;
     }
 
-    const parsedTags = examTagsText
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-
     const parsed = subjectFormSchema.safeParse({
       name: trimmedName,
       description: description.trim() || undefined,
@@ -140,10 +125,10 @@ export function SubjectFormDialog({
       iconKey,
       colorKey,
       priority,
-      difficulty,
+      difficulty: editingSubject?.difficulty ?? 'medium',
       dailyTargetMinutes: Number(dailyTargetMinutes),
-      examIds: parsedTags,
-      targetCompletionDate: targetCompletionDate.trim() || undefined,
+      examIds: editingSubject?.examIds ?? [],
+      targetCompletionDate: editingSubject?.targetCompletionDate ?? undefined,
       isActive,
     });
 
@@ -224,7 +209,7 @@ export function SubjectFormDialog({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="subject-form-category">
                 {t('subjects.form.categoryLabel')}
@@ -259,62 +244,20 @@ export function SubjectFormDialog({
                 <option value="low">{t('subjects.filter.priority.low')}</option>
               </select>
             </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="subject-form-difficulty">
-                {t('subjects.form.difficultyLabel')}
-              </Label>
-              <select
-                id="subject-form-difficulty"
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as SubjectDifficulty)}
-                className="h-10 rounded-lg border border-border-input bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <option value="easy">{t('subjects.difficulty.easy')}</option>
-                <option value="medium">{t('subjects.difficulty.medium')}</option>
-                <option value="hard">{t('subjects.difficulty.hard')}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="subject-form-daily-target">
-                {t('subjects.form.dailyTargetLabel')}
-              </Label>
-              <Input
-                id="subject-form-daily-target"
-                type="number"
-                min={10}
-                max={600}
-                step={5}
-                value={dailyTargetMinutes}
-                onChange={(e) => setDailyTargetMinutes(Number(e.target.value) || 0)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="subject-form-target-date">
-                {t('subjects.form.targetDateLabel')}
-              </Label>
-              <Input
-                id="subject-form-target-date"
-                type="date"
-                value={targetCompletionDate}
-                onChange={(e) => setTargetCompletionDate(e.target.value)}
-              />
-            </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="subject-form-exam-tags">
-              {t('subjects.form.examTagsLabel')}
+            <Label htmlFor="subject-form-daily-target">
+              {t('subjects.form.dailyTargetLabel')}
             </Label>
             <Input
-              id="subject-form-exam-tags"
-              value={examTagsText}
-              onChange={(e) => setExamTagsText(e.target.value)}
-              placeholder={t('subjects.form.examTagsPlaceholder')}
+              id="subject-form-daily-target"
+              type="number"
+              min={10}
+              max={600}
+              step={5}
+              value={dailyTargetMinutes}
+              onChange={(e) => setDailyTargetMinutes(Number(e.target.value) || 0)}
             />
           </div>
 

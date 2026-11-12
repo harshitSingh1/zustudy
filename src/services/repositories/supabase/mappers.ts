@@ -96,6 +96,8 @@ export function mapSubjectToRow(
     name: subject.name,
     code: subject.subjectKey ?? null,
     color_key: subject.colorKey,
+    icon_key: subject.iconKey,
+    is_custom: Boolean(subject.isCustom),
     exam_tag: subject.examIds?.[0] ?? null,
     priority: subject.priority,
     difficulty: subject.difficulty,
@@ -119,6 +121,11 @@ export function mapRowToSubject(
     userId: row.user_id,
     name: row.name,
     colorKey: row.color_key as SubjectRecord['colorKey'],
+    iconKey: row.icon_key ?? payload?.iconKey ?? 'book-open',
+    isCustom:
+      typeof row.is_custom === 'boolean'
+        ? row.is_custom
+        : Boolean(payload?.isCustom),
     priority: row.priority as SubjectRecord['priority'],
     difficulty: row.difficulty as SubjectRecord['difficulty'],
     dailyTargetMinutes: row.daily_target_minutes,

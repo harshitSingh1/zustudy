@@ -609,6 +609,8 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       notebookEntries: nextEntries,
     });
 
+    const { useConsistencyStore } = await import('@/store/useConsistencyStore');
+    await useConsistencyStore.getState().refreshConsistencyModule(true);
     void useGamificationStore.getState().hydrateAndSync({ emitNotifications: true });
 
     return { updatedSchedule, event };

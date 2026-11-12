@@ -1,22 +1,19 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { LayoutDashboard, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/components/layout/BrandLogo';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { notify } from '@/components/ui/notify';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
-import { usePreferenceStore } from '@/store/usePreferenceStore';
-import type { Language } from '@/types/common';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export const NAV_LINKS = [
-  { href: '#features', labelKey: 'landing.nav.features' },
-  { href: '#how-it-works', labelKey: 'landing.nav.howItWorks' },
-  { href: '#faq', labelKey: 'landing.nav.faq' },
+  { href: '#features', sectionId: 'features', labelKey: 'landing.nav.features' },
+  { href: '#how-it-works', sectionId: 'how-it-works', labelKey: 'landing.nav.howItWorks' },
+  { href: '#faq', sectionId: 'faq', labelKey: 'landing.nav.faq' },
 ] as const;
 
 export function BrandMark() {
@@ -25,29 +22,9 @@ export function BrandMark() {
     <BrandLogo
       to={ROUTES.home}
       showSubtitle={false}
+      size="sm"
       ariaLabel={t('landing.nav.homeLabel')}
-    />
-  );
-}
-
-export function LanguageToggle({ className }: { className?: string }) {
-  const { t, language } = useTranslation();
-  const setInterfaceLanguage = usePreferenceStore((state) => state.setInterfaceLanguage);
-
-  const handleChange = (next: Language) => {
-    setInterfaceLanguage(next).catch(() => notify.error(t('errors.storage')));
-  };
-
-  return (
-    <SegmentedControl<Language>
-      label={t('landing.language.label')}
-      value={language}
-      onValueChange={handleChange}
-      className={className}
-      options={[
-        { value: 'en', label: t('landing.language.english') },
-        { value: 'hi', label: t('landing.language.hindi') },
-      ]}
+      className="shrink-0"
     />
   );
 }
@@ -55,74 +32,221 @@ export function LanguageToggle({ className }: { className?: string }) {
 export function LandingHeader() {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isAuthenticated = useAuthStore(
+    (state) => state.status === 'authenticated' && Boolean(state.user),
+  );
+
+  const dashboardTarget = ROUTES.dashboard;
+
+  // Close mobile menu when route or hash changes
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.hash]);
+
+  // Handle Escape key and outside clicks when mobile dropdown panel is open
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (event: globalThis.MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (!target || !headerRef.current) return;
+      // Ignore clicks inside Radix portals (such as the LanguageSelector dropdown menu)
+      const element = target as Element;
+      if (element.closest?.('[data-radix-popper-content-wrapper]')) {
+        return;
+      }
+      if (!headerRef.current.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown, { passive: true });
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [menuOpen]);
+
+  const handleSectionClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    sectionId: string,
+    closeMobileMenu?: boolean,
+  ) => {
+    if (closeMobileMenu) {
+      setMenuOpen(false);
+    }
+
+    const target = document.getElementById(sectionId);
+    if (target) {
+      event.preventDefault();
+      target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      window.history.replaceState(null, '', `#${sectionId}`);
+      return;
+    }
+
+    if (location.pathname !== ROUTES.home) {
+      event.preventDefault();
+      navigate(`${ROUTES.home}#${sectionId}`);
+    }
+  };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 md:px-6">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md"
+    >
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-6">
+        {/* Left: Official ZUSTUDY Logo */}
         <BrandMark />
 
-        <nav aria-label={t('landing.nav.mainLabel')} className="hidden items-center gap-1 lg:flex">
+        {/* Centre: Desktop Navigation Links */}
+        <nav
+          aria-label={t('landing.nav.mainLabel')}
+          className="hidden items-center gap-1 lg:flex"
+        >
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
               href={link.href}
-              className="rounded-md px-3 py-2 text-sm font-medium text-foreground-soft transition-colors duration-micro hover:bg-surface-hover hover:text-foreground"
+              onClick={(event) => handleSectionClick(event, link.sectionId)}
+              className="rounded-md px-3.5 py-2 text-sm font-medium text-foreground-soft transition-colors duration-micro hover:bg-surface-hover hover:text-foreground"
             >
               {t(link.labelKey)}
             </a>
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 lg:flex">
+        {/* Right (Desktop): Language Selector, Theme Toggle, Auth CTAs */}
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <LanguageSelector />
           <ThemeToggle />
-          <LanguageToggle />
-          <Link to={ROUTES.login} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-            {t('landing.nav.signIn')}
-          </Link>
-          <Link to={ROUTES.signup} className={buttonVariants({ size: 'sm' })}>
-            {t('landing.nav.getStarted')}
-          </Link>
+          {isAuthenticated ? (
+            <Link to={dashboardTarget} className={buttonVariants({ size: 'sm' })}>
+              <LayoutDashboard aria-hidden="true" className="size-4" />
+              {t('landing.nav.dashboard')}
+            </Link>
+          ) : (
+            <>
+              <Link to={ROUTES.login} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                {t('landing.nav.signIn')}
+              </Link>
+              <Link to={ROUTES.signup} className={buttonVariants({ size: 'sm' })}>
+                {t('landing.nav.getStarted')}
+              </Link>
+            </>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
-          <ThemeToggle />
-          <Drawer open={menuOpen} onOpenChange={setMenuOpen}>
-            <DrawerTrigger asChild>
-              <Button variant="outline" size="icon" aria-label={t('landing.nav.openMenu')}>
-                <Menu aria-hidden="true" className="size-5" />
-              </Button>
-            </DrawerTrigger>
-            <DrawerContent side="right" className={cn('gap-6 p-6')}>
-              <DrawerTitle className="text-lg font-bold">{t('landing.nav.menuTitle')}</DrawerTitle>
-              <DrawerDescription className="text-sm text-foreground-soft">
-                {t('landing.nav.menuDescription')}
-              </DrawerDescription>
-              <nav aria-label={t('landing.nav.mainLabel')} className="flex flex-col gap-1">
-                {NAV_LINKS.map((link) => (
-                  <DrawerClose asChild key={link.href}>
-                    <a href={link.href} className="rounded-md px-3 py-3 text-base font-medium hover:bg-surface-hover">
-                      {t(link.labelKey)}
-                    </a>
-                  </DrawerClose>
-                ))}
-              </nav>
-              <LanguageToggle />
-              <div className="mt-auto flex flex-col gap-3">
-                <DrawerClose asChild>
-                  <Link to={ROUTES.login} className={buttonVariants({ variant: 'outline', fullWidth: true })}>
-                    {t('landing.nav.signIn')}
-                  </Link>
-                </DrawerClose>
-                <DrawerClose asChild>
-                  <Link to={ROUTES.signup} className={buttonVariants({ fullWidth: true })}>
-                    {t('landing.nav.getStarted')}
-                  </Link>
-                </DrawerClose>
-              </div>
-            </DrawerContent>
-          </Drawer>
+        {/* Right (Mobile Closed State): Dedicated Menu Button Only */}
+        <div className="flex shrink-0 items-center lg:hidden">
+          <Button
+            ref={menuButtonRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-expanded={menuOpen}
+            aria-controls="landing-mobile-menu"
+            aria-label={menuOpen ? t('landing.nav.closeMenu') : t('landing.nav.openMenu')}
+            data-testid="landing-mobile-menu-trigger"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? (
+              <X aria-hidden="true" className="size-5" />
+            ) : (
+              <Menu aria-hidden="true" className="size-5" />
+            )}
+          </Button>
         </div>
       </div>
+
+      {/* Mobile Open State: Compact Dropdown Navigation Panel */}
+      {menuOpen && (
+        <div
+          id="landing-mobile-menu"
+          role="region"
+          aria-label={t('landing.nav.menuTitle')}
+          data-testid="landing-mobile-menu-panel"
+          className={cn(
+            'border-b border-border bg-surface-elevated/98 px-4 pb-5 pt-3 shadow-raised backdrop-blur-md lg:hidden',
+          )}
+        >
+          <div className="mx-auto flex max-w-6xl flex-col gap-4">
+            <nav
+              aria-label={t('landing.nav.mainLabel')}
+              className="flex flex-col gap-1"
+            >
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={(event) => handleSectionClick(event, link.sectionId, true)}
+                  className="flex min-h-11 items-center rounded-lg px-3 py-2.5 text-base font-medium text-foreground transition-colors hover:bg-surface-hover"
+                >
+                  {t(link.labelKey)}
+                </a>
+              ))}
+            </nav>
+
+            {/* Mobile Preferences Bar (Theme & Language) */}
+            <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3.5 py-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-foreground-soft">
+                {t('landing.language.label')}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <LanguageSelector />
+                <ThemeToggle />
+              </div>
+            </div>
+
+            {/* Mobile Auth CTAs */}
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+              {isAuthenticated ? (
+                <Link
+                  to={dashboardTarget}
+                  onClick={() => setMenuOpen(false)}
+                  className={buttonVariants({ fullWidth: true })}
+                >
+                  <LayoutDashboard aria-hidden="true" className="size-4" />
+                  {t('landing.nav.dashboard')}
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    to={ROUTES.login}
+                    onClick={() => setMenuOpen(false)}
+                    className={buttonVariants({ variant: 'outline', fullWidth: true })}
+                  >
+                    {t('landing.nav.signIn')}
+                  </Link>
+                  <Link
+                    to={ROUTES.signup}
+                    onClick={() => setMenuOpen(false)}
+                    className={buttonVariants({ fullWidth: true })}
+                  >
+                    {t('landing.nav.getStarted')}
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

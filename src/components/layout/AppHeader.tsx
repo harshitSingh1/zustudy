@@ -23,10 +23,15 @@ export function AppHeader() {
   const toggleLabel = collapsed ? t('shell.sidebar.expand') : t('shell.sidebar.collapse');
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md lg:h-[72px] lg:px-6">
+    <header className="sticky top-0 z-30 flex h-14 min-w-0 items-center justify-between gap-2 border-b border-border bg-background/85 px-2.5 backdrop-blur-md sm:h-16 sm:gap-3 sm:px-4 lg:h-[72px] lg:px-6">
       {/* Left: mobile brand + sidebar toggle + breadcrumbs */}
-      <div className="flex min-w-0 items-center gap-2.5">
-        <BrandLogo showSubtitle={false} size="sm" className="lg:hidden" />
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-2.5">
+        <BrandLogo
+          showSubtitle={false}
+          hideWordmarkOnMobile
+          size="sm"
+          className="shrink-0 lg:hidden"
+        />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -34,9 +39,13 @@ export function AppHeader() {
               size="icon-sm"
               onClick={() => void setSidebarCollapsed(!collapsed)}
               aria-label={t('shell.header.toggleSidebar')}
-              className="hidden lg:inline-flex"
+              className="hidden shrink-0 lg:inline-flex"
             >
-              {collapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+              {collapsed ? (
+                <PanelLeftOpen aria-hidden="true" className="size-4" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" className="size-4" />
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">{toggleLabel}</TooltipContent>
@@ -45,10 +54,10 @@ export function AppHeader() {
       </div>
 
       {/* Right: actions */}
-      <div className="flex shrink-0 items-center gap-1.5">
-        <PWAInstallButton variant="compact" />
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+        <PWAInstallButton variant="compact" className="hidden sm:inline-flex" />
         <NotificationCenter />
-        <Separator orientation="vertical" className="mx-1 h-6" />
+        <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
         <ThemeToggle />
         <LanguageSelector />
         <MobileMoreMenu />

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Brain,
+  Briefcase,
   Calculator,
   Compass,
   FolderKanban,
@@ -11,7 +12,6 @@ import {
   Newspaper,
   Rocket,
   School,
-  Sparkles,
   Target,
   Trophy,
   Zap,
@@ -21,6 +21,7 @@ import {
 const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
   calculator: Calculator,
   brain: Brain,
+  briefcase: Briefcase,
   'book-open': BookOpen,
   globe: Globe,
   landmark: Landmark,
@@ -33,7 +34,7 @@ const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
   compass: Compass,
   trophy: Trophy,
   rocket: Rocket,
-  spark: Sparkles,
+  spark: Zap,
 };
 
 interface OnboardingIconProps extends LucideProps {

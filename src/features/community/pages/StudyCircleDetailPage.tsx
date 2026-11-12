@@ -120,16 +120,16 @@ export const StudyCircleDetailPage: React.FC = () => {
     return (
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
         <CommunityHeaderNav />
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-8 text-center">
-          <h2 className="text-lg font-bold text-white">
+        <div className="rounded-xl border border-border bg-surface p-8 text-center shadow-card">
+          <h2 className="text-lg font-bold text-foreground">
             Study Circle Not Found or Private
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-foreground-soft">
             This circle may be private or no longer active.
           </p>
           <Link
             to={ROUTES.communityCircles}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Study Circles</span>
@@ -207,12 +207,12 @@ export const StudyCircleDetailPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
       {/* Circle Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-5 md:flex-row md:items-center">
+      <div className="flex flex-col justify-between gap-4 border-b border-border pb-5 md:flex-row md:items-center">
         <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-foreground-soft">
             <Link
               to={ROUTES.communityCircles}
-              className="inline-flex items-center gap-1 text-cyan-400 hover:underline"
+              className="inline-flex items-center gap-1 text-sky-600 hover:underline dark:text-cyan-400"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Study Circles</span>
@@ -220,13 +220,13 @@ export const StudyCircleDetailPage: React.FC = () => {
             <span>/</span>
             <span className="uppercase">{circle.visibility}</span>
             {myMemberRecord && (
-              <span className="rounded bg-cyan-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-cyan-300">
+              <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:bg-cyan-500/20 dark:text-cyan-300">
                 Role: {myMemberRecord.role}
               </span>
             )}
           </div>
-          <h1 className="mt-1 text-2xl font-bold text-white">{circle.name}</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <h1 className="mt-1 text-2xl font-bold text-foreground">{circle.name}</h1>
+          <p className="mt-1 text-sm text-foreground-soft">
             {circle.description ||
               circle.studyObjective ||
               'Collaborative peer study circle'}
@@ -236,7 +236,7 @@ export const StudyCircleDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to={ROUTES.communityRoomCreate}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
           >
             <DoorOpen className="h-4 w-4" />
             <span>Start Circle Focus Room</span>
@@ -245,7 +245,7 @@ export const StudyCircleDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={handleLeaveCircle}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground-soft hover:border-rose-500/40 hover:text-rose-600 dark:hover:text-rose-300"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Leave Circle</span>
@@ -255,14 +255,14 @@ export const StudyCircleDetailPage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-border pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
             activeTab === 'overview'
-              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-              : 'bg-slate-900 text-slate-300 border border-slate-800'
+              ? 'border border-sky-500/40 bg-sky-500/15 text-sky-700 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300'
+              : 'border border-border bg-surface text-foreground-soft hover:text-foreground'
           }`}
         >
           <Target className="h-3.5 w-3.5" />
@@ -274,8 +274,8 @@ export const StudyCircleDetailPage: React.FC = () => {
           onClick={() => setActiveTab('discussion')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
             activeTab === 'discussion'
-              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-              : 'bg-slate-900 text-slate-300 border border-slate-800'
+              ? 'border border-sky-500/40 bg-sky-500/15 text-sky-700 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300'
+              : 'border border-border bg-surface text-foreground-soft hover:text-foreground'
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
@@ -287,8 +287,8 @@ export const StudyCircleDetailPage: React.FC = () => {
           onClick={() => setActiveTab('members')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
             activeTab === 'members'
-              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-              : 'bg-slate-900 text-slate-300 border border-slate-800'
+              ? 'border border-sky-500/40 bg-sky-500/15 text-sky-700 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300'
+              : 'border border-border bg-surface text-foreground-soft hover:text-foreground'
           }`}
         >
           <Users className="h-3.5 w-3.5" />
@@ -302,8 +302,8 @@ export const StudyCircleDetailPage: React.FC = () => {
           onClick={() => setActiveTab('rooms')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
             activeTab === 'rooms'
-              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-              : 'bg-slate-900 text-slate-300 border border-slate-800'
+              ? 'border border-sky-500/40 bg-sky-500/15 text-sky-700 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300'
+              : 'border border-border bg-surface text-foreground-soft hover:text-foreground'
           }`}
         >
           <DoorOpen className="h-3.5 w-3.5" />
@@ -312,7 +312,7 @@ export const StudyCircleDetailPage: React.FC = () => {
       </div>
 
       {errorBanner && (
-        <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+        <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-200">
           <span>{errorBanner}</span>
           <button type="button" onClick={() => setErrorBanner(null)}>
             <X className="h-4 w-4" />
@@ -321,7 +321,7 @@ export const StudyCircleDetailPage: React.FC = () => {
       )}
 
       {feedbackBanner && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+        <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-200">
           <span>{feedbackBanner}</span>
           <button type="button" onClick={() => setFeedbackBanner(null)}>
             <X className="h-4 w-4" />
@@ -332,16 +332,16 @@ export const StudyCircleDetailPage: React.FC = () => {
       {/* OVERVIEW & SHARED ACCOUNTABILITY GOALS */}
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-            <h2 className="text-sm font-bold text-white">Circle Guidelines</h2>
-            <p className="whitespace-pre-line text-xs text-slate-300">
+          <div className="space-y-4 rounded-xl border border-border bg-surface p-5 shadow-card">
+            <h2 className="text-sm font-bold text-foreground">Circle Guidelines</h2>
+            <p className="whitespace-pre-line text-xs text-foreground-soft">
               {circle.groupRules ||
                 'Respect fellow students and stay focused on academic milestones.'}
             </p>
             {circle.weeklyStudyTargetMinutes && (
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs">
-                <div className="text-slate-400">Weekly Circle Target</div>
-                <div className="mt-0.5 font-bold text-cyan-300">
+              <div className="rounded-lg border border-border bg-surface-elevated p-3 text-xs">
+                <div className="text-foreground-soft">Weekly Circle Target</div>
+                <div className="mt-0.5 font-bold text-sky-700 dark:text-cyan-300">
                   {circle.weeklyStudyTargetMinutes} minutes / week
                 </div>
               </div>
@@ -349,11 +349,11 @@ export const StudyCircleDetailPage: React.FC = () => {
           </div>
 
           <div className="space-y-4 lg:col-span-2">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-              <h2 className="text-base font-bold text-white">
+            <div className="rounded-xl border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-base font-bold text-foreground">
                 Shared Accountability Goals
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-foreground-soft">
                 Aggregate group milestones without exposing private student
                 analytics.
               </p>
@@ -361,7 +361,7 @@ export const StudyCircleDetailPage: React.FC = () => {
               {myPermissions.canManageGroupGoals && (
                 <form
                   onSubmit={handleCreateGoal}
-                  className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-slate-950 p-3 sm:grid-cols-4"
+                  className="mt-4 grid grid-cols-1 gap-2 rounded-lg border border-border bg-surface-elevated p-3 sm:grid-cols-4"
                 >
                   <input
                     type="text"
@@ -369,7 +369,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                     value={goalTitle}
                     onChange={(e) => setGoalTitle(e.target.value)}
                     placeholder="New group goal (e.g. Solve 100 PYQs)"
-                    className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white sm:col-span-2"
+                    className="rounded border border-border bg-surface px-3 py-1.5 text-xs text-foreground sm:col-span-2"
                   />
                   <div className="flex gap-1.5">
                     <input
@@ -377,7 +377,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                       min={1}
                       value={goalTarget}
                       onChange={(e) => setGoalTarget(Number(e.target.value))}
-                      className="w-20 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                      className="w-20 rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
                     />
                     <select
                       value={goalUnit}
@@ -391,7 +391,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                             | 'days',
                         )
                       }
-                      className="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                      className="flex-1 rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
                     >
                       <option value="sessions">Sessions</option>
                       <option value="minutes">Minutes</option>
@@ -401,7 +401,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-1 rounded bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
+                    className="inline-flex items-center justify-center gap-1 rounded bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Add Goal</span>
@@ -410,7 +410,7 @@ export const StudyCircleDetailPage: React.FC = () => {
               )}
 
               {goals.length === 0 ? (
-                <p className="mt-4 text-xs text-slate-400">
+                <p className="mt-4 text-xs text-foreground-soft">
                   No group goals created yet.
                 </p>
               ) : (
@@ -423,20 +423,20 @@ export const StudyCircleDetailPage: React.FC = () => {
                     return (
                       <div
                         key={goal.id}
-                        className="rounded-lg border border-slate-800 bg-slate-950 p-4"
+                        className="rounded-lg border border-border bg-surface-elevated p-4"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white">
+                          <span className="text-sm font-bold text-foreground">
                             {goal.title}
                           </span>
-                          <span className="text-xs font-semibold text-cyan-300">
+                          <span className="text-xs font-semibold text-sky-700 dark:text-cyan-300">
                             {goal.currentValue} / {goal.targetValue} {goal.unit}{' '}
                             ({pct}%)
                           </span>
                         </div>
-                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface">
                           <div
-                            className="h-full bg-cyan-500 transition-all"
+                            className="h-full bg-sky-600 transition-all dark:bg-cyan-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -448,7 +448,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                                 contributeToCircleGoal(goal.id, 1);
                                 loadCircleDetails();
                               }}
-                              className="rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                              className="rounded border border-sky-500/40 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-500/20 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-300"
                             >
                               + Log +1 {goal.unit}
                             </button>
@@ -466,18 +466,18 @@ export const StudyCircleDetailPage: React.FC = () => {
 
       {/* GROUP DISCUSSION TAB */}
       {activeTab === 'discussion' && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-          <h2 className="text-base font-bold text-white">
+        <div className="rounded-xl border border-border bg-surface p-5 shadow-card">
+          <h2 className="text-base font-bold text-foreground">
             Moderated Study Discussion
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-foreground-soft">
             Share syllabus notes, concept doubts, and session recaps. Raw HTML
             is stripped automatically.
           </p>
 
-          <div className="mt-4 max-h-96 space-y-2.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-4">
+          <div className="mt-4 max-h-96 space-y-2.5 overflow-y-auto rounded-lg border border-border bg-surface-elevated p-4">
             {messages.length === 0 ? (
-              <p className="text-center text-xs text-slate-500">
+              <p className="text-center text-xs text-muted">
                 No messages in this Study Circle yet. Start the academic
                 discussion below!
               </p>
@@ -492,21 +492,21 @@ export const StudyCircleDetailPage: React.FC = () => {
                 return (
                   <div
                     key={msg.id}
-                    className="flex items-start justify-between rounded-lg border border-slate-800/80 bg-slate-900/80 p-3 text-xs"
+                    className="flex items-start justify-between rounded-lg border border-border bg-surface p-3 text-xs"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-cyan-300">
+                        <span className="font-bold text-sky-700 dark:text-cyan-300">
                           {msg.senderDisplayName}
                         </span>
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-muted">
                           {new Date(msg.createdAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
                         </span>
                       </div>
-                      <p className="mt-1 text-slate-200">{msg.content}</p>
+                      <p className="mt-1 text-foreground">{msg.content}</p>
                     </div>
                     {canDelete && !msg.isDeleted && (
                       <button
@@ -516,7 +516,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                           loadCircleDetails();
                         }}
                         title="Remove Message"
-                        className="text-slate-500 hover:text-rose-400"
+                        className="text-muted hover:text-rose-500"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -536,11 +536,11 @@ export const StudyCircleDetailPage: React.FC = () => {
                 value={messageInput}
                 onChange={(e) => setMessageInput(e.target.value)}
                 placeholder="Write a study update or question for the circle..."
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-white"
+                className="flex-1 rounded-lg border border-border bg-surface-elevated px-3.5 py-2 text-xs text-foreground"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>Post</span>
@@ -557,10 +557,10 @@ export const StudyCircleDetailPage: React.FC = () => {
           {(myPermissions.canInviteMembers || circle.allowMemberInvites) && (
             <form
               onSubmit={handleInviteStudent}
-              className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:items-end"
+              className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-card sm:flex-row sm:items-end"
             >
               <div className="flex-1">
-                <label className="block text-xs font-medium text-slate-300">
+                <label className="block text-xs font-medium text-foreground-soft">
                   Invite Student to Study Circle by User ID
                 </label>
                 <input
@@ -569,12 +569,12 @@ export const StudyCircleDetailPage: React.FC = () => {
                   value={inviteeInput}
                   onChange={(e) => setInviteeInput(e.target.value)}
                   placeholder="Enter student user ID"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                  className="mt-1 w-full rounded-lg border border-border bg-surface-elevated px-3 py-2 text-xs text-foreground"
                 />
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950"
               >
                 <UserPlus className="h-4 w-4" />
                 <span>Send Invite</span>
@@ -584,22 +584,22 @@ export const StudyCircleDetailPage: React.FC = () => {
 
           {/* Join Requests Queue */}
           {myPermissions.canApproveJoinRequests && joinRequests.length > 0 && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-              <h2 className="text-sm font-bold text-white">
+            <div className="rounded-xl border border-border bg-surface p-4 shadow-card">
+              <h2 className="text-sm font-bold text-foreground">
                 Pending Join Requests ({joinRequests.length})
               </h2>
               <div className="mt-3 space-y-2">
                 {joinRequests.map((req) => (
                   <div
                     key={req.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs"
+                    className="flex items-center justify-between rounded-lg border border-border bg-surface-elevated p-3 text-xs"
                   >
                     <div>
-                      <div className="font-bold text-white">
+                      <div className="font-bold text-foreground">
                         {req.requesterDisplayName}
                       </div>
                       {req.note && (
-                        <div className="text-slate-400">{req.note}</div>
+                        <div className="text-foreground-soft">{req.note}</div>
                       )}
                     </div>
                     <div className="flex gap-2">
@@ -609,7 +609,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                           respondToCircleJoinRequest(req.id, 'approve');
                           loadCircleDetails();
                         }}
-                        className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2.5 py-1 text-emerald-300"
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2.5 py-1 text-emerald-700 dark:text-emerald-300"
                       >
                         <Check className="h-3.5 w-3.5" />
                         <span>Approve</span>
@@ -620,7 +620,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                           respondToCircleJoinRequest(req.id, 'reject');
                           loadCircleDetails();
                         }}
-                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-slate-300"
+                        className="inline-flex items-center gap-1 rounded bg-surface px-2.5 py-1 text-foreground-soft"
                       >
                         <X className="h-3.5 w-3.5" />
                         <span>Reject</span>
@@ -633,28 +633,28 @@ export const StudyCircleDetailPage: React.FC = () => {
           )}
 
           {/* Member Roster */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-            <h2 className="text-base font-bold text-white">
+          <div className="rounded-xl border border-border bg-surface p-5 shadow-card">
+            <h2 className="text-base font-bold text-foreground">
               Circle Member Roster ({members.length})
             </h2>
             <div className="mt-4 space-y-2.5">
               {members.map((m) => (
                 <div
                   key={m.userId}
-                  className="flex flex-col justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 p-3.5 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface-elevated p-3.5 sm:flex-row sm:items-center"
                 >
                   <div className="flex items-center gap-2.5">
                     {m.role === 'owner' ? (
-                      <Crown className="h-4 w-4 text-amber-400" />
+                      <Crown className="h-4 w-4 text-amber-500" />
                     ) : (
-                      <Shield className="h-4 w-4 text-cyan-400" />
+                      <Shield className="h-4 w-4 text-sky-600 dark:text-cyan-400" />
                     )}
                     <div>
-                      <div className="text-xs font-bold text-white">
+                      <div className="text-xs font-bold text-foreground">
                         {m.displayName}{' '}
                         {m.userId === currentUserId && '(You)'}
                       </div>
-                      <div className="text-[11px] uppercase text-slate-400">
+                      <div className="text-[11px] uppercase text-foreground-soft">
                         {m.role}
                       </div>
                     </div>
@@ -674,7 +674,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                               );
                               loadCircleDetails();
                             }}
-                            className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+                            className="rounded border border-border bg-surface px-2 py-1 text-xs text-foreground"
                           >
                             <option value="admin">Admin</option>
                             <option value="moderator">Moderator</option>
@@ -689,7 +689,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                                 `Transferred circle ownership to ${m.displayName}.`,
                               );
                             }}
-                            className="rounded border border-amber-500/40 px-2.5 py-1 text-[11px] text-amber-300"
+                            className="rounded border border-amber-500/40 px-2.5 py-1 text-[11px] text-amber-700 dark:text-amber-300"
                           >
                             Make Owner
                           </button>
@@ -702,7 +702,7 @@ export const StudyCircleDetailPage: React.FC = () => {
                             removeCircleMember(circle.id, m.userId);
                             loadCircleDetails();
                           }}
-                          className="rounded border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-300"
+                          className="rounded border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
                         >
                           Remove
                         </button>
@@ -720,18 +720,18 @@ export const StudyCircleDetailPage: React.FC = () => {
       {activeTab === 'rooms' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-base font-bold text-foreground">
               Circle Collaborative Focus Rooms ({circleRooms.length})
             </h2>
             <Link
               to={ROUTES.communityRoomCreate}
-              className="rounded-lg bg-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950"
+              className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-cyan-500 dark:text-slate-950"
             >
               + Create Circle Room
             </Link>
           </div>
           {circleRooms.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-foreground-soft">
               No active Focus Rooms linked to this circle yet.
             </div>
           ) : (
@@ -740,16 +740,16 @@ export const StudyCircleDetailPage: React.FC = () => {
                 <Link
                   key={room.id}
                   to={`/app/community/rooms/${room.id}`}
-                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 hover:border-cyan-500/40"
+                  className="flex items-center justify-between rounded-xl border border-border bg-surface p-4 shadow-card hover:border-sky-500/40"
                 >
                   <div>
-                    <div className="font-bold text-white">{room.name}</div>
-                    <div className="text-xs text-slate-400">
+                    <div className="font-bold text-foreground">{room.name}</div>
+                    <div className="text-xs text-foreground-soft">
                       {room.focusDurationMinutes}m focus /{' '}
                       {room.breakDurationMinutes}m break
                     </div>
                   </div>
-                  <span className="text-xs font-semibold text-cyan-400">
+                  <span className="text-xs font-semibold text-sky-600 dark:text-cyan-400">
                     Enter Room →
                   </span>
                 </Link>

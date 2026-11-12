@@ -12,6 +12,7 @@ import type { SharedRoomHostAction } from '../services/sharedRoomTimerEngine';
 import type {
   CommunityChatMessage,
   CommunityProfile,
+  CommunityOverviewMetrics,
   CommunityReportRecord,
   FriendRequestRecord,
   FriendshipRecord,
@@ -22,10 +23,12 @@ import type {
   StudyCircleMemberRecord,
   StudyCircleRecord,
   StudyCircleRole,
+  StudyRoomInvitationRecord,
   StudyRoomMemberRecord,
   StudyRoomRecord,
   UserBlockRecord,
 } from '../types/community';
+import type { UpdateStudyRoomInput } from '../schemas/communitySchemas';
 
 interface CommunityState {
   currentUserId: string;
@@ -39,6 +42,14 @@ interface CommunityState {
   discoverableCircles: StudyCircleRecord[];
   circleInvitations: StudyCircleInvitationRecord[];
   rooms: StudyRoomRecord[];
+  discoverRooms: StudyRoomRecord[];
+  myCreatedRooms: StudyRoomRecord[];
+  myJoinedRooms: StudyRoomRecord[];
+  publicCreatedCount: number;
+  privateCreatedCount: number;
+  roomInvitationsReceived: StudyRoomInvitationRecord[];
+  roomInvitationsSent: StudyRoomInvitationRecord[];
+  overviewMetrics: CommunityOverviewMetrics;
   myReports: CommunityReportRecord[];
   errorMessage: string | null;
 
@@ -116,10 +127,22 @@ interface CommunityState {
     reason?: string,
   ) => CommunityChatMessage;
 
-  createRoom: (input: CreateStudyRoomInput) => {
+  createRoom: (
+    input: CreateStudyRoomInput,
+    options?: { isAdmin?: boolean },
+  ) => {
     room: StudyRoomRecord;
     session: SharedRoomSessionRecord;
   };
+  updateRoom: (
+    roomId: string,
+    input: UpdateStudyRoomInput,
+    options?: { isAdmin?: boolean },
+  ) => StudyRoomRecord;
+  deleteRoom: (
+    roomId: string,
+    options?: { isAdmin?: boolean },
+  ) => void;
   joinRoom: (
     roomId: string,
     personalStudyGoal?: string | null,
@@ -137,6 +160,28 @@ interface CommunityState {
     reason?: string,
   ) => void;
   sendRoomMessage: (roomId: string, content: string) => CommunityChatMessage;
+  inviteToRoom: (
+    roomId: string,
+    inviteeId: string,
+  ) => StudyRoomInvitationRecord;
+  respondToRoomInvitation: (
+    invitationId: string,
+    decision: 'accept' | 'decline',
+  ) => StudyRoomInvitationRecord;
+  cancelRoomInvitation: (invitationId: string) => StudyRoomInvitationRecord;
+  setParticipantActiveSubject: (
+    roomId: string,
+    subjectId: string | null,
+    subjectName: string | null,
+  ) => void;
+  recordRoomStudyMinutes: (params: {
+    roomId: string;
+    subjectId: string;
+    subjectName: string;
+    minutes: number;
+    startedAt: string;
+    endedAt: string;
+  }) => void;
 
   submitReport: (input: CreateCommunityReportInput) => CommunityReportRecord;
   clearError: () => void;
@@ -189,6 +234,19 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
   discoverableCircles: [],
   circleInvitations: [],
   rooms: [],
+  discoverRooms: [],
+  myCreatedRooms: [],
+  myJoinedRooms: [],
+  publicCreatedCount: 0,
+  privateCreatedCount: 0,
+  roomInvitationsReceived: [],
+  roomInvitationsSent: [],
+  overviewMetrics: {
+    createdRoomsCount: 0,
+    joinedRoomsCount: 0,
+    totalRoomStudyMinutes: 0,
+    distinctRoomSubjectsCount: 0,
+  },
   myReports: [],
   errorMessage: null,
 
@@ -216,6 +274,10 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     const circleInvitations =
       communityRepository.listUserCircleInvitations(userId);
     const rooms = communityRepository.listRooms(userId);
+    const discoverRooms = communityRepository.listDiscoverRooms(userId, filters?.query ?? '');
+    const myRoomsData = communityRepository.listMyRooms(userId);
+    const roomInvs = communityRepository.listRoomInvitations(userId);
+    const overviewMetrics = communityRepository.getCommunityOverviewMetrics(userId);
     const myReports = communityRepository.listMyReports(userId);
 
     set({
@@ -229,6 +291,14 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       discoverableCircles,
       circleInvitations,
       rooms,
+      discoverRooms,
+      myCreatedRooms: myRoomsData.createdRooms,
+      myJoinedRooms: myRoomsData.joinedRooms,
+      publicCreatedCount: myRoomsData.publicCreatedCount,
+      privateCreatedCount: myRoomsData.privateCreatedCount,
+      roomInvitationsReceived: roomInvs.received,
+      roomInvitationsSent: roomInvs.sent,
+      overviewMetrics,
       myReports,
     });
   },
@@ -487,11 +557,11 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     });
   },
 
-  createRoom: (input) => {
+  createRoom: (input, options) => {
     const hostId = get().currentUserId;
-    const created = communityRepository.createRoom(hostId, input);
+    const created = communityRepository.createRoom(hostId, input, options);
     emitCommunityNotification({
-      title: 'Focus Room Created',
+      title: 'Study Room Created',
       message: `"${created.room.name}" is ready for collaborative study.`,
       actionUrl: `/app/community/rooms/${created.room.id}`,
       actionLabel: 'Enter Room',
@@ -499,6 +569,19 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     });
     get().refreshCommunityState();
     return created;
+  },
+
+  updateRoom: (roomId, input, options) => {
+    const actorUserId = get().currentUserId;
+    const updated = communityRepository.updateRoom(actorUserId, roomId, input, options);
+    get().refreshCommunityState();
+    return updated;
+  },
+
+  deleteRoom: (roomId, options) => {
+    const actorUserId = get().currentUserId;
+    communityRepository.deleteRoom(actorUserId, roomId, options);
+    get().refreshCommunityState();
   },
 
   joinRoom: (roomId, personalStudyGoal) => {
@@ -559,6 +642,70 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       roomId,
       content,
     });
+  },
+
+  inviteToRoom: (roomId, inviteeId) => {
+    const inviterId = get().currentUserId;
+    const inv = communityRepository.inviteToRoom({
+      inviterId,
+      roomId,
+      inviteeId,
+    });
+    emitCommunityNotification({
+      title: 'Study Room Invitation',
+      message: `You were invited to study in "${inv.roomName}".`,
+      actionUrl: `/app/community/rooms/${roomId}`,
+      actionLabel: 'View Room',
+      dedupeKey: `community_room_inv_${inv.id}`,
+    });
+    get().refreshCommunityState();
+    return inv;
+  },
+
+  respondToRoomInvitation: (invitationId, decision) => {
+    const actorUserId = get().currentUserId;
+    const inv = communityRepository.respondToRoomInvitation({
+      actorUserId,
+      invitationId,
+      decision,
+    });
+    get().refreshCommunityState();
+    return inv;
+  },
+
+  cancelRoomInvitation: (invitationId) => {
+    const actorUserId = get().currentUserId;
+    const inv = communityRepository.cancelRoomInvitation({
+      actorUserId,
+      invitationId,
+    });
+    get().refreshCommunityState();
+    return inv;
+  },
+
+  setParticipantActiveSubject: (roomId, subjectId, subjectName) => {
+    const userId = get().currentUserId;
+    communityRepository.setParticipantActiveSubject({
+      roomId,
+      userId,
+      subjectId,
+      subjectName,
+    });
+    get().refreshCommunityState();
+  },
+
+  recordRoomStudyMinutes: (params) => {
+    const userId = get().currentUserId;
+    communityRepository.recordRoomStudyMinutes({
+      roomId: params.roomId,
+      userId,
+      subjectId: params.subjectId,
+      subjectName: params.subjectName,
+      minutes: params.minutes,
+      startedAt: params.startedAt,
+      endedAt: params.endedAt,
+    });
+    get().refreshCommunityState();
   },
 
   submitReport: (input) => {

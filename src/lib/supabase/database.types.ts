@@ -111,6 +111,8 @@ export interface Database {
           name: string;
           code: string | null;
           color_key: string;
+          icon_key?: string;
+          is_custom?: boolean;
           exam_tag: string | null;
           priority: string;
           difficulty: string;
@@ -128,6 +130,8 @@ export interface Database {
           name: string;
           code?: string | null;
           color_key: string;
+          icon_key?: string;
+          is_custom?: boolean;
           exam_tag?: string | null;
           priority: string;
           difficulty: string;
@@ -143,6 +147,8 @@ export interface Database {
           name?: string;
           code?: string | null;
           color_key?: string;
+          icon_key?: string;
+          is_custom?: boolean;
           exam_tag?: string | null;
           priority?: string;
           difficulty?: string;
@@ -763,6 +769,86 @@ export interface Database {
           updated_at?: string;
         };
       };
+      admin_roles: {
+        Row: {
+          user_id: string;
+          email: string;
+          role: 'admin' | 'super_admin' | 'content_reviewer';
+          granted_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          email: string;
+          role?: 'admin' | 'super_admin' | 'content_reviewer';
+          granted_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          email?: string;
+          role?: 'admin' | 'super_admin' | 'content_reviewer';
+          granted_by?: string | null;
+          updated_at?: string;
+        };
+      };
+      admin_audit_logs: {
+        Row: {
+          id: string;
+          admin_id: string;
+          admin_email: string;
+          action_type:
+            | 'question_create'
+            | 'question_edit'
+            | 'question_publish'
+            | 'question_archive'
+            | 'bulk_import'
+            | 'taxonomy_edit'
+            | 'student_profile_update'
+            | 'admin_support_note';
+          target_type: 'question' | 'taxonomy' | 'student' | 'import_batch' | 'system';
+          target_id: string;
+          details: Json;
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          admin_id: string;
+          admin_email: string;
+          action_type:
+            | 'question_create'
+            | 'question_edit'
+            | 'question_publish'
+            | 'question_archive'
+            | 'bulk_import'
+            | 'taxonomy_edit'
+            | 'student_profile_update'
+            | 'admin_support_note';
+          target_type: 'question' | 'taxonomy' | 'student' | 'import_batch' | 'system';
+          target_id: string;
+          details?: Json;
+          reason?: string | null;
+          created_at?: string;
+        };
+        Update: never;
+      };
+    };
+    Functions: {
+      is_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      is_trusted_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      get_my_admin_role: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
     };
   };
 }
+

@@ -80,6 +80,11 @@ export function PlannerRevisionSection() {
     [selectedSuggestions],
   );
 
+  // Do not show a large empty card when no revision topics are due
+  if (suggestions.length === 0 && !scheduleNotice) {
+    return null;
+  }
+
   const handleScheduleSelected = async () => {
     if (selectedSuggestions.length === 0 || isScheduling) return;
     setIsScheduling(true);
@@ -90,11 +95,11 @@ export function PlannerRevisionSection() {
       await loadTimetable();
       if (result.scheduledCount > 0) {
         setScheduleNotice(
-          `Scheduled ${result.scheduledCount} revision session(s) into your Timetable!`,
+          `Added ${result.scheduledCount} revision session(s) to your Timetable!`,
         );
       } else {
         setScheduleNotice(
-          'Selected revision tasks are already scheduled on your Timetable for today.',
+          'Selected revision tasks are already on your Timetable for today.',
         );
       }
     } finally {
@@ -105,115 +110,104 @@ export function PlannerRevisionSection() {
   return (
     <section
       data-testid="planner-revision-recommendations"
-      className="rounded-2xl border border-indigo-200/80 bg-white p-5 shadow-xs dark:border-indigo-900/50 dark:bg-slate-900"
+      className="rounded-2xl border-2 border-primary/25 bg-surface p-4 shadow-card sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400">
-            <Sparkles className="h-4 w-4" />
+          <span className="inline-flex size-9 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <Sparkles className="size-4" />
           </span>
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Spaced-Repetition & Weak-Topic Revision Recommendations
+            <h2 className="font-heading text-sm font-extrabold text-foreground sm:text-base">
+              Revision Topics Ready ({suggestions.length})
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select due or overdue revision topics to schedule dedicated blocks
-              into your Timetable.
+            <p className="text-xs text-foreground-soft">
+              Add due revision blocks directly into your study schedule.
             </p>
           </div>
         </div>
 
         <Link
           to={ROUTES.revision}
-          className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+          className="text-xs font-bold text-primary hover:underline"
         >
-          Open Revision Centre →
+          Revision Centre →
         </Link>
       </div>
 
-      {suggestions.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-800">
-          No overdue or due-today revision topics need timetable scheduling right
-          now. Complete practice quizzes or check upcoming intervals in the
-          Revision Calendar.
-        </div>
-      ) : (
-        <div className="mt-4 space-y-3">
-          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-            {suggestions.map((item) => {
-              const checked =
-                selectedIds[item.id] !== undefined
-                  ? selectedIds[item.id]
-                  : true;
-              return (
-                <label
-                  key={item.id}
-                  data-testid={`planner-revision-suggestion-${item.topicId || item.globalSubjectId}`}
-                  className="flex cursor-pointer flex-col justify-between gap-2 p-3.5 hover:bg-slate-50/70 sm:flex-row sm:items-center dark:hover:bg-slate-800/40"
-                >
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setSelectedIds((prev) => ({
-                          ...prev,
-                          [item.id]: e.target.checked,
-                        }))
-                      }
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {item.title}
-                      </div>
-                      <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
-                        {item.questionCount} question(s) • {item.reason}
-                      </div>
+      <div className="mt-3.5 space-y-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {suggestions.map((item) => {
+            const checked =
+              selectedIds[item.id] !== undefined
+                ? selectedIds[item.id]
+                : true;
+            return (
+              <label
+                key={item.id}
+                data-testid={`planner-revision-suggestion-${item.topicId || item.globalSubjectId}`}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3 transition-colors hover:border-primary/40"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setSelectedIds((prev) => ({
+                        ...prev,
+                        [item.id]: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 size-4 rounded accent-primary"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-foreground sm:text-sm">
+                      {item.title}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-warning">
+                      {item.questionCount} question(s) • {item.reason}
                     </div>
                   </div>
+                </div>
 
-                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <Clock className="h-3.5 w-3.5" />
-                    <span className="font-semibold">
-                      ~{item.estimatedDurationMinutes} mins
-                    </span>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-
-          {scheduleNotice ? (
-            <div
-              data-testid="planner-revision-scheduled-notice"
-              className="flex items-center gap-2 rounded-xl bg-emerald-500/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300"
-            >
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>{scheduleNotice}</span>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <span className="text-xs text-slate-500">
-              {selectedSuggestions.length} revision block(s) selected • Total
-              estimated duration: <strong>{totalEstimatedMinutes} mins</strong>
-            </span>
-
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              data-testid="planner-schedule-revisions-btn"
-              disabled={selectedSuggestions.length === 0 || isScheduling}
-              onClick={() => void handleScheduleSelected()}
-            >
-              <CalendarPlus className="mr-1.5 h-3.5 w-3.5" />
-              Schedule Selected Revisions into Timetable
-            </Button>
-          </div>
+                <div className="flex shrink-0 items-center gap-1 rounded-lg bg-surface px-2 py-1 text-xs font-semibold text-foreground-soft numeric-tabular">
+                  <Clock className="size-3 text-primary" />
+                  <span>{item.estimatedDurationMinutes}m</span>
+                </div>
+              </label>
+            );
+          })}
         </div>
-      )}
+
+        {scheduleNotice ? (
+          <div
+            data-testid="planner-revision-scheduled-notice"
+            className="flex items-center gap-2 rounded-xl bg-success/15 px-3.5 py-2.5 text-xs font-semibold text-success"
+          >
+            <CheckCircle2 className="size-4 shrink-0" />
+            <span>{scheduleNotice}</span>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-xs text-foreground-soft numeric-tabular">
+            {selectedSuggestions.length} selected ·{' '}
+            <strong className="text-foreground">{totalEstimatedMinutes}m</strong>
+          </span>
+
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            data-testid="planner-schedule-revisions-btn"
+            disabled={selectedSuggestions.length === 0 || isScheduling}
+            onClick={() => void handleScheduleSelected()}
+          >
+            <CalendarPlus className="mr-1.5 size-3.5" />
+            Add Revisions to Timetable
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

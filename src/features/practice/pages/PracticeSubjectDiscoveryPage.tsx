@@ -395,7 +395,7 @@ export function PracticeSubjectDiscoveryPage() {
                                 onClick={() =>
                                   handlePracticeTopic(
                                     top.topicId,
-                                    `${top.name} — ${st.name}`,
+                                    `${top.name} – ${st.name}`,
                                     st.topicId,
                                   )
                                 }

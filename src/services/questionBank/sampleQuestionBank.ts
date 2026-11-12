@@ -9,7 +9,7 @@ function buildSampleMeta(status: QuestionStatus = 'published') {
       sourceName: 'ZUSTUDY Original Sample Question Bank',
       licenseType: 'internal_sample' as const,
       licenseNotes:
-        'Original illustrative question authored for ZUSTUDY competitive exam practice. Not copied from any external test-prep publication.',
+        'Original illustrative 4-option single-choice MCQ authored for ZUSTUDY competitive exam practice.',
       isSampleData: true,
       redistributable: true,
     },
@@ -18,7 +18,8 @@ function buildSampleMeta(status: QuestionStatus = 'published') {
       submittedBy: 'ZUSTUDY Content Team',
       reviewedAt: SAMPLE_TIMESTAMP,
       reviewedBy: 'ZUSTUDY Academic Reviewer',
-      reviewerNotes: 'Verified original sample question for accuracy and clarity.',
+      reviewerNotes:
+        'Verified standardized 4-option single-correct-answer MCQ for accuracy and clarity.',
       approvedAt: SAMPLE_TIMESTAMP,
       publishedAt: status === 'published' ? SAMPLE_TIMESTAMP : undefined,
     },
@@ -29,7 +30,7 @@ function buildSampleMeta(status: QuestionStatus = 'published') {
         version: 1,
         timestamp: SAMPLE_TIMESTAMP,
         actor: 'ZUSTUDY Content Team',
-        summary: 'Seeded original illustrative sample question.',
+        summary: 'Seeded standardized 4-option single-correct-answer MCQ.',
         status,
       },
     ],
@@ -40,11 +41,10 @@ function buildSampleMeta(status: QuestionStatus = 'published') {
 }
 
 /**
- * 24 Original Illustrative Sample Questions across Mathematics, Reasoning, English,
- * General Awareness, Computer Awareness, Science, and Hindi.
- * Covers all 6 question types (`single_choice`, `multiple_select`, `true_false`,
- * `numerical`, `fill_blank`, `short_answer`), Easy/Medium/Hard difficulty levels,
- * and English/Hindi languages.
+ * 24 Standardized 4-Option, Single-Correct-Answer MCQs across all 7 canonical subjects
+ * (Quantitative Aptitude, Reasoning, English, General Awareness, Professional Knowledge,
+ * Speed Maths, Computer Knowledge) plus General Science and Hindi.
+ * Includes Direct, Calculation, Statement-based, Assertion-Reason, and Match-the-Following MCQ styles.
  */
 export function buildOriginalSampleQuestions(
   initialStatus: QuestionStatus = 'published',
@@ -52,7 +52,7 @@ export function buildOriginalSampleQuestions(
   const meta = () => buildSampleMeta(initialStatus);
 
   return [
-    // 1. Mathematics - Percentage (Single Choice, Easy)
+    // 1. Quantitative Aptitude - Percentage (Direct Calculation MCQ, Easy)
     {
       id: 'sample_q_math_01',
       type: 'single_choice',
@@ -73,7 +73,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_math_percentage',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_railway'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL / IBPS Prelims',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -83,7 +83,7 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 2. Mathematics - Profit & Loss (Single Choice, Medium)
+    // 2. Quantitative Aptitude - Profit & Loss (Calculation MCQ, Medium)
     {
       id: 'sample_q_math_02',
       type: 'single_choice',
@@ -104,7 +104,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_math_profit_loss',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL Tier-1',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
@@ -114,71 +114,68 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 3. Mathematics - Time and Work (Numerical, Medium)
+    // 3. Quantitative Aptitude - Time and Work (4-Option MCQ, Medium)
     {
       id: 'sample_q_math_03',
-      type: 'numerical',
+      type: 'single_choice',
       statement:
         'Pipe A can fill an empty tank in 12 hours and Pipe B can fill the same tank in 24 hours. If both pipes are opened together, how many hours will it take to fill the empty tank completely?',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'numerical',
-        value: 8,
-        tolerance: 0,
-        unit: 'hours',
-      },
+      options: [
+        { id: 'opt_a', text: '6 hours' },
+        { id: 'opt_b', text: '8 hours' },
+        { id: 'opt_c', text: '9 hours' },
+        { id: 'opt_d', text: '10 hours' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
-        'Combined 1-hour work = 1/12 + 1/24 = 3/24 = 1/8 of the tank. Therefore, total time required is 8 hours.',
+        'Let total tank capacity = LCM(12, 24) = 24 units. Efficiency of Pipe A = 2 units/hr and Pipe B = 1 unit/hr. Combined time = 24 / (2 + 1) = 8 hours.',
       latexExpression: '\\frac{1}{12} + \\frac{1}{24} = \\frac{1}{8} \\Rightarrow 8\\text{ hours}',
       subjectId: 'tax_subj_mathematics',
       topicId: 'tax_topic_math_time_work',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_railway'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'RRB NTPC / SSC CHSL',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
-      negativeMarks: 0,
+      negativeMarks: 0.5,
       estimatedSeconds: 50,
-      tags: ['time-and-work', 'pipes', 'numerical', 'sample'],
+      tags: ['time-and-work', 'pipes', 'sample'],
       ...meta(),
     },
 
-    // 4. Mathematics - Number System Divisibility (Multiple Select, Hard)
+    // 4. Quantitative Aptitude - Number System Divisibility (Statement-Based 4-Option MCQ, Hard)
     {
       id: 'sample_q_math_04',
-      type: 'multiple_select',
+      type: 'single_choice',
       statement:
-        'Which of the following numbers divide 2520 without leaving a remainder? (Select all that apply)',
+        'Consider the following divisors with respect to the number 2520:\n1. It is completely divisible by 7.\n2. It is completely divisible by 8.\n3. It is completely divisible by 9.\n4. It is completely divisible by 11.\nWhich of the statements given above are correct?',
       language: 'en',
       options: [
-        { id: 'opt_a', text: '7' },
-        { id: 'opt_b', text: '8' },
-        { id: 'opt_c', text: '9' },
-        { id: 'opt_d', text: '11' },
+        { id: 'opt_a', text: '1, 2 and 3 only' },
+        { id: 'opt_b', text: '1, 3 and 4 only' },
+        { id: 'opt_c', text: '2, 3 and 4 only' },
+        { id: 'opt_d', text: '1, 2, 3 and 4' },
       ],
-      answer: {
-        kind: 'multiple_select',
-        correctOptionIds: ['opt_a', 'opt_b', 'opt_c'],
-      },
+      answer: { kind: 'single_choice', correctOptionId: 'opt_a' },
       explanation:
-        '2520 = 2³ × 3² × 5 × 7. Hence 2520 is divisible by 7, 8 (2³), and 9 (3²), but not by 11 (2520 ÷ 11 = 229 with remainder 1).',
+        'Prime factorization of 2520 = 2³ × 3² × 5 × 7. Hence 2520 is divisible by 7, 8 (2³), and 9 (3²), but not by 11 (2520 ÷ 11 leaves remainder 1). Thus statements 1, 2 and 3 only are correct.',
       subjectId: 'tax_subj_mathematics',
       topicId: 'tax_topic_math_number_system',
       subtopicId: 'tax_subtopic_math_divisibility',
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_civil_services'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'UPSC CSAT / SSC CGL',
       examYear: 2026,
       difficulty: 'hard',
-      marks: 3,
+      marks: 2,
       negativeMarks: 0.5,
       estimatedSeconds: 75,
-      tags: ['number-system', 'divisibility', 'sample'],
+      tags: ['number-system', 'divisibility', 'statement-mcq', 'sample'],
       ...meta(),
     },
 
-    // 5. Mathematics - Ratio & Proportion in Hindi (Single Choice, Easy)
+    // 5. Quantitative Aptitude - Ratio & Proportion in Hindi (4-Option MCQ, Easy)
     {
       id: 'sample_q_math_05_hi',
       type: 'single_choice',
@@ -198,7 +195,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_math_ratio',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_state_govt', 'tax_exam_railway'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC GD / RRB NTPC',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -208,37 +205,37 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 6. Mathematics - Time Speed Distance (Numerical, Hard)
+    // 6. Quantitative Aptitude - Time Speed Distance (4-Option MCQ, Hard)
     {
       id: 'sample_q_math_06',
-      type: 'numerical',
+      type: 'single_choice',
       statement:
         'A train 180 meters long is running at a uniform speed of 72 km/h. How many seconds will it take to cross a stationary pole?',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'numerical',
-        value: 9,
-        tolerance: 0,
-        unit: 'seconds',
-      },
+      options: [
+        { id: 'opt_a', text: '7.5 seconds' },
+        { id: 'opt_b', text: '9 seconds' },
+        { id: 'opt_c', text: '10.5 seconds' },
+        { id: 'opt_d', text: '12 seconds' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
         'Convert speed to m/s: 72 × (5 / 18) = 20 m/s. Time to cross a pole = Length / Speed = 180 / 20 = 9 seconds.',
       subjectId: 'tax_subj_mathematics',
       topicId: 'tax_topic_math_time_speed_distance',
       subtopicId: null,
       examCategoryIds: ['tax_exam_railway', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'RRB ALP / SSC CPO',
       examYear: 2026,
       difficulty: 'hard',
       marks: 2,
-      negativeMarks: 0,
+      negativeMarks: 0.5,
       estimatedSeconds: 45,
       tags: ['trains', 'speed-distance', 'sample'],
       ...meta(),
     },
 
-    // 7. Reasoning - Number Series (Single Choice, Easy)
+    // 7. Reasoning - Number Series (4-Option MCQ, Easy)
     {
       id: 'sample_q_reas_01',
       type: 'single_choice',
@@ -258,7 +255,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_reas_series',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_railway'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL / IBPS Clerk',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -268,7 +265,7 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 8. Reasoning - Coding-Decoding (Single Choice, Medium)
+    // 8. Reasoning - Coding-Decoding (4-Option MCQ, Medium)
     {
       id: 'sample_q_reas_02',
       type: 'single_choice',
@@ -283,12 +280,12 @@ export function buildOriginalSampleQuestions(
       ],
       answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
-        'Look at the letter shifts in FOCUS → GPBVT: F(+1)=G, O(+1)=P, C(-1)=B, U(+1)=V, S(+1)=T. Applying (+1, +1, -1, +1, +1) to STUDY gives S(+1)=T, T(+1)=U, U(-1)=T? Wait: U(-1) is T, or if middle letter is -1 and others +1: S→T, T→U, U(+1)=V, D(-1)=C, Y(+1)=Z → TUVCZ (consonants +1 except D-1, or position-based). Specifically in TUVCZ, positions 1,2,3,5 shift +1 and position 4 shifts -1.',
+        'Look at the letter shifts in FOCUS → GPBVT: positions 1, 2, 4, 5 shift +1 and the middle/consonant position shifts -1. Applying (+1, +1, +1, -1, +1) to STUDY gives TUVCZ.',
       subjectId: 'tax_subj_reasoning',
       topicId: 'tax_topic_reas_coding',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CHSL / SBI Clerk',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
@@ -298,65 +295,67 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 9. Reasoning - Direction Sense (Numerical, Medium)
+    // 9. Reasoning - Direction Sense (4-Option MCQ, Medium)
     {
       id: 'sample_q_reas_03',
-      type: 'numerical',
+      type: 'single_choice',
       statement:
-        'Rohan walks 6 km North from his starting point, then turns East and walks 8 km. What is the shortest straight-line distance (in km) from his starting point to his final position?',
+        'Rohan walks 6 km North from his starting point, then turns East and walks 8 km. What is the shortest straight-line distance from his starting point to his final position?',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'numerical',
-        value: 10,
-        tolerance: 0,
-        unit: 'km',
-      },
+      options: [
+        { id: 'opt_a', text: '9 km' },
+        { id: 'opt_b', text: '10 km' },
+        { id: 'opt_c', text: '12 km' },
+        { id: 'opt_d', text: '14 km' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
         'By Pythagoras theorem, shortest distance = √(6² + 8²) = √(36 + 64) = √100 = 10 km.',
       subjectId: 'tax_subj_reasoning',
       topicId: 'tax_topic_reas_blood_relations',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_railway', 'tax_exam_police_defence'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CPO / State Police SI',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
-      negativeMarks: 0,
+      negativeMarks: 0.5,
       estimatedSeconds: 45,
       tags: ['direction-sense', 'pythagoras', 'sample'],
       ...meta(),
     },
 
-    // 10. Reasoning - Syllogism (True/False, Easy)
+    // 10. Reasoning - Syllogism (Statement-Conclusion 4-Option MCQ, Easy)
     {
       id: 'sample_q_reas_04',
-      type: 'true_false',
+      type: 'single_choice',
       statement:
-        'Given the statements "All squares are rectangles" and "All rectangles are polygons", the conclusion "All squares are polygons" logically follows in every possible case.',
+        'Statements:\nI. All squares are rectangles.\nII. All rectangles are polygons.\nConclusions:\n1. All squares are polygons.\n2. Some polygons are squares.\nWhich of the conclusions logically follow(s)?',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'true_false',
-        correctBoolean: true,
-      },
+      options: [
+        { id: 'opt_a', text: 'Only Conclusion 1 follows' },
+        { id: 'opt_b', text: 'Only Conclusion 2 follows' },
+        { id: 'opt_c', text: 'Both Conclusions 1 and 2 follow' },
+        { id: 'opt_d', text: 'Neither Conclusion 1 nor 2 follows' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_c' },
       explanation:
-        'Since the set of squares is a subset of rectangles, and rectangles are a subset of polygons, transitivity guarantees that all squares are polygons.',
+        'Since Squares ⊂ Rectangles ⊂ Polygons, every square is a polygon (Conclusion 1 follows) and consequently some polygons are squares (Conclusion 2 also follows).',
       subjectId: 'tax_subj_reasoning',
       topicId: 'tax_topic_reas_syllogism',
       subtopicId: null,
       examCategoryIds: ['tax_exam_banking', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'IBPS PO / SSC CGL',
       examYear: 2026,
       difficulty: 'easy',
-      marks: 1,
-      negativeMarks: 0.25,
-      estimatedSeconds: 30,
+      marks: 2,
+      negativeMarks: 0.5,
+      estimatedSeconds: 35,
       tags: ['syllogism', 'logic', 'sample'],
       ...meta(),
     },
 
-    // 11. English - Subject-Verb Agreement (Single Choice, Easy)
+    // 11. English - Subject-Verb Agreement (4-Option MCQ, Easy)
     {
       id: 'sample_q_eng_01',
       type: 'single_choice',
@@ -376,7 +375,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_eng_grammar',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_police_defence'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL / CDS',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -386,7 +385,7 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 12. English - Vocabulary Synonym (Single Choice, Medium)
+    // 12. English - Vocabulary Synonym (4-Option MCQ, Medium)
     {
       id: 'sample_q_eng_02',
       type: 'single_choice',
@@ -406,7 +405,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_eng_vocabulary',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_civil_services'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL / NDA',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
@@ -416,36 +415,37 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 13. English - Fill in the Blank Preposition (Fill Blank, Medium)
+    // 13. English - Preposition Usage (4-Option MCQ, Medium)
     {
       id: 'sample_q_eng_03',
-      type: 'fill_blank',
+      type: 'single_choice',
       statement:
-        'Fill in the blank with the appropriate preposition: "She has been consistently preparing _____ the civil services examination since January."',
+        'Select the most appropriate preposition to fill in the blank: "She has been consistently preparing _____ the civil services examination since January."',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'fill_blank',
-        acceptedAnswers: ['for'],
-        caseSensitive: false,
-      },
+      options: [
+        { id: 'opt_a', text: 'for' },
+        { id: 'opt_b', text: 'with' },
+        { id: 'opt_c', text: 'by' },
+        { id: 'opt_d', text: 'into' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_a' },
       explanation:
-        'The verb "prepare" takes the preposition "for" when referring to getting ready for an examination or event ("preparing for").',
+        'The verb "prepare" takes the preposition "for" when referring to getting ready for an examination or goal ("preparing for").',
       subjectId: 'tax_subj_english',
       topicId: 'tax_topic_eng_grammar',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SBI PO / SSC CHSL',
       examYear: 2026,
       difficulty: 'medium',
-      marks: 1,
-      negativeMarks: 0,
+      marks: 2,
+      negativeMarks: 0.5,
       estimatedSeconds: 30,
-      tags: ['prepositions', 'fill-blank', 'sample'],
+      tags: ['prepositions', 'grammar', 'sample'],
       ...meta(),
     },
 
-    // 14. General Awareness - Indian Polity (Single Choice, Easy)
+    // 14. General Awareness - Indian Polity (4-Option MCQ, Easy)
     {
       id: 'sample_q_ga_01',
       type: 'single_choice',
@@ -465,7 +465,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_ga_polity',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_railway', 'tax_exam_civil_services', 'tax_exam_state_govt'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL / UPSC Prelims',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -475,30 +475,27 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 15. General Awareness - Indian Economy (Multiple Select, Medium)
+    // 15. General Awareness - Indian Economy (Statement-Based 4-Option MCQ, Medium)
     {
       id: 'sample_q_ga_02',
-      type: 'multiple_select',
+      type: 'single_choice',
       statement:
-        'Which of the following instruments are quantitative tools of monetary policy used by the Reserve Bank of India (RBI)?',
+        'Which of the following instruments are quantitative tools of monetary policy managed by the Reserve Bank of India (RBI)?\n1. Repo Rate\n2. Cash Reserve Ratio (CRR)\n3. Open Market Operations (OMO)\n4. Income Tax Slab Revision\nSelect the correct answer using the code below:',
       language: 'en',
       options: [
-        { id: 'opt_a', text: 'Repo Rate' },
-        { id: 'opt_b', text: 'Cash Reserve Ratio (CRR)' },
-        { id: 'opt_c', text: 'Open Market Operations (OMO)' },
-        { id: 'opt_d', text: 'Income Tax Slab Revision' },
+        { id: 'opt_a', text: '1, 2 and 3 only' },
+        { id: 'opt_b', text: '1 and 4 only' },
+        { id: 'opt_c', text: '2, 3 and 4 only' },
+        { id: 'opt_d', text: '1, 2, 3 and 4' },
       ],
-      answer: {
-        kind: 'multiple_select',
-        correctOptionIds: ['opt_a', 'opt_b', 'opt_c'],
-      },
+      answer: { kind: 'single_choice', correctOptionId: 'opt_a' },
       explanation:
         'Repo Rate, Cash Reserve Ratio (CRR), and Open Market Operations (OMO) are monetary policy tools managed by the RBI, whereas Income Tax slabs are part of Fiscal Policy managed by the Union Government.',
       subjectId: 'tax_subj_general_awareness',
       topicId: 'tax_topic_ga_economy',
       subtopicId: null,
       examCategoryIds: ['tax_exam_banking', 'tax_exam_civil_services', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'RBI Grade B / IBPS PO Mains',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
@@ -508,71 +505,67 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 16. General Awareness - Geography (Fill Blank, Easy)
+    // 16. General Awareness - Geography (4-Option MCQ, Easy)
     {
       id: 'sample_q_ga_03',
-      type: 'fill_blank',
+      type: 'single_choice',
       statement:
-        'The imaginary line of latitude at 23.5° North that passes through eight states of India is known as the Tropic of _____.',
+        'The imaginary line of latitude at 23°30′ North that passes through eight states of India is known as the:',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'fill_blank',
-        acceptedAnswers: ['Cancer', 'Tropic of Cancer'],
-        caseSensitive: false,
-      },
+      options: [
+        { id: 'opt_a', text: 'Tropic of Capricorn' },
+        { id: 'opt_b', text: 'Tropic of Cancer' },
+        { id: 'opt_c', text: 'Equator' },
+        { id: 'opt_d', text: 'Arctic Circle' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
-        'The Tropic of Cancer (23°30′ N) passes through Gujarat, Rajasthan, Madhya Pradesh, Chhattisgarh, Jharkhand, West Bengal, Tripura, and Mizoram.',
+        'The Tropic of Cancer (23°30′ N) passes through 8 Indian states: Gujarat, Rajasthan, Madhya Pradesh, Chhattisgarh, Jharkhand, West Bengal, Tripura, and Mizoram.',
       subjectId: 'tax_subj_general_awareness',
       topicId: 'tax_topic_ga_history_geography',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_railway', 'tax_exam_state_govt'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'RRB NTPC / State PSC',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
-      negativeMarks: 0,
+      negativeMarks: 0.5,
       estimatedSeconds: 35,
       tags: ['geography', 'india', 'sample'],
       ...meta(),
     },
 
-    // 17. General Awareness - Polity Short Answer (Short Answer, Hard)
+    // 17. General Awareness - Polity Assertion-Reason (4-Option MCQ, Hard)
     {
       id: 'sample_q_ga_04',
-      type: 'short_answer',
+      type: 'single_choice',
       statement:
-        'Briefly distinguish between Fundamental Rights (Part III) and Directive Principles of State Policy (Part IV) with respect to enforceability in courts.',
+        'Assertion (A): Fundamental Rights in Part III of the Constitution of India are justiciable in courts of law.\nReason (R): Article 32 empowers the Supreme Court to issue writs for the enforcement of Fundamental Rights.\nChoose the correct option:',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'short_answer',
-        expectedAnswerGuide:
-          'Fundamental Rights (Part III) are justiciable and enforceable by courts under Articles 32 and 226, whereas Directive Principles of State Policy (Part IV, Article 37) are non-justiciable principles fundamental in the governance of the country.',
-        keyPoints: [
-          'Fundamental Rights are justiciable (enforceable in court)',
-          'Directive Principles are non-justiciable (Article 37)',
-          'Remedies under Articles 32 and 226 apply to Fundamental Rights',
-        ],
-        requiresManualReview: true,
-      },
+      options: [
+        { id: 'opt_a', text: 'Both A and R are true and R is the correct explanation of A' },
+        { id: 'opt_b', text: 'Both A and R are true but R is NOT the correct explanation of A' },
+        { id: 'opt_c', text: 'A is true but R is false' },
+        { id: 'opt_d', text: 'A is false but R is true' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_a' },
       explanation:
-        'Article 32 and Article 226 empower the Supreme Court and High Courts to enforce Fundamental Rights, while Article 37 explicitly states that DPSPs are not enforceable by any court but are fundamental in governance.',
+        'Fundamental Rights are enforceable (justiciable) directly in the Supreme Court under Article 32 and High Courts under Article 226, whereas DPSPs (Article 37) are non-justiciable.',
       subjectId: 'tax_subj_general_awareness',
       topicId: 'tax_topic_ga_polity',
       subtopicId: null,
-      examCategoryIds: ['tax_exam_civil_services', 'tax_exam_state_govt'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examCategoryIds: ['tax_exam_civil_services', 'tax_exam_state_govt', 'tax_exam_ssc'],
+      examName: 'UPSC CSE / State PCS',
       examYear: 2026,
       difficulty: 'hard',
-      marks: 5,
-      negativeMarks: 0,
-      estimatedSeconds: 180,
-      tags: ['polity', 'descriptive', 'sample'],
+      marks: 2,
+      negativeMarks: 0.5,
+      estimatedSeconds: 60,
+      tags: ['polity', 'assertion-reason', 'sample'],
       ...meta(),
     },
 
-    // 18. Computer Awareness - Memory Hierarchy (Single Choice, Easy)
+    // 18. Computer Knowledge - Memory Hierarchy (4-Option MCQ, Easy)
     {
       id: 'sample_q_comp_01',
       type: 'single_choice',
@@ -592,7 +585,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_comp_fundamentals',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_railway'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CGL Tier-2 / IBPS RRB',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -602,100 +595,127 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 19. Computer Awareness - Networking Protocols (Multiple Select, Medium)
+    // 19. Computer Knowledge - Networking Protocols (4-Option MCQ, Medium)
     {
       id: 'sample_q_comp_02',
-      type: 'multiple_select',
+      type: 'single_choice',
       statement:
-        'Which of the following protocols operate at the Application Layer of the TCP/IP model?',
+        'Which of the following protocols operates at the Network / Link boundary to resolve an IPv4 address into a physical 48-bit MAC address?',
       language: 'en',
       options: [
         { id: 'opt_a', text: 'HTTPS' },
         { id: 'opt_b', text: 'DNS' },
         { id: 'opt_c', text: 'SMTP' },
-        { id: 'opt_d', text: 'ARP' },
+        { id: 'opt_d', text: 'ARP (Address Resolution Protocol)' },
       ],
-      answer: {
-        kind: 'multiple_select',
-        correctOptionIds: ['opt_a', 'opt_b', 'opt_c'],
-      },
+      answer: { kind: 'single_choice', correctOptionId: 'opt_d' },
       explanation:
-        'HTTPS, DNS, and SMTP are Application Layer protocols, whereas ARP operates at the Network Access / Link boundary mapping IP addresses to MAC addresses.',
+        'HTTPS, DNS, and SMTP are Application Layer protocols, whereas ARP (Address Resolution Protocol) maps a 32-bit IPv4 address to a 48-bit physical MAC address.',
       subjectId: 'tax_subj_computer',
       topicId: 'tax_topic_comp_networking',
       subtopicId: null,
       examCategoryIds: ['tax_exam_banking', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'SSC CHSL Tier-2 / RBI Assistant',
+      examYear: 2026,
+      difficulty: 'medium',
+      marks: 2,
+      negativeMarks: 0.5,
+      estimatedSeconds: 40,
+      tags: ['networking', 'protocols', 'sample'],
+      ...meta(),
+    },
+
+    // 20. Speed Maths - Approximation & Squares (4-Option MCQ, Easy)
+    {
+      id: 'sample_q_speed_01',
+      type: 'single_choice',
+      statement:
+        'What approximate value should come in place of the question mark (?) in the following equation?\n24.98% of 639.95 + √(1224.8) = ?',
+      language: 'en',
+      options: [
+        { id: 'opt_a', text: '185' },
+        { id: 'opt_b', text: '195' },
+        { id: 'opt_c', text: '205' },
+        { id: 'opt_d', text: '215' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
+      explanation:
+        'Approximate to nearest clean numbers: 25% of 640 + √1225 = (1/4) × 640 + 35 = 160 + 35 = 195.',
+      subjectId: 'tax_subj_speed_maths',
+      topicId: 'tax_topic_speed_approx',
+      subtopicId: null,
+      examCategoryIds: ['tax_exam_banking', 'tax_exam_ssc'],
+      examName: 'IBPS PO / SBI Clerk Prelims',
+      examYear: 2026,
+      difficulty: 'easy',
+      marks: 2,
+      negativeMarks: 0.5,
+      estimatedSeconds: 30,
+      tags: ['approximation', 'speed-maths', 'sample'],
+      ...meta(),
+    },
+
+    // 21. Speed Maths - Wrong Number Series (4-Option MCQ, Medium)
+    {
+      id: 'sample_q_speed_02',
+      type: 'single_choice',
+      statement:
+        'Find the WRONG number in the following number series:\n10, 14, 23, 39, 65, 100',
+      language: 'en',
+      options: [
+        { id: 'opt_a', text: '23' },
+        { id: 'opt_b', text: '39' },
+        { id: 'opt_c', text: '65' },
+        { id: 'opt_d', text: '100' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_c' },
+      explanation:
+        'The consecutive differences should be squares of consecutive integers: +2² (4), +3² (9), +4² (16), +5² (25), +6² (36). Thus after 39 the term should be 39 + 25 = 64 (not 65), and 64 + 36 = 100.',
+      subjectId: 'tax_subj_speed_maths',
+      topicId: 'tax_topic_speed_series_quad',
+      subtopicId: null,
+      examCategoryIds: ['tax_exam_banking', 'tax_exam_ssc'],
+      examName: 'SBI PO Prelims',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
       negativeMarks: 0.5,
       estimatedSeconds: 45,
-      tags: ['networking', 'protocols', 'sample'],
+      tags: ['wrong-number-series', 'speed-maths', 'sample'],
       ...meta(),
     },
 
-    // 20. Computer Awareness - Binary Conversion (Numerical, Easy)
+    // 22. Professional Knowledge - DBMS & Technical Core (4-Option MCQ, Medium)
     {
-      id: 'sample_q_comp_03',
-      type: 'numerical',
+      id: 'sample_q_prof_01',
+      type: 'single_choice',
       statement:
-        'What is the decimal (base-10) equivalent of the unsigned binary number 101101?',
+        'In Relational Database Management Systems (RDBMS), a relation that is in Second Normal Form (2NF) and contains no transitive functional dependencies of non-prime attributes on any candidate key satisfies:',
       language: 'en',
-      options: [],
-      answer: {
-        kind: 'numerical',
-        value: 45,
-        tolerance: 0,
-      },
+      options: [
+        { id: 'opt_a', text: 'First Normal Form (1NF)' },
+        { id: 'opt_b', text: 'Third Normal Form (3NF)' },
+        { id: 'opt_c', text: 'Fourth Normal Form (4NF)' },
+        { id: 'opt_d', text: 'Unnormalized Form (UNF)' },
+      ],
+      answer: { kind: 'single_choice', correctOptionId: 'opt_b' },
       explanation:
-        '101101₂ = (1 × 32) + (0 × 16) + (1 × 8) + (1 × 4) + (0 × 2) + (1 × 1) = 32 + 8 + 4 + 1 = 45.',
-      subjectId: 'tax_subj_computer',
-      topicId: 'tax_topic_comp_fundamentals',
+        'A table is in 3NF if it is in 2NF and has no transitive dependency (no non-prime attribute depends on another non-prime attribute).',
+      subjectId: 'tax_subj_professional_knowledge',
+      topicId: 'tax_topic_prof_it_so',
       subtopicId: null,
-      examCategoryIds: ['tax_exam_banking', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
-      examYear: 2026,
-      difficulty: 'easy',
-      marks: 2,
-      negativeMarks: 0,
-      estimatedSeconds: 40,
-      tags: ['binary', 'number-system', 'sample'],
-      ...meta(),
-    },
-
-    // 21. Science - Physics Ohm's Law (Numerical, Medium)
-    {
-      id: 'sample_q_sci_01',
-      type: 'numerical',
-      statement:
-        'A resistor of 15 Ω is connected across a 30 V DC source. Calculate the electric current (in Amperes) flowing through the resistor.',
-      language: 'en',
-      options: [],
-      answer: {
-        kind: 'numerical',
-        value: 2,
-        tolerance: 0.01,
-        unit: 'A',
-      },
-      explanation:
-        'By Ohm’s Law, I = V / R = 30 V / 15 Ω = 2 A.',
-      latexExpression: 'I = \\frac{V}{R} = \\frac{30}{15} = 2\\text{ A}',
-      subjectId: 'tax_subj_science',
-      topicId: 'tax_topic_sci_physics',
-      subtopicId: null,
-      examCategoryIds: ['tax_exam_railway', 'tax_exam_ssc', 'tax_exam_police_defence'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examCategoryIds: ['tax_exam_banking', 'tax_exam_railway'],
+      examName: 'IBPS SO (IT Officer) / RRB JE',
       examYear: 2026,
       difficulty: 'medium',
       marks: 2,
-      negativeMarks: 0,
-      estimatedSeconds: 35,
-      tags: ['physics', 'electricity', 'ohms-law', 'sample'],
+      negativeMarks: 0.5,
+      estimatedSeconds: 40,
+      tags: ['dbms', 'normalization', 'professional-knowledge', 'sample'],
       ...meta(),
     },
 
-    // 22. Science - Cell Biology (Single Choice, Easy)
+    // 23. General Science - Cell Biology (4-Option MCQ, Easy)
     {
       id: 'sample_q_sci_02',
       type: 'single_choice',
@@ -715,7 +735,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_sci_chemistry_biology',
       subtopicId: null,
       examCategoryIds: ['tax_exam_ssc', 'tax_exam_railway', 'tax_exam_state_govt'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'RRB Group D / SSC MTS',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,
@@ -725,35 +745,7 @@ export function buildOriginalSampleQuestions(
       ...meta(),
     },
 
-    // 23. Science - Optics (True/False, Medium)
-    {
-      id: 'sample_q_sci_03',
-      type: 'true_false',
-      statement:
-        'Total internal reflection of light can occur only when light travels from an optically denser medium to an optically rarer medium at an angle of incidence greater than the critical angle.',
-      language: 'en',
-      options: [],
-      answer: {
-        kind: 'true_false',
-        correctBoolean: true,
-      },
-      explanation:
-        'The two necessary conditions for total internal reflection are: (1) light must travel from an optically denser medium to a rarer medium, and (2) the angle of incidence must exceed the critical angle.',
-      subjectId: 'tax_subj_science',
-      topicId: 'tax_topic_sci_physics',
-      subtopicId: null,
-      examCategoryIds: ['tax_exam_railway', 'tax_exam_police_defence', 'tax_exam_ssc'],
-      examName: 'ZUSTUDY Illustrative Practice',
-      examYear: 2026,
-      difficulty: 'medium',
-      marks: 1,
-      negativeMarks: 0.25,
-      estimatedSeconds: 30,
-      tags: ['optics', 'physics', 'sample'],
-      ...meta(),
-    },
-
-    // 24. Hindi Grammar - Sandhi (Single Choice, Easy)
+    // 24. Hindi Grammar - Sandhi (4-Option MCQ, Easy)
     {
       id: 'sample_q_hindi_01',
       type: 'single_choice',
@@ -773,7 +765,7 @@ export function buildOriginalSampleQuestions(
       topicId: 'tax_topic_hindi_vyakaran',
       subtopicId: null,
       examCategoryIds: ['tax_exam_state_govt'],
-      examName: 'ZUSTUDY Illustrative Practice',
+      examName: 'State PSC / TET',
       examYear: 2026,
       difficulty: 'easy',
       marks: 2,

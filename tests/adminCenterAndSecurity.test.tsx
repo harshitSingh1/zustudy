@@ -1,0 +1,552 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import {
+  ALLOWLISTED_ADMIN_EMAILS,
+  isAllowlistedAdminEmail,
+  normalizeEmail,
+  verifyAdminStatus,
+} from '@/services/admin/adminAuthService';
+import {
+  fetchAdminAuditLogs,
+  logAdminAction,
+} from '@/services/admin/adminAuditService';
+import {
+  fetchAdminStudentDetail,
+  fetchAdminStudents,
+  updateStudentAcademicProfile,
+} from '@/services/admin/adminUserRepository';
+import {
+  mobileMoreNavItems,
+  secondaryNavItems,
+} from '@/app/navigation';
+import { ROUTES } from '@/lib/constants/routes';
+import { useAdminStore } from '@/store/useAdminStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useQuestionBankStore } from '@/store/useQuestionBankStore';
+
+describe('ZUSTUDY Admin Center & Security Authorization', () => {
+  beforeEach(() => {
+    useAdminStore.setState({
+      isAdmin: false,
+      adminRole: null,
+      adminEmail: null,
+      adminUserId: null,
+      isCheckingAuth: false,
+      error: null,
+    });
+    useAuthStore.setState({
+      status: 'local_only',
+      user: null,
+    });
+  });
+
+  describe('Part 1: Remove Question Bank Studio from Student Navigation', () => {
+    it('does not include Question Bank Studio in student secondary navigation', () => {
+      const qbItem = secondaryNavItems.find(
+        (item) =>
+          item.route === ROUTES.adminQuestionBank ||
+          item.route.includes('question-bank') ||
+          (item.labelKey as string) === 'nav.questionBank',
+      );
+      expect(qbItem).toBeUndefined();
+    });
+
+    it('does not include Question Bank Studio in mobile more drawer navigation', () => {
+      const qbItem = mobileMoreNavItems.find(
+        (item) =>
+          item.route === ROUTES.adminQuestionBank ||
+          item.route.includes('question-bank') ||
+          (item.labelKey as string) === 'nav.questionBank',
+      );
+      expect(qbItem).toBeUndefined();
+    });
+  });
+
+  describe('Part 2: Authoritative Allowlisted Administrator Verification', () => {
+    it('contains exactly the two authorized admin email addresses', () => {
+      expect(ALLOWLISTED_ADMIN_EMAILS).toEqual([
+        'sharshitsingh007@gmail.com',
+        'sharshitsingh015@gmail.com',
+      ]);
+    });
+
+    it('normalizes emails with whitespace trimming and lowercasing', () => {
+      expect(normalizeEmail('  SharshitSingh007@GMAIL.COM  ')).toBe(
+        'sharshitsingh007@gmail.com',
+      );
+      expect(isAllowlistedAdminEmail('  sharshitsingh015@gmail.com ')).toBe(true);
+      expect(isAllowlistedAdminEmail('random.student@example.com')).toBe(false);
+      expect(isAllowlistedAdminEmail('')).toBe(false);
+      expect(isAllowlistedAdminEmail(null)).toBe(false);
+    });
+
+    it('grants admin status to verified allowlisted admin user in auth store', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'admin-uuid-007',
+          email: 'sharshitsingh007@gmail.com',
+          fullName: 'Harshit Singh',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      const res = await verifyAdminStatus();
+      expect(res.isAdmin).toBe(true);
+      expect(res.role).toBe('super_admin');
+      expect(res.email).toBe('sharshitsingh007@gmail.com');
+    });
+
+    it('rejects unverified allowlisted email accounts', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'admin-uuid-unverified',
+          email: 'sharshitsingh007@gmail.com',
+          fullName: 'Harshit Singh',
+          avatarUrl: null,
+          emailVerified: false,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      const res = await verifyAdminStatus();
+      expect(res.isAdmin).toBe(false);
+      expect(res.role).toBeNull();
+    });
+
+    it('rejects non-allowlisted email accounts even if verified', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'student-uuid-999',
+          email: 'hacker@malicious.com',
+          fullName: 'Normal Student',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      const res = await verifyAdminStatus();
+      expect(res.isAdmin).toBe(false);
+      expect(res.role).toBeNull();
+    });
+  });
+
+  describe('Part 3 & 4: Admin Center Overview & Real Statistics', () => {
+    it('loads real overview metrics and recent activity', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'admin-uuid-015',
+          email: 'sharshitsingh015@gmail.com',
+          fullName: 'Harshit Admin',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      await useAdminStore.getState().loadAdminOverview();
+      const state = useAdminStore.getState();
+
+      expect(state.isAdmin).toBe(true);
+      expect(state.metrics.totalStudents).toBeGreaterThanOrEqual(1);
+      expect(state.metrics.publishedQuestions).toBeGreaterThanOrEqual(0);
+    });
+  });
+
+  describe('Part 5: Student Directory & Detailed 4-Tab Management', () => {
+    it('fetches paginated student list and supports filtering', async () => {
+      const res = await fetchAdminStudents({ page: 1, pageSize: 10 });
+      expect(res.students.length).toBeGreaterThanOrEqual(1);
+      expect(res.students[0]).toHaveProperty('name');
+      expect(res.students[0]).toHaveProperty('targetExam');
+      expect(res.students[0]).toHaveProperty('profileCompletion');
+    });
+
+    it('fetches complete student detail with 4 distinct tabs data', async () => {
+      const detail = await fetchAdminStudentDetail('usr-student-001');
+      expect(detail).not.toBeNull();
+      if (!detail) return;
+
+      // 1. Overview data
+      expect(detail.student.name).toBeTruthy();
+      expect(detail.student.profileCompletion).toBeGreaterThanOrEqual(0);
+
+      // 2. Academic profile
+      expect(detail.academicProfile.educationLevel).toBeTruthy();
+      expect(detail.academicProfile.targetExams.length).toBeGreaterThanOrEqual(1);
+
+      // 3. Genuine activity timeline
+      expect(Array.isArray(detail.activityTimeline)).toBe(true);
+      if (detail.activityTimeline.length > 0) {
+        expect(['focus_session', 'manual_session', 'quiz_attempt', 'goal_completed', 'onboarding']).toContain(
+          detail.activityTimeline[0].type,
+        );
+      }
+
+      // 4. Goals and progress
+      expect(detail.goalsAndProgress.dailyTargetHours).toBeGreaterThan(0);
+    });
+
+    it('enforces mandatory administrative reason when editing academic profile', async () => {
+      await expect(
+        updateStudentAcademicProfile({
+          studentId: 'usr-student-001',
+          adminId: 'admin-001',
+          adminEmail: 'sharshitsingh007@gmail.com',
+          reason: '', // Empty reason should fail
+          updates: { studyHoursTarget: 5 },
+        }),
+      ).rejects.toThrow(/reason is strictly required/i);
+    });
+
+    it('successfully updates student academic profile and logs audit event', async () => {
+      const beforeLogs = await fetchAdminAuditLogs();
+      const initialCount = beforeLogs.length;
+
+      await updateStudentAcademicProfile({
+        studentId: 'usr-student-001',
+        adminId: 'admin-001',
+        adminEmail: 'sharshitsingh007@gmail.com',
+        reason: 'Student requested syllabus stream update via support ticket #44',
+        updates: { stream: 'Engineering Sciences & Aptitude', studyHoursTarget: 5 },
+      });
+
+      const afterLogs = await fetchAdminAuditLogs();
+      expect(afterLogs.length).toBeGreaterThan(initialCount);
+
+      const latest = afterLogs[0];
+      expect(latest.actionType).toBe('student_profile_update');
+      expect(latest.adminEmail).toBe('sharshitsingh007@gmail.com');
+      expect(latest.reason).toContain('ticket #44');
+    });
+  });
+
+  describe('Part 6: Immutable Admin Audit Logging', () => {
+    it('creates append-only audit records for privileged actions', async () => {
+      const record = await logAdminAction({
+        adminId: 'admin-015',
+        adminEmail: 'sharshitsingh015@gmail.com',
+        actionType: 'question_publish',
+        targetType: 'question',
+        targetId: 'qst-test-001',
+        details: { subject: 'Mathematics', title: 'Calculus Limit Problem' },
+        reason: 'Verified mathematical explanation and LaTeX syntax',
+      });
+
+      expect(record.id).toBeTruthy();
+      expect(record.actionType).toBe('question_publish');
+      expect(record.adminEmail).toBe('sharshitsingh015@gmail.com');
+
+      const logs = await fetchAdminAuditLogs({ actionType: 'question_publish' });
+      expect(logs.some((l) => l.targetId === 'qst-test-001')).toBe(true);
+    });
+  });
+
+  describe('Part 7: Question Bank Preservation & Practice Availability', () => {
+    it('preserves existing question bank and starter questions for student practice', async () => {
+      const qbStore = useQuestionBankStore.getState();
+      await qbStore.loadQuestionBank();
+      if (qbStore.questions.length === 0) {
+        await qbStore.seedSampleQuestions('published');
+      }
+
+      const state = useQuestionBankStore.getState();
+      expect(state.questions.length).toBeGreaterThanOrEqual(24);
+      expect(state.analytics.publishedCount).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe('Part 8: Admin Authorization Lifecycle, Error Recovery & Migration Chain Integrity', () => {
+    it('classifies missing migration (PGRST205 / PGRST202), permission denied (42501), and timeout errors', async () => {
+      const { classifySupabaseAdminError } = await import('@/services/admin/adminAuthService');
+
+      const missingTable = classifySupabaseAdminError({
+        code: 'PGRST205',
+        message: "Could not find the table 'public.admin_roles' in the schema cache",
+      });
+      expect(missingTable.code).toBe('migration_missing');
+
+      const missingFn = classifySupabaseAdminError({
+        code: 'PGRST202',
+        message: 'Could not find the function public.is_admin without parameters in the schema cache',
+      });
+      expect(missingFn.code).toBe('migration_missing');
+
+      const rlsDenied = classifySupabaseAdminError({
+        code: '42501',
+        message: 'new row violates row-level security policy',
+      });
+      expect(rlsDenied.code).toBe('permission_denied');
+
+      const timedOut = classifySupabaseAdminError(new Error('Verification timed out'));
+      expect(timedOut.code).toBe('timeout');
+    });
+
+    it('prevents infinite mount/unmount verification loop when loadAdminOverview runs after authorization', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'admin-uuid-007',
+          email: 'sharshitsingh007@gmail.com',
+          fullName: 'Harshit Singh',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      // Step 1: Initial guard check
+      const isAllowed = await useAdminStore.getState().checkAdminStatus();
+      expect(isAllowed).toBe(true);
+      expect(useAdminStore.getState().authCheckStatus).toBe('authorized');
+      expect(useAdminStore.getState().isCheckingAuth).toBe(false);
+
+      // Track if isCheckingAuth ever flips back to true during loadAdminOverview()
+      let toggledCheckingAuthTrue = false;
+      const unsubscribe = useAdminStore.subscribe((state) => {
+        if (state.isCheckingAuth) {
+          toggledCheckingAuthTrue = true;
+        }
+      });
+
+      await useAdminStore.getState().loadAdminOverview();
+      unsubscribe();
+
+      expect(toggledCheckingAuthTrue).toBe(false);
+      expect(useAdminStore.getState().isAdmin).toBe(true);
+      expect(useAdminStore.getState().authCheckStatus).toBe('authorized');
+    });
+
+    it('denies ordinary student sharsendra@gmail.com and sets status to unauthorized', async () => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        user: {
+          id: 'student-sharsendra',
+          email: 'sharsendra@gmail.com',
+          fullName: 'Sharsendra Student',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+
+      const isAllowed = await useAdminStore.getState().checkAdminStatus();
+      expect(isAllowed).toBe(false);
+      expect(useAdminStore.getState().isAdmin).toBe(false);
+      expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
+    });
+
+    it('verifies all 7 chronological Supabase migrations, 38 public tables, and dependency order', async () => {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+
+      const configPath = path.resolve(process.cwd(), 'supabase/config.toml');
+      expect(fs.existsSync(configPath)).toBe(true);
+      const configToml = fs.readFileSync(configPath, 'utf-8');
+      expect(configToml).toContain('project_id = "ytdkzdjlpnqzkaafeaqi"');
+
+      const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');
+      const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+      expect(files).toEqual([
+        '20261107000001_initial_zustudy_schema.sql',
+        '20261107000002_rls_and_security_policies.sql',
+        '20261107000003_auth_profile_provisioning_and_rls_hardening.sql',
+        '20261107000004_community_circles_and_rooms_schema.sql',
+        '20261107000005_community_rls_and_realtime.sql',
+        '20261107000006_security_and_rls_audit_fixes.sql',
+        '20261109000001_secure_admin_center_and_user_roles.sql',
+      ]);
+
+      // Track tables created in chronological order and ensure no policy/RLS references a table before creation
+      const createdTables = new Set<string>();
+      for (const file of files) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+
+        const createTableRegex = /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.([a-z0-9_]+)/gi;
+        let match: RegExpExecArray | null;
+        while ((match = createTableRegex.exec(sql)) !== null) {
+          createdTables.add(match[1]);
+        }
+
+        const enableRlsRegex = /ALTER\s+TABLE\s+public\.([a-z0-9_]+)\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY/gi;
+        while ((match = enableRlsRegex.exec(sql)) !== null) {
+          expect(createdTables.has(match[1])).toBe(true);
+        }
+      }
+
+      // Exact 38 tables across all 7 migrations
+      expect(createdTables.size).toBe(38);
+      expect(Array.from(createdTables).sort()).toEqual([
+        'academic_profiles',
+        'admin_audit_logs',
+        'admin_roles',
+        'community_moderation_actions',
+        'community_profiles',
+        'community_reports',
+        'friend_requests',
+        'friendships',
+        'gamification_profiles',
+        'mission_instances',
+        'mistake_notebook_entries',
+        'notification_records',
+        'profiles',
+        'questions',
+        'quiz_attempts',
+        'revision_schedules',
+        'saved_questions',
+        'study_circle_goals',
+        'study_circle_invitations',
+        'study_circle_join_requests',
+        'study_circle_members',
+        'study_circle_messages',
+        'study_circles',
+        'study_goals',
+        'study_room_members',
+        'study_room_messages',
+        'study_room_sessions',
+        'study_rooms',
+        'study_sessions',
+        'taxonomy_exams',
+        'taxonomy_subjects',
+        'taxonomy_topics',
+        'timetable_blocks',
+        'user_blocks',
+        'user_preferences',
+        'user_subject_topics',
+        'user_subjects',
+        'xp_transactions',
+      ]);
+    });
+
+    it('detects zero self-recursive RLS policies and verifies SECURITY DEFINER membership helpers', async () => {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');
+      const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+
+      for (const file of files) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+        const policyRegex = /CREATE\s+POLICY\s+([a-z0-9_]+)\s+ON\s+public\.([a-z0-9_]+)([\s\S]*?);/gi;
+        let match: RegExpExecArray | null;
+        while ((match = policyRegex.exec(sql)) !== null) {
+          const policyName = match[1];
+          const tableName = match[2];
+          const policyBody = match[3];
+          const selfSelectRegex = new RegExp(`FROM\\s+public\\.${tableName}\\b`, 'i');
+          expect(
+            selfSelectRegex.test(policyBody),
+            `Policy ${policyName} on public.${tableName} in ${file} must not recursively query public.${tableName}`,
+          ).toBe(false);
+        }
+      }
+
+      const mig005 = fs.readFileSync(
+        path.join(migrationsDir, '20261107000005_community_rls_and_realtime.sql'),
+        'utf-8',
+      );
+      expect(mig005).toContain(
+        'CREATE OR REPLACE FUNCTION public.current_user_is_room_member(p_room_id UUID)',
+      );
+      expect(mig005).toContain(
+        'CREATE OR REPLACE FUNCTION public.current_user_is_joined_room_member(p_room_id UUID)',
+      );
+      expect(mig005).not.toContain('CREATE OR REPLACE FUNCTION public.is_room_member(');
+      expect(mig005).not.toContain('CREATE OR REPLACE FUNCTION public.is_joined_room_member(');
+
+      const mig006 = fs.readFileSync(
+        path.join(migrationsDir, '20261107000006_security_and_rls_audit_fixes.sql'),
+        'utf-8',
+      );
+      expect(mig006).toContain(
+        'CREATE OR REPLACE FUNCTION public.current_user_has_restricted_circle_membership(p_circle_id UUID)',
+      );
+      expect(mig006).toContain(
+        'CREATE OR REPLACE FUNCTION public.current_user_has_removed_room_membership(p_room_id UUID)',
+      );
+      expect(mig006).toContain('NOT public.current_user_has_restricted_circle_membership(circle_id)');
+      expect(mig006).toContain('NOT public.current_user_has_removed_room_membership(room_id)');
+    });
+
+    it('ensures every CREATE POLICY across all 7 migrations is guarded by DROP POLICY IF EXISTS', async () => {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');
+      const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+
+      for (const file of files) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
+        const createPolicyRegex = /CREATE\s+POLICY\s+([a-z0-9_]+)\s+ON\s+public\.([a-z0-9_]+)/gi;
+        let match: RegExpExecArray | null;
+        while ((match = createPolicyRegex.exec(sql)) !== null) {
+          const policyName = match[1];
+          const tableName = match[2];
+          const dropStatement = `DROP POLICY IF EXISTS ${policyName} ON public.${tableName};`;
+          expect(
+            sql.includes(dropStatement),
+            `Missing "${dropStatement}" before CREATE POLICY in ${file}`,
+          ).toBe(true);
+        }
+      }
+    });
+
+    it('verifies obsolete trigger wrapper is removed and consolidated bundle matches the 7 migrations exactly', async () => {
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');
+      const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+
+      const adminMigration = fs.readFileSync(
+        path.join(migrationsDir, '20261109000001_secure_admin_center_and_user_roles.sql'),
+        'utf-8',
+      );
+      expect(adminMigration).not.toContain(
+        'CREATE OR REPLACE FUNCTION public.handle_allowlisted_admin_provisioning()',
+      );
+      expect(adminMigration).toContain(
+        'CREATE OR REPLACE FUNCTION public.handle_new_user_admin_check()',
+      );
+      expect(adminMigration).toContain('EXECUTE FUNCTION public.handle_new_user_admin_check()');
+      expect(adminMigration).toContain('sharshitsingh007@gmail.com');
+      expect(adminMigration).toContain('sharshitsingh015@gmail.com');
+
+      const concatenated = files
+        .map((file) => fs.readFileSync(path.join(migrationsDir, file), 'utf-8'))
+        .join('');
+      const bundlePath = path.resolve(
+        process.cwd(),
+        'docs/deployment/supabase_full_migration_bundle.sql',
+      );
+      expect(fs.existsSync(bundlePath)).toBe(true);
+      const bundleContent = fs.readFileSync(bundlePath, 'utf-8');
+      expect(bundleContent).toBe(concatenated);
+
+      const verifyPath = path.resolve(
+        process.cwd(),
+        'docs/deployment/supabase_post_migration_verification.sql',
+      );
+      expect(fs.existsSync(verifyPath)).toBe(true);
+      const verifyContent = fs.readFileSync(verifyPath, 'utf-8');
+      expect(verifyContent).toContain('current_user_has_restricted_circle_membership');
+      expect(verifyContent).toContain('current_user_has_removed_room_membership');
+    });
+  });
+});
+
+

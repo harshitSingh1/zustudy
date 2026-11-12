@@ -1,24 +1,24 @@
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
+  AlertCircle,
   Calendar,
-  CalendarCheck,
-  Clock,
-  Layers,
+  CalendarDays,
+  RefreshCw,
   RotateCcw,
+  Settings2,
   Sparkles,
   Wand2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
-import { formatDuration } from '@/lib/date/format';
+import { cn } from '@/lib/utils/cn';
+import { parseLocalDateKey } from '@/services/timetable/recurrenceEngine';
 import type { PlannerTabKey } from '@/store/usePlannerStore';
 
 interface PlannerOverviewHeaderProps {
-  studentName: string;
+  studentName?: string;
   startDate: string;
   endDate: string;
   totalAvailableMinutes: number;
@@ -38,262 +38,292 @@ interface PlannerOverviewHeaderProps {
   onGeneratePlanClick: () => void;
   onOptimizeClick: () => void;
   onRecoverClick: () => void;
-  onScrollToPreview: () => void;
+  onScrollToPreview?: () => void;
+}
+
+function formatShortDate(dateKey: string): string {
+  try {
+    const d = parseLocalDateKey(dateKey);
+    return d.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+    });
+  } catch {
+    return dateKey;
+  }
 }
 
 export function PlannerOverviewHeader({
   studentName,
   startDate,
   endDate,
-  totalAvailableMinutes,
-  totalPlannedMinutes,
   plannedSessionsCount,
-  unallocatedTargetMinutes,
-  includedSubjectsCount,
-  activeSubjectsCount,
-  generatedPreviewCount,
-  warningsCount,
   overdueCount,
-  dailyTargetMinutes,
-  weeklyTargetMinutes,
   hasActivePreview,
   activeTab,
   onSelectTab,
   onGeneratePlanClick,
-  onOptimizeClick,
   onRecoverClick,
   onScrollToPreview,
 }: PlannerOverviewHeaderProps) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
 
-  const greetingText = studentName.trim()
-    ? t('planner.page.greeting').replace('{name}', studentName.trim())
+  const greetingText = studentName
+    ? t('planner.page.greeting').replace('{name}', studentName)
     : t('planner.page.greetingDefault');
 
+  const dateRangeLabel =
+    startDate === endDate
+      ? formatShortDate(startDate)
+      : `${formatShortDate(startDate)} – ${formatShortDate(endDate)}`;
+
+  const hasSavedSessions = plannedSessionsCount > 0;
+
   return (
-    <section
-      aria-label={t('planner.page.heading')}
-      data-testid="planner-overview-header"
-      className="flex flex-col gap-4"
-    >
-      {/* Hero Banner Card */}
-      <Card className="border-primary/25 bg-surface">
-        <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
-          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+    <div className="flex flex-col gap-4" data-testid="planner-overview-header">
+      {/* Compact Gaming-Inspired Banner */}
+      <div className="relative overflow-hidden rounded-3xl border-2 border-border bg-surface p-5 shadow-card sm:p-6">
+        {/* Subtle Cyber/Gaming Ambient Glows */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 -left-16 size-64 rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/15"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -bottom-20 size-64 rounded-full bg-violet-500/10 blur-3xl dark:bg-violet-500/15"
+        />
+
+        <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          {/* Left: Geometric Calendar HUD Graphic + Title & Tagline */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            {/* Abstract Geometric Weekly Calendar Illustration */}
+            <div
+              aria-hidden="true"
+              className="relative flex h-20 w-24 shrink-0 items-center justify-center rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-cyan-500/10 via-violet-500/10 to-pink-500/10 p-2.5 shadow-inner"
+            >
+              {/* HUD Corner Accents */}
+              <span className="absolute top-1.5 left-1.5 size-2 border-t-2 border-l-2 border-cyan-400" />
+              <span className="absolute top-1.5 right-1.5 size-2 border-t-2 border-r-2 border-violet-400" />
+              <span className="absolute bottom-1.5 left-1.5 size-2 border-b-2 border-l-2 border-violet-400" />
+              <span className="absolute right-1.5 bottom-1.5 size-2 border-r-2 border-b-2 border-pink-400" />
+
+              {/* Layered Weekly Schedule Blocks */}
+              <div className="flex w-full flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="h-2 w-5 rounded-sm bg-cyan-400/90 shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
+                  <span className="h-2 w-3 rounded-sm bg-violet-400/80" />
+                  <span className="h-2 w-6 rounded-sm bg-pink-400/85" />
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="h-2 w-7 rounded-sm bg-violet-500/90 shadow-[0_0_8px_rgba(139,92,246,0.45)]" />
+                  <span className="h-2 w-4 rounded-sm bg-emerald-400/85" />
+                  <span className="h-2 w-3 rounded-sm bg-cyan-400/75" />
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="h-2 w-4 rounded-sm bg-amber-400/85" />
+                  <span className="h-2 w-8 rounded-sm bg-cyan-400/90" />
+                </div>
+                {/* Glowing Progress Path */}
+                <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-border/60">
+                  <div className="h-full w-3/4 rounded-full bg-gradient-to-r from-cyan-400 via-violet-500 to-pink-500" />
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="primary" data-testid="planner-heading-badge">
+                <Badge
+                  variant="primary"
+                  data-testid="planner-heading-badge"
+                  className="font-heading text-xs font-extrabold tracking-wide"
+                >
+                  <Sparkles aria-hidden="true" className="mr-1 size-3" />
                   {t('planner.page.heading')}
                 </Badge>
-                <span className="text-xs font-medium text-foreground-soft numeric-tabular">
-                  {t('planner.overview.planningPeriod')}: {startDate} → {endDate}
+
+                <span
+                  data-testid="planner-period-badge"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/80 px-3 py-1 text-xs font-bold text-foreground numeric-tabular"
+                >
+                  <Calendar aria-hidden="true" className="size-3.5 text-primary" />
+                  {dateRangeLabel}
                 </span>
-                {warningsCount > 0 ? (
-                  <Badge variant="warning">
-                    <AlertTriangle aria-hidden="true" className="size-3" />
-                    {t('planner.overview.warningsBadge').replace(
-                      '{count}',
-                      String(warningsCount),
-                    )}
-                  </Badge>
-                ) : null}
               </div>
 
-              <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
+              <h1 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
+                {t('planner.page.subtitle')}
+              </h1>
+              <p className="text-xs font-medium text-foreground-soft sm:text-sm">
                 {greetingText}
-              </h2>
-              <p className="text-xs text-foreground-soft sm:text-sm">
-                {t('planner.overview.targetsLabel')
-                  .replace('{daily}', formatDuration(dailyTargetMinutes * 60_000))
-                  .replace('{weekly}', formatDuration(weeklyTargetMinutes * 60_000))}
               </p>
             </div>
+          </div>
 
-            {/* Primary Planner Actions */}
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Primary Action & View Timetable */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              size="md"
+              data-testid="planner-primary-generate-btn"
+              leadingIcon={
+                hasSavedSessions ? (
+                  <RefreshCw className="size-4" />
+                ) : (
+                  <Sparkles className="size-4" />
+                )
+              }
+              onClick={onGeneratePlanClick}
+              className="shadow-card"
+            >
+              {hasSavedSessions
+                ? t('planner.page.refreshCta')
+                : t('planner.page.generateCta')}
+            </Button>
+
+            {hasActivePreview && onScrollToPreview ? (
               <Button
                 type="button"
+                variant="secondary"
                 size="sm"
-                data-testid="planner-primary-generate-btn"
-                leadingIcon={<Sparkles className="size-4" />}
-                onClick={onGeneratePlanClick}
+                data-testid="planner-scroll-preview-btn"
+                onClick={onScrollToPreview}
               >
-                {t('planner.page.generateCta')}
+                {t('planner.page.previewCta')}
               </Button>
+            ) : null}
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="planner-primary-optimize-btn"
-                leadingIcon={<Wand2 className="size-4" />}
-                onClick={onOptimizeClick}
-              >
-                {t('planner.page.optimizeCta')}
-              </Button>
+            <Link
+              to={ROUTES.timetable}
+              data-testid="planner-view-timetable-link"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-border bg-background px-3.5 text-xs font-bold text-foreground transition-colors hover:border-primary/45 hover:bg-surface-elevated"
+            >
+              <CalendarDays aria-hidden="true" className="size-3.5 text-primary" />
+              <span>{t('planner.page.viewTimetable')}</span>
+            </Link>
+          </div>
+        </div>
 
-              <Button
-                type="button"
-                variant={overdueCount > 0 ? 'secondary' : 'outline'}
-                size="sm"
-                data-testid="planner-primary-recover-btn"
-                leadingIcon={<RotateCcw className="size-4" />}
-                onClick={onRecoverClick}
-              >
-                {t('planner.page.recoverCta')}
-                {overdueCount > 0 ? (
-                  <Badge variant="warning" className="ml-1 px-1.5 py-0 text-[10px]">
-                    {overdueCount}
-                  </Badge>
-                ) : null}
-              </Button>
+        {/* Navigation Strip */}
+        <div
+          role="tablist"
+          aria-label={t('planner.page.heading')}
+          className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'generate'}
+              data-testid="planner-tab-generate"
+              onClick={() => onSelectTab('generate')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                activeTab === 'generate'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
+              )}
+            >
+              <Sparkles aria-hidden="true" className="size-3.5" />
+              <span>{t('planner.tabs.generate')}</span>
+            </button>
 
-              {hasActivePreview ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="planner-primary-preview-btn"
-                  onClick={onScrollToPreview}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'optimize'}
+              data-testid="planner-tab-optimize"
+              onClick={() => onSelectTab('optimize')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                activeTab === 'optimize'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
+              )}
+            >
+              <Wand2 aria-hidden="true" className="size-3.5" />
+              <span>{t('planner.tabs.optimize')}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'recovery'}
+              data-testid="planner-tab-recovery"
+              onClick={() => onSelectTab('recovery')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                activeTab === 'recovery'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
+              )}
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              <span>{t('planner.tabs.recovery')}</span>
+              {overdueCount > 0 ? (
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.2 text-[10px] font-extrabold numeric-tabular',
+                    activeTab === 'recovery'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-warning/20 text-warning',
+                  )}
                 >
-                  {t('planner.page.previewCta')}
-                </Button>
+                  {overdueCount}
+                </span>
               ) : null}
+            </button>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="planner-view-timetable-btn"
-                leadingIcon={<Calendar className="size-4" />}
-                onClick={() => navigate(ROUTES.timetable)}
-              >
-                {t('planner.page.viewTimetable')}
-              </Button>
-            </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              data-testid="planner-tab-settings"
+              onClick={() => onSelectTab('settings')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                activeTab === 'settings'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
+              )}
+            >
+              <Settings2 aria-hidden="true" className="size-3.5" />
+              <span>{t('planner.tabs.settings')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Conditional Missed-Session Banner (Only shown when missed sessions exist) */}
+      {overdueCount > 0 && activeTab !== 'recovery' ? (
+        <div
+          data-testid="planner-missed-sessions-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-warning/40 bg-warning/10 px-4 py-3 shadow-xs"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+              <AlertCircle className="size-4" />
+            </span>
+            <p className="text-xs font-bold text-foreground sm:text-sm">
+              {t('planner.missedBanner.message').replace(
+                '{count}',
+                String(overdueCount),
+              )}
+            </p>
           </div>
 
-          {/* 4-Column Overview Metrics */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div
-              data-testid="planner-metric-available-time"
-              className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3.5"
-            >
-              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
-                <Clock aria-hidden="true" className="size-3.5 text-primary" />
-                {t('planner.overview.availableTime')}
-              </span>
-              <span className="font-heading text-xl font-extrabold text-foreground numeric-tabular">
-                {formatDuration(totalAvailableMinutes * 60_000)}
-              </span>
-              <span className="text-[11px] text-foreground-soft">
-                {t('planner.overview.availableTimeSub')}
-              </span>
-            </div>
-
-            <div
-              data-testid="planner-metric-planned-time"
-              className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3.5"
-            >
-              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
-                <CalendarCheck aria-hidden="true" className="size-3.5 text-secondary" />
-                {t('planner.overview.plannedTime')}
-              </span>
-              <span className="font-heading text-xl font-extrabold text-foreground numeric-tabular">
-                {formatDuration(totalPlannedMinutes * 60_000)}
-              </span>
-              <span className="text-[11px] text-foreground-soft numeric-tabular">
-                {t('planner.overview.plannedTimeSub').replace(
-                  '{sessions}',
-                  String(plannedSessionsCount),
-                )}
-              </span>
-            </div>
-
-            <div
-              data-testid="planner-metric-unallocated-time"
-              className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3.5"
-            >
-              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
-                <AlertTriangle aria-hidden="true" className="size-3.5 text-warning" />
-                {t('planner.overview.unallocatedTime')}
-              </span>
-              <span className="font-heading text-xl font-extrabold text-foreground numeric-tabular">
-                {formatDuration(unallocatedTargetMinutes * 60_000)}
-              </span>
-              <span className="text-[11px] text-foreground-soft">
-                {t('planner.overview.unallocatedTimeSub')}
-              </span>
-            </div>
-
-            <div
-              data-testid="planner-metric-subjects-included"
-              className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3.5"
-            >
-              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
-                <Layers aria-hidden="true" className="size-3.5 text-accent-mint" />
-                {t('planner.overview.subjectsIncluded')}
-              </span>
-              <span className="font-heading text-xl font-extrabold text-foreground numeric-tabular">
-                {includedSubjectsCount} / {activeSubjectsCount}
-              </span>
-              <span className="text-[11px] text-foreground-soft numeric-tabular">
-                {generatedPreviewCount > 0
-                  ? `${generatedPreviewCount} preview session(s) ready`
-                  : t('planner.overview.subjectsIncludedSub').replace(
-                      '{active}',
-                      String(activeSubjectsCount),
-                    )}
-              </span>
-            </div>
-          </div>
-
-          {/* Navigation Tabs */}
-          <div
-            role="tablist"
-            aria-label={t('planner.page.heading')}
-            className="flex flex-wrap items-center gap-1.5 border-t border-border pt-4"
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="planner-primary-recover-btn"
+            leadingIcon={<RotateCcw className="size-3.5" />}
+            onClick={onRecoverClick}
+            className="border-warning/50 bg-surface text-foreground hover:bg-warning/15"
           >
-            {(
-              [
-                { key: 'generate', label: t('planner.tabs.generate') },
-                { key: 'optimize', label: t('planner.tabs.optimize') },
-                {
-                  key: 'recovery',
-                  label: t('planner.tabs.recovery'),
-                  badge: overdueCount > 0 ? overdueCount : undefined,
-                },
-                { key: 'settings', label: t('planner.tabs.settings') },
-              ] as const
-            ).map((tab) => {
-              const isSelected = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  data-testid={`planner-tab-${tab.key}`}
-                  onClick={() => onSelectTab(tab.key)}
-                  className={
-                    isSelected
-                      ? 'inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-background shadow-sm transition-colors'
-                      : 'inline-flex items-center gap-2 rounded-lg border border-border bg-background/60 px-3.5 py-2 text-xs font-semibold text-foreground-soft transition-colors hover:bg-surface-hover hover:text-foreground'
-                  }
-                >
-                  <span>{tab.label}</span>
-                  {'badge' in tab && tab.badge ? (
-                    <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning numeric-tabular">
-                      {tab.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-    </section>
+            {t('planner.missedBanner.action')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }

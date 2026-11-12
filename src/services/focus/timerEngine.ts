@@ -471,16 +471,22 @@ export function reconstructRecoveredTimer(
   const nowIso = new Date(nowMs).toISOString();
 
   if (snap.hasClockAnomaly) {
-    // Freeze at last known heartbeat or accumulated time so anomalous jump isn't blindly committed
-    const safeRecoveredMs =
+    // Freeze at last known heartbeat or accumulated time (capped at max continuous segment) so anomalous jump isn't blindly committed
+    const heartbeatSegmentDelta =
       persisted.currentSegmentStartedAtMs !== null &&
       persisted.lastHeartbeatAtMs > persisted.currentSegmentStartedAtMs
-        ? persisted.accumulatedFocusMs +
-          Math.max(
-            0,
-            persisted.lastHeartbeatAtMs - persisted.currentSegmentStartedAtMs,
+        ? Math.min(
+            CLOCK_ANOMALY_MAX_CONTINUOUS_MS,
+            Math.max(
+              0,
+              persisted.lastHeartbeatAtMs - persisted.currentSegmentStartedAtMs,
+            ),
           )
-        : persisted.accumulatedFocusMs;
+        : 0;
+    const safeRecoveredMs = Math.min(
+      CLOCK_ANOMALY_MAX_CONTINUOUS_MS,
+      Math.max(0, persisted.accumulatedFocusMs) + heartbeatSegmentDelta,
+    );
 
     return {
       ...persisted,
@@ -542,11 +548,24 @@ export function formatTimerClock(ms: number): string {
   return `${mm}:${ss}`;
 }
 
+export type FocusSoundCue =
+  | 'start'
+  | 'pause'
+  | 'resume'
+  | 'interval_complete'
+  | 'break_start'
+  | 'break_complete'
+  | 'session_complete';
+
 /**
- * Plays a gentle two-tone chime using the browser's built-in Web Audio API.
- * Gracefully no-ops in test/headless environments or when sound is disabled.
+ * Plays subtle, non-harsh synthesized sound cues for Focus Mode events using Web Audio API.
+ * Respects user mute/sound preferences and cleans up AudioContext after playback.
  */
-export function playFocusCompletionChime(enabled: boolean): void {
+export function playFocusSoundCue(
+  cue: FocusSoundCue,
+  enabled: boolean,
+  volumePercent = 70,
+): void {
   if (!enabled || typeof window === 'undefined') return;
   try {
     const AudioCtx =
@@ -557,22 +576,78 @@ export function playFocusCompletionChime(enabled: boolean): void {
 
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
-    const frequencies = [523.25, 659.25, 783.99]; // C5, E5, G5 calm triad
+    const masterPeak = Math.max(0.01, Math.min(0.16, (volumePercent / 100) * 0.14));
 
-    frequencies.forEach((freq, idx) => {
+    const cueNotes: Record<
+      FocusSoundCue,
+      Array<{ freq: number; delay: number; duration: number; type?: OscillatorType }>
+    > = {
+      start: [
+        { freq: 523.25, delay: 0, duration: 0.18, type: 'sine' },
+        { freq: 659.25, delay: 0.09, duration: 0.26, type: 'sine' },
+      ],
+      pause: [
+        { freq: 587.33, delay: 0, duration: 0.15, type: 'sine' },
+        { freq: 440.0, delay: 0.08, duration: 0.22, type: 'sine' },
+      ],
+      resume: [
+        { freq: 493.88, delay: 0, duration: 0.15, type: 'sine' },
+        { freq: 659.25, delay: 0.08, duration: 0.24, type: 'sine' },
+      ],
+      interval_complete: [
+        { freq: 523.25, delay: 0, duration: 0.35, type: 'sine' },
+        { freq: 659.25, delay: 0.12, duration: 0.38, type: 'sine' },
+        { freq: 783.99, delay: 0.24, duration: 0.5, type: 'sine' },
+      ],
+      break_start: [
+        { freq: 392.0, delay: 0, duration: 0.3, type: 'triangle' },
+        { freq: 493.88, delay: 0.12, duration: 0.35, type: 'sine' },
+        { freq: 587.33, delay: 0.24, duration: 0.45, type: 'sine' },
+      ],
+      break_complete: [
+        { freq: 587.33, delay: 0, duration: 0.25, type: 'sine' },
+        { freq: 783.99, delay: 0.11, duration: 0.3, type: 'sine' },
+        { freq: 1046.5, delay: 0.22, duration: 0.45, type: 'sine' },
+      ],
+      session_complete: [
+        { freq: 523.25, delay: 0, duration: 0.35, type: 'sine' },
+        { freq: 659.25, delay: 0.11, duration: 0.38, type: 'sine' },
+        { freq: 783.99, delay: 0.22, duration: 0.42, type: 'sine' },
+        { freq: 1046.5, delay: 0.34, duration: 0.6, type: 'sine' },
+      ],
+    };
+
+    const sequence = cueNotes[cue] ?? cueNotes.interval_complete;
+    let maxEnd = 0;
+
+    sequence.forEach(({ freq, delay, duration, type = 'sine' }) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.55);
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      gain.gain.setValueAtTime(0.0005, now + delay);
+      gain.gain.exponentialRampToValueAtTime(masterPeak, now + delay + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.6);
+      osc.start(now + delay);
+      osc.stop(now + delay + duration + 0.04);
+      maxEnd = Math.max(maxEnd, delay + duration + 0.1);
     });
+
+    setTimeout(() => {
+      void ctx.close().catch(() => undefined);
+    }, Math.ceil(maxEnd * 1000) + 100);
   } catch {
     // Ignore audio context restriction errors
   }
 }
+
+/**
+ * Plays a gentle chime when a focus interval completes.
+ * Gracefully no-ops in test/headless environments or when sound is disabled.
+ */
+export function playFocusCompletionChime(enabled: boolean): void {
+  playFocusSoundCue('session_complete', enabled);
+}
+

@@ -1,0 +1,879 @@
+# ZUSTUDY — Unified Progress Page Redesign
+## Gamified Study Activity Calendar × Learning Journey × Hypercolor UI
+
+Completely consolidate the existing **Progress** and **Consistency** experiences into one beautiful, motivating, gamified **Progress** page.
+
+Remove the standalone Consistency page and its navigation entry. Remove the Detailed Analytics & Reports section from Progress.
+
+The new Progress page should combine the most useful elements from both existing pages:
+
+- A GitHub-style daily study activity calendar.
+- Study time and active study days.
+- A simple, meaningful current streak.
+- Subject-wise learning progress.
+- Achievements and level progression.
+- One helpful recommendation for what to study next.
+
+The main purpose is to help students see their learning journey at a glance and feel motivated to continue studying.
+
+**Do not turn Progress into another analytics dashboard.**
+
+---
+
+# 1. Global product and design principles
+
+Apply the established ZUSTUDY design philosophy throughout this redesign:
+
+- English, Hindi, and Hinglish localization.
+- Complete integration with the existing backend and database.
+- Proper Light Mode and Dark Mode.
+- Beautiful hypercolor gradients and controlled colour combinations.
+- Modern Gen Z brutalist design language.
+- Meaningful 3D-style visuals and interactive elements.
+- Smooth, lightweight animations.
+- Compact, mobile-first layouts.
+- Useful hover tooltips and contextual interactions.
+- Minimal text and very few buttons.
+- Simple language suitable for Indian competitive-exam students.
+- Sensible defaults based on the student's existing profile.
+
+Students come to ZUSTUDY to study and practise, not to spend time interpreting complicated statistics.
+
+Do not create unnecessary cards, metrics, filters, charts, buttons, or explanatory paragraphs.
+
+Preserve powerful functionality in the backend, but make the visible interface simple.
+
+# 2. Inspect both existing pages and their backend
+
+Before editing anything, inspect the complete implementation of:
+
+### Existing Progress page
+- Study Time.
+- Study Days.
+- Goals Progress.
+- Weekly Study Report.
+- Subject-wise study activity.
+- Syllabus completion.
+- Achievements and rank.
+- XP and level progression.
+- Next-step recommendations.
+- Detailed Analytics & Reports.
+- Daily, weekly, monthly, and subject report components.
+
+### Existing Consistency page
+- Contribution/activity calendar.
+- Current and longest streak.
+- Qualifying study-day calculations.
+- Consistency rate.
+- Qualifying-day threshold.
+- Rest-day configuration.
+- Comeback windows.
+- Streak recovery logic.
+- Streak milestones.
+- Activity details for selected dates.
+- Recorded study-session history.
+- Daily mission completion.
+- Qualification rules.
+
+### Backend and database
+Inspect:
+- Focus timer repositories.
+- Manual study logs.
+- Study session records.
+- Subject repositories.
+- Syllabus progress.
+- Goal and target calculations.
+- Streak and consistency services.
+- Achievement and XP repositories.
+- Existing Supabase tables and queries.
+- RLS policies.
+- Local-first stores and outbox synchronization.
+- Timezone and date calculations.
+- Existing English, Hindi, and Hinglish localization.
+
+Understand all dependencies before removing or merging components.
+
+Do not create duplicate stores, services, repositories, database tables, or analytics systems.
+
+---
+
+# 3. Remove the standalone Consistency page
+
+The separate Consistency page is no longer required.
+
+Completely remove its standalone user interface and entry points:
+
+- Consistency page.
+- Consistency route.
+- Desktop navigation item.
+- Mobile navigation item.
+- Dashboard shortcuts.
+- Breadcrumbs.
+- Links and buttons pointing to the page.
+- Standalone page headings and descriptions.
+- Qualifying threshold configuration form.
+- Preferred study days and rest-day controls.
+- Comeback window controls.
+- Detailed activity report panels.
+- Large streak milestone dashboard.
+- Repeated consistency metrics.
+
+If someone opens the old Consistency URL directly, redirect them to the new Progress page using existing routing conventions.
+
+Do not create another page under a different name to replace it.
+
+### Preserve the underlying functionality
+
+Do not delete useful backend functionality simply because the page is disappearing.
+
+Preserve:
+- Historical study activity.
+- Existing streak records.
+- Daily qualifying study history.
+- Achievement and milestone records.
+- Existing activity records.
+- Useful streak calculation services.
+- Data used by other pages.
+
+Remove only genuinely unused UI and exclusive frontend code after checking dependencies.
+
+Do not delete existing study sessions, user records, or database tables.
+
+---
+
+# 4. Remove Detailed Analytics & Reports from Progress
+
+Completely remove this section from the new Progress page:
+
+**Detailed Analytics & Reports**
+
+Remove its visible tabs and controls:
+
+- Overview & Habits.
+- Daily Report.
+- Weekly Report.
+- Monthly Report.
+- Subject Analytics.
+- Custom Reports.
+
+Also remove redundant advanced analytics components from the Progress interface, including extensive productivity charts, weekday breakdowns, time-of-day analytics, planned-versus-actual reports, and detailed consistency calculations.
+
+Do not replace them with another large analytics section.
+
+Keep underlying shared calculations and data services only when they are still required by the Dashboard, Timetable, Study Planner, or other existing features.
+
+The new Progress page should not expose an alternative analytics dashboard.
+
+---
+
+# 5. New Progress page structure
+
+Create one cohesive experience with these sections, in this order:
+
+1. Progress header and simple summary.
+2. Daily Study Activity Calendar.
+3. Your Subjects.
+4. Achievements.
+5. What to Focus on Next.
+
+The activity calendar must be the visual centrepiece of the page.
+
+Do not render large collections of statistics below each section.
+
+## A. Progress header
+
+Display:
+
+**Your Progress**
+
+"Every day you study is a step forward."
+
+Keep the description short.
+
+Create a small, attractive animated decorative element inspired by a learning journey or abstract activity grid.
+
+Use geometric patterns, layered calendar tiles, or a subtle glowing progress path.
+
+Do not use large generic 3D objects that consume excessive space.
+
+### Three essential summary values
+
+Display only:
+
+**Study Time**
+- Total valid recorded study time over the last 12 months.
+
+**Study Days**
+- Number of qualifying study days over the same period.
+
+**Current Streak**
+- Number of consecutive qualifying study days according to the existing authoritative streak logic.
+
+Use three compact, colourful visual elements.
+
+Each should have:
+- One meaningful icon.
+- One large value.
+- One short label.
+- A simple tooltip for clarification.
+
+Do not display:
+- Timer/manual breakdowns.
+- Goals Progress.
+- Active-day percentage.
+- Daily and weekly target comparisons.
+- Longest streak as another prominent card.
+- Session counts.
+- Excessive supplementary statistics.
+
+The summary and activity calendar must use the same underlying study records and date range.
+
+---
+
+# 6. Main feature: Daily Study Activity Calendar
+
+This is the most important part of the redesigned page.
+
+Create an attractive **12-month daily study contribution calendar** inspired by the activity-grid interaction patterns used by GitHub, LeetCode, and student learning platforms.
+
+Do not copy their branding, exact visual design, colours, or layouts.
+
+Create an original ZUSTUDY visual identity.
+
+### Desktop layout
+
+Display a contribution-style calendar:
+
+- Each square represents one calendar day.
+- Arrange days into seven weekday rows.
+- Arrange weeks chronologically.
+- Display compact month labels.
+- Provide small weekday labels.
+- Show the last 12 months of study activity.
+- Keep the grid compact enough to fit naturally within the page.
+
+Use a beautiful palette based on ZUSTUDY's cyan, blue, violet, and emerald colours.
+
+### Activity intensity
+
+Use four attractive activity-intensity levels plus an empty state.
+
+Example visual logic:
+
+| Activity | Appearance |
+|---|---|
+| No recorded study | Neutral, muted tile |
+| Low study activity | Light accent |
+| Moderate study activity | Medium accent |
+| High study activity | Strong accent |
+| Very high activity | Rich, vibrant accent |
+
+Intensity must be determined from actual recorded study minutes.
+
+Prefer mapping intensity to the student's configured daily study target, so the visualization remains meaningful for students with different study routines.
+
+Do not make a day appear more active merely because an invalid or duplicated session record exists.
+
+Importantly, **activity intensity and streak qualification are different concepts**.
+
+A short valid session can qualify as an active day while still having a low-intensity tile.
+
+### Today's indicator
+
+Highlight today with a subtle outline or visual accent.
+
+Future dates should appear neutral and should not be treated as missed study days.
+
+Avoid negative labels such as "Failure", "Missed Day", or "Bad Consistency".
+
+### Hover tooltips
+
+When the student hovers over a day, show a small animated tooltip containing:
+
+- Exact date.
+- Total study time.
+- Number of recorded sessions.
+- Subjects studied.
+
+Example:
+
+**10 November 2026**
+
+5 minutes studied
+
+2 sessions · Quantitative Aptitude
+
+Keep the tooltip compact.
+
+### Click interaction
+
+When a student clicks a calendar tile, open a compact detail drawer or popover.
+
+Display:
+
+**Study activity · 10 November**
+
+- Total actual study time.
+- Subjects studied.
+- Recorded sessions for that day.
+
+For each session, display only:
+- Subject.
+- Study duration.
+- Recording type when relevant.
+
+Do not display huge session histories or unrelated statistics.
+
+The selected day's details must come from actual saved study records.
+
+Allow students to close the drawer easily.
+
+### Mobile layout
+
+Do not force the complete 12-month grid into a tiny horizontal layout.
+
+On mobile:
+- Display a clean monthly calendar grid.
+- Provide a compact month navigation control.
+- Allow moving between months.
+- Keep each day easy to tap.
+- Use a bottom sheet for selected-day details.
+
+The visual language should remain consistent with the desktop contribution grid.
+
+### Calendar legend
+
+Display a very small legend:
+
+Less activity → More activity.
+
+Do not add an extensive explanation of the colour scale.
+
+A tooltip can explain it when needed.
+
+---
+
+# 7. Streak calculation and qualification simplification
+
+The current Consistency page exposes too many controls and competing concepts:
+
+- Qualifying study thresholds.
+- Any Recorded Session.
+- Planned rest days.
+- Comeback windows.
+- Streak milestones.
+- Multiple qualification explanations.
+
+This must be simplified.
+
+### New student experience
+
+The student should see only their current streak in the main summary.
+
+Optionally display the best historical streak inside a small tooltip or achievement detail, not another main metric card.
+
+Remove:
+- Qualifying threshold configuration.
+- Rest-day configuration.
+- Preferred study-day forms.
+- Comeback recovery controls.
+- Streak qualification dashboard.
+- Large streak milestone cards.
+- Separate consistency percentage.
+
+### One consistent qualification rule
+
+Inspect the existing authoritative streak-calculation engine.
+
+There are currently conflicting-looking pieces of information in the interface: the displayed rule refers to at least one minute of recorded study, while another control describes Any Recorded Session as the default.
+
+Resolve this inconsistency.
+
+Use one deterministic qualification rule based on valid recorded study activity, consistent with the existing intended default and historical data.
+
+Where the existing one-minute threshold is the authoritative configured rule, standardize around it.
+
+Do not allow two different qualification rules to produce different answers across the calendar, summary, and streak.
+
+Count legitimate timer sessions and valid manual study logs according to the existing application rules, without double-counting.
+
+Do not let planned sessions alone count as completed study.
+
+### Historical integrity
+
+Do not silently reset users' streaks.
+
+Preserve historical activity and existing streak history where possible.
+
+If the qualification logic must be consolidated, inspect the affected historical records and make the calculation deterministic.
+
+Do not arbitrarily rewrite stored user history or delete existing data.
+
+The main page should communicate consistency through the calendar itself, not through a large collection of rules and controls.
+
+---
+
+# 8. Your Subjects
+
+Keep the best part of the existing Progress page: students should be able to see how they are progressing across their subjects.
+
+However, simplify the current subject analytics cards.
+
+### Layout
+
+Display the student's real enrolled subjects as compact, colourful subject tiles.
+
+Show a maximum of four subject tiles initially, with an unobtrusive option to see all subjects if necessary.
+
+Each tile should contain only:
+
+- Subject name.
+- Actual study time during the current month.
+- A small syllabus progress indicator where genuine syllabus data exists.
+
+Use the established subject colour palette:
+
+- Quantitative Aptitude: cyan/blue.
+- Reasoning: violet.
+- English: pink/rose.
+- General Awareness: amber.
+- Computer Knowledge: teal.
+- Other subjects: carefully chosen distinct accents.
+
+### Interaction
+
+When a tile is clicked, display a compact detail view with:
+- Total study time.
+- Syllabus completion.
+- Recent activity.
+- A link to the relevant existing Subjects page or syllabus view.
+
+Do not show:
+- Multiple repeated percentages.
+- Session totals on every card.
+- Timer versus manual breakdowns.
+- Separate analytics charts.
+- Rankings.
+- Complicated progress comparisons.
+
+Do not display hardcoded subjects or demo information.
+
+If the student has no syllabus data for a subject, do not invent a percentage.
+
+---
+
+# 9. Achievements and gamification
+
+Retain the enjoyable part of the existing achievements system.
+
+The new Progress page should feel motivating, not like an XP accounting dashboard.
+
+Create a compact section:
+
+**Your Achievements**
+
+Display:
+- Current level.
+- A small preview of recently unlocked badges.
+- One upcoming milestone.
+
+Show no more than three achievement badges in the main view.
+
+Use colourful badge designs with subtle animations.
+
+A newly unlocked badge may receive a small celebratory effect.
+
+Provide one compact link:
+
+**View Achievements**
+
+Navigate to the existing achievements experience.
+
+Do not display:
+- Full XP category breakdown.
+- All achievement inventory.
+- Repeated level percentages.
+- Large rewards vault.
+- Multiple achievement statistics.
+
+All XP and achievement information must come from the actual existing gamification backend.
+
+Never award achievements merely because a page was opened or a visual animation occurred.
+
+---
+
+# 10. What to Focus on Next
+
+Retain one genuinely useful recommendation from the existing Progress page.
+
+Display a small recommendation based on actual student activity.
+
+Example:
+
+**A little attention to General Awareness**
+
+"Try a short study session today."
+
+Provide one relevant action, such as:
+- Study Now.
+- Continue Learning.
+- Practise Now.
+
+The recommendation must use actual subject activity and syllabus data.
+
+Avoid suggesting a subject is weak merely because it has less recorded study time.
+
+Do not generate multiple recommendations.
+
+If data is insufficient, show an encouraging first-step message.
+
+If there is no meaningful recommendation, hide this section rather than showing generic advice.
+
+---
+
+# 11. Remove redundant elements and metrics
+
+Do not carry over the current Progress and Consistency page's redundant information.
+
+The new Progress page must NOT display:
+
+- Goals Progress.
+- Goal completion percentage.
+- Detailed daily and weekly targets.
+- Timer/manual breakdowns.
+- Repeated active-day percentages.
+- Separate consistency percentage.
+- Full study session histories.
+- Qualification threshold settings.
+- Rest-day controls.
+- Comeback windows.
+- Daily mission counts.
+- Detailed streak milestone lists.
+- Detailed analytics reports.
+- Custom reporting filters.
+- Daily, weekly, and monthly report tabs.
+- Subject analytics tables.
+- Productivity charts.
+- Weekday productivity statistics.
+- Time-of-day study distributions.
+- Planned-versus-actual reporting.
+- Detailed XP breakdowns.
+- Long explanations.
+
+The standalone Goals page has already been discontinued. Do not reintroduce a Goals dashboard inside Progress.
+
+Keep relevant study target calculations in the Dashboard and Study Planner.
+
+---
+
+# 12. Critical: investigate incorrect study durations
+
+The current Consistency page contains extremely suspicious values.
+
+Examples from the supplied interface include:
+
+- 5,000 hours of actual daily study.
+- Individual sessions lasting 1,447 hours.
+- Individual sessions lasting 289 hours.
+- Individual sessions lasting 100 hours.
+
+These values are not credible representations of ordinary focus sessions and indicate a possible issue with data units, timestamp calculations, recovery logic, or session persistence.
+
+**Do not simply hide these values in the redesigned UI. Investigate their source.**
+
+Inspect:
+
+1. Whether milliseconds, seconds, and minutes are being mixed.
+2. Whether timestamp differences are calculated correctly.
+3. Whether paused time is incorrectly included.
+4. Whether recovery sessions are being duplicated.
+5. Whether a session can remain open across multiple days.
+6. Whether countdown and Pomodoro durations are being converted incorrectly.
+7. Whether resumed sessions add previously elapsed time twice.
+8. Whether timer/manual entries are being counted twice.
+9. Whether timezone conversion shifts a session to an incorrect calendar day.
+10. Whether invalid duration fields are being accepted by the backend.
+
+### Correct data-quality behavior
+
+- Use authoritative session timestamps and the existing timer accounting model to verify duration.
+- Prefer recomputing duration from trusted session events where possible.
+- Reject negative or invalid durations.
+- Identify impossible or inconsistent records.
+- Exclude invalid records from contribution intensity, streak counts, and study-time totals until safely resolved.
+- Do not use arbitrary display-only caps to disguise corrupt records.
+- Preserve the original records for investigation.
+- Do not delete historical user data.
+- Create a safe repair or reconciliation process only where the correct duration can be established.
+- Ensure corrected records do not become duplicate study sessions.
+
+After the fix, the calendar, summary, subject cards, and streak calculation must all use the same trusted source of study activity.
+
+Do not display impossible study durations anywhere in the new Progress page.
+
+---
+
+# 13. Backend and database integration
+
+The new page must be completely integrated with the existing ZUSTUDY backend.
+
+All displayed values must come from the actual authenticated user's data.
+
+Requirements:
+
+- Actual timer sessions.
+- Valid manual study logs.
+- Actual daily activity.
+- Actual subject records.
+- Actual syllabus completion.
+- Existing streak calculation.
+- Existing achievement and XP records.
+- Correct user ownership and isolation.
+- Existing repositories and selectors.
+- Existing local-first architecture.
+- Supabase synchronization.
+- Existing RLS policies.
+- Correct offline handling.
+- Accurate date and timezone handling.
+- No fake activity.
+- No hardcoded summary values.
+- No duplicate records.
+- No double-counted sessions.
+
+Never expose service-role keys or privileged database credentials in frontend code.
+
+Do not create another activity database or a duplicate calendar service.
+
+Reuse the existing data architecture.
+
+If a backend correction is required, make the smallest safe change and explain it.
+
+Do not perform destructive database migrations simply to remove a page.
+
+---
+
+# 14. Light Mode and Dark Mode
+
+Use the established ZUSTUDY design system.
+
+### Light Mode
+
+- Background: #F8FAFC.
+- White and subtly tinted surfaces.
+- Dark, readable typography.
+- Cyan: #0284C7.
+- Violet: #7C3AED.
+- Colourful calendar activity tiles.
+- Controlled shadows and gradients.
+
+### Dark Mode
+
+- Background: #080D1B.
+- Surfaces: #111A2D and #151F36.
+- Cyan: #38BDF8.
+- Violet: #8B5CF6.
+- Rich but restrained activity colours.
+- Carefully controlled glow and readable text.
+
+Dark Mode must be designed intentionally, not merely inverted.
+
+Verify:
+- Calendar grid.
+- Tooltips.
+- Selected dates.
+- Activity details.
+- Subject tiles.
+- Achievement badges.
+- Mobile bottom sheets.
+- All loading and empty states.
+- Hover, active, disabled, and focus states.
+
+Never hardcode dark surfaces that break Light Mode.
+
+Use existing semantic theme tokens.
+
+---
+
+# 15. Hypercolor, 3D, animation, and interactions
+
+Make Progress visually enjoyable.
+
+Use:
+- Colourful activity squares.
+- Soft gradient transitions.
+- Distinct subject accents.
+- Geometric background patterns.
+- Subtle 3D depth.
+- Layered calendar tiles.
+- Bold typography.
+- Beautiful badge designs.
+- Smooth hover effects.
+- Small animated progress transitions.
+
+Suggested interactions:
+
+- Calendar tiles softly illuminate on hover.
+- Selected day receives a subtle animated outline.
+- The contribution grid appears with a gentle entrance animation.
+- Subject tiles lift slightly on hover.
+- Achievement badges receive a small unlock animation when genuinely earned.
+- Detail drawers animate smoothly.
+
+Do not make every component animated.
+
+Avoid:
+- Excessive generic sparkle icons.
+- Aggressive bouncing.
+- Flashing colours.
+- Huge 3D objects.
+- Constantly moving backgrounds.
+- Heavy WebGL rendering.
+- Unnecessary animation dependencies.
+
+Use existing Framer Motion, CSS, and SVG.
+
+Respect reduced-motion preferences and low-end Android performance.
+
+---
+
+# 16. English, Hindi, and Hinglish localization
+
+Support all three existing ZUSTUDY languages:
+
+1. English.
+2. Hindi.
+3. Hinglish.
+
+Every newly introduced visible string must use the existing localization system.
+
+Translate:
+- Page heading.
+- Summary labels.
+- Calendar month and weekday names.
+- Activity tooltips.
+- Selected-day details.
+- Subject labels where appropriate.
+- Achievement labels.
+- Recommendations.
+- Empty states.
+- Loading messages.
+- Errors.
+- Accessibility labels.
+- Navigation links.
+
+Do not hardcode new English strings directly in components.
+
+Use natural Hindi and conversational Hinglish.
+
+Avoid unnatural machine-translated language and artificially stretched vowels.
+
+Ensure labels fit compact cards, tooltips, and mobile layouts.
+
+Changing the application language must update the entire page immediately.
+
+Use locale-aware date and number formatting.
+
+---
+
+# 17. Responsive and accessibility requirements
+
+### Desktop
+- Full 12-month activity grid.
+- Compact summary.
+- Beautiful subject cards.
+- Clean achievements section.
+
+### Mobile
+- Month-by-month seven-column calendar.
+- Large enough touch targets.
+- Compact summary.
+- Bottom-sheet day details.
+- No horizontal overflow.
+- No tiny filters.
+- No excessive scrolling.
+- No overlapping floating controls.
+
+Accessibility:
+- Keyboard navigation for calendar dates.
+- Accessible labels for every day tile.
+- Screen-reader descriptions of study activity.
+- Tooltips must also work on touch devices.
+- Do not communicate activity using colour alone.
+- Maintain readable contrast.
+- Respect reduced motion.
+
+---
+
+# 18. Implementation scope and verification
+
+Implement the unified Progress page within the existing project.
+
+### Remove and consolidate
+
+- Remove the standalone Consistency page and navigation.
+- Remove Detailed Analytics & Reports from Progress.
+- Remove the old threshold/rest-day configuration UI.
+- Replace the previous reporting layout with the contribution calendar.
+- Retain useful existing achievements and subject progress.
+- Reuse existing backend data and services.
+
+### Verify calendar accuracy
+
+- A real study session creates the correct day's activity.
+- Multiple sessions on the same day aggregate correctly.
+- Sessions spanning midnight are assigned correctly according to actual study timestamps and the student's local timezone.
+- Timer and manual logs are not double-counted.
+- Invalid durations are excluded safely.
+- Empty days display correctly.
+- Future dates are not marked as missed.
+- Selecting a date reveals the correct records.
+- Study intensity matches real study duration.
+
+### Verify streak accuracy
+
+- Current streak is consistent with the calendar.
+- The same qualification rule is used throughout.
+- Existing historical activity is preserved.
+- No streak is awarded for planned-but-uncompleted sessions.
+- Refreshing and resynchronizing does not change correct records unexpectedly.
+
+### Verify other functionality
+
+- Subject data is correct.
+- Syllabus completion is real.
+- Achievements and XP are accurate.
+- Recommendations use real data.
+- Dashboard continues working.
+- Timetable continues working.
+- Study Planner continues working.
+- Goals page remains removed.
+- Consistency route redirects correctly.
+- All three languages work.
+- Both themes work.
+- Mobile, tablet, and desktop layouts work.
+
+Run the existing tests, typecheck, lint, and production build where available.
+
+Do not claim a test, migration, database repair, or live backend verification succeeded unless it was actually executed successfully.
+
+---
+
+# FINAL PRODUCT VISION
+
+Create a beautiful unified **ZUSTUDY Progress** page.
+
+The student should open it and immediately understand:
+
+- How much they have studied.
+- How many days they have studied.
+- Whether they are maintaining a study streak.
+- Which subjects they are progressing in.
+- Which achievements they have unlocked.
+
+The main visual should be a delightful contribution-style study calendar.
+
+The page should feel like a combination of a modern learning profile, a gamified activity calendar, and a personal academic journey.
+
+**Do not show students every calculation ZUSTUDY can perform. Show them the progress they will genuinely enjoy seeing.**
+
+Keep the experience motivating, colourful, interactive, simple, accurate, and connected to their real study activity.

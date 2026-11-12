@@ -1,9 +1,6 @@
 export const enConsistency = {
-  'nav.goals': 'Goals',
   'nav.missions': 'Missions',
   'nav.consistency': 'Consistency',
-  'routeMeta.goals.description':
-    'Set achievable daily, weekly, subject, session, and topic study targets.',
   'routeMeta.missions.description':
     'Complete daily missions and weekly study challenges to build momentum.',
   'routeMeta.consistency.description':
@@ -146,19 +143,65 @@ export const enConsistency = {
     'Create a daily study goal, weekly target, or subject-specific goal to track your academic progress.',
 
   // Daily Missions & Weekly Challenges (/app/missions)
-  'consistency.missions.pageTitle': 'Daily Missions & Weekly Challenges',
+  'consistency.missions.pageTitle': 'Your Quests',
   'consistency.missions.pageSubtitle':
-    'Small, achievable study actions generated from your real subjects, goals, and timetable.',
-  'consistency.missions.summary.dailyTitle': "Today's Missions",
+    'Every study session takes you further.',
+  'consistency.missions.questBoard.title': 'Your Quests',
+  'consistency.missions.questBoard.subtitle':
+    'Every study session takes you further.',
+  'consistency.missions.questBoard.levelBadge': 'Level {level}',
+  'consistency.missions.questBoard.xpProgress':
+    '{current} / {required} XP to Level {nextLevel}',
+  'consistency.missions.questBoard.totalXpLabel': '{xp} Total XP',
+  'consistency.missions.tabs.daily': 'Daily Quests',
+  'consistency.missions.tabs.weekly': 'Weekly Challenges',
+  'consistency.missions.dailyHeader.title': "Today's Adventure",
+  'consistency.missions.dailyHeader.allCompletedTitle':
+    'Daily quests completed!',
+  'consistency.missions.dailyHeader.allCompletedSubtitle':
+    'Great work today! Continue studying at your own pace—a fresh set of daily quests unlocks tomorrow.',
+  'consistency.missions.weeklyHeader.title': 'Weekly Adventure',
+  'consistency.missions.weeklyHeader.daysRemaining':
+    '{days} days left this week',
+  'consistency.missions.weeklyHeader.oneDayRemaining':
+    '1 day left this week',
+  'consistency.missions.weeklyHeader.lastDayRemaining':
+    'Final day of this week',
+  'consistency.missions.weeklyHeader.allCompletedTitle':
+    'Weekly adventure complete!',
+  'consistency.missions.weeklyHeader.allCompletedSubtitle':
+    'You conquered every weekly challenge! Keep building your study momentum.',
+  'consistency.missions.summary.dailyTitle': "Today's Adventure",
   'consistency.missions.summary.weeklyTitle': 'Weekly Challenges',
   'consistency.missions.summary.completedCount':
     '{completed} of {total} completed',
   'consistency.missions.summary.remainingCount': '{remaining} remaining',
   'consistency.missions.summary.allCompletedMessage':
-    'Wonderful consistency! You have completed all active missions for today.',
+    'Daily quests completed!',
   'consistency.missions.summary.encouragementMessage':
-    'Every focused session counts. You do not need to finish every mission to have a successful study day.',
+    'Every focused session counts. Progress updates automatically from your real study activity.',
   'consistency.missions.summary.nextActionLabel': 'Recommended Next Step',
+
+  // Quest Rarity & Rewards
+  'consistency.missions.rarity.common': 'Common Quest',
+  'consistency.missions.rarity.rare': 'Rare Quest',
+  'consistency.missions.rarity.epic': 'Epic Quest',
+  'consistency.missions.rarity.special': 'Special Quest',
+  'consistency.missions.xpReward': '+{xp} XP',
+  'consistency.missions.xpAwarded': '+{xp} XP Earned',
+  'consistency.missions.autoTrackedHint':
+    'Updates automatically when you complete real study activity',
+  'consistency.missions.loadingQuests':
+    'Preparing your quest board...',
+
+  // Progress Unit Labels
+  'consistency.missions.units.minutes': 'min',
+  'consistency.missions.units.sessions': 'sessions',
+  'consistency.missions.units.subjects': 'subjects',
+  'consistency.missions.units.topics': 'topics',
+  'consistency.missions.units.days': 'days',
+  'consistency.missions.units.questions': 'questions',
+  'consistency.missions.units.reviews': 'reviews',
 
   // Daily Mission Titles & Descriptions
   'consistency.missions.daily.studyTime.title':
@@ -181,6 +224,14 @@ export const enConsistency = {
     'Advance topic: {topic} ({subject})',
   'consistency.missions.daily.topic.description':
     'Study or mark progress on "{topic}" inside your {subject} workspace.',
+  'consistency.missions.daily.practice.title':
+    'Attempt {count} practice questions today',
+  'consistency.missions.daily.practice.description':
+    'Complete a quiz with at least {count} answered questions in the Practice Arena.',
+  'consistency.missions.daily.revision.title':
+    'Review {count} revision item(s) today',
+  'consistency.missions.daily.revision.description':
+    'Complete {count} spaced-repetition recall review(s) in your Revision Centre.',
   'consistency.missions.daily.consistency.title':
     'Reach your {minutes}m daily consistency target',
   'consistency.missions.daily.consistency.description':
@@ -207,6 +258,10 @@ export const enConsistency = {
     'Reach {minutes}m in {subject} this week',
   'consistency.missions.weekly.subjectTarget.description':
     'Accumulate {minutes} minutes of focused study in {subject} this week.',
+  'consistency.missions.weekly.practice.title':
+    'Attempt {count} practice questions this week',
+  'consistency.missions.weekly.practice.description':
+    'Solve and submit at least {count} practice questions across the week.',
 
   // Mission Statuses & Actions
   'consistency.missions.status.available': 'Available',
@@ -222,6 +277,8 @@ export const enConsistency = {
   'consistency.missions.action.openSubjects': 'View Subjects',
   'consistency.missions.action.openTimetable': 'Open Timetable',
   'consistency.missions.action.openConsistency': 'Consistency Calendar',
+  'consistency.missions.action.startPractice': 'Open Practice Arena',
+  'consistency.missions.action.startRevision': 'Open Revision Centre',
   'consistency.missions.action.viewGoals': 'View Goals',
   'consistency.missions.action.dismiss': 'Dismiss',
   'consistency.missions.action.restore': 'Restore',
@@ -280,7 +337,7 @@ export const enConsistency = {
   'consistency.recovery.bannerTitle':
     "Welcome back! One missed day doesn't erase your progress.",
   'consistency.recovery.bannerDescription':
-    'You missed {missedCount} eligible study day(s) recently. Take a small, manageable step today—consistency is built by returning calmly.',
+    'You missed {missedCount} eligible study day(s) recently. Take a small, manageable step today, consistency is built by returning calmly.',
   'consistency.recovery.startShortFocusCta': 'Start 25m Focus Session',
   'consistency.recovery.reviewTimetableCta': "Review Today's Timetable",
   'consistency.recovery.openPlannerCta': 'Rebalance in Planner',
@@ -349,7 +406,7 @@ export const enConsistency = {
   'consistency.notifications.weeklyGoalComplete.title':
     "You've reached your weekly target!",
   'consistency.notifications.weeklyGoalComplete.description':
-    'Great consistency—you completed your {minutes}m weekly study goal.',
+    'Great consistency! You completed your {minutes}m weekly study goal.',
   'consistency.notifications.missionComplete.title': 'Daily mission completed!',
   'consistency.notifications.missionComplete.description':
     'You completed a study mission today. Keep up the steady pace!',

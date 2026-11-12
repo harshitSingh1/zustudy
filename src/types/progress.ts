@@ -20,6 +20,7 @@ export type AnalyticsPeriodPreset =
   | 'last_week'
   | 'this_month'
   | 'last_month'
+  | 'all_time'
   | 'custom';
 
 export type AnalyticsReportTab =

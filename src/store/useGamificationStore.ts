@@ -618,16 +618,58 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const saved =
         await gamificationRepository.savePersonalizationProfile(nextProfile);
 
-      // Keep onboarding displayName in sync if onboarding profile exists
+      // Keep onboarding displayName, auth state, and latest user name in sync
       if (patch.displayName !== undefined && trimmedName) {
-        const existingOnboarding =
-          await onboardingRepository.getProfile(DEMO_USER_ID);
-        if (existingOnboarding) {
-          await onboardingRepository.saveProfile({
-            ...existingOnboarding,
-            displayName: trimmedName,
-            updatedAt: new Date().toISOString(),
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.setItem(
+              'zustudy.v1.auth.latest_user_name',
+              trimmedName,
+            );
+          }
+          const existingOnboarding =
+            await onboardingRepository.getProfile(DEMO_USER_ID);
+          if (existingOnboarding) {
+            await onboardingRepository.saveProfile({
+              ...existingOnboarding,
+              displayName: trimmedName,
+              fullName:
+                existingOnboarding.fullName &&
+                existingOnboarding.fullName.trim().length >= 2
+                  ? existingOnboarding.fullName
+                  : trimmedName,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+          const { useOnboardingStore } = await import(
+            '@/store/useOnboardingStore'
+          );
+          const onboardingState = useOnboardingStore.getState();
+          useOnboardingStore.setState({
+            profile: {
+              ...onboardingState.profile,
+              displayName: trimmedName,
+              fullName:
+                onboardingState.profile.fullName.trim().length >= 2
+                  ? onboardingState.profile.fullName
+                  : trimmedName,
+            },
+            savedCompletedProfile: onboardingState.savedCompletedProfile
+              ? {
+                  ...onboardingState.savedCompletedProfile,
+                  displayName: trimmedName,
+                }
+              : null,
           });
+          const { useAuthStore } = await import('@/store/useAuthStore');
+          const authUser = useAuthStore.getState().user;
+          if (authUser) {
+            useAuthStore.setState({
+              user: { ...authUser, fullName: trimmedName },
+            });
+          }
+        } catch {
+          // Non-fatal cross-store identity sync
         }
       }
 

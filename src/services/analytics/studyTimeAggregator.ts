@@ -1,4 +1,5 @@
 import {
+  addDaysToDateKey,
   classifyStudyPeriodByHour,
   enumerateDateRange,
   formatLocalDateKey,
@@ -19,6 +20,17 @@ import type {
   WeekdayProductivityItem,
 } from '@/types/domain';
 
+/**
+ * Maximum realistic focused duration for a single recorded study session (12 hours = 720 minutes).
+ * Any session exceeding this (e.g., 100h, 289h, 1,447h, or 5,000h from an unpaused multi-day timer or unit bug)
+ * is either safely reconciled from trusted timestamps/planned duration or excluded so it cannot corrupt analytics.
+ */
+export const MAX_VALID_SINGLE_SESSION_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Maximum realistic total study duration within a single calendar day (16 hours = 960 minutes).
+ */
+export const MAX_VALID_DAILY_STUDY_MS = 16 * 60 * 60 * 1000;
 
 const ALL_STUDY_PERIODS: StudyPeriodKey[] = [
   'early_morning',
@@ -27,6 +39,118 @@ const ALL_STUDY_PERIODS: StudyPeriodKey[] = [
   'evening',
   'night',
 ];
+
+/**
+ * Safely validates and reconciles a raw RecordedStudySession's activeMs.
+ * Returns a sanitized RecordedStudySession, or `null` if the record is corrupted and cannot be safely reconciled.
+ */
+export function reconcileAndValidateStudySession(
+  session: RecordedStudySession,
+): RecordedStudySession | null {
+  if (!session || typeof session !== 'object') return null;
+  if (session.source !== 'user') return null;
+  if (!session.id || !session.subjectId) return null;
+  if (
+    typeof session.activeMs !== 'number' ||
+    !Number.isFinite(session.activeMs) ||
+    session.activeMs <= 0
+  ) {
+    return null;
+  }
+
+  const startMs = Date.parse(session.startedAt);
+  const endMs = Date.parse(session.endedAt);
+  const hasTimestamps = Number.isFinite(startMs) && Number.isFinite(endMs);
+
+  // Reject inverted timestamps where startedAt > endedAt
+  if (hasTimestamps && startMs > endMs) {
+    return null;
+  }
+
+  const safePausedMs =
+    typeof session.pausedMs === 'number' && Number.isFinite(session.pausedMs) && session.pausedMs > 0
+      ? Math.round(session.pausedMs)
+      : 0;
+  const safeBreakMs =
+    typeof session.breakMs === 'number' && Number.isFinite(session.breakMs) && session.breakMs > 0
+      ? Math.round(session.breakMs)
+      : 0;
+
+  let reconciledActiveMs = Math.round(session.activeMs);
+
+  // Check if activeMs exceeds the maximum plausible single-session bound (12 hours)
+  if (reconciledActiveMs > MAX_VALID_SINGLE_SESSION_MS) {
+    // Attempt 1: Check if unit conversion multiplied milliseconds by 60_000 an extra time
+    // (e.g., 45m = 2,700,000ms accidentally multiplied by 60_000 -> 162,000,000,000ms)
+    const dividedByMinuteMs = Math.round(reconciledActiveMs / 60_000);
+    if (
+      dividedByMinuteMs >= 60_000 &&
+      dividedByMinuteMs <= MAX_VALID_SINGLE_SESSION_MS
+    ) {
+      if (
+        session.plannedMinutes &&
+        Math.abs(dividedByMinuteMs - session.plannedMinutes * 60_000) <= 5 * 60_000
+      ) {
+        reconciledActiveMs = dividedByMinuteMs;
+      } else if (
+        hasTimestamps &&
+        endMs > startMs &&
+        Math.abs(dividedByMinuteMs - (endMs - startMs)) <= 10 * 60_000
+      ) {
+        reconciledActiveMs = dividedByMinuteMs;
+      }
+    }
+
+    // Attempt 2: Check if trusted wall-clock timestamps [startedAt, endedAt] span a realistic window (1m to 4h)
+    // and match the planned duration
+    if (
+      reconciledActiveMs > MAX_VALID_SINGLE_SESSION_MS &&
+      hasTimestamps &&
+      endMs > startMs
+    ) {
+      const wallSpanMs = endMs - startMs;
+      const netWallMs = Math.max(0, wallSpanMs - safePausedMs - safeBreakMs);
+      if (
+        netWallMs >= 60_000 &&
+        netWallMs <= 4 * 3_600_000 &&
+        session.plannedMinutes &&
+        Math.abs(netWallMs - session.plannedMinutes * 60_000) <= 15 * 60_000
+      ) {
+        reconciledActiveMs = netWallMs;
+      }
+    }
+
+    // If still > 12 hours (e.g. runaway unpaused timer over days/weeks like 100h, 289h, 1,447h, 5,000h),
+    // exclude the corrupted record so it does not distort study totals, streaks, or calendar intensity.
+    if (reconciledActiveMs > MAX_VALID_SINGLE_SESSION_MS) {
+      return null;
+    }
+  }
+
+  // For timer sessions with valid distinct timestamps, activeMs cannot legitimately exceed the wall-clock span
+  // between startedAt and endedAt (plus a 5-minute tolerance for clock rounding)
+  if (
+    session.recordingMethod === 'timer' &&
+    hasTimestamps &&
+    endMs > startMs
+  ) {
+    const wallSpanMs = endMs - startMs;
+    if (wallSpanMs > MAX_VALID_SINGLE_SESSION_MS * 2) {
+      // Multi-day wall-clock span on a single timer session is an unpaused runaway timer
+      return null;
+    }
+    if (reconciledActiveMs > wallSpanMs + 5 * 60_000) {
+      reconciledActiveMs = Math.max(60_000, wallSpanMs);
+    }
+  }
+
+  return {
+    ...session,
+    activeMs: reconciledActiveMs,
+    pausedMs: safePausedMs,
+    breakMs: safeBreakMs,
+  };
+}
 
 /**
  * Splits a recorded study session across local midnight boundaries if it is a timer
@@ -94,11 +218,11 @@ export function splitSessionAcrossLocalMidnight(
   const startKey = formatLocalDateKey(startDateObj);
   const endKey = formatLocalDateKey(endDateObj);
 
-  // Only split if the session actually crossed local midnight, spanned <= 48h,
+  // Only split if the session actually crossed local midnight, spanned <= 24h,
   // and its localDate matches startKey (or wasn't manually overridden to a different historical date)
   const shouldSplitAcrossMidnight =
     startKey < endKey &&
-    endMs - startMs <= 48 * 3_600_000 &&
+    endMs - startMs <= 24 * 3_600_000 &&
     (session.recordingMethod === 'timer' || session.localDate === startKey);
 
   if (!shouldSplitAcrossMidnight) {
@@ -268,29 +392,13 @@ export function normalizeAndSplitSessions(
     return [];
   }
 
-  // 1. Filter valid user sessions with positive focused activeMs
+  // 1. Reconcile & filter valid user sessions with realistic focused activeMs
   const validSessions: RecordedStudySession[] = [];
-  for (const session of rawSessions) {
-    if (!session || typeof session !== 'object') continue;
-    if (session.source !== 'user') continue;
-    if (!session.id || !session.subjectId) continue;
-    if (typeof session.activeMs !== 'number' || !Number.isFinite(session.activeMs)) {
-      continue;
+  for (const raw of rawSessions) {
+    const validated = reconcileAndValidateStudySession(raw);
+    if (validated) {
+      validSessions.push(validated);
     }
-    if (session.activeMs <= 0) continue;
-
-    // Reject corrupted timestamps where startedAt > endedAt
-    const startMs = Date.parse(session.startedAt);
-    const endMs = Date.parse(session.endedAt);
-    if (
-      Number.isFinite(startMs) &&
-      Number.isFinite(endMs) &&
-      startMs > endMs
-    ) {
-      continue;
-    }
-
-    validSessions.push(session);
   }
 
   // 2. Deduplicate by ID and by identical signature
@@ -326,8 +434,9 @@ export function normalizeAndSplitSessions(
     dedupedSessions.push(session);
   }
 
-  // 3. Split across midnight and filter out slices beyond maxAllowedDateKey (future dates)
-  const slices: NormalizedStudySlice[] = [];
+  // 3. Split across midnight, filter out slices beyond maxAllowedDateKey (future dates),
+  // and guard against any single calendar day accumulating > MAX_VALID_DAILY_STUDY_MS (16h)
+  const rawSlices: NormalizedStudySlice[] = [];
   for (const session of dedupedSessions) {
     const sessionSlices = splitSessionAcrossLocalMidnight(session);
     for (const slice of sessionSlices) {
@@ -335,15 +444,38 @@ export function normalizeAndSplitSessions(
       if (maxAllowedDateKey && slice.localDate > maxAllowedDateKey) {
         continue;
       }
-      slices.push(slice);
+      rawSlices.push(slice);
     }
   }
 
-  return slices.sort((a, b) => {
+  rawSlices.sort((a, b) => {
     const dateCmp = a.localDate.localeCompare(b.localDate);
     if (dateCmp !== 0) return dateCmp;
     return a.startedAt.localeCompare(b.startedAt);
   });
+
+  const dailyAccumulatedMs = new Map<string, number>();
+  const slices: NormalizedStudySlice[] = [];
+  for (const slice of rawSlices) {
+    const currentDayMs = dailyAccumulatedMs.get(slice.localDate) ?? 0;
+    if (currentDayMs >= MAX_VALID_DAILY_STUDY_MS) {
+      continue;
+    }
+    const allowedActiveMs = Math.min(
+      slice.activeMs,
+      MAX_VALID_DAILY_STUDY_MS - currentDayMs,
+    );
+    if (allowedActiveMs <= 0) continue;
+
+    dailyAccumulatedMs.set(slice.localDate, currentDayMs + allowedActiveMs);
+    slices.push(
+      allowedActiveMs === slice.activeMs
+        ? slice
+        : { ...slice, activeMs: allowedActiveMs },
+    );
+  }
+
+  return slices;
 }
 
 /**
@@ -559,15 +691,22 @@ export function computeWeekdayProductivity(
 }
 
 /**
- * Classifies daily study minutes into a 5-step heatmap intensity level (0..4).
+ * Classifies daily study minutes into a 5-step heatmap intensity level (0..4)
+ * relative to the student's daily study target (default 120 minutes).
  */
 export function getHeatmapIntensity(
   actualMinutes: number,
+  dailyTargetMinutes: number = 120,
 ): 0 | 1 | 2 | 3 | 4 {
   if (actualMinutes <= 0) return 0;
-  if (actualMinutes < 30) return 1;
-  if (actualMinutes < 60) return 2;
-  if (actualMinutes < 120) return 3;
+  const safeTarget = Math.max(30, dailyTargetMinutes || 120);
+  const lowThreshold = Math.max(15, Math.round(safeTarget * 0.25));
+  const moderateThreshold = Math.max(30, Math.round(safeTarget * 0.5));
+  const highThreshold = Math.max(60, Math.round(safeTarget * 0.85));
+
+  if (actualMinutes < lowThreshold) return 1;
+  if (actualMinutes < moderateThreshold) return 2;
+  if (actualMinutes < highThreshold) return 3;
   return 4;
 }
 
@@ -580,6 +719,7 @@ export function buildActivityHeatmapCells(
   referenceDate: string,
   slices: NormalizedStudySlice[],
   plannedMinutesByDate: Map<string, number>,
+  dailyTargetMinutes: number = 120,
 ): HeatmapDayCell[] {
   const dates = enumerateDateRange(startDate, endDate);
   const byDate = new Map<
@@ -611,12 +751,172 @@ export function buildActivityHeatmapCells(
       actualMinutes,
       plannedMinutes,
       sessionsCount: entry ? entry.sessionIds.size : 0,
-      intensity: getHeatmapIntensity(actualMinutes),
+      intensity: getHeatmapIntensity(actualMinutes, dailyTargetMinutes),
       isCurrentPeriod: true,
       isToday: date === referenceDate,
       isFuture: date > referenceDate,
     };
   });
+}
+
+export interface ContributionDayRecord {
+  date: string;
+  dayOfWeek: number; // 1 (Mon) .. 7 (Sun)
+  actualMinutes: number;
+  timerMinutes: number;
+  manualMinutes: number;
+  sessionsCount: number;
+  intensity: 0 | 1 | 2 | 3 | 4;
+  isToday: boolean;
+  isFuture: boolean;
+  isQualifyingDay: boolean;
+  subjectsStudied: string[];
+  slices: NormalizedStudySlice[];
+}
+
+export interface TwelveMonthActivitySummary {
+  startDate: string;
+  endDate: string;
+  referenceDateKey: string;
+  dailyTargetMinutes: number;
+  totalStudyMinutes: number;
+  timerStudyMinutes: number;
+  manualStudyMinutes: number;
+  qualifyingStudyDaysCount: number;
+  currentStreakDays: number;
+  longestStreakDays: number;
+  days: ContributionDayRecord[];
+  daysByDate: Record<string, ContributionDayRecord>;
+}
+
+/**
+ * Builds the authoritative 12-month contribution calendar and summary statistics
+ * from the exact same normalized study slices and qualification rules.
+ */
+export function buildTwelveMonthActivitySummary(params: {
+  allValidSlices: NormalizedStudySlice[];
+  referenceDateKey: string;
+  dailyTargetMinutes?: number;
+  preferences?: ConsistencyPreferences | null;
+  comebackState?: ComebackModeState | null;
+  goals?: GoalRecord[];
+  profile?: StudentOnboardingProfile | null;
+}): TwelveMonthActivitySummary {
+  const {
+    allValidSlices,
+    referenceDateKey,
+    dailyTargetMinutes: rawDailyTarget,
+    preferences,
+    comebackState,
+    goals = [],
+    profile = null,
+  } = params;
+
+  const dailyTargetMinutes = Math.max(
+    30,
+    rawDailyTarget ?? profile?.goals?.dailyStudyMinutes ?? 120,
+  );
+
+  // Align the 52-week contribution window to start on Monday of the week 52 weeks ago
+  // and end on Sunday of the current week so the 7-row weekday grid is always complete.
+  const rawStartKey = addDaysToDateKey(referenceDateKey, -364);
+  const startIsoDay = getIsoDayOfWeek(rawStartKey);
+  const gridStartDate = addDaysToDateKey(rawStartKey, -(startIsoDay - 1));
+
+  const refIsoDay = getIsoDayOfWeek(referenceDateKey);
+  const gridEndDate = addDaysToDateKey(referenceDateKey, 7 - refIsoDay);
+
+  // Summary metrics strictly cover the 365-day window [rawStartKey, referenceDateKey]
+  const windowStartDate = rawStartKey;
+  const windowEndDate = referenceDateKey;
+
+  const slicesByDate = new Map<string, NormalizedStudySlice[]>();
+  for (const slice of allValidSlices) {
+    if (slice.localDate < gridStartDate || slice.localDate > windowEndDate) {
+      continue;
+    }
+    const list = slicesByDate.get(slice.localDate) ?? [];
+    list.push(slice);
+    slicesByDate.set(slice.localDate, list);
+  }
+
+  const gridDates = enumerateDateRange(gridStartDate, gridEndDate);
+  const days: ContributionDayRecord[] = [];
+  const daysByDate: Record<string, ContributionDayRecord> = {};
+
+  let totalStudyMinutes = 0;
+  let timerStudyMinutes = 0;
+  let manualStudyMinutes = 0;
+  let qualifyingStudyDaysCount = 0;
+
+  for (const date of gridDates) {
+    const daySlices = slicesByDate.get(date) ?? [];
+    const stats = sumSlicesMinutes(daySlices);
+    const isFuture = date > referenceDateKey;
+    const isToday = date === referenceDateKey;
+    const actualMinutes = isFuture ? 0 : stats.totalActualMinutes;
+    const isQualifyingDay = !isFuture && actualMinutes >= 1;
+
+    const subjectNamesSet = new Set<string>();
+    for (const s of daySlices) {
+      if (s.subjectName) {
+        subjectNamesSet.add(s.subjectName);
+      }
+    }
+
+    const record: ContributionDayRecord = {
+      date,
+      dayOfWeek: getIsoDayOfWeek(date),
+      actualMinutes,
+      timerMinutes: isFuture ? 0 : stats.timerMinutes,
+      manualMinutes: isFuture ? 0 : stats.manualMinutes,
+      sessionsCount: isFuture ? 0 : stats.uniqueSessionsCount,
+      intensity: getHeatmapIntensity(actualMinutes, dailyTargetMinutes),
+      isToday,
+      isFuture,
+      isQualifyingDay,
+      subjectsStudied: Array.from(subjectNamesSet),
+      slices: isFuture ? [] : daySlices,
+    };
+
+    days.push(record);
+    daysByDate[date] = record;
+
+    if (date >= windowStartDate && date <= windowEndDate) {
+      totalStudyMinutes += actualMinutes;
+      timerStudyMinutes += record.timerMinutes;
+      manualStudyMinutes += record.manualMinutes;
+      if (isQualifyingDay) {
+        qualifyingStudyDaysCount += 1;
+      }
+    }
+  }
+
+  const streakSummary = computeAuthoritativeStreakAndConsistency({
+    allValidSlices,
+    referenceDateKey,
+    periodStartDate: windowStartDate,
+    periodEndDate: windowEndDate,
+    preferences,
+    comebackState,
+    goals,
+    profile,
+  });
+
+  return {
+    startDate: gridStartDate,
+    endDate: gridEndDate,
+    referenceDateKey,
+    dailyTargetMinutes,
+    totalStudyMinutes,
+    timerStudyMinutes,
+    manualStudyMinutes,
+    qualifyingStudyDaysCount,
+    currentStreakDays: streakSummary.currentStreakDays,
+    longestStreakDays: streakSummary.longestStreakDays,
+    days,
+    daysByDate,
+  };
 }
 
 /**
@@ -674,5 +974,6 @@ export function formatStudyDuration(minutes: number): string {
   if (hours > 0) return `${hours}h`;
   return `${rem}m`;
 }
+
 
 

@@ -10,7 +10,7 @@ describe('routing', () => {
 
   it('resolves an application route', async () => {
     renderRoute('/app/timetable/week');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Timetable' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'My Study Plan' })).toBeInTheDocument();
   });
 
   it('redirects /app to the dashboard', async () => {

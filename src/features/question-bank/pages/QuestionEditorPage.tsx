@@ -21,7 +21,11 @@ import { useTranslation } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
 import { detectQuestionDuplicate } from '@/services/questionBank/duplicateDetector';
 import { normalizeTagList } from '@/services/questionBank/questionNormalizer';
-import { validateQuestionRecord } from '@/services/questionBank/questionValidation';
+import {
+  convertQuestionToFourOptionMcq,
+  isStandardFourOptionMcq,
+  validateQuestionRecord,
+} from '@/services/questionBank/questionValidation';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import type {
   Language,
@@ -360,6 +364,21 @@ export function QuestionEditorPage() {
     setIsDirty(true);
   };
 
+  const handleConvertToStandardMcq = () => {
+    const converted = convertQuestionToFourOptionMcq(candidateQuestion);
+    setType('single_choice');
+    setOptions(converted.options);
+    if (converted.answer.kind === 'single_choice') {
+      setSingleCorrectId(converted.answer.correctOptionId);
+    }
+    setIsDirty(true);
+    setFeedback({
+      tone: 'success',
+      message:
+        'Converted to standardized 4-option (A, B, C, D) single-correct-answer MCQ. Review options before saving.',
+    });
+  };
+
   const handleSaveWithStatus = async (targetStatus: QuestionStatus) => {
     setFeedback(null);
     if (!validation.isValid) {
@@ -369,13 +388,23 @@ export function QuestionEditorPage() {
       });
       return;
     }
-    if (targetStatus === 'published' && !validation.canPublish) {
-      setFeedback({
-        tone: 'error',
-        message:
-          'Question cannot be published until all required fields and taxonomy references are valid.',
-      });
-      return;
+    if (targetStatus === 'published') {
+      if (!validation.canPublish) {
+        setFeedback({
+          tone: 'error',
+          message:
+            'Question cannot be published until all required fields and taxonomy references are valid.',
+        });
+        return;
+      }
+      if (!isStandardFourOptionMcq(candidateQuestion)) {
+        setFeedback({
+          tone: 'error',
+          message:
+            'Student practice requires a standardized 4-option (A, B, C, D) single-correct-answer MCQ before publishing.',
+        });
+        return;
+      }
     }
 
     try {
@@ -520,6 +549,34 @@ export function QuestionEditorPage() {
             <span className="font-semibold">Duplicate Warning: </span>
             <span>{duplicateCheck.reason}</span>
           </div>
+        </div>
+      )}
+
+      {!isStandardFourOptionMcq(candidateQuestion) && (
+        <div
+          role="region"
+          aria-label="4-Option MCQ Standardization"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <div>
+              <p className="font-bold text-foreground">
+                4-Option Single-Correct MCQ Standard Required for Student Practice
+              </p>
+              <p className="text-foreground-soft">
+                All student-facing competitive exam questions must use 4 options (A, B, C, D) with 1 correct option. Convert this question to standard 4-option MCQ format with one click.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={handleConvertToStandardMcq}
+          >
+            Convert to 4-Option MCQ
+          </Button>
         </div>
       )}
 

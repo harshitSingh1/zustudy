@@ -1,5 +1,7 @@
 import type {
   StudentSubject,
+  SubjectDeletionImpact,
+  SubjectMigrationResult,
   SubjectRecord,
   SubjectUpsertInput,
   SubjectWithMetrics,
@@ -14,6 +16,14 @@ export interface SubjectRepository {
   getSubjectById(subjectId: string, userId?: string): Promise<SubjectRecord | null>;
   saveSubject(input: SubjectUpsertInput, userId?: string): Promise<SubjectRecord>;
   deleteSubject(subjectId: string, userId?: string): Promise<void>;
+  getSubjectDeletionImpact(
+    subjectId: string,
+    userId?: string,
+  ): Promise<SubjectDeletionImpact>;
+  migrateLegacySubjects(
+    userId?: string,
+    options?: { ensureAllCoreSubjects?: boolean },
+  ): Promise<SubjectMigrationResult>;
 
   getTopicsBySubject(subjectId: string): Promise<TopicRecord[]>;
   saveTopic(input: TopicUpsertInput, userId?: string): Promise<TopicRecord>;

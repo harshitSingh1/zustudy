@@ -539,6 +539,19 @@ describe('Progress Analytics & Productivity Dashboard (Prompt 13)', () => {
         endedAt: '2026-11-05T10:50:00.000Z',
         source: 'user',
       },
+      // Impossible 1,447-hour runaway session (must be excluded so it cannot distort totals or streaks)
+      {
+        id: 's-runaway-1447h',
+        userId: 'user-1',
+        localDate: '2026-11-02',
+        subjectId: 'subj-math',
+        recordingMethod: 'timer',
+        status: 'completed',
+        activeMs: 1447 * 3_600_000,
+        startedAt: '2026-09-01T10:00:00.000Z',
+        endedAt: '2026-11-02T10:00:00.000Z',
+        source: 'user',
+      },
     ];
 
     const slices = normalizeAndSplitSessions(rawSessions, '2026-11-05');
@@ -558,7 +571,7 @@ describe('Progress Analytics & Productivity Dashboard (Prompt 13)', () => {
     expect(snap.kpis.totalActualMinutes).toBe(120);
   });
 
-  it('8. renders /app/progress, switches periods & report tabs, supports Hindi, and updates live when sessions change', async () => {
+  it('8. renders unified /app/progress with 12-month activity calendar, day detail drawer, live updates, and Hindi localization', async () => {
     const profile = createMockProfile();
     await onboardingRepository.saveProfile(profile);
     await subjectRepository.saveSubject({
@@ -610,32 +623,16 @@ describe('Progress Analytics & Productivity Dashboard (Prompt 13)', () => {
       ).toHaveTextContent('1h');
     });
 
-    // Switch to Daily Report tab
-    fireEvent.click(screen.getByTestId('progress-tab-daily'));
+    // Verify 12-month activity calendar is rendered and clicking today's tile opens the day detail drawer
     expect(
-      await screen.findByTestId('progress-daily-report-section'),
+      screen.getByTestId('progress-activity-calendar-section'),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('daily-report-actual-minutes')).toHaveTextContent(
-      '1h',
-    );
-
-    // Switch to Weekly Report tab
-    fireEvent.click(screen.getByTestId('progress-tab-weekly'));
+    fireEvent.click(screen.getByTestId(`calendar-day-${todayKey}`));
     expect(
-      await screen.findByTestId('progress-weekly-report-section'),
+      await screen.findByTestId('progress-day-detail-drawer'),
     ).toBeInTheDocument();
-
-    // Switch to Monthly Report tab
-    fireEvent.click(screen.getByTestId('progress-tab-monthly'));
-    expect(
-      await screen.findByTestId('progress-monthly-report-section'),
-    ).toBeInTheDocument();
-
-    // Switch to Subject Analytics tab
-    fireEvent.click(screen.getByTestId('progress-tab-subjects'));
-    expect(
-      await screen.findByTestId('progress-subject-analytics-section'),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('day-drawer-total-time')).toHaveTextContent('1h');
+    fireEvent.click(screen.getByTestId('close-day-detail-drawer'));
 
     // Log a manual session via useFocusStore and verify immediate analytics update
     await useFocusStore.getState().logManualStudySession({

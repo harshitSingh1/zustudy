@@ -1,0 +1,62 @@
+export const hiPwa = {
+  // PWA Update Notification
+  'pwa.updateAvailableTitle': 'नया संस्करण उपलब्ध है',
+  'pwa.updateAvailableDesc': 'नवीनतम सुधारों और सुविधाओं का आनंद लेने के लिए ZUSTUDY को अपडेट करें।',
+  'pwa.updateLater': 'बाद में',
+  'pwa.updateNow': 'अभी अपडेट करें',
+  'pwa.updateDeferredFocus': 'आपके सक्रिय अध्ययन सत्र को सुरक्षित रखने के लिए अपडेट स्थगित किया गया।',
+  'pwa.dismiss': 'खारिज करें',
+
+  // Installation
+  'pwa.installOnIos': 'iOS पर इंस्टॉल करें',
+  'pwa.installApp': 'ऐप इंस्टॉल करें',
+  'pwa.installOnIosTitle': 'iPhone / iPad पर ZUSTUDY इंस्टॉल करें',
+  'pwa.installOnIosSubtitle': 'बिना एड्रेस बार के फुल-स्क्रीन चलाएं',
+  'pwa.iosStep1': 'सफ़ारी टूलबार में ',
+  'pwa.iosShare': 'शेयर',
+  'pwa.iosStep1End': ' बटन पर टैप करें।',
+  'pwa.iosStep2': 'नीचे स्क्रॉल करें और ',
+  'pwa.iosAddToHome': 'होम स्क्रीन पर जोड़ें',
+  'pwa.iosStep3': 'ऊपर दाईं ओर ',
+  'pwa.iosAdd': 'जोड़ें',
+  'pwa.iosStep3End': ' पर टैप करें ताकि कभी भी ऑफ़लाइन शुरू किया जा सके!',
+
+  // Network & Offline Status
+  'pwa.offlineBanner': 'आप ऑफ़लाइन काम कर रहे हैं। बदलाव आपके डिवाइस पर स्थानीय रूप से सुरक्षित हैं और दोबारा कनेक्ट होने पर सिंक होंगे।',
+  'pwa.backOnlineBanner': 'इंटरनेट वापस आ गया! आपके अध्ययन सत्र और प्रगति को सिंक किया जा रहा है...',
+  'pwa.savedLocallyNotice': 'सभी अध्ययन प्रगति इस डिवाइस पर सुरक्षित रूप से सहेजी गई है।',
+  'pwa.dataSaverHint': 'धीमा डेटा कनेक्शन मिला। डेटा सेवर मोड की सलाह दी जाती है।',
+
+  // Backup & Restore
+  'pwa.importBackupTitle': 'छात्र डेटा बैकअप पुनर्स्थापित करें',
+  'pwa.importBackupDesc': 'अपने डिवाइस से एक मान्य ZUSTUDY JSON बैकअप फ़ाइल चुनें।',
+  'pwa.chooseBackupFile': '.json बैकअप फ़ाइल चुनने के लिए क्लिक करें',
+  'pwa.backupPreview': 'बैकअप सामग्री पूर्वावलोकन',
+  'pwa.restoreWarning': 'बैकअप पुनर्स्थापित करने से रिकॉर्ड आपके वर्तमान स्थानीय स्टोरेज में जुड़ जाएंगे। सुनिश्चित करें कि यह आपके खाते का बैकअप है।',
+  'pwa.restoreSuccess': 'डेटा सफलतापूर्वक पुनर्स्थापित हो गया! ऐप रीफ़्रेश हो रहा है...',
+  'pwa.restoring': 'पुनर्स्थापित हो रहा है...',
+  'pwa.confirmRestore': 'बैकअप पुनर्स्थापित करें',
+
+  // Offline Settings Card
+  'pwa.settingsTitle': 'ऑफ़लाइन एवं PWA प्रबंधन',
+  'pwa.settingsSubtitle': 'ऑफ़लाइन स्टोरेज, डेटा कैशिंग, डेटा सेवर मोड और बैकअप प्रबंधित करें।',
+  'pwa.installedBadge': 'इंस्टॉल किया गया (स्टैंडअलोन)',
+  'pwa.offlineReadiness': 'ऑफ़लाइन तैयारी',
+  'pwa.online': 'ऑनलाइन',
+  'pwa.offline': 'ऑफ़लाइन मोड',
+  'pwa.offlineDesc': 'मुख्य अध्ययन सुविधाएँ, फ़्लैशकार्ड और टाइमर बिना इंटरनेट के पूरी तरह ऑफ़लाइन काम करते हैं।',
+  'pwa.dataSaverTitle': 'डेटा सेवर मोड',
+  'pwa.dataSaverDesc': 'नेटवर्क बैंडविड्थ कम करता है और धीमे मोबाइल इंटरनेट के लिए डेटा अनुकूलित करता है।',
+  'pwa.dataSaverActive': 'डेटा सेवर वर्तमान में सक्रिय है।',
+  'pwa.dataSaverInactive': 'पूर्ण-गुणवत्ता संपत्तियां सक्षम हैं।',
+  'pwa.backupSectionTitle': 'छात्र डेटा बैकअप एवं निर्यात',
+  'pwa.backupSectionDesc': 'अपने टाइमटेबल, नोट्स, फ़्लैशकार्ड और अध्ययन इतिहास का ऑफ़लाइन बैकअप बनाएं।',
+  'pwa.exporting': 'निर्यात हो रहा है...',
+  'pwa.exportBackup': 'बैकअप निर्यात करें (.json)',
+  'pwa.restoreBackup': 'बैकअप पुनर्स्थापित करें',
+  'pwa.clearing': 'हटाया जा रहा है...',
+  'pwa.clearCache': 'ऐप कैश साफ़ करें',
+  'pwa.cacheClearedSuccess': 'कैश सफलतापूर्वक साफ़ कर दिया गया। अगली बार नए एसेट लोड होंगे।',
+  'pwa.syncTitle': 'Supabase बैकएंड एवं सिंक्रनाइज़ेशन',
+  'pwa.clearOutbox': 'आउटबॉक्स रीसेट करें',
+} as const;

@@ -5,7 +5,6 @@ import {
   ExternalLink,
   HelpCircle,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -110,7 +109,7 @@ export function HelpCentrePage() {
           size="sm"
           data-testid="help-start-tour-btn"
           onClick={startTour}
-          leadingIcon={<Sparkles className="size-4" />}
+          leadingIcon={<Compass className="size-4" />}
         >
           {t('help.takeTourCta')}
         </Button>

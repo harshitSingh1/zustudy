@@ -183,11 +183,14 @@ export const useQuestionBankStore = create<QuestionBankState>((set, get) => ({
   loadQuestionBank: async () => {
     set({ isLoading: true, error: null });
     try {
-      const [taxonomy, questions, importBatches] = await Promise.all([
+      const [taxonomy, initialQuestions, importBatches] = await Promise.all([
         questionTaxonomyRepository.getSnapshot(),
         questionRepository.getAll(),
         questionImportRepository.getAllBatches(),
       ]);
+
+      const questions = initialQuestions;
+
       const { filters } = get();
       const { filteredQuestions, analytics } = recomputeDerivedState(
         questions,

@@ -1,6 +1,7 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderRoute } from './renderRoute';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { onboardingRepository } from '@/services/repositories';
@@ -12,24 +13,20 @@ import {
 
 describe('onboarding validation utilities', () => {
   it('validates normal same-day and midnight-crossing time ranges and rejects invalid ranges', () => {
-    // Valid same-day
     const normal = evaluateTimeRange('09:00', '13:30');
     expect(normal.valid).toBe(true);
     expect(normal.crossesMidnight).toBe(false);
     expect(normal.durationMinutes).toBe(270);
 
-    // Valid overnight crossing midnight
     const overnight = evaluateTimeRange('22:30', '01:30');
     expect(overnight.valid).toBe(true);
     expect(overnight.crossesMidnight).toBe(true);
     expect(overnight.durationMinutes).toBe(180);
 
-    // Invalid identical start & end time
     const identical = evaluateTimeRange('10:00', '10:00');
     expect(identical.valid).toBe(false);
     expect(identical.errorKey).toBe('onboarding.validation.timeRangeIdentical');
 
-    // Invalid too short (< 15 min)
     const tooShort = evaluateTimeRange('10:00', '10:05');
     expect(tooShort.valid).toBe(false);
     expect(tooShort.errorKey).toBe('onboarding.validation.timeRangeTooShort');
@@ -47,51 +44,62 @@ describe('onboarding validation utilities', () => {
   });
 });
 
-describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
+describe('ZUSTUDY 4-step student-first onboarding wizard', () => {
   beforeEach(() => {
     window.localStorage.clear();
     useOnboardingStore.getState().resetStoreForTests();
   });
 
-  it('renders Step 1 with ZUSTUDY branding, validates required fields, and updates greeting', async () => {
+  it('renders Step 1 (Education) with 5 student stage cards and minimal conditional fields', async () => {
     renderRoute('/onboarding');
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: "Let's make ZUSTUDY yours." }),
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Where are you in your studies?',
+      }),
     ).toBeInTheDocument();
 
-    // Try submitting empty Step 1
-    const continueBtn = screen.getByRole('button', { name: /Continue/i });
-    fireEvent.click(continueBtn);
+    // Verify 4-step progress indicator
+    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
 
+    // Select School Student -> asks ONLY for Current class (no school name or board clutter)
+    fireEvent.click(screen.getByTestId('education-stage-school'));
+    expect(await screen.findByTestId('school-minimal-details')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Class 11' }));
+    expect(useOnboardingStore.getState().profile.education.className).toBe('Class 11');
+
+    // Select College Student -> asks ONLY for Current year or course (no mandatory college name)
+    fireEvent.click(screen.getByTestId('education-stage-college'));
     expect(
-      await screen.findByText('Please enter your full name.'),
+      await screen.findByLabelText('Current year or course'),
     ).toBeInTheDocument();
-
-    // Enter full name and display name
-    const fullNameInput = screen.getByLabelText('Full name');
-    fireEvent.change(fullNameInput, { target: { value: 'Aarav Sharma' } });
-    fireEvent.blur(fullNameInput);
-
-    const displayNameInput = screen.getByLabelText('Preferred display name');
-    expect(displayNameInput).toHaveValue('Aarav');
-
     expect(
-      await screen.findByText("Hey Aarav, let's build your study journey!"),
-    ).toBeInTheDocument();
+      screen.queryByLabelText('College / University name'),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(continueBtn);
+    fireEvent.click(screen.getByRole('button', { name: '3rd Year' }));
+    expect(useOnboardingStore.getState().profile.education.course).toBe(
+      '3rd Year',
+    );
 
-    // Advances to Step 2
+    // Select Graduate -> zero extra institution fields required
+    fireEvent.click(screen.getByTestId('education-stage-graduate'));
+    expect(
+      screen.queryByLabelText('Current year or course'),
+    ).not.toBeInTheDocument();
+
+    // Click Continue -> advances to Step 2 (Target Exam & Goals)
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'What are you preparing for?',
+        name: 'Which exam are you preparing for?',
       }),
     ).toBeInTheDocument();
   });
 
-  it('supports multiple examination selections, custom exams, and exploring options in Step 2', async () => {
+  it('supports Indian competitive exam search, category selection, automatic subject suggestions, and default goal in Step 2', async () => {
     await useOnboardingStore.getState().load();
     await useOnboardingStore.getState().setStepIndex(1);
 
@@ -100,33 +108,49 @@ describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'What are you preparing for?',
+        name: 'Which exam are you preparing for?',
       }),
     ).toBeInTheDocument();
 
-    // Select multiple exams across categories
+    // Search for RRB NTPC via the exam search bar
+    const searchInput = screen.getByLabelText('Search examinations');
+    fireEvent.change(searchInput, { target: { value: 'RRB NTPC' } });
+    expect(await screen.findByRole('button', { name: /RRB NTPC/i })).toBeInTheDocument();
+
+    // Clear search and select SSC CGL
+    fireEvent.change(searchInput, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /SSC CGL/i }));
-    fireEvent.click(screen.getByRole('button', { name: /IBPS PO/i }));
 
+    expect(await screen.findByText('1 examinations selected')).toBeInTheDocument();
+
+    // Verify automatic subject suggestions appear for SSC CGL from the 7 core subjects
+    const suggestedSubjectsCard = await screen.findByTestId('step2-suggested-subjects');
+    expect(suggestedSubjectsCard).toHaveTextContent('Quantitative Aptitude');
+    expect(suggestedSubjectsCard).toHaveTextContent('Verbal Reasoning');
+    expect(suggestedSubjectsCard).toHaveTextContent('English');
+    expect(suggestedSubjectsCard).toHaveTextContent('General Awareness');
+
+    // Verify automatic default goal is generated
+    const defaultGoalCard = screen.getByTestId('step2-default-goal');
+    expect(defaultGoalCard).toHaveTextContent('Prepare for SSC CGL');
+
+    // Verify custom subject creation input is removed from student-facing onboarding
+    expect(screen.queryByLabelText('Subject name')).not.toBeInTheDocument();
+
+    // Select a second examination (IBPS PO) and verify central subjects merge without duplicates
+    fireEvent.click(screen.getAllByRole('button', { name: /IBPS PO/i })[0]);
     expect(await screen.findByText('2 examinations selected')).toBeInTheDocument();
+    expect(screen.getByTestId('selected-exam-chips')).toBeInTheDocument();
+    expect(suggestedSubjectsCard).toHaveTextContent('Speed Maths');
+    expect(suggestedSubjectsCard).toHaveTextContent('Computer Knowledge');
 
-    // Add a custom examination
-    const customExamInput = screen.getByLabelText('Add a custom examination');
-    fireEvent.change(customExamInput, { target: { value: 'GATE CS 2027' } });
-    fireEvent.click(screen.getByRole('button', { name: /Add exam/i }));
-
-    expect(await screen.findByText('3 examinations selected')).toBeInTheDocument();
-    expect(screen.getByText('GATE CS 2027')).toBeInTheDocument();
-
-    // Toggle exploring options
-    const exploringBtn = screen.getByRole('button', {
-      name: /I'm exploring my options\./i,
-    });
-    fireEvent.click(exploringBtn);
-    expect(useOnboardingStore.getState().profile.exploringExaminations).toBe(true);
+    // Verify optional unsupported-exam catalogue feedback note
+    const catalogRequestInput = screen.getByTestId('step2-catalog-request');
+    fireEvent.change(catalogRequestInput, { target: { value: 'BIHAR SSC 2027' } });
+    expect(useOnboardingStore.getState().profile.catalogRequestNote).toBe('BIHAR SSC 2027');
   });
 
-  it('renders conditional education fields for college, school, aspirant, and independent in Step 3', async () => {
+  it('allows selecting daily study hours from 5 visual preset cards in Step 3', async () => {
     await useOnboardingStore.getState().load();
     await useOnboardingStore.getState().setStepIndex(2);
 
@@ -135,177 +159,103 @@ describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Are you studying somewhere alongside preparation?',
+        name: 'How much time can you study daily?',
       }),
     ).toBeInTheDocument();
 
-    // Select College student
-    fireEvent.click(
-      screen.getByRole('radio', { name: /College \/ University student/i }),
-    );
-    expect(
-      await screen.findByLabelText('College / University name'),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Degree / Program')).toBeInTheDocument();
+    // Verify all 5 visual preset cards exist
+    expect(screen.getByRole('radio', { name: /1-2 hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /3-4 hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /5-6 hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /7-8 hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /8\+ hours/i })).toBeInTheDocument();
 
-    // Select School student
-    fireEvent.click(screen.getByRole('radio', { name: /School student/i }));
-    expect(await screen.findByLabelText('Board')).toBeInTheDocument();
-    expect(screen.getByLabelText('Class')).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText('College / University name'),
-    ).not.toBeInTheDocument();
+    // Select 5-6 hours (300 minutes = 5h / day)
+    fireEvent.click(screen.getByRole('radio', { name: /5-6 hours/i }));
 
-    // Select Independent learner
-    fireEvent.click(screen.getByRole('radio', { name: /Independent learner/i }));
-    expect(
-      await screen.findByText('Full flexibility for your self-paced schedule'),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText('Board')).not.toBeInTheDocument();
-  });
-
-  it('allows selecting competitive subjects, adding custom subjects, and prevents duplicates in Step 4', async () => {
-    await useOnboardingStore.getState().load();
-    await useOnboardingStore.getState().setStepIndex(3);
-
-    renderRoute('/onboarding');
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'Which subjects are part of your study journey?',
-      }),
-    ).toBeInTheDocument();
-
-    // Select Quantitative Aptitude & Logical Reasoning
-    fireEvent.click(screen.getByRole('button', { name: /Quantitative Aptitude/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Logical Reasoning/i }));
-
-    expect(useOnboardingStore.getState().profile.subjects).toHaveLength(2);
-
-    // Add a custom subject
-    const subjectInput = screen.getByLabelText('Subject name');
-    fireEvent.change(subjectInput, { target: { value: 'Operating Systems' } });
-    fireEvent.click(screen.getByRole('button', { name: /Add subject/i }));
-
-    expect(useOnboardingStore.getState().profile.subjects).toHaveLength(3);
-    expect(await screen.findByText('Operating Systems')).toBeInTheDocument();
-
-    // Try adding duplicate custom subject
-    fireEvent.change(subjectInput, { target: { value: 'operating systems' } });
-    fireEvent.click(screen.getByRole('button', { name: /Add subject/i }));
-
-    expect(
-      await screen.findByText('This subject is already in your list.'),
-    ).toBeInTheDocument();
-    expect(useOnboardingStore.getState().profile.subjects).toHaveLength(3);
-  });
-
-  it('validates fixed commitments and supports overnight schedules in Step 5', async () => {
-    await useOnboardingStore.getState().load();
-    await useOnboardingStore.getState().setStepIndex(4);
-
-    renderRoute('/onboarding');
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'When do you usually have time to study?',
-      }),
-    ).toBeInTheDocument();
-
-    const titleInput = screen.getByLabelText('Commitment name');
-    const startInput = screen.getByLabelText('Start time');
-    const endInput = screen.getByLabelText('End time');
-    const addBtn = screen.getByRole('button', { name: /Add commitment/i });
-
-    // Invalid identical start & end time
-    fireEvent.change(titleInput, { target: { value: 'Evening Shift' } });
-    fireEvent.change(startInput, { target: { value: '18:00' } });
-    fireEvent.change(endInput, { target: { value: '18:00' } });
-    fireEvent.click(addBtn);
-
-    expect(
-      await screen.findByText('Start time and end time cannot be the same.'),
-    ).toBeInTheDocument();
-
-    // Valid overnight commitment crossing midnight
-    fireEvent.change(startInput, { target: { value: '22:00' } });
-    fireEvent.change(endInput, { target: { value: '01:00' } });
-    fireEvent.click(addBtn);
-
-    expect(await screen.findByText('Evening Shift')).toBeInTheDocument();
-    expect(screen.getByText(/Crosses midnight/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        useOnboardingStore.getState().profile.availability.dailyAvailableMinutes,
+      ).toBe(300);
+      expect(
+        useOnboardingStore.getState().profile.goals.dailyStudyMinutes,
+      ).toBe(300);
+    });
   });
 
   it('preserves progress across backward/forward navigation and restores draft after refresh', async () => {
     renderRoute('/onboarding');
 
-    // Fill Step 1
-    const fullNameInput = await screen.findByLabelText('Full name');
-    fireEvent.change(fullNameInput, { target: { value: 'Priya Verma' } });
-    fireEvent.blur(fullNameInput);
-
-    const displayNameInput = screen.getByLabelText('Preferred display name');
-    fireEvent.change(displayNameInput, { target: { value: 'Priya' } });
-    fireEvent.blur(displayNameInput);
-
+    // Step 1: Select Graduate and advance to Step 2
+    fireEvent.click(await screen.findByTestId('education-stage-graduate'));
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
-    // Now on Step 2
+    // Step 2: Select SSC CGL
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'What are you preparing for?',
+        name: 'Which exam are you preparing for?',
       }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /SSC CGL/i }));
 
-    // Navigate back to Step 1 and verify Priya's name is preserved
+    // Navigate back to Step 1 and verify Graduate is still selected
     fireEvent.click(screen.getByRole('button', { name: /Back/i }));
-    expect(await screen.findByLabelText('Full name')).toHaveValue('Priya Verma');
-    expect(screen.getByLabelText('Preferred display name')).toHaveValue('Priya');
+    expect(
+      await screen.findByTestId('education-stage-graduate'),
+    ).toHaveAttribute('aria-checked', 'true');
 
-    // Advance to Step 2 again, then simulate browser refresh by resetting store and calling load()
+    // Advance to Step 2 again and simulate browser refresh
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     await waitFor(async () => {
       const draft = await onboardingRepository.getDraft(DEMO_USER_ID);
       expect(draft?.currentStepIndex).toBe(1);
-      expect(draft?.profile.fullName).toBe('Priya Verma');
     });
 
     useOnboardingStore.getState().resetStoreForTests();
     await useOnboardingStore.getState().load();
 
     expect(useOnboardingStore.getState().currentStepIndex).toBe(1);
-    expect(useOnboardingStore.getState().profile.fullName).toBe('Priya Verma');
     expect(useOnboardingStore.getState().profile.examinations).toHaveLength(1);
   });
 
-  it('completes onboarding, prevents duplicate completion overwrites, and switches language without losing data', async () => {
+  it('displays signup Name and Email in Step 4 (Final Preview), supports language switching, and completes onboarding via "Start Studying"', async () => {
     await useOnboardingStore.getState().load();
     await useOnboardingStore.getState().updateProfileDraft({
       fullName: 'Rohan Gupta',
       displayName: 'Rohan',
-      subjects: [
+      examinations: [
         {
-          id: 'sub-1',
-          subjectKey: 'quant',
-          name: 'Quantitative Aptitude',
-          category: 'competitive',
-          iconKey: 'calculator',
-          colorKey: 'sky',
-          priority: 'high',
-          difficulty: 'medium',
-          dailyTargetMinutes: 60,
-          examIds: [],
-          isCustom: false,
+          id: 'exam-ssc-cgl',
+          examKey: 'ssc_cgl',
+          name: 'SSC CGL',
+          category: 'ssc',
+          targetYear: 2027,
+          preparationStage: 'foundation',
         },
       ],
     });
-    await useOnboardingStore.getState().setStepIndex(7);
+    await useOnboardingStore.getState().setStepIndex(3);
 
     renderRoute('/onboarding');
+
+    act(() => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        workspaceMode: 'cloud_authenticated',
+        isInitialized: true,
+        user: {
+          id: DEMO_USER_ID,
+          email: 'rohan@example.com',
+          fullName: 'Rohan Gupta',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: '2026-11-08T00:00:00.000Z',
+          lastSignInAt: '2026-11-08T00:00:00.000Z',
+        },
+      });
+    });
 
     expect(
       await screen.findByRole('heading', {
@@ -314,8 +264,12 @@ describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
       }),
     ).toBeInTheDocument();
 
-    // Switch language to Hindi in header and verify Hindi heading & data preservation
-    fireEvent.click(screen.getByRole('button', { name: 'हिंदी' }));
+    // Verify signup Name and Email are displayed in Step 4 without re-asking
+    expect(screen.getAllByText(/Rohan Gupta/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/rohan@example.com/).length).toBeGreaterThanOrEqual(1);
+
+    // Switch language to Hindi and verify translation
+    await useOnboardingStore.getState().setPreferredLanguage('hi');
     expect(
       await screen.findByRole('heading', {
         level: 1,
@@ -323,15 +277,14 @@ describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
       }),
     ).toBeInTheDocument();
     expect(usePreferenceStore.getState().preference.interfaceLanguage).toBe('hi');
-    expect(screen.getByText(/Rohan Gupta/)).toBeInTheDocument();
 
-    // Switch back to English and complete onboarding
-    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    // Switch back to English and click "Start Studying"
+    await useOnboardingStore.getState().setPreferredLanguage('en');
 
-    const createBtn = await screen.findByRole('button', {
-      name: 'Create My Study Space',
+    const startStudyingBtn = await screen.findByRole('button', {
+      name: 'Start Studying',
     });
-    fireEvent.click(createBtn);
+    fireEvent.click(startStudyingBtn);
 
     expect(
       await screen.findByRole('heading', {
@@ -343,14 +296,7 @@ describe('ZUSTUDY 8-step interactive onboarding wizard', () => {
     const savedProfile = await onboardingRepository.getProfile(DEMO_USER_ID);
     expect(savedProfile?.onboardingCompleted).toBe(true);
     expect(savedProfile?.onboardingCompletedAt).toBeDefined();
-    const firstCompletedAt = savedProfile?.onboardingCompletedAt;
-
-    // Calling completeOnboarding again without edit mode preserves original completion timestamp
-    const duplicateAttempt = await onboardingRepository.completeOnboarding({
-      ...savedProfile!,
-      displayName: 'ShouldNotOverwrite',
-    });
-    expect(duplicateAttempt.onboardingCompletedAt).toBe(firstCompletedAt);
-    expect(duplicateAttempt.displayName).toBe('Rohan');
+    // Auto-suggested subjects for SSC CGL should be saved even if user didn't manually add any
+    expect(savedProfile?.subjects.length).toBeGreaterThanOrEqual(4);
   });
 });

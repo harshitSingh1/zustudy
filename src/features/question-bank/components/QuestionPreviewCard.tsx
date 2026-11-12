@@ -163,7 +163,7 @@ export function QuestionPreviewCard({
             <span className="font-bold text-success">
               {Number.isFinite(question.answer.value)
                 ? question.answer.value
-                : '—'}
+                : '–'}
               {question.answer.tolerance
                 ? ` (±${question.answer.tolerance})`
                 : ''}
@@ -179,7 +179,7 @@ export function QuestionPreviewCard({
               Accepted Answer(s):{' '}
             </span>
             <span className="font-bold text-success">
-              {question.answer.acceptedAnswers.join(' | ') || '—'}
+              {question.answer.acceptedAnswers.join(' | ') || '–'}
             </span>
           </div>
         )}
@@ -192,7 +192,7 @@ export function QuestionPreviewCard({
               <span>Expected Answer Guide (Manual Review Required)</span>
             </div>
             <p className="text-foreground-soft">
-              {question.answer.expectedAnswerGuide || '—'}
+              {question.answer.expectedAnswerGuide || '–'}
             </p>
           </div>
         )}

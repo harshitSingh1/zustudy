@@ -86,40 +86,44 @@ export function AccountPrivacyAndDeletionCard() {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div
+      data-testid="settings-privacy-card"
+      className="rounded-2xl border border-border bg-surface p-6 text-foreground shadow-card"
+    >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2.5">
           <div className="flex size-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
             <ShieldCheck className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-lg font-bold text-foreground">
               {t('auth.account.privacyTitle')}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-foreground-soft">
               {t('auth.account.privacyDesc')}
             </p>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3 py-1 text-xs font-semibold text-foreground">
           <Lock className="size-3 text-sky-500" />
           {modeLabel}
         </span>
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-foreground-soft">
             Identity & Ownership Status
           </p>
           {isAuthenticated && user ? (
-            <div className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+            <div className="mt-2 space-y-1 text-xs text-foreground-soft">
               <p>
-                <span className="font-semibold">Email:</span> {user.email}
+                <span className="font-semibold text-foreground">Email:</span>{' '}
+                {user.email}
               </p>
               <p>
-                <span className="font-semibold">Verified:</span>{' '}
+                <span className="font-semibold text-foreground">Verified:</span>{' '}
                 {user.emailVerified ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
                     <CheckCircle2 className="size-3" /> Verified
@@ -131,7 +135,7 @@ export function AccountPrivacyAndDeletionCard() {
                 )}
               </p>
               <p>
-                <span className="font-semibold">Provider:</span>{' '}
+                <span className="font-semibold text-foreground">Provider:</span>{' '}
                 {user.provider.toUpperCase()}
               </p>
               <div className="pt-2">
@@ -148,7 +152,7 @@ export function AccountPrivacyAndDeletionCard() {
               </div>
             </div>
           ) : (
-            <div className="mt-2 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+            <div className="mt-2 space-y-2 text-xs text-foreground-soft">
               <p>
                 You are currently working in a Local-Only Student Workspace. All
                 study sessions, timetable blocks, and quiz records remain stored
@@ -165,11 +169,11 @@ export function AccountPrivacyAndDeletionCard() {
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-foreground-soft">
             Data Portability & Account Controls
           </p>
-          <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+          <p className="mt-2 text-xs text-foreground-soft">
             Download a complete portable JSON archive of your study history at
             any time, or manage permanent cloud account removal.
           </p>
@@ -214,7 +218,7 @@ export function AccountPrivacyAndDeletionCard() {
                 {t('auth.account.deleteWarning')}
               </p>
 
-              <label className="mt-3 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <label className="mt-3 flex items-center gap-2 text-xs text-foreground-soft">
                 <input
                   type="checkbox"
                   checked={exportBeforeDelete}
@@ -233,7 +237,7 @@ export function AccountPrivacyAndDeletionCard() {
                   onChange={(e) => setConfirmPhrase(e.target.value)}
                   placeholder="DELETE MY ACCOUNT"
                   aria-label={t('auth.account.deleteConfirmLabel')}
-                  className="w-full rounded-xl border border-rose-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-rose-500 focus:outline-hidden sm:max-w-xs dark:border-rose-800 dark:bg-slate-900 dark:text-white"
+                  className="w-full rounded-xl border border-rose-300 bg-surface px-3 py-1.5 font-mono text-xs text-foreground focus:border-rose-500 focus:outline-hidden sm:max-w-xs dark:border-rose-800"
                 />
                 <Button
                   type="button"
@@ -255,7 +259,7 @@ export function AccountPrivacyAndDeletionCard() {
               {deleteFeedback && (
                 <p
                   role="status"
-                  className="mt-2.5 rounded-lg bg-white/90 p-2.5 text-xs font-medium text-slate-700 dark:bg-slate-900/90 dark:text-slate-200"
+                  className="mt-2.5 rounded-lg bg-surface p-2.5 text-xs font-medium text-foreground"
                 >
                   {deleteFeedback}
                 </p>

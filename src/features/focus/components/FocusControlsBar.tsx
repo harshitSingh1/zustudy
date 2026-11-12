@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Coffee,
   FastForward,
+  Keyboard,
   Pause,
   Play,
-  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
-import { formatTimerClock } from '@/services/focus/timerEngine';
 import type {
   ActiveFocusTimerRecord,
   ComputedTimerSnapshot,
@@ -22,38 +20,31 @@ interface FocusControlsBarProps {
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
-  onStartBreak: () => void;
+  onStartBreak?: () => void;
   onPauseBreak: () => void;
   onResumeBreak: () => void;
   onFinishBreakEarly: () => void;
   onFinishSession: () => void;
-  onResetSession: () => void;
+  onResetSession?: () => void;
 }
 
 export function FocusControlsBar({
   activeTimer,
-  snapshot,
   canStart,
   onStart,
   onPause,
   onResume,
-  onStartBreak,
   onPauseBreak,
   onResumeBreak,
   onFinishBreakEarly,
   onFinishSession,
-  onResetSession,
 }: FocusControlsBarProps) {
   const { t } = useTranslation();
-  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [showShortcutTip, setShowShortcutTip] = useState(false);
 
   const status = activeTimer?.status ?? 'idle';
 
-  useEffect(() => {
-    setConfirmingReset(false);
-  }, [status, activeTimer?.id]);
-
-  // Keyboard shortcut: Spacebar to pause/resume active session when not focused inside an input/textarea/select
+  // Keyboard shortcut: Spacebar to pause/resume active session when not focused inside an input/textarea/select/button
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.code !== 'Space') return;
@@ -72,7 +63,7 @@ export function FocusControlsBar({
       if (status === 'running') {
         event.preventDefault();
         onPause();
-      } else if (status === 'paused') {
+      } else if (status === 'paused' || status === 'interrupted') {
         event.preventDefault();
         onResume();
       } else if (status === 'break_running') {
@@ -88,33 +79,23 @@ export function FocusControlsBar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [status, onPause, onResume, onPauseBreak, onResumeBreak]);
 
-  const hasAccumulatedTime = (snapshot?.focusedMs ?? 0) >= 5_000;
-
-  function handleResetRequest() {
-    if (hasAccumulatedTime) {
-      setConfirmingReset(true);
-    } else {
-      onResetSession();
-    }
-  }
-
   return (
     <div
       data-testid="focus-controls-bar"
-      className="flex flex-col items-center gap-3"
+      className="flex w-full flex-col items-center gap-2.5"
     >
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="flex w-full flex-wrap items-center justify-center gap-3">
         {status === 'idle' ? (
-          <Button
+          <button
             type="button"
-            size="lg"
             disabled={!canStart}
             data-testid="focus-start-button"
-            leadingIcon={<Play className="size-5" />}
             onClick={onStart}
+            className="inline-flex h-13 w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl border-2 border-slate-900 bg-gradient-to-r from-sky-500 via-blue-600 to-violet-600 px-8 text-base font-extrabold tracking-wide text-white shadow-[0_6px_0_0_#0f172a] transition-all hover:-translate-y-0.5 hover:shadow-[0_8px_0_0_#0f172a] active:translate-y-0.5 active:shadow-[0_2px_0_0_#0f172a] disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-300/40 dark:shadow-[0_6px_0_0_rgba(14,165,233,0.3)]"
           >
-            {t('focus.controls.start')}
-          </Button>
+            <Play className="size-5 fill-current" />
+            <span>{t('focus.controls.start')}</span>
+          </button>
         ) : null}
 
         {status === 'running' ? (
@@ -126,19 +107,9 @@ export function FocusControlsBar({
               data-testid="focus-pause-button"
               leadingIcon={<Pause className="size-5" />}
               onClick={onPause}
+              className="min-w-36 rounded-2xl border-2 font-extrabold"
             >
               {t('focus.controls.pause')}
-            </Button>
-
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              data-testid="focus-take-break-button"
-              leadingIcon={<Coffee className="size-4 text-accent-mint" />}
-              onClick={onStartBreak}
-            >
-              {t('focus.controls.takeBreak')}
             </Button>
 
             <Button
@@ -147,6 +118,7 @@ export function FocusControlsBar({
               data-testid="focus-finish-button"
               leadingIcon={<CheckCircle2 className="size-5" />}
               onClick={onFinishSession}
+              className="min-w-36 rounded-2xl font-extrabold"
             >
               {t('focus.controls.finish')}
             </Button>
@@ -161,6 +133,7 @@ export function FocusControlsBar({
               data-testid="focus-resume-button"
               leadingIcon={<Play className="size-5" />}
               onClick={onResume}
+              className="min-w-36 rounded-2xl font-extrabold"
             >
               {t('focus.controls.resume')}
             </Button>
@@ -168,21 +141,11 @@ export function FocusControlsBar({
             <Button
               type="button"
               size="lg"
-              variant="outline"
-              data-testid="focus-take-break-button"
-              leadingIcon={<Coffee className="size-4 text-accent-mint" />}
-              onClick={onStartBreak}
-            >
-              {t('focus.controls.takeBreak')}
-            </Button>
-
-            <Button
-              type="button"
-              size="lg"
               variant="secondary"
               data-testid="focus-finish-button"
-              leadingIcon={<CheckCircle2 className="size-5 text-success" />}
+              leadingIcon={<CheckCircle2 className="size-5 text-emerald-500" />}
               onClick={onFinishSession}
+              className="min-w-36 rounded-2xl border-2 font-extrabold"
             >
               {t('focus.controls.finish')}
             </Button>
@@ -198,6 +161,7 @@ export function FocusControlsBar({
               data-testid="focus-pause-break-button"
               leadingIcon={<Pause className="size-5" />}
               onClick={onPauseBreak}
+              className="min-w-36 rounded-2xl border-2 font-extrabold"
             >
               {t('focus.controls.pauseBreak')}
             </Button>
@@ -208,19 +172,9 @@ export function FocusControlsBar({
               data-testid="focus-finish-break-early-button"
               leadingIcon={<FastForward className="size-5" />}
               onClick={onFinishBreakEarly}
+              className="min-w-36 rounded-2xl font-extrabold"
             >
               {t('focus.controls.finishBreakEarly')}
-            </Button>
-
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              data-testid="focus-finish-button"
-              leadingIcon={<CheckCircle2 className="size-5" />}
-              onClick={onFinishSession}
-            >
-              {t('focus.controls.finish')}
             </Button>
           </>
         ) : null}
@@ -234,6 +188,7 @@ export function FocusControlsBar({
               data-testid="focus-resume-break-button"
               leadingIcon={<Play className="size-5" />}
               onClick={onResumeBreak}
+              className="min-w-36 rounded-2xl border-2 font-extrabold"
             >
               {t('focus.controls.resumeBreak')}
             </Button>
@@ -241,114 +196,55 @@ export function FocusControlsBar({
             <Button
               type="button"
               size="lg"
-              data-testid="focus-start-next-cycle-button"
-              leadingIcon={<Play className="size-5" />}
+              data-testid="focus-finish-break-early-button"
+              leadingIcon={<FastForward className="size-5" />}
               onClick={onFinishBreakEarly}
+              className="min-w-36 rounded-2xl font-extrabold"
             >
-              {t('focus.controls.startNextCycle')}
-            </Button>
-
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              data-testid="focus-finish-button"
-              leadingIcon={<CheckCircle2 className="size-5" />}
-              onClick={onFinishSession}
-            >
-              {t('focus.controls.finish')}
+              {t('focus.controls.finishBreakEarly')}
             </Button>
           </>
         ) : null}
 
         {status === 'completed' ? (
-          <>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              data-testid="focus-take-break-button"
-              leadingIcon={<Coffee className="size-4 text-accent-mint" />}
-              onClick={onStartBreak}
-            >
-              {t('focus.controls.takeBreak')}
-            </Button>
-
-            <Button
-              type="button"
-              size="lg"
-              data-testid="focus-finish-button"
-              leadingIcon={<CheckCircle2 className="size-5" />}
-              onClick={onFinishSession}
-            >
-              {t('focus.controls.finish')}
-            </Button>
-          </>
-        ) : null}
-
-        {status !== 'idle' ? (
           <Button
             type="button"
             size="lg"
-            variant="ghost"
-            data-testid="focus-reset-button"
-            leadingIcon={<RotateCcw className="size-4" />}
-            onClick={handleResetRequest}
+            data-testid="focus-finish-button"
+            leadingIcon={<CheckCircle2 className="size-5" />}
+            onClick={onFinishSession}
+            className="min-w-40 rounded-2xl font-extrabold"
           >
-            {t('focus.controls.reset')}
+            {t('focus.completion.done')}
           </Button>
         ) : null}
+
+        {/* Subtle Keyboard Shortcut Tooltip Icon during Active Session */}
+        {status !== 'idle' && (
+          <div className="relative">
+            <button
+              type="button"
+              aria-label={t('focus.controls.keyboardHint')}
+              onMouseEnter={() => setShowShortcutTip(true)}
+              onMouseLeave={() => setShowShortcutTip(false)}
+              onFocus={() => setShowShortcutTip(true)}
+              onBlur={() => setShowShortcutTip(false)}
+              className="inline-flex size-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white/70 text-slate-400 transition-colors hover:text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:text-slate-200"
+            >
+              <Keyboard className="size-4" />
+            </button>
+            {showShortcutTip && (
+              <div
+                role="tooltip"
+                className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 rounded-lg border border-slate-200 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-white shadow-md dark:border-slate-700"
+              >
+                {t('focus.controls.keyboardHint')}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Reset Confirmation Alert */}
-      {confirmingReset ? (
-        <div
-          role="alert"
-          data-testid="focus-reset-confirm-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-xs"
-        >
-          <div className="flex flex-col gap-0.5">
-            <span className="font-bold text-foreground">
-              {t('focus.controls.confirmResetTitle')}
-            </span>
-            <span className="text-foreground-soft">
-              {t('focus.controls.confirmResetDesc').replace(
-                '{time}',
-                formatTimerClock(snapshot?.focusedMs ?? 0),
-              )}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="xs"
-              variant="destructive"
-              data-testid="focus-confirm-reset-action"
-              onClick={() => {
-                setConfirmingReset(false);
-                onResetSession();
-              }}
-            >
-              {t('focus.controls.confirmResetAction')}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              data-testid="focus-cancel-reset-action"
-              onClick={() => setConfirmingReset(false)}
-            >
-              {t('focus.controls.cancelReset')}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {status !== 'idle' ? (
-        <p className="text-[11px] text-foreground-subtle">
-          {t('focus.controls.keyboardHint')}
-        </p>
-      ) : null}
     </div>
   );
 }
+

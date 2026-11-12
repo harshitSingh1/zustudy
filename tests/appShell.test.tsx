@@ -91,4 +91,48 @@ describe('application shell', () => {
     renderRoute('/');
     expect(await screen.findByRole('heading', { level: 1, name: 'Your study life, finally in one place.' })).toBeInTheDocument();
   });
+
+  it(
+    'renders public and authenticated navigation cleanly across all target viewport widths (320px to 1440px)',
+    async () => {
+      const viewportWidths = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440];
+
+      const { unmount: unmountPublic } = renderRoute('/');
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Your study life, finally in one place.',
+        }),
+      ).toBeInTheDocument();
+
+      for (const width of viewportWidths) {
+        Object.defineProperty(window, 'innerWidth', {
+          writable: true,
+          configurable: true,
+          value: width,
+        });
+        window.dispatchEvent(new Event('resize'));
+        expect(screen.getByTestId('landing-mobile-menu-trigger')).toBeInTheDocument();
+        expect(screen.getAllByRole('link', { name: 'Features' }).length).toBeGreaterThanOrEqual(1);
+      }
+      unmountPublic();
+
+      const { unmount: unmountApp } = renderRoute('/app/practice');
+      expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument();
+
+      for (const width of viewportWidths) {
+        Object.defineProperty(window, 'innerWidth', {
+          writable: true,
+          configurable: true,
+          value: width,
+        });
+        window.dispatchEvent(new Event('resize'));
+        expect(screen.getByRole('button', { name: /Notifications/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Profile menu/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /More menu/i })).toBeInTheDocument();
+      }
+      unmountApp();
+    },
+    20000,
+  );
 });

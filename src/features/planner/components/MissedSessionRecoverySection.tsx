@@ -252,7 +252,7 @@ export function MissedSessionRecoverySection({
                     <span className="font-heading text-sm font-bold text-foreground">
                       {proposal.missedCandidate.subjectName}
                       {proposal.missedCandidate.topicTitle
-                        ? ` — ${proposal.missedCandidate.topicTitle}`
+                        ? ` – ${proposal.missedCandidate.topicTitle}`
                         : ''}
                     </span>
                     <p className="mt-0.5 text-xs text-foreground-soft">

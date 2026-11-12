@@ -4,7 +4,7 @@ export const enFocus = {
     'Precision study timer with stopwatch, countdown, and Pomodoro focus cycles.',
   'focus.nav.timer': 'Focus Timer',
   'focus.nav.history': 'Session History',
-  'focus.action.exitFocus': 'Exit Focus Mode',
+  'focus.action.exitFocus': 'Exit Focus',
   'focus.action.distractionFreeOn': 'Distraction-Free View',
   'focus.action.distractionFreeOff': 'Show Full Workspace',
   'focus.action.openSettings': 'Timer Settings',
@@ -16,16 +16,16 @@ export const enFocus = {
   'focus.mode.stopwatchDesc': 'Count up freely while tracking focused study time.',
   'focus.mode.countdown': 'Countdown',
   'focus.mode.countdownDesc': 'Study toward a target duration with completion alert.',
-  'focus.mode.pomodoro': 'Pomodoro Cycle',
+  'focus.mode.pomodoro': 'Pomodoro',
   'focus.mode.pomodoroDesc': 'Structured focus intervals paired with restorative breaks.',
 
   // Status labels
   'focus.status.idle': 'Ready to Focus',
   'focus.status.running': 'Focusing',
   'focus.status.paused': 'Paused',
-  'focus.status.break_running': 'Break in Progress',
+  'focus.status.break_running': 'Break Time',
   'focus.status.break_paused': 'Break Paused',
-  'focus.status.completed': 'Session Target Reached',
+  'focus.status.completed': 'Session Completed',
   'focus.status.interrupted': 'Session Interrupted',
 
   // Setup panel
@@ -36,19 +36,19 @@ export const enFocus = {
   'focus.setup.sessionTitleLabel': 'Session Title',
   'focus.setup.sessionTitlePlaceholder': 'e.g., Electrostatics Problem Set',
   'focus.setup.sessionTypeLabel': 'Session Type',
-  'focus.setup.durationLabel': 'Target Duration (Minutes)',
-  'focus.setup.customDurationLabel': 'Custom Minutes',
+  'focus.setup.durationLabel': 'Duration',
+  'focus.setup.customDurationLabel': 'Custom (min)',
   'focus.setup.customDurationError': 'Please enter a valid duration between 1 and 360 minutes.',
   'focus.setup.linkedTimetableBadge': 'Linked Timetable Session',
   'focus.setup.unlinkTimetable': 'Unlink',
   'focus.setup.pomodoroSummary':
-    '{focus}m focus · {short}m short break · {long}m long break every {cycles} cycles',
+    '{focus}m focus · {short}m break · {cycles} cycles',
 
   // Controls
-  'focus.controls.start': 'Start Focus Session',
+  'focus.controls.start': 'Start Focusing',
   'focus.controls.pause': 'Pause',
-  'focus.controls.resume': 'Resume Focus',
-  'focus.controls.finish': 'Finish & Save',
+  'focus.controls.resume': 'Resume',
+  'focus.controls.finish': 'Finish',
   'focus.controls.reset': 'Reset',
   'focus.controls.confirmResetTitle': 'Reset current timer?',
   'focus.controls.confirmResetDesc':
@@ -58,9 +58,9 @@ export const enFocus = {
   'focus.controls.takeBreak': 'Take Break',
   'focus.controls.pauseBreak': 'Pause Break',
   'focus.controls.resumeBreak': 'Resume Break',
-  'focus.controls.finishBreakEarly': 'Resume Focus Early',
+  'focus.controls.finishBreakEarly': 'Skip Break',
   'focus.controls.startNextCycle': 'Start Next Focus Cycle',
-  'focus.controls.keyboardHint': 'Tip: Press Space to pause or resume focus.',
+  'focus.controls.keyboardHint': 'Space: Pause / Resume · Esc: Exit',
 
   // Dial & live metrics
   'focus.dial.elapsedLabel': 'Focused Time',
@@ -79,7 +79,7 @@ export const enFocus = {
   'focus.break.shortBadge': 'Short Restorative Break',
   'focus.break.longBadge': 'Long Recharge Break',
   'focus.break.subtitle':
-    'Break time is tracked separately and never mixed into your focused study hours.',
+    'Take a breath and recharge before the next focus cycle.',
   'focus.break.tip1': 'Look at something 20 feet away for 20 seconds to relax your eyes.',
   'focus.break.tip2': 'Stand up, roll your shoulders, and stretch your neck gently.',
   'focus.break.tip3': 'Drink a glass of water and take three slow, deep breaths.',
@@ -103,15 +103,17 @@ export const enFocus = {
   'focus.multiTab.banner':
     'This focus session is currently active in another ZUSTUDY tab. Actions stay synchronized across tabs.',
 
-  // Completion dialog
-  'focus.completion.title': 'Focus Session Summary',
+  // Completion dialog / state
+  'focus.completion.title': 'Session completed!',
+  'focus.completion.sessionCompleted': 'Session completed!',
+  'focus.completion.done': 'Done',
   'focus.completion.subtitle':
-    'Great concentration. Review your session details and save your progress.',
+    'Great concentration. Your study session has been recorded.',
   'focus.completion.feedbackComplete':
     'You completed your planned focus duration with steady discipline.',
   'focus.completion.feedbackPartial':
     'Every focused minute counts toward your academic mastery.',
-  'focus.completion.actualFocused': 'Actual Focused Time',
+  'focus.completion.actualFocused': 'Focused Time',
   'focus.completion.plannedDuration': 'Planned Duration',
   'focus.completion.difference': 'Comparison vs Plan',
   'focus.completion.diffExact': 'Right on target',
@@ -125,12 +127,29 @@ export const enFocus = {
     'Mark linked timetable session as Completed',
   'focus.completion.keepTimetableInProgress':
     'Uncheck to keep the timetable session In Progress if you plan to continue later.',
-  'focus.completion.saveAndFinish': 'Save & Finish Session',
+  'focus.completion.saveAndFinish': 'Done',
   'focus.completion.continueSameSubject': 'Save & Study {subject} Again',
   'focus.completion.startAnotherSubject': 'Save & Switch Subject',
   'focus.completion.returnDashboard': 'Save & Go to Dashboard',
   'focus.completion.returnTimetable': 'Save & Go to Timetable',
   'focus.completion.toastSaved': 'Focus session saved ({min}m recorded).',
+
+  // Sound & Audio popover
+  'focus.sound.buttonLabel': 'Sound',
+  'focus.sound.title': 'Sound & Ambience',
+  'focus.sound.ambientTitle': 'Ambient Environment',
+  'focus.sound.effectsTitle': 'Timer Sound Cues',
+  'focus.sound.effectsDesc': 'Gentle chimes on start, pause & completion',
+  'focus.sound.volumeLabel': 'Volume',
+  'focus.sound.mute': 'Mute',
+  'focus.sound.unmute': 'Unmute',
+
+  // Exit confirmation
+  'focus.exitConfirm.title': 'Leave active focus session?',
+  'focus.exitConfirm.desc': 'You can finish and save your progress now, or keep the timer running in the background.',
+  'focus.exitConfirm.keepRunning': 'Keep Timer Running',
+  'focus.exitConfirm.finishAndExit': 'Finish & Save',
+  'focus.exitConfirm.stay': 'Stay Here',
 
   // Settings dialog
   'focus.settings.title': 'Focus Timer Preferences',

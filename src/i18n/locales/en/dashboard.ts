@@ -2,8 +2,7 @@ export const enDashboard = {
   'dashboard.greeting.morning': 'Good morning, {name}!',
   'dashboard.greeting.afternoon': 'Good afternoon, {name}!',
   'dashboard.greeting.evening': 'Good evening, {name}!',
-  'dashboard.greeting.subtitle':
-    'Your personalized ZUSTUDY command center for focused study and steady progress.',
+  'dashboard.greeting.subtitle': "Let's make today count.",
   'dashboard.welcome.examGoalsLabel': 'Target Exams',
   'dashboard.welcome.exploringExams': 'Exploring exam options',
   'dashboard.welcome.generalFocus': 'General Academic Focus',
@@ -19,9 +18,36 @@ export const enDashboard = {
   'dashboard.welcome.completeNowCta': 'Complete Onboarding',
   'dashboard.welcome.resumeCta': 'Resume Profile Setup',
 
+  'dashboard.hero.eyebrow': "TODAY'S STUDY GOAL",
+  'dashboard.hero.startStudyingCta': 'Start Studying',
+  'dashboard.hero.completedPercent': '{percent}% completed',
+  'dashboard.hero.remainingLabel': '{remaining} left to reach your daily target',
+
+  'dashboard.profileCompletion.band0_24': "Let's get your study profile started.",
+  'dashboard.profileCompletion.band25_49':
+    "You're building the foundation for a better study routine.",
+  'dashboard.profileCompletion.band50_74':
+    "You're making good progress. A few more details will help personalize your experience.",
+  'dashboard.profileCompletion.band75_99':
+    'Almost there. Complete your profile to get the most from ZUSTUDY.',
+  'dashboard.profileCompletion.band100':
+    "Your academic profile is complete. You're ready to make the most of ZUSTUDY.",
+  'dashboard.profileCompletion.nextLabel': 'Next step',
+  'dashboard.profileCompletion.next.identity': 'Add your full name and display name',
+  'dashboard.profileCompletion.next.examinations': 'Add your target examination',
+  'dashboard.profileCompletion.next.education': 'Complete your education details',
+  'dashboard.profileCompletion.next.subjects': 'Select your subjects',
+  'dashboard.profileCompletion.next.availability': 'Set your daily study availability',
+  'dashboard.profileCompletion.next.preferences': 'Complete your study preferences',
+  'dashboard.profileCompletion.continueSetupCta': 'Continue setup',
+  'dashboard.profileCompletion.completeProfileCta': 'Complete profile',
+  'dashboard.profileCompletion.completedTitle': 'Your ZUSTUDY academic profile is complete',
+  'dashboard.profileCompletion.celebrationBadge': '100% Profile Complete',
+  'dashboard.profileCompletion.statusLabel': 'Profile setup progress',
+
   'dashboard.overview.title': "Today's Study Overview",
   'dashboard.overview.subtitle':
-    'Planned schedule vs. actual recorded study effort — never blended or fabricated.',
+    'Planned schedule vs. actual recorded study effort, never blended or fabricated.',
   'dashboard.overview.plannedDuration': 'Planned Duration',
   'dashboard.overview.plannedHint': 'Scheduled in timetable today (Goal: {goal})',
   'dashboard.overview.actualDuration': 'Actual Recorded Time',
@@ -37,7 +63,7 @@ export const enDashboard = {
   'dashboard.overview.targetCompletionHint': '{actual} of {target} recorded today',
   'dashboard.overview.honestyBadge': 'Real Student Data Only',
 
-  'dashboard.timetable.title': "Today's Timetable",
+  'dashboard.timetable.title': "Today's Study Plan",
   'dashboard.timetable.subtitle':
     'Your scheduled study sessions for today in chronological order.',
   'dashboard.timetable.viewFull': 'Full Timetable',
@@ -50,17 +76,17 @@ export const enDashboard = {
   'dashboard.timetable.plannedBadge': 'Planned: {duration}',
   'dashboard.timetable.emptyTitle': 'No study sessions scheduled for today yet',
   'dashboard.timetable.emptyDescription':
-    'Your timetable schedule is currently empty. Open the timetable planner to organize your study blocks or start a focus session right away.',
+    'Create a simple plan for today or start studying now.',
   'dashboard.timetable.createScheduleCta': 'Create Study Schedule',
   'dashboard.timetable.quickFocusCta': 'Start Focus Session',
 
-  'dashboard.subjects.title': 'Subject Progress Overview',
+  'dashboard.subjects.title': 'Your Subjects',
   'dashboard.subjects.subtitle':
-    'Your selected subjects from onboarding with daily targets and recorded study time.',
-  'dashboard.subjects.manageAll': 'Manage Subjects',
+    'Track your daily progress across your exam subjects and jump straight into any topic.',
+  'dashboard.subjects.manageAll': 'View all subjects',
   'dashboard.subjects.dailyTarget': 'Daily Target',
   'dashboard.subjects.recordedToday': 'Recorded Today',
-  'dashboard.subjects.openWorkspace': 'Open Subject',
+  'dashboard.subjects.openWorkspace': 'Study Subject',
   'dashboard.subjects.priority.high': 'High Priority',
   'dashboard.subjects.priority.medium': 'Medium Priority',
   'dashboard.subjects.priority.low': 'Low Priority',
@@ -88,9 +114,10 @@ export const enDashboard = {
   'dashboard.quickActions.reviewGoals.title': "Review Today's Goals",
   'dashboard.quickActions.reviewGoals.desc': 'Check daily targets and study motivation',
 
-  'dashboard.goals.title': 'Goals & Consistency',
+  'dashboard.goals.title': 'Weekly Progress',
   'dashboard.goals.subtitle':
-    'Your daily and weekly targets, real session streak, and 7-day study rhythm.',
+    'Your 7-day study activity, weekly goal progress, and active study streak.',
+  'dashboard.goals.viewProgressCta': 'View Progress',
   'dashboard.goals.dailyTarget': 'Daily Study Target',
   'dashboard.goals.weeklyTarget': 'Weekly Study Target',
   'dashboard.goals.weeklyProgress': '{actual} of {target} recorded this week',
@@ -107,6 +134,10 @@ export const enDashboard = {
   'dashboard.goals.reviewModalDescription':
     'Review your active academic targets and daily study breakdown.',
 
+  'dashboard.practiceAndRevision.title': 'Quick Practice & Revision',
+  'dashboard.practiceAndRevision.subtitle':
+    'Solve topic-wise questions or revise due items from your mistake notebook.',
+
   'dashboard.motivation.eyebrow': 'Study Insight',
   'dashboard.motivation.personalNoteLabel': 'Your personal reminder',
   'dashboard.motivation.tipIncomplete':
@@ -116,5 +147,5 @@ export const enDashboard = {
   'dashboard.motivation.tipInProgress':
     'Steady momentum beats last-minute cramming. Every focused session brings your target exam closer.',
   'dashboard.motivation.tipCompleted':
-    'Outstanding consistency! You have met your daily study target—review your key notes and get proper rest.',
+    'Outstanding consistency! You have met your daily study target. Review your key notes and get proper rest.',
 } as const;

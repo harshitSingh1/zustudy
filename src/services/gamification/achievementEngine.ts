@@ -750,8 +750,8 @@ export const ACHIEVEMENT_CATALOGUE: AchievementDefinition[] = [
     id: 'ach_level_100',
     name: 'Level 100 Grandmaster',
     nameHi: 'लेवल 100 ग्रैंडमास्टर',
-    description: 'Reach the pinnacle Level 100 — ZUSTUDY Grandmaster.',
-    descriptionHi: 'सर्वोच्च लेवल 100 — ZUSTUDY ग्रैंडमास्टर तक पहुँचें।',
+    description: 'Reach the pinnacle Level 100 – ZUSTUDY Grandmaster.',
+    descriptionHi: 'सर्वोच्च लेवल 100 – ZUSTUDY ग्रैंडमास्टर तक पहुँचें।',
     category: 'special_milestones',
     rarity: 'diamond',
     iconKey: 'Trophy',
@@ -783,16 +783,55 @@ export interface AchievementSourceContext {
   existingUnlocked: UnlockedAchievementRecord[];
 }
 
+function deduplicateById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
 export function computeAchievementMetricsFromSources(
   ctx: AchievementSourceContext,
 ): Record<string, number> {
-  const completedTimerSessions = ctx.sessions.filter(
+  const uniqueSessions = deduplicateById(ctx.sessions);
+  const uniqueQuizAttempts = deduplicateById(ctx.quizAttempts);
+  const uniqueNotebookEntries = deduplicateById(ctx.notebookEntries);
+  const uniqueTimetableBlocks = deduplicateById(ctx.timetableBlocks);
+  const uniqueGoals = deduplicateById(ctx.goals);
+  const uniqueMissions = deduplicateById(ctx.missions);
+  const uniqueTopics = deduplicateById(ctx.topics);
+
+  // Deduplicate revision schedules by sourceQuestionId
+  const scheduleByQuestionId = new Map<string, RevisionScheduleEntry>();
+  for (const sched of ctx.revisionSchedules) {
+    if (!sched || !sched.sourceQuestionId) continue;
+    if (!scheduleByQuestionId.has(sched.sourceQuestionId)) {
+      scheduleByQuestionId.set(sched.sourceQuestionId, sched);
+    }
+  }
+  const uniqueSchedules = Array.from(scheduleByQuestionId.values());
+
+  // Deduplicate evaluated goals by goal.id
+  const uniqueEvaluatedGoalsMap = new Map<string, GoalEvaluatedItem>();
+  for (const eg of ctx.evaluatedGoals) {
+    if (!eg || !eg.goal?.id) continue;
+    if (!uniqueEvaluatedGoalsMap.has(eg.goal.id)) {
+      uniqueEvaluatedGoalsMap.set(eg.goal.id, eg);
+    }
+  }
+  const uniqueEvaluatedGoals = Array.from(uniqueEvaluatedGoalsMap.values());
+
+  const completedTimerSessions = uniqueSessions.filter(
     (s) =>
       s.recordingMethod === 'timer' &&
       s.status === 'completed' &&
       s.activeMs >= 60_000,
   );
-  const completedAllSessions = ctx.sessions.filter(
+  const completedAllSessions = uniqueSessions.filter(
     (s) => s.status === 'completed' && s.activeMs >= 60_000,
   );
 
@@ -805,7 +844,7 @@ export function computeAchievementMetricsFromSources(
     0,
   );
 
-  const finalizedQuizzes = ctx.quizAttempts.filter(
+  const finalizedQuizzes = uniqueQuizAttempts.filter(
     (a) =>
       (a.status === 'completed' || a.status === 'expired') &&
       (a.scoreSummary?.attemptedCount ?? 0) >= 1,
@@ -836,19 +875,24 @@ export function computeAchievementMetricsFromSources(
     }
   }
 
-  const totalRevisionReviews = ctx.revisionSchedules.reduce(
-    (sum, s) => sum + (s.reviewHistory?.length ?? 0),
-    0,
-  );
-  const masteredRevisionCount = ctx.revisionSchedules.filter(
+  const seenReviewIds = new Set<string>();
+  let totalRevisionReviews = 0;
+  for (const sched of uniqueSchedules) {
+    for (const rev of sched.reviewHistory ?? []) {
+      const revKey = rev.id || `${sched.sourceQuestionId}:${rev.reviewedAt}`;
+      if (!seenReviewIds.has(revKey)) {
+        seenReviewIds.add(revKey);
+        totalRevisionReviews += 1;
+      }
+    }
+  }
+
+  const masteredRevisionCount = uniqueSchedules.filter(
     (s) => s.status === 'mastered',
   ).length;
 
-  const scheduleByQuestionId = new Map(
-    ctx.revisionSchedules.map((s) => [s.sourceQuestionId, s]),
-  );
   let recoveredRepeatedMistakeCount = 0;
-  for (const entry of ctx.notebookEntries) {
+  for (const entry of uniqueNotebookEntries) {
     if (entry.mistakeCount >= 2) {
       const sched = scheduleByQuestionId.get(entry.sourceQuestionId);
       if (
@@ -862,7 +906,7 @@ export function computeAchievementMetricsFromSources(
     }
   }
 
-  const completedTopicsCount = ctx.topics.filter(
+  const completedTopicsCount = uniqueTopics.filter(
     (t) => t.status === 'completed',
   ).length;
   const distinctSubjectsStudied = new Set(
@@ -877,17 +921,17 @@ export function computeAchievementMetricsFromSources(
   const comebackCompletedCount =
     ctx.comebackState?.status === 'completed' ? 1 : 0;
 
-  const dailyGoalsMetCount = ctx.evaluatedGoals.filter(
+  const dailyGoalsMetCount = uniqueEvaluatedGoals.filter(
     (g) => g.goal.frequency === 'daily' && g.isCompleted,
   ).length;
-  const weeklyGoalsMetCount = ctx.evaluatedGoals.filter(
+  const weeklyGoalsMetCount = uniqueEvaluatedGoals.filter(
     (g) => g.goal.frequency === 'weekly' && g.isCompleted,
   ).length;
 
-  const completedDailyMissionsCount = ctx.missions.filter(
+  const completedDailyMissionsCount = uniqueMissions.filter(
     (m) => m.horizon === 'daily' && m.status === 'completed',
   ).length;
-  const completedWeeklyChallengesCount = ctx.missions.filter(
+  const completedWeeklyChallengesCount = uniqueMissions.filter(
     (m) => m.horizon === 'weekly' && m.status === 'completed',
   ).length;
   const totalMissionsAndGoalsMet =
@@ -896,7 +940,7 @@ export function computeAchievementMetricsFromSources(
     dailyGoalsMetCount +
     weeklyGoalsMetCount;
 
-  const completedTimetableBlocksCount = ctx.timetableBlocks.filter(
+  const completedTimetableBlocksCount = uniqueTimetableBlocks.filter(
     (b) => b.status === 'completed',
   ).length;
 
@@ -904,8 +948,8 @@ export function computeAchievementMetricsFromSources(
     ach_first_step: completedTimerSessions.length,
     ach_first_quiz: finalizedQuizzes.length,
     ach_first_revision: totalRevisionReviews,
-    ach_organized_mind: ctx.timetableBlocks.length,
-    ach_goal_setter: ctx.goals.filter((g) => g.status !== 'archived').length,
+    ach_organized_mind: uniqueTimetableBlocks.length,
+    ach_goal_setter: uniqueGoals.filter((g) => g.status !== 'archived').length,
 
     ach_three_day_rhythm: bestStreak,
     ach_week_warrior: bestStreak,
@@ -925,7 +969,7 @@ export function computeAchievementMetricsFromSources(
     ach_quiz_champion: finalizedQuizzes.length,
     ach_exam_ready: qualifyingTimedQuizzes,
 
-    ach_mistake_learner: ctx.notebookEntries.length,
+    ach_mistake_learner: uniqueNotebookEntries.length,
     ach_revision_rookie: totalRevisionReviews,
     ach_recall_builder: totalRevisionReviews,
     ach_master_of_memory: masteredRevisionCount,
@@ -962,23 +1006,35 @@ export function evaluateAchievementsFromSources(
   ctx: AchievementSourceContext,
 ): EvaluatedAchievementItem[] {
   const metrics = computeAchievementMetricsFromSources(ctx);
-  const unlockedMap = new Map<string, UnlockedAchievementRecord>(
-    ctx.existingUnlocked.map((u) => [u.achievementId, u]),
-  );
+  const unlockedMap = new Map<string, UnlockedAchievementRecord>();
+  for (const u of ctx.existingUnlocked) {
+    if (!u || !u.achievementId) continue;
+    const prev = unlockedMap.get(u.achievementId);
+    if (
+      !prev ||
+      (u.unlockedAt && prev.unlockedAt && u.unlockedAt < prev.unlockedAt)
+    ) {
+      unlockedMap.set(u.achievementId, u);
+    }
+  }
 
   return ACHIEVEMENT_CATALOGUE.map((definition) => {
     const existing = unlockedMap.get(definition.id);
-    const rawValue = metrics[definition.id] ?? 0;
+    const rawValue = Math.max(0, metrics[definition.id] ?? 0);
     const isQualifiedNow = rawValue >= definition.targetValue;
     const isUnlocked = Boolean(existing) || isQualifiedNow;
+    // Cap progress numerator at targetValue so completed milestones display 1 / 1 (or N / N)
+    // instead of misleadingly exceeding 100% (e.g., 55 / 1 or 2 / 1)
     const currentValue = isUnlocked
-      ? Math.max(rawValue, definition.targetValue)
-      : Math.max(0, rawValue);
+      ? definition.targetValue
+      : Math.min(definition.targetValue, rawValue);
     const progressPercentage = isUnlocked
       ? 100
       : Math.min(
           99,
-          Math.round((currentValue / Math.max(1, definition.targetValue)) * 100),
+          Math.round(
+            (currentValue / Math.max(1, definition.targetValue)) * 100,
+          ),
         );
 
     return {
@@ -991,3 +1047,4 @@ export function evaluateAchievementsFromSources(
     };
   });
 }
+

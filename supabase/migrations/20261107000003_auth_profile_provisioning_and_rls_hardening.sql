@@ -65,6 +65,39 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_new_auth_user();
 
+-- Backfill existing auth.users rows that registered prior to trigger installation
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'auth' AND table_name = 'users'
+  ) THEN
+    INSERT INTO public.profiles (id, display_name, avatar_id)
+    SELECT
+      u.id,
+      COALESCE(
+        NULLIF(TRIM(u.raw_user_meta_data->>'full_name'), ''),
+        NULLIF(TRIM(u.raw_user_meta_data->>'name'), ''),
+        NULLIF(SPLIT_PART(COALESCE(u.email, ''), '@', 1), ''),
+        'Student'
+      ),
+      NULLIF(TRIM(u.raw_user_meta_data->>'avatar_url'), '')
+    FROM auth.users u
+    ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.academic_profiles (user_id, onboarding_completed)
+    SELECT u.id, false
+    FROM auth.users u
+    ON CONFLICT (user_id) DO NOTHING;
+
+    INSERT INTO public.user_preferences (user_id)
+    SELECT u.id
+    FROM auth.users u
+    ON CONFLICT (user_id) DO NOTHING;
+  END IF;
+END;
+$$;
+
 -- 2. Ownership Immutability Trigger Functions
 CREATE OR REPLACE FUNCTION public.prevent_profile_id_mutation()
 RETURNS TRIGGER
@@ -154,12 +187,16 @@ ALTER TABLE public.study_sessions
 -- 4. Trusted Database-Controlled Admin Roles (Zero Self-Promotion)
 CREATE TABLE IF NOT EXISTS public.admin_roles (
   user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('content_reviewer', 'super_admin')),
+  role TEXT NOT NULL CONSTRAINT admin_roles_role_check CHECK (role IN ('admin', 'content_reviewer', 'super_admin')),
   granted_by TEXT NOT NULL DEFAULT 'database_migration',
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.admin_roles ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.admin_roles FROM anon, authenticated;
+GRANT SELECT ON public.admin_roles TO authenticated;
+GRANT ALL ON public.admin_roles TO service_role;
 
 -- Users can only inspect whether their own uid has an admin role;
 -- NO INSERT, UPDATE, or DELETE policies exist for anon or authenticated roles.
@@ -179,11 +216,12 @@ AS $$
     SELECT 1
     FROM public.admin_roles
     WHERE user_id = auth.uid()
-      AND role IN ('content_reviewer', 'super_admin')
+      AND role IN ('admin', 'content_reviewer', 'super_admin')
   );
 $$;
 
 REVOKE ALL ON FUNCTION public.is_trusted_admin() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_trusted_admin() FROM anon;
 GRANT EXECUTE ON FUNCTION public.is_trusted_admin() TO authenticated;
 
 -- Admin-only write policies on questions & global taxonomy

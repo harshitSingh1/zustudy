@@ -66,7 +66,7 @@ export const CommunityHeaderNav: React.FC = () => {
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
+    <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
       {navTabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = tab.exact
@@ -79,14 +79,14 @@ export const CommunityHeaderNav: React.FC = () => {
             to={tab.path}
             className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
               isActive
-                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-                : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
+                ? 'border border-sky-500/40 bg-sky-500/15 text-sky-700 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300'
+                : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <Icon className="h-3.5 w-3.5" />
             <span>{tab.label}</span>
             {typeof tab.badge === 'number' && tab.badge > 0 && (
-              <span className="ml-1 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+              <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-cyan-500/20 dark:text-cyan-300">
                 {tab.badge}
               </span>
             )}

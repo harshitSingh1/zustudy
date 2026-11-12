@@ -12,15 +12,10 @@ import {
   CheckCircle2,
   Clock,
   Compass,
-  Database,
   Flame,
-  Gamepad2,
-  History,
   Layers,
-  Play,
   Search,
   Shuffle,
-  SlidersHorizontal,
   Sparkles,
   Target,
   Timer,
@@ -263,145 +258,8 @@ export function PracticeArenaPage() {
       data-testid="practice-arena-page"
       className="flex flex-col gap-8"
     >
-      {/* A. Hero Section */}
-      <Card
-        data-testid="practice-arena-hero"
-        className="overflow-hidden border-primary/25 bg-gradient-to-br from-surface via-surface to-primary/5"
-      >
-        <CardContent className="flex flex-col gap-6 p-6 sm:p-8">
-          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                  <Gamepad2 className="size-5" />
-                </span>
-                <Badge variant="primary">ZUSTUDY Practice Engine</Badge>
-              </div>
-              <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                {t('practice.arena.title')}
-              </h1>
-              <p className="max-w-2xl text-sm text-foreground-soft">
-                {t('practice.arena.subtitle')}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button
-                type="button"
-                size="default"
-                data-testid="hero-start-practicing-button"
-                leadingIcon={<Play className="size-4" />}
-                disabled={overview.totalPublishedQuestions === 0}
-                onClick={() => handleOpenSetupWithMode('quick_practice')}
-              >
-                {t('practice.arena.startPracticing')}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="default"
-                data-testid="hero-configure-session-button"
-                leadingIcon={<SlidersHorizontal className="size-4" />}
-                onClick={() => navigate('/app/practice/setup')}
-              >
-                {t('practice.arena.configureSession')}
-              </Button>
-              <Link
-                to="/app/practice/history"
-                data-testid="hero-practice-history-link"
-                className={buttonVariants({ variant: 'outline', size: 'default' })}
-              >
-                <History className="size-4" />
-                {t('practice.arena.historyButton')}
-              </Link>
-              <Link
-                to={ROUTES.adminQuestionBank}
-                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-              >
-                <Database className="size-4" />
-                {t('practice.arena.openAdminBank')}
-              </Link>
-            </div>
-          </div>
-
-          {/* Real Repository KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.availableQuestions')}
-              </span>
-              <span
-                data-testid="practice-stat-published-questions"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.totalPublishedQuestions}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.availableSubjects')}
-              </span>
-              <span
-                data-testid="practice-stat-available-subjects"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.availableSubjectsCount}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.availableExams')}
-              </span>
-              <span
-                data-testid="practice-stat-available-exams"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.availableExamsCount}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.questionsAttempted')}
-              </span>
-              <span
-                data-testid="practice-stat-questions-attempted"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.uniqueQuestionsAttempted}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.overallAccuracy')}
-              </span>
-              <span
-                data-testid="practice-stat-overall-accuracy"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.overallAccuracyPercentage !== null
-                  ? `${overview.overallAccuracyPercentage}%`
-                  : '—'}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-3.5">
-              <span className="text-xs text-foreground-subtle">
-                {t('practice.stats.completedQuizzes')}
-              </span>
-              <span
-                data-testid="practice-stat-completed-quizzes"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {overview.completedAttemptsCount}
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Accessible route heading */}
+      <h1 className="sr-only">{t('practice.arena.title')}</h1>
 
       {/* Active Unfinished Attempt Banner */}
       {inProgressAttempt ? (

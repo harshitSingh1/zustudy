@@ -23,7 +23,36 @@ export function createLocalQuestionTaxonomyRepository(params: {
   function readSubjects(): TaxonomySubjectRecord[] {
     const stored = subjectsStore.read();
     if (stored && stored.length > 0) {
-      return [...stored].sort((a, b) => a.displayOrder - b.displayOrder);
+      const byId = new Map(stored.map((s) => [s.id, s]));
+      let changed = false;
+      for (const starter of STARTER_TAXONOMY_SUBJECTS) {
+        if (!byId.has(starter.id)) {
+          byId.set(starter.id, { ...starter });
+          changed = true;
+        } else {
+          const cur = byId.get(starter.id)!;
+          const mergedKeys = Array.from(
+            new Set([
+              ...(cur.mappedStudentSubjectKeys ?? []),
+              ...starter.mappedStudentSubjectKeys,
+            ]),
+          );
+          if (mergedKeys.length !== (cur.mappedStudentSubjectKeys ?? []).length) {
+            byId.set(starter.id, {
+              ...cur,
+              mappedStudentSubjectKeys: mergedKeys,
+            });
+            changed = true;
+          }
+        }
+      }
+      const list = Array.from(byId.values()).sort(
+        (a, b) => a.displayOrder - b.displayOrder,
+      );
+      if (changed) {
+        subjectsStore.write(list);
+      }
+      return list;
     }
     const seeded = STARTER_TAXONOMY_SUBJECTS.map((s) => ({ ...s }));
     subjectsStore.write(seeded);
@@ -33,7 +62,38 @@ export function createLocalQuestionTaxonomyRepository(params: {
   function readTopics(): TaxonomyTopicRecord[] {
     const stored = topicsStore.read();
     if (stored && stored.length > 0) {
-      return [...stored].sort((a, b) => a.displayOrder - b.displayOrder);
+      const byId = new Map(stored.map((t) => [t.id, t]));
+      let changed = false;
+      for (const starter of STARTER_TAXONOMY_TOPICS) {
+        if (!byId.has(starter.id)) {
+          byId.set(starter.id, { ...starter });
+          changed = true;
+        } else {
+          const cur = byId.get(starter.id)!;
+          if (
+            (!cur.chapterName && starter.chapterName) ||
+            (!cur.learningContent && starter.learningContent)
+          ) {
+            byId.set(starter.id, {
+              ...cur,
+              chapterName: cur.chapterName ?? starter.chapterName,
+              chapterNameHi: cur.chapterNameHi ?? starter.chapterNameHi,
+              applicableExamIds:
+                cur.applicableExamIds ?? starter.applicableExamIds,
+              difficulty: cur.difficulty ?? starter.difficulty,
+              learningContent: cur.learningContent ?? starter.learningContent,
+            });
+            changed = true;
+          }
+        }
+      }
+      const list = Array.from(byId.values()).sort(
+        (a, b) => a.displayOrder - b.displayOrder,
+      );
+      if (changed) {
+        topicsStore.write(list);
+      }
+      return list;
     }
     const seeded = STARTER_TAXONOMY_TOPICS.map((t) => ({ ...t }));
     topicsStore.write(seeded);
@@ -43,7 +103,21 @@ export function createLocalQuestionTaxonomyRepository(params: {
   function readExams(): TaxonomyExamRecord[] {
     const stored = examsStore.read();
     if (stored && stored.length > 0) {
-      return [...stored].sort((a, b) => a.displayOrder - b.displayOrder);
+      const byId = new Map(stored.map((e) => [e.id, e]));
+      let changed = false;
+      for (const starter of STARTER_TAXONOMY_EXAMS) {
+        if (!byId.has(starter.id)) {
+          byId.set(starter.id, { ...starter });
+          changed = true;
+        }
+      }
+      const list = Array.from(byId.values()).sort(
+        (a, b) => a.displayOrder - b.displayOrder,
+      );
+      if (changed) {
+        examsStore.write(list);
+      }
+      return list;
     }
     const seeded = STARTER_TAXONOMY_EXAMS.map((e) => ({ ...e }));
     examsStore.write(seeded);
@@ -232,10 +306,16 @@ export function createLocalQuestionTaxonomyRepository(params: {
           ...existing,
           subjectId: input.subjectId,
           parentTopicId: parentId,
+          chapterName: input.chapterName?.trim() || existing.chapterName,
+          chapterNameHi: input.chapterNameHi?.trim() || existing.chapterNameHi,
           name: trimmedName,
           nameHi: input.nameHi?.trim() || existing.nameHi,
           slug,
           description: input.description ?? existing.description,
+          applicableExamIds:
+            input.applicableExamIds ?? existing.applicableExamIds,
+          difficulty: input.difficulty ?? existing.difficulty,
+          learningContent: input.learningContent ?? existing.learningContent,
           displayOrder: input.displayOrder ?? existing.displayOrder,
           isActive: input.isActive ?? existing.isActive,
           updatedAt: nowIso,
@@ -252,10 +332,15 @@ export function createLocalQuestionTaxonomyRepository(params: {
         id: `tax_topic_${slug}_${Date.now().toString(36)}`,
         subjectId: input.subjectId,
         parentTopicId: parentId,
+        chapterName: input.chapterName?.trim(),
+        chapterNameHi: input.chapterNameHi?.trim(),
         slug,
         name: trimmedName,
         nameHi: input.nameHi?.trim(),
         description: input.description?.trim(),
+        applicableExamIds: input.applicableExamIds ?? [],
+        difficulty: input.difficulty ?? 'medium',
+        learningContent: input.learningContent,
         displayOrder: input.displayOrder ?? siblings.length + 1,
         isActive: input.isActive ?? true,
         isArchived: false,

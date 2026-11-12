@@ -1,5 +1,10 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getLatestAuthenticatedUserName } from '@/services/auth/authService';
 import { createDefaultPersonalizationProfile } from '@/services/gamification/rewardEngine';
+import {
+  isValidRealName,
+  resolveStudentDisplayName,
+} from '@/services/profile/profileCompletion';
 import type { GamificationRepository } from '@/services/repositories/interfaces/GamificationRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import type {
@@ -122,17 +127,31 @@ export function createLocalGamificationRepository(
     ): Promise<StudentPersonalizationProfile> {
       const stored = deps.profileStore.read();
       const onboarding = deps.onboardingProfileStore.read();
-      const fallbackName =
-        onboarding?.displayName?.trim() ||
-        onboarding?.fullName?.trim() ||
-        'ZUSTUDY Student';
+      const latestAuthName = getLatestAuthenticatedUserName();
+
+      const fallbackName = resolveStudentDisplayName({
+        onboardingDisplayName: onboarding?.displayName,
+        onboardingFullName: onboarding?.fullName,
+        authFullName: latestAuthName,
+        fallback: 'Student',
+      });
 
       if (stored) {
-        return {
+        const effectiveDisplayName = isValidRealName(stored.displayName)
+          ? stored.displayName.trim()
+          : fallbackName;
+
+        const next: StudentPersonalizationProfile = {
           ...createDefaultPersonalizationProfile(fallbackName),
           ...stored,
-          displayName: stored.displayName?.trim() || fallbackName,
+          displayName: effectiveDisplayName,
         };
+
+        if (next.displayName !== stored.displayName) {
+          deps.profileStore.write(next);
+        }
+
+        return next;
       }
 
       const initial = createDefaultPersonalizationProfile(fallbackName);

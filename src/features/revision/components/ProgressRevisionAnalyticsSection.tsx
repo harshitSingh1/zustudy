@@ -53,16 +53,16 @@ export function ProgressRevisionAnalyticsSection({
   return (
     <section
       data-testid="progress-revision-analytics-section"
-      className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-2xl border border-border bg-surface p-5 text-foreground shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="text-base font-bold text-foreground">
               Spaced-Repetition & Mistake Recall Analytics
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-foreground-soft">
               Tracked independently from Focus Timer study hours and Practice
               Arena quiz attempts.
             </p>
@@ -78,67 +78,67 @@ export function ProgressRevisionAnalyticsSection({
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="text-xs text-slate-500">Questions Reviewed</div>
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3">
+          <div className="text-xs text-foreground-soft">Questions Reviewed</div>
           <div
             data-testid="progress-revision-reviewed-count"
-            className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100"
+            className="mt-1 text-xl font-bold tabular-nums text-foreground"
           >
             {summary.reviewsCompletedInPeriod}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-foreground-soft">
             {summary.totalReviewsCompletedAllTime} all-time
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="text-xs text-slate-500">Recall Success Rate</div>
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3">
+          <div className="text-xs text-foreground-soft">Recall Success Rate</div>
           <div className="mt-1 text-xl font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
             {summary.recallSuccessRateInPeriod !== null
               ? `${summary.recallSuccessRateInPeriod}%`
-              : '—'}
+              : '–'}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-foreground-soft">
             {summary.easyRecallCountInPeriod} easy /{' '}
             {summary.difficultRecallCountInPeriod} hard
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="flex items-center gap-1 text-xs text-slate-500">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3">
+          <div className="flex items-center gap-1 text-xs text-foreground-soft">
             <Clock className="h-3.5 w-3.5 text-amber-500" />
             <span>Due Queue</span>
           </div>
-          <div className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1 text-xl font-bold tabular-nums text-foreground">
             {summary.totalDueNowCount}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-foreground-soft">
             {summary.overdueCount} overdue • {summary.dueTodayCount} today
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="flex items-center gap-1 text-xs text-slate-500">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3">
+          <div className="flex items-center gap-1 text-xs text-foreground-soft">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
             <span>Mastered</span>
           </div>
           <div className="mt-1 text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {summary.masteredCount}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-foreground-soft">
             Completed 30d cycle
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200/70 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="flex items-center gap-1 text-xs text-slate-500">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3">
+          <div className="flex items-center gap-1 text-xs text-foreground-soft">
             <Repeat className="h-3.5 w-3.5 text-orange-500" />
             <span>7d Consistency</span>
           </div>
-          <div className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1 text-xl font-bold tabular-nums text-foreground">
             {summary.activeRevisionDaysLast7}/7 days
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-foreground-soft">
             Active recall days
           </div>
         </div>

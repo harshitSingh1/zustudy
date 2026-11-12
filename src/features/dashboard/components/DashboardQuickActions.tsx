@@ -110,6 +110,7 @@ export function DashboardQuickActions({
             <button
               key={action.id}
               type="button"
+              aria-label={action.title}
               onClick={action.onClick}
               className="group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xl"
             >

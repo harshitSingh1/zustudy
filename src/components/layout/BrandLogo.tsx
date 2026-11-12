@@ -57,6 +57,7 @@ export function ZustudyLogoSymbol({ size = 'md', className }: ZustudyLogoSymbolP
 export interface BrandLogoProps {
   collapsed?: boolean;
   variant?: 'full' | 'logo-only';
+  hideWordmarkOnMobile?: boolean;
   to?: string;
   showSubtitle?: boolean;
   subtitleText?: string;
@@ -86,8 +87,9 @@ const dividerHeightClasses = {
 export function BrandLogo({
   collapsed = false,
   variant = 'full',
+  hideWordmarkOnMobile = false,
   to = ROUTES.dashboard,
-  showSubtitle = true,
+  showSubtitle = false,
   subtitleText,
   size = 'md',
   ariaLabel,
@@ -109,9 +111,15 @@ export function BrandLogo({
             className={cn(
               'w-0.5 shrink-0 rounded-full bg-gradient-to-b from-primary via-primary to-secondary opacity-85',
               dividerHeightClasses[size],
+              hideWordmarkOnMobile && 'hidden sm:inline-block',
             )}
           />
-          <span className="flex flex-col leading-none">
+          <span
+            className={cn(
+              'flex flex-col leading-none',
+              hideWordmarkOnMobile && 'hidden sm:flex',
+            )}
+          >
             <span className="inline-flex flex-col">
               <span
                 className={cn(

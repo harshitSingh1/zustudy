@@ -303,6 +303,14 @@ const gamificationProfileStore: VersionedStore<StudentPersonalizationProfile> =
     studentPersonalizationProfileSchema,
   );
 
+export {
+  onboardingProfileStore,
+  recordedSessionsStore,
+  goalsStore,
+  quizAttemptsStore,
+  questionBankStore,
+};
+
 export const preferenceRepository: PreferenceRepository =
   createLocalPreferenceRepository(preferenceStore);
 
@@ -326,6 +334,13 @@ export const subjectRepository: SubjectRepository = createLocalSubjectRepository
   onboardingProfileStore,
   timetableBlocksStore,
   recordedSessionsStore,
+  {
+    goalsStore,
+    quizAttemptsStore,
+    revisionNotebookStore,
+    revisionSavedStore,
+    focusActiveTimerStore,
+  },
 );
 
 export const timetableRepository: TimetableRepository = createLocalTimetableRepository(

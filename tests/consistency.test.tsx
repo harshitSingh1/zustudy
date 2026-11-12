@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
@@ -615,31 +615,17 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(timetableMissionDone?.progressPercentage).toBe(100);
   });
 
-  it('renders /app/goals, /app/missions, and /app/consistency, updates live when a study session is logged, and supports Hindi localization', async () => {
+  it('redirects /app/goals to /app/dashboard and /app/consistency to /app/progress, renders /app/missions, updates live when a study session is logged, and supports Hindi localization', async () => {
     const todayKey = formatLocalDateKey(new Date());
 
-    // 1. Render Goals Centre (/app/goals)
+    // 1. Direct navigation to /app/goals redirects to Dashboard (/app/dashboard)
     const { unmount: unmountGoals } = renderRoute('/app/goals');
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Goals Centre' }),
+      await screen.findByRole('heading', { level: 1, name: 'Dashboard' }),
     ).toBeInTheDocument();
-
-    // Open Create Goal dialog and create a Daily Study Goal
-    const createButtons = screen.getAllByRole('button', {
-      name: /Create Goal/i,
-    });
-    fireEvent.click(createButtons[0]);
-
-    const saveGoalBtn = await screen.findByRole('button', {
-      name: 'Save Goal',
-    });
-    fireEvent.click(saveGoalBtn);
-
-    await waitFor(() => {
-      expect(
-        screen.getAllByText('Daily Study Time Goal').length,
-      ).toBeGreaterThanOrEqual(1);
-    });
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Goals Centre' }),
+    ).not.toBeInTheDocument();
     unmountGoals();
 
     // 2. Log a 45m study session via useFocusStore and verify consistency store updates
@@ -656,19 +642,19 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Daily Missions & Weekly Challenges',
+        name: 'Your Quests',
       }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('daily-missions-grid')).toBeInTheDocument();
-    expect(screen.getByTestId('weekly-missions-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('missions-tab-weekly')).toBeInTheDocument();
     unmountMissions();
 
-    // 4. Render Consistency Calendar (/app/consistency)
+    // 4. Direct navigation to /app/consistency redirects to Unified Progress (/app/progress)
     const { unmount: unmountConsistency } = renderRoute('/app/consistency');
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Streak & Consistency Calendar',
+        name: 'Your Progress',
       }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('consistency-current-streak')).toHaveTextContent(
@@ -681,7 +667,7 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'स्ट्रीक और निरंतरता कैलेंडर',
+        name: 'आपकी प्रगति',
       }),
     ).toBeInTheDocument();
     unmountConsistency();

@@ -263,8 +263,8 @@ export function generateProductivityInsights(params: {
         streak: currentStreakDays,
         milestone: nextStreakMilestoneDays,
       },
-      actionLabelKey: 'consistency.missions.action.openConsistency',
-      actionRoute: ROUTES.consistency,
+      actionLabelKey: 'nav.progress',
+      actionRoute: ROUTES.progress,
     });
   }
 

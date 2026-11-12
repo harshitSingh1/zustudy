@@ -147,6 +147,7 @@ export const createStudyRoomSchema = z.object({
     .max(400)
     .transform(sanitizeCommunityText)
     .default(''),
+  visibility: z.enum(['public', 'private']).default('public'),
   subjectOrExam: z
     .string()
     .max(80)
@@ -174,6 +175,25 @@ export const createStudyRoomSchema = z.object({
   chatEnabled: z.boolean().default(true),
 });
 
+export const updateStudyRoomSchema = z.object({
+  name: z
+    .string()
+    .transform(sanitizeCommunityText)
+    .refine((v) => v.length >= 3 && v.length <= 90, {
+      message: 'Room name must be between 3 and 90 characters.',
+    })
+    .optional(),
+  description: z
+    .string()
+    .max(400)
+    .transform(sanitizeCommunityText)
+    .optional(),
+  visibility: z.enum(['public', 'private']).optional(),
+  focusDurationMinutes: z.number().int().min(5).max(180).optional(),
+  breakDurationMinutes: z.number().int().min(1).max(60).optional(),
+  chatEnabled: z.boolean().optional(),
+});
+
 export const createCommunityReportSchema = z.object({
   targetType: z.enum(['profile', 'circle', 'message', 'room', 'participant']),
   targetId: z.string().min(1, 'Target ID is required.'),
@@ -195,6 +215,7 @@ export const createCommunityReportSchema = z.object({
 
 export type CreateStudyCircleInput = z.input<typeof createStudyCircleSchema>;
 export type CreateStudyRoomInput = z.input<typeof createStudyRoomSchema>;
+export type UpdateStudyRoomInput = z.input<typeof updateStudyRoomSchema>;
 export type CreateCircleGoalInput = z.input<typeof createCircleGoalSchema>;
 export type CreateCommunityReportInput = z.input<
   typeof createCommunityReportSchema

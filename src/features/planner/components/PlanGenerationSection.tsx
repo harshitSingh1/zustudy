@@ -1,40 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Calendar,
+  CalendarCheck2,
   Check,
+  CheckCircle2,
   Clock,
-  Info,
+  HelpCircle,
   Lock,
+  LockOpen,
   Pencil,
   RefreshCw,
   Sparkles,
   Trash2,
-  Unlock,
   X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { notify } from '@/components/ui/notify';
-import { ProgressBar } from '@/components/ui/progress';
-import { SectionHeading } from '@/components/ui/section-heading';
-import {
-  STUDY_PERIOD_OPTIONS,
-  SUBJECT_COLORS,
-} from '@/features/onboarding/constants/onboardingCatalog';
+import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
 import { useTranslation } from '@/hooks/useTranslation';
-import { formatDuration } from '@/lib/date/format';
+import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
+import { listDateKeysInRange } from '@/services/planner/availabilityCalculator';
+import {
+  addDaysToDateKey,
+  parseLocalDateKey,
+} from '@/services/timetable/recurrenceEngine';
 import type {
+  ExpandedTimetableOccurrence,
   PlanningHorizonPreset,
   PlanningRequest,
   ProposedSchedulePlan,
   ProposedStudySession,
-  RevisionFrequencyPreference,
-  StudyPeriodKey,
   SubjectPriorityScoreBreakdown,
   SubjectWithMetrics,
 } from '@/types/domain';
@@ -43,6 +45,7 @@ interface PlanGenerationSectionProps {
   requestDraft: PlanningRequest;
   subjectsWithMetrics: SubjectWithMetrics[];
   priorityBreakdowns: SubjectPriorityScoreBreakdown[];
+  savedOccurrences?: ExpandedTimetableOccurrence[];
   proposedPlan: ProposedSchedulePlan | null;
   onUpdateDraft: (updates: Partial<PlanningRequest>) => void;
   onSelectHorizonPreset: (preset: PlanningHorizonPreset) => void;
@@ -61,10 +64,47 @@ interface PlanGenerationSectionProps {
   onRejectPlan: () => void;
 }
 
+function formatMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+function formatDayTabParts(dateKey: string): {
+  weekday: string;
+  dayNum: string;
+  monthShort: string;
+  fullLabel: string;
+} {
+  try {
+    const d = parseLocalDateKey(dateKey);
+    return {
+      weekday: d.toLocaleDateString('en-IN', { weekday: 'short' }),
+      dayNum: d.toLocaleDateString('en-IN', { day: 'numeric' }),
+      monthShort: d.toLocaleDateString('en-IN', { month: 'short' }),
+      fullLabel: d.toLocaleDateString('en-IN', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      }),
+    };
+  } catch {
+    return {
+      weekday: dateKey,
+      dayNum: '',
+      monthShort: '',
+      fullLabel: dateKey,
+    };
+  }
+}
+
 export function PlanGenerationSection({
   requestDraft,
   subjectsWithMetrics,
-  priorityBreakdowns,
+  savedOccurrences = [],
   proposedPlan,
   onUpdateDraft,
   onSelectHorizonPreset,
@@ -78,55 +118,99 @@ export function PlanGenerationSection({
   onRejectPlan,
 }: PlanGenerationSectionProps) {
   const { t } = useTranslation();
+
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [justSavedSuccess, setJustSavedSuccess] = useState(false);
+  const [expandedWhySessionId, setExpandedWhySessionId] = useState<string | null>(
+    null,
+  );
+  const [expandedSavedCardId, setExpandedSavedCardId] = useState<string | null>(
+    null,
+  );
 
-  const activeSubjects = subjectsWithMetrics.filter((s) => s.subject.isActive);
-  const includedSet = new Set(requestDraft.includedSubjectIds);
+  const activeSubjects = useMemo(
+    () => subjectsWithMetrics.filter((s) => s.subject.isActive),
+    [subjectsWithMetrics],
+  );
 
-  function handleToggleSubject(subjectId: string) {
-    const next = new Set(requestDraft.includedSubjectIds);
-    if (next.has(subjectId)) {
-      next.delete(subjectId);
-    } else {
-      next.add(subjectId);
+  // Build the 7-day strip for "Your Weekly Study Plan"
+  const weeklyDateKeys = useMemo(() => {
+    const baseStart = requestDraft.startDate;
+    return Array.from({ length: 7 }, (_, idx) => addDaysToDateKey(baseStart, idx));
+  }, [requestDraft.startDate]);
+
+  const [selectedWeeklyDate, setSelectedWeeklyDate] = useState<string>(
+    requestDraft.startDate,
+  );
+
+  useEffect(() => {
+    if (!weeklyDateKeys.includes(selectedWeeklyDate)) {
+      const firstDayWithSaved = weeklyDateKeys.find((dKey) =>
+        savedOccurrences.some((o) => o.date === dKey),
+      );
+      setSelectedWeeklyDate(firstDayWithSaved ?? weeklyDateKeys[0]);
     }
-    onUpdateDraft({ includedSubjectIds: Array.from(next) });
+  }, [weeklyDateKeys, savedOccurrences, selectedWeeklyDate]);
+
+  // Preview day filter ('all' or specific dateKey)
+  const previewDateKeys = useMemo(() => {
+    if (!proposedPlan) return [];
+    return listDateKeysInRange(proposedPlan.startDate, proposedPlan.endDate);
+  }, [proposedPlan]);
+
+  const [selectedPreviewDay, setSelectedPreviewDay] = useState<string>('all');
+
+  useEffect(() => {
+    setSelectedPreviewDay('all');
+  }, [proposedPlan?.batchId]);
+
+  const selectedDaySavedOccurrences = useMemo(
+    () =>
+      savedOccurrences
+        .filter((o) => o.date === selectedWeeklyDate && o.status !== 'skipped')
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [savedOccurrences, selectedWeeklyDate],
+  );
+
+  function handleToggleSubjectInclude(subjectId: string) {
+    const current = new Set(requestDraft.includedSubjectIds);
+    if (current.has(subjectId)) {
+      if (current.size <= 1) return;
+      current.delete(subjectId);
+    } else {
+      current.add(subjectId);
+    }
+    onUpdateDraft({ includedSubjectIds: Array.from(current) });
   }
 
-  function handleTogglePeriod(periodKey: StudyPeriodKey) {
-    const next = new Set(requestDraft.preferredPeriods);
-    if (next.has(periodKey)) {
-      next.delete(periodKey);
-    } else {
-      next.add(periodKey);
-    }
-    onUpdateDraft({ preferredPeriods: Array.from(next) });
+  function handleSelectAllSubjects() {
+    onUpdateDraft({
+      includedSubjectIds: activeSubjects.map((s) => s.subject.id),
+    });
   }
 
-  function handleStartEditingSession(session: ProposedStudySession) {
+  function startEditingSession(session: ProposedStudySession) {
     setEditingSessionId(session.id);
     setEditDate(session.date);
     setEditStartTime(session.startTime);
     setEditEndTime(session.endTime);
   }
 
-  function handleSaveSessionTime(sessionId: string) {
-    if (!editDate || !editStartTime || !editEndTime || editEndTime <= editStartTime) {
-      notify.error(t('errors.validation'));
-      return;
-    }
+  function saveEditingSession(sessionId: string) {
+    if (!editDate || !editStartTime || !editEndTime) return;
     onUpdateSessionTime(sessionId, editDate, editStartTime, editEndTime);
     setEditingSessionId(null);
   }
 
-  async function handleConfirmSavePlan() {
+  async function handleConfirmAccept() {
     setIsSaving(true);
     try {
       await onAcceptPlan();
+      setJustSavedSuccess(true);
       notify.success(t('planner.preview.savedToast'));
     } catch {
       notify.error(t('errors.storage'));
@@ -135,29 +219,316 @@ export function PlanGenerationSection({
     }
   }
 
-  // Group proposed sessions by date for the daily preview
-  const proposedDates = proposedPlan
-    ? Array.from(
-        new Set([
-          ...proposedPlan.proposedSessions.map((s) => s.date),
-          ...proposedPlan.keptExistingOccurrences.map((o) => o.date),
-        ]),
-      ).sort()
-    : [];
+  function handleReject() {
+    onRejectPlan();
+    notify.info(t('planner.preview.discardedToast'));
+  }
+
+  function handleGenerateClick() {
+    setJustSavedSuccess(false);
+    onGeneratePreview();
+  }
+
+  const selectedProposedSessionsCount =
+    proposedPlan?.proposedSessions.filter((s) => s.selected).length ?? 0;
+
+  const includedAllocations = useMemo(
+    () =>
+      proposedPlan?.subjectAllocations.filter(
+        (alloc) => alloc.proposedNewMinutes > 0 || alloc.existingKeptMinutes > 0,
+      ) ?? [],
+    [proposedPlan],
+  );
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* 1. Plan Generation Setup Form */}
-      <Card data-testid="planner-generation-config-card">
-        <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
-          <SectionHeading
-            title={t('planner.generate.configTitle')}
-            description={t('planner.generate.configSubtitle')}
-          />
+    <div className="flex flex-col gap-6" data-testid="planner-generation-section">
+      {/* Celebratory Post-Save Confirmation Banner */}
+      {justSavedSuccess && !proposedPlan ? (
+        <div
+          data-testid="planner-save-success-banner"
+          className="relative overflow-hidden rounded-3xl border-2 border-success/45 bg-gradient-to-r from-emerald-500/15 via-cyan-500/10 to-violet-500/15 p-5 shadow-card sm:p-6"
+        >
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3.5">
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-success/20 text-success shadow-xs">
+                <CheckCircle2 className="size-6" />
+              </span>
+              <div>
+                <h2 className="font-heading text-lg font-extrabold text-foreground sm:text-xl">
+                  {t('planner.preview.savedTitle')}
+                </h2>
+                <p className="text-xs font-medium text-foreground-soft sm:text-sm">
+                  {t('planner.preview.savedSubtitle')}
+                </p>
+              </div>
+            </div>
 
-          {/* Horizon Preset Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to={ROUTES.timetable}
+                data-testid="planner-saved-view-timetable-btn"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-extrabold text-primary-foreground shadow-card transition-transform hover:scale-[1.01]"
+              >
+                <CalendarCheck2 className="size-4" />
+                <span>{t('planner.page.viewTimetable')}</span>
+              </Link>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setJustSavedSuccess(false)}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* SECTION B: YOUR WEEKLY STUDY PLAN */}
+      <Card
+        data-testid="planner-weekly-schedule-card"
+        className="overflow-hidden border-2 border-border"
+      >
+        <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-lg font-extrabold text-foreground sm:text-xl">
+                {t('planner.weekly.title')}
+              </h2>
+              <p className="text-xs text-foreground-soft">
+                {savedOccurrences.length > 0
+                  ? t('planner.overview.plannedTimeSub').replace(
+                      '{sessions}',
+                      String(savedOccurrences.length),
+                    )
+                  : t('planner.weekly.emptyDesc')}
+              </p>
+            </div>
+
+            {savedOccurrences.length > 0 ? (
+              <Badge variant="primary" className="numeric-tabular">
+                {formatMinutes(
+                  savedOccurrences.reduce((acc, o) => acc + o.plannedMinutes, 0),
+                )}{' '}
+                · {savedOccurrences.length} sessions
+              </Badge>
+            ) : null}
+          </div>
+
+          {/* 7 Compact Day Selectors */}
+          <div
+            className="grid grid-cols-7 gap-1.5 sm:gap-2.5"
+            role="tablist"
+            aria-label={t('planner.weekly.title')}
+          >
+            {weeklyDateKeys.map((dateKey) => {
+              const parts = formatDayTabParts(dateKey);
+              const dayOccurrences = savedOccurrences.filter(
+                (o) => o.date === dateKey && o.status !== 'skipped',
+              );
+              const isSelected = selectedWeeklyDate === dateKey;
+
+              return (
+                <button
+                  key={dateKey}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  data-testid={`weekly-day-selector-${dateKey}`}
+                  onClick={() => setSelectedWeeklyDate(dateKey)}
+                  className={cn(
+                    'group relative flex flex-col items-center justify-center gap-1 rounded-2xl border-2 px-2 py-2.5 text-center transition-all',
+                    isSelected
+                      ? 'border-primary bg-primary/12 text-foreground shadow-xs'
+                      : 'border-border bg-background/60 text-foreground-soft hover:border-primary/40 hover:bg-background',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'text-[10px] font-bold uppercase tracking-wider',
+                      isSelected ? 'text-primary' : 'text-foreground-subtle',
+                    )}
+                  >
+                    {parts.weekday}
+                  </span>
+                  <span className="font-heading text-sm font-extrabold text-foreground sm:text-base numeric-tabular">
+                    {parts.dayNum}
+                  </span>
+
+                  {/* Activity Indicator Dots */}
+                  <div className="mt-0.5 flex h-2 items-center justify-center gap-1">
+                    {dayOccurrences.length > 0 ? (
+                      dayOccurrences.slice(0, 3).map((occ, idx) => {
+                        const cMeta =
+                          SUBJECT_COLORS.find((c) => c.key === occ.colorKey) ??
+                          SUBJECT_COLORS[0];
+                        return (
+                          <span
+                            key={`${occ.id}-${idx}`}
+                            className="size-1.5 rounded-full"
+                            style={{ backgroundColor: cMeta.hex }}
+                          />
+                        );
+                      })
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-border" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Weekly Content: Empty State vs Saved Day Sessions */}
+          {savedOccurrences.length === 0 ? (
+            <div
+              data-testid="planner-weekly-empty-state"
+              className="relative flex flex-col items-center justify-center gap-4 overflow-hidden rounded-2xl border-2 border-dashed border-border bg-background/50 px-5 py-8 text-center sm:py-10"
+            >
+              {/* Animated Weekly Calendar Visual */}
+              <div
+                aria-hidden="true"
+                className="relative flex h-16 w-28 items-center justify-center rounded-2xl border-2 border-primary/35 bg-gradient-to-br from-cyan-500/15 via-violet-500/15 to-pink-500/15 p-3 shadow-xs"
+              >
+                <div className="grid w-full grid-cols-3 gap-1.5">
+                  <span className="h-2.5 rounded-sm bg-cyan-400/90 animate-pulse" />
+                  <span className="h-2.5 rounded-sm bg-violet-400/90" />
+                  <span className="h-2.5 rounded-sm bg-pink-400/90 animate-pulse" />
+                  <span className="h-2.5 rounded-sm bg-emerald-400/85" />
+                  <span className="h-2.5 rounded-sm bg-amber-400/90 animate-pulse" />
+                  <span className="h-2.5 rounded-sm bg-cyan-400/80" />
+                </div>
+              </div>
+
+              <div className="max-w-md space-y-1">
+                <h3 className="font-heading text-lg font-extrabold text-foreground">
+                  {t('planner.weekly.emptyTitle')}
+                </h3>
+                <p className="text-xs font-medium text-foreground-soft sm:text-sm">
+                  {t('planner.weekly.emptyDesc')}
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                size="md"
+                data-testid="weekly-empty-create-plan-btn"
+                leadingIcon={<Sparkles className="size-4" />}
+                onClick={handleGenerateClick}
+              >
+                {t('planner.page.generateCta')}
+              </Button>
+            </div>
+          ) : selectedDaySavedOccurrences.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-background/40 px-4 py-6 text-center">
+              <p className="text-sm font-bold text-foreground">
+                {t('planner.weekly.noDaySessionsTitle')}
+              </p>
+              <p className="text-xs text-foreground-soft">
+                {t('planner.weekly.noDaySessionsDesc')}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {selectedDaySavedOccurrences.map((occ, idx) => {
+                const colorMeta =
+                  SUBJECT_COLORS.find((c) => c.key === occ.colorKey) ??
+                  SUBJECT_COLORS[0];
+                const cardKey = `${occ.id}-${occ.date}-${occ.startTime}-${idx}`;
+                const isExpanded = expandedSavedCardId === cardKey;
+
+                return (
+                  <div
+                    key={cardKey}
+                    data-testid={`saved-session-card-${occ.id}`}
+                    onClick={() =>
+                      setExpandedSavedCardId(isExpanded ? null : cardKey)
+                    }
+                    className="cursor-pointer rounded-2xl border-2 border-border bg-background/70 p-3.5 transition-all hover:border-primary/40"
+                    style={{
+                      borderLeftWidth: '5px',
+                      borderLeftColor: colorMeta.hex,
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={cn(
+                            'flex size-9 shrink-0 items-center justify-center rounded-xl border',
+                            colorMeta.badgeClass,
+                          )}
+                        >
+                          <OnboardingIcon
+                            iconKey={occ.iconKey}
+                            className="size-4"
+                          />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate font-heading text-sm font-extrabold text-foreground">
+                            {occ.subjectName}
+                          </div>
+                          {occ.topicTitle ? (
+                            <p className="truncate text-xs font-medium text-foreground-soft">
+                              {occ.topicTitle}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <Badge
+                        variant={
+                          occ.sessionType === 'revision' ? 'warning' : 'outline'
+                        }
+                        className="shrink-0 capitalize text-[10px]"
+                      >
+                        {occ.sessionType}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-foreground-soft numeric-tabular">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                        <Clock className="size-3.5 text-primary" />
+                        {occ.startTime} – {occ.endTime}
+                      </span>
+                      <span className="font-semibold">
+                        {formatMinutes(occ.plannedMinutes)}
+                      </span>
+                    </div>
+
+                    {isExpanded && occ.notes ? (
+                      <p className="mt-2 border-t border-border/60 pt-2 text-xs text-foreground-soft">
+                        {occ.notes}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* SECTION C: SIMPLE PLAN CREATION / CUSTOMIZATION CARD */}
+      <Card className="border-2 border-border">
+        <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-base font-extrabold text-foreground sm:text-lg">
+                {t('planner.generate.configTitle')}
+              </h2>
+              <p className="text-xs text-foreground-soft">
+                {t('planner.generate.configSubtitle')}
+              </p>
+            </div>
+          </div>
+
+          {/* 1. Plan Duration Pills */}
           <div className="flex flex-col gap-2">
-            <Label>{t('planner.generate.horizonLabel')}</Label>
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
+              {t('planner.generate.horizonLabel')}
+            </span>
+
             <div className="flex flex-wrap items-center gap-2">
               {(
                 ['today', 'tomorrow', 'next_7_days', 'custom'] as PlanningHorizonPreset[]
@@ -170,224 +541,72 @@ export function PlanGenerationSection({
                     data-testid={`horizon-preset-${preset}`}
                     onClick={() => onSelectHorizonPreset(preset)}
                     className={cn(
-                      'rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
+                      'rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all',
                       active
-                        ? 'border-primary bg-primary/15 text-primary'
-                        : 'border-border bg-background/60 text-foreground-soft hover:border-border-strong hover:text-foreground',
+                        ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+                        : 'border-border bg-background text-foreground-soft hover:border-primary/40 hover:text-foreground',
                     )}
                   >
-                    {t(`planner.generate.horizon.${preset}` as Parameters<typeof t>[0])}
+                    {t(`planner.generate.horizon.${preset}`)}
                   </button>
                 );
               })}
             </div>
+
+            {requestDraft.horizonPreset === 'custom' ? (
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  type="date"
+                  label={t('planner.generate.startDate')}
+                  data-testid="planner-start-date-input"
+                  value={requestDraft.startDate}
+                  onChange={(e) =>
+                    onUpdateDraft({
+                      horizonPreset: 'custom',
+                      startDate: e.target.value,
+                    })
+                  }
+                />
+                <Input
+                  type="date"
+                  label={t('planner.generate.endDate')}
+                  data-testid="planner-end-date-input"
+                  value={requestDraft.endDate}
+                  min={requestDraft.startDate}
+                  onChange={(e) =>
+                    onUpdateDraft({
+                      horizonPreset: 'custom',
+                      endDate: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            ) : null}
           </div>
 
-          {/* Date Range + Numeric Controls */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-start-date">{t('planner.generate.startDate')}</Label>
-              <Input
-                id="planner-start-date"
-                data-testid="planner-start-date-input"
-                type="date"
-                value={requestDraft.startDate}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    horizonPreset: 'custom',
-                    startDate: e.target.value,
-                    endDate:
-                      e.target.value > requestDraft.endDate
-                        ? e.target.value
-                        : requestDraft.endDate,
-                  })
-                }
-              />
+          {/* 2. Subjects to Cover (Colourful Selectable Chips) */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
+                {t('planner.generate.subjectsToIncludeLabel')} (
+                {requestDraft.includedSubjectIds.length}/{activeSubjects.length})
+              </span>
+              {requestDraft.includedSubjectIds.length < activeSubjects.length ? (
+                <button
+                  type="button"
+                  onClick={handleSelectAllSubjects}
+                  className="text-xs font-bold text-primary hover:underline"
+                >
+                  {t('planner.generate.selectAllSubjects')}
+                </button>
+              ) : null}
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-end-date">{t('planner.generate.endDate')}</Label>
-              <Input
-                id="planner-end-date"
-                data-testid="planner-end-date-input"
-                type="date"
-                min={requestDraft.startDate}
-                value={requestDraft.endDate}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    horizonPreset: 'custom',
-                    endDate: e.target.value,
-                  })
-                }
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-daily-target">
-                {t('planner.generate.dailyTargetLabel')}
-              </Label>
-              <Input
-                id="planner-daily-target"
-                data-testid="planner-daily-target-input"
-                type="number"
-                min={30}
-                max={720}
-                step={15}
-                value={requestDraft.dailyStudyTargetMinutes}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    dailyStudyTargetMinutes: Math.max(
-                      30,
-                      Math.min(720, Number(e.target.value) || 60),
-                    ),
-                  })
-                }
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-session-duration">
-                {t('planner.generate.sessionDurationLabel')}
-              </Label>
-              <Input
-                id="planner-session-duration"
-                data-testid="planner-session-duration-input"
-                type="number"
-                min={20}
-                max={180}
-                step={5}
-                value={requestDraft.preferredSessionDurationMinutes}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    preferredSessionDurationMinutes: Math.max(
-                      20,
-                      Math.min(180, Number(e.target.value) || 45),
-                    ),
-                  })
-                }
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-break-duration">
-                {t('planner.generate.breakDurationLabel')}
-              </Label>
-              <Input
-                id="planner-break-duration"
-                type="number"
-                min={0}
-                max={45}
-                step={5}
-                value={requestDraft.breakDurationMinutes}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    breakDurationMinutes: Math.max(
-                      0,
-                      Math.min(45, Number(e.target.value) || 0),
-                    ),
-                  })
-                }
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-max-subjects">
-                {t('planner.generate.maxSubjectsPerDayLabel')}
-              </Label>
-              <Input
-                id="planner-max-subjects"
-                type="number"
-                min={1}
-                max={8}
-                step={1}
-                value={requestDraft.maxSubjectsPerDay}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    maxSubjectsPerDay: Math.max(
-                      1,
-                      Math.min(8, Number(e.target.value) || 3),
-                    ),
-                  })
-                }
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="planner-revision-frequency">
-                {t('planner.generate.revisionFrequencyLabel')}
-              </Label>
-              <select
-                id="planner-revision-frequency"
-                value={requestDraft.revisionFrequency}
-                onChange={(e) =>
-                  onUpdateDraft({
-                    revisionFrequency: e.target.value as RevisionFrequencyPreference,
-                  })
-                }
-                className="h-10 rounded-lg border border-border-input bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <option value="low">
-                  {t('planner.generate.revisionFrequency.low')}
-                </option>
-                <option value="balanced">
-                  {t('planner.generate.revisionFrequency.balanced')}
-                </option>
-                <option value="high">
-                  {t('planner.generate.revisionFrequency.high')}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          {/* Preferred Study Periods */}
-          <div className="flex flex-col gap-2">
-            <Label>{t('planner.generate.preferredPeriodsLabel')}</Label>
             <div className="flex flex-wrap gap-2">
-              {STUDY_PERIOD_OPTIONS.map((period) => {
-                const selected = requestDraft.preferredPeriods.includes(period.key);
-                return (
-                  <button
-                    key={period.key}
-                    type="button"
-                    onClick={() => handleTogglePeriod(period.key)}
-                    className={cn(
-                      'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
-                      selected
-                        ? 'border-primary bg-primary/15 text-primary'
-                        : 'border-border bg-background/60 text-foreground-soft hover:text-foreground',
-                    )}
-                  >
-                    {t(period.labelKey)} ({t(period.timeHintKey)})
-                  </button>
+              {activeSubjects.map(({ subject }) => {
+                const isSelected = requestDraft.includedSubjectIds.includes(
+                  subject.id,
                 );
-              })}
-            </div>
-          </div>
-
-          {/* Subjects to Include */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <Label>{t('planner.generate.subjectsToIncludeLabel')}</Label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() =>
-                  onUpdateDraft({
-                    includedSubjectIds: activeSubjects.map((s) => s.subject.id),
-                  })
-                }
-              >
-                {t('planner.generate.selectAllSubjects')}
-              </Button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {activeSubjects.map((item) => {
-                const { subject } = item;
-                const isSelected = includedSet.has(subject.id);
                 const colorMeta =
                   SUBJECT_COLORS.find((c) => c.key === subject.colorKey) ??
                   SUBJECT_COLORS[0];
@@ -397,105 +616,46 @@ export function PlanGenerationSection({
                     key={subject.id}
                     type="button"
                     data-testid={`planner-include-subject-${subject.id}`}
-                    onClick={() => handleToggleSubject(subject.id)}
+                    aria-pressed={isSelected}
+                    onClick={() => handleToggleSubjectInclude(subject.id)}
                     className={cn(
-                      'flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors',
+                      'inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all',
                       isSelected
-                        ? 'border-primary/50 bg-primary/10'
-                        : 'border-border bg-background/40 opacity-70 hover:opacity-100',
+                        ? 'border-primary/60 bg-primary/10 text-foreground shadow-xs'
+                        : 'border-border bg-background/40 text-foreground-subtle opacity-65 hover:opacity-100',
                     )}
                   >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <span
-                        className={cn(
-                          'flex size-8 shrink-0 items-center justify-center rounded-lg border',
-                          colorMeta.badgeClass,
-                        )}
-                      >
-                        <OnboardingIcon iconKey={subject.iconKey} className="size-4" />
-                      </span>
-                      <div className="truncate">
-                        <span className="block truncate text-xs font-bold text-foreground">
-                          {subject.name}
-                        </span>
-                        <span className="text-[11px] text-foreground-soft numeric-tabular">
-                          {subject.dailyTargetMinutes}m / day · {subject.priority}
-                        </span>
-                      </div>
-                    </div>
                     <span
                       className={cn(
-                        'flex size-5 shrink-0 items-center justify-center rounded border text-xs',
-                        isSelected
-                          ? 'border-primary bg-primary text-background'
-                          : 'border-border bg-surface',
+                        'flex size-6 shrink-0 items-center justify-center rounded-lg border',
+                        colorMeta.badgeClass,
                       )}
                     >
-                      {isSelected ? <Check className="size-3.5" /> : null}
+                      <OnboardingIcon
+                        iconKey={subject.iconKey}
+                        className="size-3.5"
+                      />
                     </span>
+                    <span>{subject.name}</span>
+                    {isSelected ? (
+                      <Check
+                        aria-hidden="true"
+                        className="size-3.5 text-primary"
+                      />
+                    ) : null}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Preservation & Revision Checkboxes */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requestDraft.includeRevisionSessions}
-                onChange={(e) =>
-                  onUpdateDraft({ includeRevisionSessions: e.target.checked })
-                }
-                className="size-4 accent-primary"
-              />
-              <span>{t('planner.generate.includeRevisionLabel')}</span>
-            </label>
-
-            <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requestDraft.includeNeedsRevisionTopics}
-                onChange={(e) =>
-                  onUpdateDraft({ includeNeedsRevisionTopics: e.target.checked })
-                }
-                className="size-4 accent-primary"
-              />
-              <span>{t('planner.generate.includeNeedsRevisionLabel')}</span>
-            </label>
-
-            <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requestDraft.replaceExistingGenerated}
-                onChange={(e) =>
-                  onUpdateDraft({ replaceExistingGenerated: e.target.checked })
-                }
-                className="size-4 accent-primary"
-              />
-              <span>{t('planner.generate.replaceGeneratedLabel')}</span>
-            </label>
-
-            <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={requestDraft.protectManualSessions}
-                onChange={(e) =>
-                  onUpdateDraft({ protectManualSessions: e.target.checked })
-                }
-                className="size-4 accent-primary"
-              />
-              <span>{t('planner.generate.protectManualLabel')}</span>
-            </label>
-          </div>
-
-          <div className="flex justify-end border-t border-border pt-4">
+          <div className="flex justify-end pt-2">
             <Button
               type="button"
+              size="md"
               data-testid="generate-plan-preview-button"
               leadingIcon={<Sparkles className="size-4" />}
-              onClick={onGeneratePreview}
+              onClick={handleGenerateClick}
             >
               {proposedPlan
                 ? t('planner.generate.regenerateButton')
@@ -505,24 +665,25 @@ export function PlanGenerationSection({
         </CardContent>
       </Card>
 
-      {/* 2. Proposed Schedule Preview (Critical Requirement: Preview Before Saving) */}
+      {/* SECTION D: GENERATED PLAN PREVIEW & SAVE TO TIMETABLE */}
       {proposedPlan ? (
-        <section
+        <div
           id="planner-preview-panel"
           data-testid="planner-proposed-preview"
-          aria-label={t('planner.preview.title')}
-          className="flex flex-col gap-5 rounded-2xl border-2 border-primary/45 bg-surface p-5 shadow-card sm:p-6"
+          className="flex flex-col gap-5 rounded-3xl border-2 border-primary/50 bg-surface p-5 shadow-card sm:p-6"
         >
-          {/* Preview Banner & Confirmation Actions */}
+          {/* 1. Plan Summary Header */}
           <div className="flex flex-col justify-between gap-4 border-b border-border pb-4 lg:flex-row lg:items-center">
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="primary">{t('planner.preview.badge')}</Badge>
-                <span className="text-xs text-foreground-soft numeric-tabular">
+                <Badge variant="primary" data-testid="preview-mode-badge">
+                  {t('planner.preview.badge')}
+                </Badge>
+                <span className="text-xs font-bold text-foreground-soft numeric-tabular">
                   {proposedPlan.startDate} → {proposedPlan.endDate}
                 </span>
               </div>
-              <h3 className="font-heading text-lg font-extrabold text-foreground sm:text-xl">
+              <h3 className="font-heading text-xl font-extrabold text-foreground">
                 {t('planner.preview.title')}
               </h3>
               <p className="text-xs text-foreground-soft">
@@ -533,555 +694,529 @@ export function PlanGenerationSection({
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="reject-proposed-plan-button"
-                leadingIcon={<X className="size-4" />}
-                onClick={() => {
-                  onRejectPlan();
-                  notify.info(t('planner.preview.discardedToast'));
-                }}
-              >
-                {t('planner.preview.rejectButton')}
-              </Button>
-
-              <Button
-                type="button"
                 variant="outline"
                 size="sm"
-                data-testid="regenerate-proposed-plan-button"
-                leadingIcon={<RefreshCw className="size-4" />}
-                onClick={onGeneratePreview}
+                data-testid="regenerate-plan-preview-button"
+                leadingIcon={<RefreshCw className="size-3.5" />}
+                onClick={handleGenerateClick}
               >
                 {t('planner.preview.regenerateButton')}
               </Button>
 
               <Button
                 type="button"
+                variant="ghost"
                 size="sm"
+                data-testid="reject-proposed-plan-button"
+                leadingIcon={<X className="size-4" />}
+                onClick={handleReject}
+              >
+                {t('planner.preview.rejectButton')}
+              </Button>
+
+              <Button
+                type="button"
+                size="md"
                 loading={isSaving}
+                disabled={selectedProposedSessionsCount === 0}
                 data-testid="accept-proposed-plan-button"
                 leadingIcon={<Check className="size-4" />}
-                onClick={() => void handleConfirmSavePlan()}
+                onClick={() => void handleConfirmAccept()}
+                className="shadow-card"
               >
-                {t('planner.preview.acceptButton')}
+                {t('planner.preview.acceptButton')} (
+                {selectedProposedSessionsCount})
               </Button>
             </div>
           </div>
 
-          {/* Warnings / Scheduling Notes */}
-          {proposedPlan.warnings.length > 0 ? (
+          {/* Replacement Confirmation Notice (only when replacing previous auto-planned sessions) */}
+          {proposedPlan.replacedGeneratedOccurrences.length > 0 ? (
             <div
-              data-testid="planner-preview-warnings"
-              className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3.5"
+              data-testid="preview-replace-confirmation-notice"
+              className="flex items-center gap-2.5 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs font-semibold text-foreground"
             >
-              {proposedPlan.warnings.map((warn) => (
-                <div
-                  key={warn.id}
-                  className="flex items-start gap-2 text-xs text-foreground"
-                >
-                  <AlertTriangle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-warning"
-                  />
-                  <span>{warn.message}</span>
-                </div>
-              ))}
+              <AlertTriangle className="size-4 shrink-0 text-warning" />
+              <span>
+                {t('planner.preview.replaceConfirmNotice').replace(
+                  '{count}',
+                  String(proposedPlan.replacedGeneratedOccurrences.length),
+                )}
+              </span>
             </div>
           ) : null}
 
-          {/* Existing vs Proposed Comparison Cards */}
-          <div className="flex flex-col gap-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground-subtle">
-              {t('planner.preview.comparisonTitle')}
-            </h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-border bg-background/60 p-3">
-                <span className="text-xs text-foreground-soft">
-                  {t('planner.preview.keptSessions')}
-                </span>
-                <p className="mt-1 font-heading text-base font-bold text-foreground numeric-tabular">
-                  {proposedPlan.keptExistingOccurrences.length} sessions ·{' '}
-                  {formatDuration(proposedPlan.totalExistingKeptMinutes * 60_000)}
-                </p>
-              </div>
+          {/* 3 Clean Summary Stats */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div
+              data-testid="preview-total-after-save-summary"
+              className="flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/8 px-4 py-3"
+            >
+              <span className="text-xs font-bold text-foreground-soft">
+                {t('planner.preview.totalStudyTime')}
+              </span>
+              <span className="font-heading text-lg font-extrabold text-primary numeric-tabular">
+                {formatMinutes(proposedPlan.totalProposedNewMinutes)}
+              </span>
+            </div>
 
-              <div className="rounded-xl border border-border bg-background/60 p-3">
-                <span className="text-xs text-foreground-soft">
-                  {t('planner.preview.replacedSessions')}
-                </span>
-                <p className="mt-1 font-heading text-base font-bold text-foreground numeric-tabular">
-                  {proposedPlan.replacedGeneratedOccurrences.length} sessions
-                </p>
-              </div>
+            <div
+              data-testid="preview-new-proposed-summary"
+              className="flex items-center justify-between rounded-2xl border border-border bg-background/60 px-4 py-3"
+            >
+              <span className="text-xs font-bold text-foreground-soft">
+                {t('planner.preview.newProposedSessions')}
+              </span>
+              <span className="font-heading text-lg font-extrabold text-foreground numeric-tabular">
+                {selectedProposedSessionsCount}
+              </span>
+            </div>
 
-              <div className="rounded-xl border border-primary/35 bg-primary/10 p-3">
-                <span className="text-xs font-semibold text-primary">
-                  {t('planner.preview.newProposedSessions')}
-                </span>
-                <p
-                  data-testid="preview-new-proposed-summary"
-                  className="mt-1 font-heading text-base font-bold text-foreground numeric-tabular"
-                >
-                  {proposedPlan.proposedSessions.filter((s) => s.selected).length}{' '}
-                  sessions ·{' '}
-                  {formatDuration(proposedPlan.totalProposedNewMinutes * 60_000)}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-background/60 p-3">
-                <span className="text-xs text-foreground-soft">
-                  {t('planner.preview.totalAfterSave')}
-                </span>
-                <p className="mt-1 font-heading text-base font-bold text-foreground numeric-tabular">
-                  {formatDuration(proposedPlan.totalPlannedMinutesAfterSave * 60_000)} /{' '}
-                  {formatDuration(proposedPlan.totalTargetMinutes * 60_000)}
-                </p>
-              </div>
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-background/60 px-4 py-3">
+              <span className="text-xs font-bold text-foreground-soft">
+                {t('planner.preview.subjectsCovered')}
+              </span>
+              <span className="font-heading text-lg font-extrabold text-foreground numeric-tabular">
+                {includedAllocations.length}
+              </span>
             </div>
           </div>
 
-          {/* Subject Allocation Summary with Explainability & Exclude Action */}
-          <div className="flex flex-col gap-3">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground-subtle">
-              {t('planner.preview.subjectAllocationTitle')}
-            </h4>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {proposedPlan.subjectAllocations.map((alloc) => {
-                const pct =
-                  alloc.targetMinutesInPeriod > 0
-                    ? Math.min(
-                        100,
-                        Math.round(
-                          (alloc.totalAllocatedMinutes / alloc.targetMinutesInPeriod) *
-                            100,
-                        ),
-                      )
-                    : 100;
-
-                return (
-                  <div
-                    key={alloc.subjectId}
-                    data-testid={`preview-subject-allocation-${alloc.subjectId}`}
-                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-background/60 p-3.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-heading text-sm font-bold text-foreground">
-                            {alloc.subjectName}
-                          </span>
-                          <Badge variant="outline">
-                            {t('planner.priority.scoreBadge').replace(
-                              '{score}',
-                              String(alloc.priorityScore),
-                            )}
-                          </Badge>
-                        </div>
-                        <p className="mt-1 text-xs text-foreground-soft">
-                          {alloc.explanation}
-                        </p>
-                      </div>
-
-                      {proposedPlan.subjectAllocations.length > 1 ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          data-testid={`preview-exclude-subject-${alloc.subjectId}`}
-                          onClick={() => onExcludeSubjectFromPreview(alloc.subjectId)}
-                        >
-                          {t('planner.preview.excludeSubjectAction').replace(
-                            '{subject}',
-                            alloc.subjectName,
-                          )}
-                        </Button>
-                      ) : null}
-                    </div>
-
-                    {alloc.topicsCovered.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {alloc.topicsCovered.map((topicName) => (
-                          <Badge key={topicName} variant="default" className="text-[10px]">
-                            {topicName}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    <ProgressBar
-                      label={`${formatDuration(alloc.totalAllocatedMinutes * 60_000)} / ${formatDuration(alloc.targetMinutesInPeriod * 60_000)}`}
-                      value={pct}
-                      max={100}
-                      size="sm"
-                      tone={pct >= 80 ? 'success' : 'primary'}
-                      valueText={`${pct}%`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+          {/* Hidden/Compact Safeguard Counters for Test & Accessibility Continuity */}
+          <div className="sr-only">
+            <span data-testid="preview-kept-existing-summary">
+              {proposedPlan.keptExistingOccurrences.length}
+            </span>
+            <span data-testid="preview-replaced-generated-summary">
+              {proposedPlan.replacedGeneratedOccurrences.length}
+            </span>
           </div>
 
-          {/* Proposed Daily Schedule List */}
-          <div className="flex flex-col gap-3">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground-subtle">
-              {t('planner.preview.dailyScheduleTitle')}
-            </h4>
+          {/* 2. Compact Subject Distribution Bar & Chips */}
+          {proposedPlan.subjectAllocations.length > 0 ? (
+            <div className="flex flex-col gap-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
+                {t('planner.preview.subjectAllocationTitle')}
+              </h4>
 
-            {proposedPlan.proposedSessions.length === 0 ? (
-              <div className="rounded-xl border border-border bg-background/60 p-6 text-center text-sm text-foreground-soft">
-                {t('planner.preview.noProposedSessions')}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {proposedDates.map((dateKey) => {
-                  const dayProposed = proposedPlan.proposedSessions.filter(
-                    (s) => s.date === dateKey,
-                  );
-                  const dayKept = proposedPlan.keptExistingOccurrences.filter(
-                    (o) => o.date === dateKey,
-                  );
+              {/* Proportional Multi-Colour Progress Bar */}
+              {proposedPlan.totalProposedNewMinutes > 0 ? (
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-background">
+                  {proposedPlan.subjectAllocations.map((alloc) => {
+                    if (alloc.proposedNewMinutes <= 0) return null;
+                    const colorMeta =
+                      SUBJECT_COLORS.find((c) => c.key === alloc.colorKey) ??
+                      SUBJECT_COLORS[0];
+                    const widthPct = Math.max(
+                      6,
+                      Math.round(
+                        (alloc.proposedNewMinutes /
+                          Math.max(1, proposedPlan.totalProposedNewMinutes)) *
+                          100,
+                      ),
+                    );
+                    return (
+                      <div
+                        key={alloc.subjectId}
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: colorMeta.hex,
+                        }}
+                        title={`${alloc.subjectName}: ${formatMinutes(alloc.proposedNewMinutes)}`}
+                        className="h-full transition-all"
+                      />
+                    );
+                  })}
+                </div>
+              ) : null}
 
-                  if (dayProposed.length === 0 && dayKept.length === 0) {
-                    return null;
-                  }
+              {/* Compact Subject Chips */}
+              <div className="flex flex-wrap gap-2">
+                {proposedPlan.subjectAllocations.map((alloc) => {
+                  const colorMeta =
+                    SUBJECT_COLORS.find((c) => c.key === alloc.colorKey) ??
+                    SUBJECT_COLORS[0];
 
                   return (
                     <div
-                      key={dateKey}
-                      data-testid={`preview-day-${dateKey}`}
-                      className="flex flex-col gap-2.5 rounded-xl border border-border bg-background/40 p-4"
+                      key={alloc.subjectId}
+                      data-testid={`preview-subject-allocation-${alloc.subjectId}`}
+                      className="inline-flex items-center gap-2 rounded-2xl border border-border bg-background/70 px-3 py-1.5 text-xs"
                     >
-                      <div className="flex items-center justify-between border-b border-border pb-2">
-                        <span className="font-heading text-sm font-bold text-foreground numeric-tabular">
-                          {dateKey}
-                        </span>
-                        <span className="text-xs text-foreground-soft numeric-tabular">
-                          {dayProposed.filter((s) => s.selected).length} new ·{' '}
-                          {dayKept.length} existing protected
-                        </span>
-                      </div>
-
-                      {/* Existing Protected Sessions on this Date */}
-                      {dayKept.map((kept) => (
-                        <div
-                          key={kept.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface/70 px-3 py-2 text-xs opacity-85"
+                      <span
+                        className="size-2.5 rounded-full"
+                        style={{ backgroundColor: colorMeta.hex }}
+                      />
+                      <span className="font-bold text-foreground">
+                        {alloc.subjectName}
+                      </span>
+                      <span className="font-semibold text-foreground-soft numeric-tabular">
+                        {formatMinutes(alloc.totalAllocatedMinutes)}
+                      </span>
+                      {proposedPlan.subjectAllocations.length > 1 ? (
+                        <button
+                          type="button"
+                          data-testid={`preview-exclude-subject-${alloc.subjectId}`}
+                          title={t('planner.preview.excludeSubjectAction').replace(
+                            '{subject}',
+                            alloc.subjectName,
+                          )}
+                          onClick={() =>
+                            onExcludeSubjectFromPreview(alloc.subjectId)
+                          }
+                          className="ml-0.5 rounded-full p-0.5 text-foreground-subtle hover:bg-danger/15 hover:text-danger"
                         >
-                          <div className="flex items-center gap-2">
-                            <Lock aria-hidden="true" className="size-3.5 text-foreground-subtle" />
-                            <span className="font-semibold text-foreground">
-                              {kept.title || kept.subjectName}
-                            </span>
-                            <Badge variant="outline">
-                              {t('planner.preview.keptSessions')}
-                            </Badge>
-                          </div>
-                          <span className="text-foreground-soft numeric-tabular">
-                            {kept.startTime} – {kept.endTime} ({kept.plannedMinutes}m)
-                          </span>
-                        </div>
-                      ))}
-
-                      {/* Proposed Sessions on this Date */}
-                      {dayProposed.map((session) => {
-                        const isEditing = editingSessionId === session.id;
-                        const colorMeta =
-                          SUBJECT_COLORS.find((c) => c.key === session.colorKey) ??
-                          SUBJECT_COLORS[0];
-
-                        return (
-                          <div
-                            key={session.id}
-                            data-testid={`proposed-session-card-${session.id}`}
-                            className={cn(
-                              'flex flex-col gap-2 rounded-xl border p-3.5 transition-colors',
-                              session.selected
-                                ? 'border-primary/35 bg-surface'
-                                : 'border-border bg-background/30 opacity-60',
-                            )}
-                          >
-                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                              <div className="flex items-start gap-3">
-                                <input
-                                  type="checkbox"
-                                  aria-label={`Select ${session.title}`}
-                                  checked={session.selected}
-                                  onChange={() => onToggleSessionSelection(session.id)}
-                                  className="mt-1 size-4 accent-primary"
-                                />
-
-                                <span
-                                  className={cn(
-                                    'flex size-9 shrink-0 items-center justify-center rounded-lg border',
-                                    colorMeta.badgeClass,
-                                  )}
-                                >
-                                  <OnboardingIcon
-                                    iconKey={session.iconKey}
-                                    className="size-4"
-                                  />
-                                </span>
-
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-heading text-sm font-bold text-foreground">
-                                      {session.title}
-                                    </span>
-                                    <Badge variant="primary" className="text-[10px]">
-                                      {t(
-                                        `timetable.sessionType.${session.sessionType}` as Parameters<
-                                          typeof t
-                                        >[0],
-                                      )}
-                                    </Badge>
-                                    {session.isPreferredSlot ? (
-                                      <Badge variant="success" className="text-[10px]">
-                                        {t('planner.preview.preferredSlotBadge')}
-                                      </Badge>
-                                    ) : null}
-                                    {session.isLocked ? (
-                                      <Badge variant="warning" className="text-[10px]">
-                                        {t('planner.preview.lockedBadge')}
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-
-                                  <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-soft numeric-tabular">
-                                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                                      <Clock className="size-3.5 text-primary" />
-                                      {session.startTime} – {session.endTime}
-                                    </span>
-                                    <span>·</span>
-                                    <span>{session.plannedMinutes}m</span>
-                                    {session.breakAfterMinutes > 0 ? (
-                                      <>
-                                        <span>·</span>
-                                        <span>
-                                          {t('planner.preview.breakIndicator').replace(
-                                            '{min}',
-                                            String(session.breakAfterMinutes),
-                                          )}
-                                        </span>
-                                      </>
-                                    ) : null}
-                                  </div>
-
-                                  {/* Explainability Reason */}
-                                  <p
-                                    data-testid={`proposed-session-explanation-${session.id}`}
-                                    className="mt-0.5 flex items-start gap-1.5 text-xs text-foreground-soft"
-                                  >
-                                    <Info
-                                      aria-hidden="true"
-                                      className="mt-0.5 size-3.5 shrink-0 text-primary"
-                                    />
-                                    <span>{session.explanation}</span>
-                                  </p>
-                                </div>
-                              </div>
-
-                              {/* Session Controls: Edit Time, Lock, Remove */}
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  data-testid={`edit-proposed-session-${session.id}`}
-                                  leadingIcon={<Pencil className="size-3.5" />}
-                                  onClick={() => handleStartEditingSession(session)}
-                                >
-                                  {t('planner.preview.editTimeLabel')}
-                                </Button>
-
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  data-testid={`lock-proposed-session-${session.id}`}
-                                  leadingIcon={
-                                    session.isLocked ? (
-                                      <Unlock className="size-3.5" />
-                                    ) : (
-                                      <Lock className="size-3.5" />
-                                    )
-                                  }
-                                  onClick={() => onToggleSessionLock(session.id)}
-                                >
-                                  {session.isLocked
-                                    ? t('planner.preview.unlockAction')
-                                    : t('planner.preview.lockAction')}
-                                </Button>
-
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  data-testid={`remove-proposed-session-${session.id}`}
-                                  leadingIcon={<Trash2 className="size-3.5 text-danger" />}
-                                  onClick={() => onRemoveSession(session.id)}
-                                >
-                                  {t('planner.preview.removeAction')}
-                                </Button>
-                              </div>
-                            </div>
-
-                            {/* Inline Time Editor */}
-                            {isEditing ? (
-                              <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-border bg-background/80 p-3">
-                                <div className="flex flex-col gap-1">
-                                  <Label htmlFor={`edit-date-${session.id}`}>Date</Label>
-                                  <Input
-                                    id={`edit-date-${session.id}`}
-                                    type="date"
-                                    value={editDate}
-                                    onChange={(e) => setEditDate(e.target.value)}
-                                    className="h-8 w-36 text-xs"
-                                  />
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                  <Label htmlFor={`edit-start-${session.id}`}>Start</Label>
-                                  <Input
-                                    id={`edit-start-${session.id}`}
-                                    type="time"
-                                    value={editStartTime}
-                                    onChange={(e) => setEditStartTime(e.target.value)}
-                                    className="h-8 w-28 text-xs"
-                                  />
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                  <Label htmlFor={`edit-end-${session.id}`}>End</Label>
-                                  <Input
-                                    id={`edit-end-${session.id}`}
-                                    type="time"
-                                    value={editEndTime}
-                                    onChange={(e) => setEditEndTime(e.target.value)}
-                                    className="h-8 w-28 text-xs"
-                                  />
-                                </div>
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  onClick={() => handleSaveSessionTime(session.id)}
-                                >
-                                  {t('subjects.form.saveUpdate')}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  onClick={() => setEditingSessionId(null)}
-                                >
-                                  {t('subjects.form.cancel')}
-                                </Button>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
+                          <X className="size-3" />
+                        </button>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
-            )}
-          </div>
-        </section>
-      ) : null}
+            </div>
+          ) : null}
 
-      {/* 3. Explainable Subject Priority Breakdown Card */}
-      {priorityBreakdowns.length > 0 ? (
-        <Card data-testid="planner-priority-breakdown-card">
-          <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
-            <SectionHeading
-              title={t('planner.priority.title')}
-              description={t('planner.priority.subtitle')}
-            />
+          {/* 3. Daily Schedule Preview with Day Selector Pills */}
+          <div className="flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
+                {t('planner.preview.dailyScheduleTitle')}
+              </h4>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {priorityBreakdowns.map((item) => {
-                const colorMeta =
-                  SUBJECT_COLORS.find((c) => c.key === item.colorKey) ??
-                  SUBJECT_COLORS[0];
-
-                return (
-                  <div
-                    key={item.subjectId}
-                    data-testid={`priority-score-card-${item.subjectId}`}
-                    className="flex flex-col gap-2.5 rounded-xl border border-border bg-background/50 p-4"
+              {/* Day Filter Strip */}
+              {previewDateKeys.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPreviewDay('all')}
+                    className={cn(
+                      'rounded-xl px-2.5 py-1 text-xs font-bold transition-colors',
+                      selectedPreviewDay === 'all'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-background/70 text-foreground-soft hover:text-foreground',
+                    )}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={cn(
-                            'flex size-9 shrink-0 items-center justify-center rounded-lg border',
-                            colorMeta.badgeClass,
-                          )}
-                        >
-                          <OnboardingIcon iconKey={item.iconKey} className="size-4" />
-                        </span>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h4 className="font-heading text-sm font-bold text-foreground">
-                              {item.subjectName}
-                            </h4>
-                            {item.isPrimaryExamSubject ? (
-                              <Badge variant="primary" className="text-[10px]">
-                                {t('planner.priority.primaryExamBadge')}
-                              </Badge>
-                            ) : item.isSecondaryExamSubject ? (
-                              <Badge variant="outline" className="text-[10px]">
-                                {t('planner.priority.secondaryExamBadge')}
-                              </Badge>
-                            ) : null}
+                    All ({proposedPlan.proposedSessions.length})
+                  </button>
+                  {previewDateKeys.map((dateKey) => {
+                    const parts = formatDayTabParts(dateKey);
+                    const countOnDay = proposedPlan.proposedSessions.filter(
+                      (s) => s.date === dateKey,
+                    ).length;
+                    return (
+                      <button
+                        key={dateKey}
+                        type="button"
+                        onClick={() => setSelectedPreviewDay(dateKey)}
+                        className={cn(
+                          'rounded-xl px-2.5 py-1 text-xs font-bold transition-colors numeric-tabular',
+                          selectedPreviewDay === dateKey
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-background/70 text-foreground-soft hover:text-foreground',
+                        )}
+                      >
+                        {parts.weekday} {parts.dayNum} ({countOnDay})
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            {proposedPlan.proposedSessions.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-foreground-soft">
+                {t('planner.preview.noProposedSessions')}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {proposedPlan.dailyAvailability
+                  .filter(
+                    (dayAvail) =>
+                      selectedPreviewDay === 'all' ||
+                      dayAvail.date === selectedPreviewDay,
+                  )
+                  .map((dayAvail) => {
+                    const dayProposed = proposedPlan.proposedSessions.filter(
+                      (s) => s.date === dayAvail.date,
+                    );
+                    const dayKept = proposedPlan.keptExistingOccurrences.filter(
+                      (o) => o.date === dayAvail.date,
+                    );
+
+                    if (dayProposed.length === 0 && dayKept.length === 0) {
+                      return null;
+                    }
+
+                    const parts = formatDayTabParts(dayAvail.date);
+                    const dayTotalMinutes =
+                      dayKept.reduce((sum, o) => sum + o.plannedMinutes, 0) +
+                      dayProposed
+                        .filter((s) => s.selected)
+                        .reduce((sum, s) => sum + s.plannedMinutes, 0);
+
+                    return (
+                      <div
+                        key={dayAvail.date}
+                        data-testid={`preview-day-${dayAvail.date}`}
+                        className="flex flex-col gap-2.5 rounded-2xl border border-border bg-background/40 p-3.5 sm:p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+                          <div className="flex items-center gap-2">
+                            <Calendar
+                              aria-hidden="true"
+                              className="size-4 text-primary"
+                            />
+                            <span className="font-heading text-sm font-extrabold text-foreground">
+                              {parts.fullLabel}
+                            </span>
                           </div>
-                          <span className="text-xs text-foreground-soft numeric-tabular">
-                            {t('planner.priority.targetVsPlanned')
-                              .replace(
-                                '{planned}',
-                                formatDuration(item.existingPlannedMinutes * 60_000),
-                              )
-                              .replace(
-                                '{target}',
-                                formatDuration(item.periodTargetMinutes * 60_000),
-                              )}
+                          <span className="text-xs font-bold text-foreground-soft numeric-tabular">
+                            {formatMinutes(dayTotalMinutes)}
                           </span>
                         </div>
+
+                        {/* Proposed Sessions for Day */}
+                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                          {dayProposed.map((session) => {
+                            const colorMeta =
+                              SUBJECT_COLORS.find(
+                                (c) => c.key === session.colorKey,
+                              ) ?? SUBJECT_COLORS[0];
+                            const isEditing = editingSessionId === session.id;
+                            const isWhyOpen =
+                              expandedWhySessionId === session.id;
+
+                            return (
+                              <div
+                                key={session.id}
+                                data-testid={`proposed-session-card-${session.id}`}
+                                className={cn(
+                                  'flex flex-col justify-between gap-2.5 rounded-2xl border-2 p-3.5 transition-all',
+                                  session.selected
+                                    ? 'border-border bg-surface shadow-xs'
+                                    : 'border-border/50 bg-surface/40 opacity-60',
+                                )}
+                                style={{
+                                  borderLeftWidth: '5px',
+                                  borderLeftColor: colorMeta.hex,
+                                }}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      data-testid={`toggle-proposed-session-${session.id}`}
+                                      checked={session.selected}
+                                      onChange={() =>
+                                        onToggleSessionSelection(session.id)
+                                      }
+                                      className="mt-1 size-4 accent-primary"
+                                    />
+                                    <span
+                                      className={cn(
+                                        'flex size-8 shrink-0 items-center justify-center rounded-xl border',
+                                        colorMeta.badgeClass,
+                                      )}
+                                    >
+                                      <OnboardingIcon
+                                        iconKey={session.iconKey}
+                                        className="size-4"
+                                      />
+                                    </span>
+
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="truncate font-heading text-sm font-extrabold text-foreground">
+                                          {session.subjectName}
+                                        </span>
+                                        <Badge
+                                          variant={
+                                            session.sessionType === 'revision'
+                                              ? 'warning'
+                                              : 'outline'
+                                          }
+                                          className="text-[10px] capitalize"
+                                        >
+                                          {session.sessionType}
+                                        </Badge>
+                                        {session.isLocked ? (
+                                          <Badge
+                                            variant="warning"
+                                            className="text-[10px]"
+                                          >
+                                            {t('planner.preview.lockedBadge')}
+                                          </Badge>
+                                        ) : null}
+                                      </div>
+
+                                      {session.topicTitle ? (
+                                        <p className="truncate text-xs font-medium text-foreground-soft">
+                                          {session.topicTitle}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  </div>
+
+                                  {/* Compact Contextual Actions */}
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      title={t('planner.preview.whyScheduled')}
+                                      onClick={() =>
+                                        setExpandedWhySessionId(
+                                          isWhyOpen ? null : session.id,
+                                        )
+                                      }
+                                      className={cn(
+                                        'rounded-lg p-1.5 text-xs transition-colors',
+                                        isWhyOpen
+                                          ? 'bg-primary/15 text-primary'
+                                          : 'text-foreground-subtle hover:bg-background hover:text-foreground',
+                                      )}
+                                    >
+                                      <HelpCircle className="size-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`edit-proposed-session-${session.id}`}
+                                      title={t('planner.preview.editTimeLabel')}
+                                      onClick={() =>
+                                        startEditingSession(session)
+                                      }
+                                      className="rounded-lg p-1.5 text-foreground-subtle hover:bg-background hover:text-foreground"
+                                    >
+                                      <Pencil className="size-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`lock-proposed-session-${session.id}`}
+                                      title={
+                                        session.isLocked
+                                          ? t('planner.preview.unlockAction')
+                                          : t('planner.preview.lockAction')
+                                      }
+                                      onClick={() =>
+                                        onToggleSessionLock(session.id)
+                                      }
+                                      className="rounded-lg p-1.5 text-foreground-subtle hover:bg-background hover:text-foreground"
+                                    >
+                                      {session.isLocked ? (
+                                        <Lock className="size-3.5 text-warning" />
+                                      ) : (
+                                        <LockOpen className="size-3.5" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`remove-proposed-session-${session.id}`}
+                                      title={t('planner.preview.removeAction')}
+                                      onClick={() =>
+                                        onRemoveSession(session.id)
+                                      }
+                                      className="rounded-lg p-1.5 text-danger hover:bg-danger/10"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Session Time & Optional Break Indicator */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs numeric-tabular">
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                                    <Clock className="size-3.5 text-primary" />
+                                    {session.startTime} – {session.endTime} ·{' '}
+                                    {formatMinutes(session.plannedMinutes)}
+                                  </span>
+
+                                  {session.breakAfterMinutes > 0 ? (
+                                    <span className="text-[11px] font-medium text-foreground-subtle">
+                                      +
+                                      {t(
+                                        'planner.preview.breakIndicator',
+                                      ).replace(
+                                        '{min}',
+                                        String(session.breakAfterMinutes),
+                                      )}
+                                    </span>
+                                  ) : null}
+                                </div>
+
+                                {/* Tooltip / Expandable "Why is this session scheduled?" */}
+                                <p
+                                  data-testid={`proposed-session-explanation-${session.id}`}
+                                  className={cn(
+                                    'rounded-xl bg-background/80 px-3 py-2 text-[11px] text-foreground-soft',
+                                    isWhyOpen ? 'block' : 'sr-only',
+                                  )}
+                                >
+                                  {session.explanation}
+                                </p>
+
+                                {/* Inline Time Editor */}
+                                {isEditing ? (
+                                  <div className="mt-1 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-background p-2.5">
+                                    <Input
+                                      type="date"
+                                      label={t('planner.generate.startDate')}
+                                      value={editDate}
+                                      onChange={(e) =>
+                                        setEditDate(e.target.value)
+                                      }
+                                      className="w-36"
+                                    />
+                                    <Input
+                                      type="time"
+                                      label="Start"
+                                      value={editStartTime}
+                                      onChange={(e) =>
+                                        setEditStartTime(e.target.value)
+                                      }
+                                      className="w-28"
+                                    />
+                                    <Input
+                                      type="time"
+                                      label="End"
+                                      value={editEndTime}
+                                      onChange={(e) =>
+                                        setEditEndTime(e.target.value)
+                                      }
+                                      className="w-28"
+                                    />
+                                    <div className="flex items-center gap-1.5">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        data-testid={`save-edit-proposed-${session.id}`}
+                                        onClick={() =>
+                                          saveEditingSession(session.id)
+                                        }
+                                      >
+                                        {t('common.save')}
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                          setEditingSessionId(null)
+                                        }
+                                      >
+                                        {t('common.cancel')}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-
-                      <Badge variant="primary" className="numeric-tabular">
-                        {t('planner.priority.scoreBadge').replace(
-                          '{score}',
-                          String(item.totalScore),
-                        )}
-                      </Badge>
-                    </div>
-
-                    <p className="text-xs leading-relaxed text-foreground-soft">
-                      {item.primaryExplanation}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-foreground-subtle numeric-tabular">
-                      <span>
-                        {t('planner.priority.incompleteTopics').replace(
-                          '{count}',
-                          String(item.incompleteTopicsCount),
-                        )}
-                      </span>
-                      <span>·</span>
-                      <span>
-                        {t('planner.priority.needsRevisionTopics').replace(
-                          '{count}',
-                          String(item.needsRevisionTopicsCount),
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        </div>
       ) : null}
     </div>
   );

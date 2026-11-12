@@ -1,40 +1,47 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { BarChart3, Calendar, Plus, Sparkles } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { notify } from '@/components/ui/notify';
-import { Skeleton } from '@/components/ui/skeleton';
 import { DailyCalendarView } from '@/features/timetable/components/DailyCalendarView';
 import { MonthlyCalendarView } from '@/features/timetable/components/MonthlyCalendarView';
 import { RecurringScopeDialog } from '@/features/timetable/components/RecurringScopeDialog';
 import { TimetableHeaderControls } from '@/features/timetable/components/TimetableHeaderControls';
 import { TimetableSessionDetailDialog } from '@/features/timetable/components/TimetableSessionDetailDialog';
 import { TimetableSessionDialog } from '@/features/timetable/components/TimetableSessionDialog';
+import {
+  resolveActiveTimetableSubjects,
+  resolveSubjectVisualTheme,
+  TimetableSubjectGrid,
+} from '@/features/timetable/components/TimetableSubjectGrid';
 import { TimetableSummaryBar } from '@/features/timetable/components/TimetableSummaryBar';
 import { WeeklyCalendarView } from '@/features/timetable/components/WeeklyCalendarView';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
-import { computeTimetablePeriodSummary } from '@/services/repositories/local/localTimetableRepository';
-import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
+import {
+  addMinutesToTimeString,
+  calculateDurationMinutes,
+} from '@/services/timetable/conflictDetector';
+import {
+  expandBlocksForDateRange,
+  getMonthGridRange,
+  getWeekDaysMondayFirst,
+} from '@/services/timetable/recurrenceEngine';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
-import {
-  getVisibleDateRange,
-  useTimetableStore,
-} from '@/store/useTimetableStore';
+import { useTimetableStore } from '@/store/useTimetableStore';
+import type { SubjectColorKey } from '@/types/onboarding';
 import type {
   ExpandedTimetableOccurrence,
   RecurrenceModificationScope,
+  TimetableSessionBlock,
+  TimetableSessionUpsertInput,
   TimetableViewMode,
-} from '@/types/domain';
+} from '@/types/timetable';
 
 function resolveViewModeFromPath(pathname: string): TimetableViewMode | null {
+  if (pathname.endsWith('/day')) return 'day';
   if (pathname.endsWith('/week')) return 'week';
   if (pathname.endsWith('/month')) return 'month';
-  if (pathname.endsWith('/day')) return 'day';
   return null;
 }
 
@@ -44,18 +51,24 @@ export function TimetablePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const status = useTimetableStore((s) => s.status);
-  const selectedDate = useTimetableStore((s) => s.selectedDate);
+  const profile = useOnboardingStore((s) => s.profile);
+  const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
+  const saveSubject = useSubjectStore((s) => s.saveSubject);
+  const deleteSubject = useSubjectStore((s) => s.deleteSubject);
+  const getSubjectDeletionImpact = useSubjectStore(
+    (s) => s.getSubjectDeletionImpact,
+  );
+  const migrateLegacySubjects = useSubjectStore((s) => s.migrateLegacySubjects);
+
+  const masterBlocks = useTimetableStore((s) => s.masterBlocks);
   const viewMode = useTimetableStore((s) => s.viewMode);
+  const selectedDate = useTimetableStore((s) => s.selectedDate);
   const subjectFilter = useTimetableStore((s) => s.subjectFilter);
   const showFullDayHours = useTimetableStore((s) => s.showFullDayHours);
-  const masterBlocks = useTimetableStore((s) => s.masterBlocks);
-
   const loadTimetable = useTimetableStore((s) => s.loadTimetable);
-  const setSelectedDate = useTimetableStore((s) => s.setSelectedDate);
   const setViewMode = useTimetableStore((s) => s.setViewMode);
+  const setSelectedDate = useTimetableStore((s) => s.setSelectedDate);
   const setSubjectFilter = useTimetableStore((s) => s.setSubjectFilter);
-  const setShowFullDayHours = useTimetableStore((s) => s.setShowFullDayHours);
   const navigatePeriod = useTimetableStore((s) => s.navigatePeriod);
   const createSession = useTimetableStore((s) => s.createSession);
   const updateSessionOccurrence = useTimetableStore(
@@ -71,34 +84,32 @@ export function TimetablePage() {
     (s) => s.updateOccurrenceStatus,
   );
 
-  const profile = useOnboardingStore((s) => s.profile);
-  const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
-
-  // Dialog states
-  const [sessionDialogOpen, setSessionDialogOpen] = useState(false);
-  const [dialogSlotDate, setDialogSlotDate] = useState(selectedDate);
-  const [dialogSlotStartTime, setDialogSlotStartTime] = useState('09:00');
-  const [editingOccurrence, setEditingOccurrence] =
-    useState<ExpandedTimetableOccurrence | null>(null);
-
-  const [detailOccurrence, setDetailOccurrence] =
-    useState<ExpandedTimetableOccurrence | null>(null);
-
-  const [pendingDragChange, setPendingDragChange] = useState<{
-    occurrence: ExpandedTimetableOccurrence;
-    changes: {
-      date: string;
-      startTime: string;
-      endTime: string;
-      plannedMinutes: number;
-    };
-  } | null>(null);
-
+  // Hydrate timetable, consolidate legacy built-in subjects, and load subjects on mount
   useEffect(() => {
-    void loadTimetable();
-  }, [loadTimetable]);
+    void (async () => {
+      await migrateLegacySubjects({ ensureAllCoreSubjects: false });
+      await loadTimetable();
+    })();
+  }, [loadTimetable, migrateLegacySubjects]);
 
-  // Synchronize route path (/day, /week, /month) with store viewMode
+  // Active, deduplicated student subjects with 7 core built-in fallback
+  const subjects = useMemo(
+    () => resolveActiveTimetableSubjects(subjectsWithMetrics, profile),
+    [subjectsWithMetrics, profile],
+  );
+
+  // Reset subjectFilter if the filtered subject is no longer in active subjects
+  useEffect(() => {
+    if (
+      subjectFilter !== 'all' &&
+      subjects.length > 0 &&
+      !subjects.some((s) => s.id === subjectFilter)
+    ) {
+      setSubjectFilter('all');
+    }
+  }, [subjectFilter, subjects, setSubjectFilter]);
+
+  // Sync URL sub-route with viewMode
   useEffect(() => {
     const routeMode = resolveViewModeFromPath(location.pathname);
     if (routeMode && routeMode !== viewMode) {
@@ -119,275 +130,438 @@ export function TimetablePage() {
       setSelectedDate(queryDate);
     }
     if (queryAction === 'create') {
-      setEditingOccurrence(null);
-      setDialogSlotDate(queryDate ?? selectedDate);
-      setDialogSlotStartTime('09:00');
-      setSessionDialogOpen(true);
+      setSessionDialogState({
+        open: true,
+        mode: 'create',
+        initialDate: queryDate ?? selectedDate,
+        initialSubjectId: querySubjectId ?? undefined,
+        editingBlock: null,
+        editingOccurrence: null,
+      });
 
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('action');
       setSearchParams(nextParams, { replace: true });
     }
-  }, [searchParams, selectedDate, setSearchParams, setSelectedDate, setSubjectFilter]);
+  }, [
+    searchParams,
+    selectedDate,
+    setSearchParams,
+    setSelectedDate,
+    setSubjectFilter,
+  ]);
 
-  function handleViewModeSwitch(nextMode: TimetableViewMode) {
-    setViewMode(nextMode);
+  const handleViewModeChange = (mode: TimetableViewMode) => {
+    setViewMode(mode);
     const targetRoute =
-      nextMode === 'week'
-        ? ROUTES.timetableWeek
-        : nextMode === 'month'
-          ? ROUTES.timetableMonth
-          : ROUTES.timetableDay;
-    if (location.pathname !== targetRoute) {
-      const search = location.search;
-      navigate(`${targetRoute}${search}`, { replace: true });
+      mode === 'day'
+        ? ROUTES.timetableDay
+        : mode === 'week'
+          ? ROUTES.timetableWeek
+          : ROUTES.timetableMonth;
+    if (
+      location.pathname !== targetRoute &&
+      location.pathname !== ROUTES.timetable
+    ) {
+      navigate(targetRoute, { replace: true });
     }
-  }
+  };
 
-  const subjects = useMemo(
-    () => subjectsWithMetrics.map((item) => item.subject),
-    [subjectsWithMetrics],
-  );
-
-  const { startDateKey, endDateKey, calendarStartKey, calendarEndKey } = useMemo(
-    () => getVisibleDateRange(selectedDate, viewMode),
-    [selectedDate, viewMode],
-  );
-
-  // Expand occurrences for the visible calendar grid range
-  const allRangeOccurrences = useMemo(
-    () =>
-      expandBlocksForDateRange(
-        masterBlocks,
-        calendarStartKey,
-        calendarEndKey,
-      ),
-    [masterBlocks, calendarStartKey, calendarEndKey],
-  );
-
-  const filteredOccurrences = useMemo(() => {
-    if (subjectFilter === 'all') {
-      return allRangeOccurrences;
+  // Compute visible date range (always covering at least the current week so the 7-day strip has indicators)
+  const visibleRange = useMemo(() => {
+    const weekDays = getWeekDaysMondayFirst(selectedDate);
+    if (viewMode === 'day' || viewMode === 'week') {
+      return { start: weekDays[0], end: weekDays[6] };
     }
-    return allRangeOccurrences.filter((occ) => occ.subjectId === subjectFilter);
-  }, [allRangeOccurrences, subjectFilter]);
+    return getMonthGridRange(selectedDate);
+  }, [viewMode, selectedDate]);
 
-  // Period summary strictly covers [startDateKey, endDateKey] (e.g. exact day, week, or month)
-  const periodSummary = useMemo(() => {
-    const inPeriod = filteredOccurrences.filter(
-      (occ) => occ.date >= startDateKey && occ.date <= endDateKey,
+  // Expand all blocks across visible range
+  const expandedOccurrences = useMemo(() => {
+    const raw = expandBlocksForDateRange(
+      masterBlocks,
+      visibleRange.start,
+      visibleRange.end,
     );
-    return computeTimetablePeriodSummary(inPeriod, startDateKey, endDateKey);
-  }, [filteredOccurrences, startDateKey, endDateKey]);
+    return subjectFilter === 'all'
+      ? raw
+      : raw.filter((occ) => occ.subjectId === subjectFilter);
+  }, [masterBlocks, visibleRange, subjectFilter]);
 
-  const dailyTargetMinutes =
-    profile.goals?.dailyStudyMinutes > 0
-      ? profile.goals.dailyStudyMinutes
-      : profile.availability?.dailyAvailableMinutes || 240;
+  // Planned minutes per subject on the selected day (for subject card badges)
+  const plannedMinutesBySubject = useMemo(() => {
+    const rawDay = expandBlocksForDateRange(
+      masterBlocks,
+      selectedDate,
+      selectedDate,
+    );
+    const map: Record<string, number> = {};
+    for (const occ of rawDay) {
+      if (occ.status === 'skipped') continue;
+      map[occ.subjectId] = (map[occ.subjectId] ?? 0) + occ.plannedMinutes;
+    }
+    return map;
+  }, [masterBlocks, selectedDate]);
 
-  function handleOpenAddSession(dateKey = selectedDate, startTime = '09:00') {
-    setEditingOccurrence(null);
-    setDialogSlotDate(dateKey);
-    setDialogSlotStartTime(startTime);
-    setSessionDialogOpen(true);
-  }
+  // Dialog states
+  const [sessionDialogState, setSessionDialogState] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    initialDate: string;
+    initialStartTime?: string;
+    initialEndTime?: string;
+    initialSubjectId?: string;
+    editingBlock?: TimetableSessionBlock | null;
+    editingOccurrence?: ExpandedTimetableOccurrence | null;
+  }>({
+    open: false,
+    mode: 'create',
+    initialDate: selectedDate,
+  });
 
-  function handleOpenEditSession(occurrence: ExpandedTimetableOccurrence) {
-    setEditingOccurrence(occurrence);
-    setDialogSlotDate(occurrence.date);
-    setDialogSlotStartTime(occurrence.startTime);
-    setSessionDialogOpen(true);
-  }
+  const [selectedOccurrence, setSelectedOccurrence] =
+    useState<ExpandedTimetableOccurrence | null>(null);
 
-  function handleMoveOrResizeOccurrence(
-    occurrence: ExpandedTimetableOccurrence,
-    changes: {
-      date: string;
-      startTime: string;
-      endTime: string;
-      plannedMinutes: number;
-    },
-  ) {
-    if (occurrence.isRecurring) {
-      setPendingDragChange({ occurrence, changes });
+  const [scopePrompt, setScopePrompt] = useState<{
+    open: boolean;
+    occurrence: ExpandedTimetableOccurrence;
+    onConfirmScope: (scope: RecurrenceModificationScope) => Promise<void>;
+  } | null>(null);
+
+  const handleOpenCreateAtSlot = (
+    dateKey: string,
+    startTime?: string,
+    preselectedSubjectId?: string,
+  ) => {
+    const endTime = startTime
+      ? addMinutesToTimeString(startTime, 60)
+      : undefined;
+    setSessionDialogState({
+      open: true,
+      mode: 'create',
+      initialDate: dateKey,
+      initialStartTime: startTime,
+      initialEndTime: endTime,
+      initialSubjectId:
+        preselectedSubjectId ??
+        (subjectFilter !== 'all' ? subjectFilter : undefined),
+      editingBlock: null,
+      editingOccurrence: null,
+    });
+  };
+
+  const handleOpenEditOccurrence = (occurrence: ExpandedTimetableOccurrence) => {
+    setSelectedOccurrence(null);
+    const master = masterBlocks.find((b) => b.id === occurrence.masterBlockId);
+    const virtualBlock: TimetableSessionBlock = {
+      ...(master ?? occurrence),
+      id: occurrence.masterBlockId,
+      title: occurrence.title,
+      subjectId: occurrence.subjectId,
+      subjectName: occurrence.subjectName,
+      iconKey: occurrence.iconKey,
+      topicId: occurrence.topicId,
+      topicTitle: occurrence.topicTitle,
+      sessionType: occurrence.sessionType,
+      priority: occurrence.priority,
+      date: occurrence.date,
+      startTime: occurrence.startTime,
+      endTime: occurrence.endTime,
+      breakMinutes: occurrence.breakMinutes,
+      colorKey: occurrence.colorKey,
+      notes: occurrence.notes,
+    };
+
+    setSessionDialogState({
+      open: true,
+      mode: 'edit',
+      initialDate: occurrence.date,
+      initialStartTime: occurrence.startTime,
+      initialEndTime: occurrence.endTime,
+      editingBlock: virtualBlock,
+      editingOccurrence: occurrence,
+    });
+  };
+
+  const handleSessionFormSubmit = async (input: TimetableSessionUpsertInput) => {
+    if (sessionDialogState.mode === 'create') {
+      await createSession(input);
+      notify.success(t('timetable.toast.created'));
       return;
     }
 
-    void updateSessionOccurrence(occurrence, changes, 'all').then(() => {
+    const editingOcc = sessionDialogState.editingOccurrence;
+    if (!editingOcc) return;
+
+    const plannedMinutes = Math.max(
+      15,
+      calculateDurationMinutes(input.startTime, input.endTime),
+    );
+    const changes: Partial<TimetableSessionBlock> = {
+      title: input.title,
+      subjectId: input.subjectId,
+      subjectName: input.subjectName,
+      iconKey: input.iconKey,
+      colorKey: input.colorKey,
+      topicId: input.topicId,
+      topicTitle: input.topicTitle,
+      sessionType: input.sessionType,
+      priority: input.priority,
+      date: input.date,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      plannedMinutes,
+      breakMinutes: input.breakMinutes,
+      recurrence: input.recurrence,
+      notes: input.notes,
+      tags: input.tags,
+    };
+
+    if (editingOcc.isRecurring) {
+      setScopePrompt({
+        open: true,
+        occurrence: editingOcc,
+        onConfirmScope: async (scope) => {
+          await updateSessionOccurrence(editingOcc, changes, scope);
+          notify.success(t('timetable.toast.updated'));
+          setScopePrompt(null);
+        },
+      });
+    } else {
+      await updateSessionOccurrence(editingOcc, changes, 'all');
       notify.success(t('timetable.toast.updated'));
+    }
+  };
+
+  const handleMoveOccurrence = (
+    occurrence: ExpandedTimetableOccurrence,
+    newDate: string,
+    newStartTime: string,
+    newEndTime: string,
+  ) => {
+    const plannedMinutes = Math.max(
+      15,
+      calculateDurationMinutes(newStartTime, newEndTime),
+    );
+    const changes: Partial<TimetableSessionBlock> = {
+      date: newDate,
+      startTime: newStartTime,
+      endTime: newEndTime,
+      plannedMinutes,
+    };
+
+    if (occurrence.isRecurring) {
+      setScopePrompt({
+        open: true,
+        occurrence,
+        onConfirmScope: async (scope) => {
+          await updateSessionOccurrence(occurrence, changes, scope);
+          notify.success(t('timetable.toast.updated'));
+          setScopePrompt(null);
+        },
+      });
+    } else {
+      void updateSessionOccurrence(occurrence, changes, 'all').then(() => {
+        notify.success(t('timetable.toast.updated'));
+      });
+    }
+  };
+
+  const handleCreateCustomSubject = async (input: {
+    name: string;
+    colorKey?: SubjectColorKey;
+  }) => {
+    const visual = resolveSubjectVisualTheme({
+      name: input.name,
+      colorKey: input.colorKey,
     });
-  }
+    await saveSubject({
+      name: input.name,
+      category: 'competitive',
+      colorKey: visual.colorKey,
+      iconKey: visual.iconKey,
+      priority: 'medium',
+      difficulty: 'medium',
+      dailyTargetMinutes: 45,
+      isCustom: true,
+    });
+    await loadTimetable();
+    notify.success(t('timetable.subject.toastCreated'));
+  };
+
+  const handleUpdateCustomSubject = async (input: {
+    id: string;
+    name: string;
+    colorKey?: SubjectColorKey;
+  }) => {
+    const existing = subjects.find((s) => s.id === input.id);
+    const visual = resolveSubjectVisualTheme({
+      name: input.name,
+      colorKey: input.colorKey ?? existing?.colorKey,
+      iconKey: existing?.iconKey,
+    });
+    await saveSubject({
+      id: input.id,
+      name: input.name,
+      category: existing?.category ?? 'competitive',
+      colorKey: visual.colorKey,
+      iconKey: visual.iconKey,
+      priority: existing?.priority ?? 'medium',
+      difficulty: existing?.difficulty ?? 'medium',
+      isCustom: true,
+    });
+    await loadTimetable();
+    notify.success(t('timetable.subject.toastUpdated'));
+  };
+
+  const handleDeleteCustomSubject = async (subjectId: string) => {
+    await deleteSubject(subjectId);
+    if (subjectFilter === subjectId) {
+      setSubjectFilter('all');
+    }
+    await loadTimetable();
+    notify.success(t('timetable.subject.toastDeleted'));
+  };
 
   return (
-    <PageContainer className="flex flex-col gap-6">
-      <PageHeader
-        icon={<Calendar className="size-5" />}
-        badge={
-          <Badge variant="primary" data-testid="timetable-heading-badge">
-            {t('timetable.page.heading')}
-          </Badge>
-        }
-        description={t('timetable.page.subtitle')}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="timetable-open-daily-report-button"
-              leadingIcon={<BarChart3 className="size-4" />}
-              onClick={() =>
-                navigate(
-                  `${ROUTES.progressDaily}?date=${encodeURIComponent(
-                    selectedDate,
-                  )}`,
-                )
-              }
-            >
-              {t('progress.tab.daily')}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="timetable-open-planner-button"
-              leadingIcon={<Sparkles className="size-4 text-primary" />}
-              onClick={() => navigate(ROUTES.planner)}
-            >
-              {t('nav.planner')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              data-testid="add-study-session-button"
-              leadingIcon={<Plus className="size-4" />}
-              onClick={() => handleOpenAddSession(selectedDate, '09:00')}
-            >
-              {t('timetable.page.addSession')}
-            </Button>
-          </div>
-        }
-      />
+    <PageContainer
+      className="flex flex-col gap-6 pb-12"
+      data-testid="timetable-page"
+    >
+      {/* Accessible route-level heading for screen readers & route tests */}
+      <h1 className="sr-only" data-testid="timetable-heading-badge">
+        {t('timetable.page.heading')}
+      </h1>
 
-      {/* Top Navigation, View Switcher, Date Jump & Subject Filter */}
+      {/* 2. Compact Weekly Calendar & Navigation */}
       <TimetableHeaderControls
+        viewMode={viewMode}
         selectedDate={selectedDate}
-        viewMode={viewMode}
-        subjectFilter={subjectFilter}
-        showFullDayHours={showFullDayHours}
+        occurrences={expandedOccurrences}
         subjects={subjects}
-        onViewModeChange={handleViewModeSwitch}
-        onNavigatePeriod={(dir) => navigatePeriod(dir)}
-        onSelectDate={(dateKey) => setSelectedDate(dateKey)}
-        onSubjectFilterChange={(subId) => setSubjectFilter(subId)}
-        onToggleFullDayHours={(full) => setShowFullDayHours(full)}
+        onViewModeChange={handleViewModeChange}
+        onSelectDate={setSelectedDate}
+        onPrev={() => navigatePeriod('prev')}
+        onNext={() => navigatePeriod('next')}
+        onToday={() => navigatePeriod('today')}
       />
 
-      {/* Period Summary Bar (Planned Study Time, Session Counts, Subject Breakdown) */}
+      {/* 3. Study Summary (Add Study Session, Planned Today, Completed, Daily Goal) */}
       <TimetableSummaryBar
-        summary={periodSummary}
-        viewMode={viewMode}
-        dailyTargetMinutes={dailyTargetMinutes}
-        onFilterBySubject={(subId) =>
-          setSubjectFilter(subjectFilter === subId ? 'all' : subId)
-        }
+        occurrences={expandedOccurrences}
+        subjects={subjects}
+        profile={profile}
+        selectedDate={selectedDate}
+        onAddSession={() => handleOpenCreateAtSlot(selectedDate)}
       />
 
-      {/* Main Calendar Area */}
-      {status === 'loading' && masterBlocks.length === 0 ? (
-        <div className="flex flex-col gap-4" aria-label={t('ui.loading')}>
-          <Skeleton className="h-96 w-full rounded-2xl" />
-        </div>
-      ) : viewMode === 'day' ? (
+      {/* 4. Colourful Subject Selector Grid with "+ Add Subject" */}
+      <TimetableSubjectGrid
+        subjects={subjects}
+        subjectFilter={subjectFilter}
+        onSelectSubjectFilter={setSubjectFilter}
+        onQuickScheduleSubject={(subjId) =>
+          handleOpenCreateAtSlot(selectedDate, undefined, subjId)
+        }
+        plannedMinutesBySubject={plannedMinutesBySubject}
+        onCreateSubject={handleCreateCustomSubject}
+        onUpdateSubject={handleUpdateCustomSubject}
+        onDeleteSubject={handleDeleteCustomSubject}
+        onGetDeleteImpact={getSubjectDeletionImpact}
+      />
+
+      {/* 5. Today's / Selected View's Study Timeline */}
+      {viewMode === 'day' && (
         <DailyCalendarView
-          selectedDate={selectedDate}
-          occurrences={filteredOccurrences.filter((o) => o.date === selectedDate)}
+          dateKey={selectedDate}
+          occurrences={expandedOccurrences}
+          subjects={subjects}
           profile={profile}
           showFullDayHours={showFullDayHours}
-          hasSubjectFilter={subjectFilter !== 'all'}
-          onClearSubjectFilter={() => setSubjectFilter('all')}
-          onSlotClick={(dateKey, startTime) =>
-            handleOpenAddSession(dateKey, startTime)
+          onCreateAtSlot={(dateKey, startTime) =>
+            handleOpenCreateAtSlot(dateKey, startTime)
           }
-          onSelectOccurrence={(occ) => setDetailOccurrence(occ)}
-          onMoveOrResizeOccurrence={handleMoveOrResizeOccurrence}
-        />
-      ) : viewMode === 'week' ? (
-        <WeeklyCalendarView
-          selectedDate={selectedDate}
-          occurrences={filteredOccurrences}
-          profile={profile}
-          showFullDayHours={showFullDayHours}
-          hasSubjectFilter={subjectFilter !== 'all'}
-          onClearSubjectFilter={() => setSubjectFilter('all')}
-          onSelectDate={(dateKey) => setSelectedDate(dateKey)}
-          onSlotClick={(dateKey, startTime) =>
-            handleOpenAddSession(dateKey, startTime)
-          }
-          onSelectOccurrence={(occ) => setDetailOccurrence(occ)}
-          onMoveOrResizeOccurrence={handleMoveOrResizeOccurrence}
-        />
-      ) : (
-        <MonthlyCalendarView
-          selectedDate={selectedDate}
-          occurrences={filteredOccurrences}
-          onSelectDate={(dateKey) => setSelectedDate(dateKey)}
-          onOpenDayView={(dateKey) => {
-            setSelectedDate(dateKey);
-            handleViewModeSwitch('day');
-          }}
-          onScheduleOnDate={(dateKey) => handleOpenAddSession(dateKey, '09:00')}
-          onSelectOccurrence={(occ) => setDetailOccurrence(occ)}
+          onSelectOccurrence={setSelectedOccurrence}
+          onMoveOccurrence={handleMoveOccurrence}
         />
       )}
 
-      {/* Add / Edit Study Session Modal */}
+      {viewMode === 'week' && (
+        <WeeklyCalendarView
+          selectedDate={selectedDate}
+          occurrences={expandedOccurrences}
+          subjects={subjects}
+          profile={profile}
+          showFullDayHours={showFullDayHours}
+          onSelectDate={(dateKey) => setSelectedDate(dateKey)}
+          onCreateAtSlot={(dateKey, startTime) =>
+            handleOpenCreateAtSlot(dateKey, startTime)
+          }
+          onSelectOccurrence={setSelectedOccurrence}
+          onMoveOccurrence={handleMoveOccurrence}
+        />
+      )}
+
+      {viewMode === 'month' && (
+        <MonthlyCalendarView
+          selectedDate={selectedDate}
+          occurrences={expandedOccurrences}
+          subjects={subjects}
+          onSelectDay={(dateKey, openDayView) => {
+            setSelectedDate(dateKey);
+            if (openDayView) {
+              handleViewModeChange('day');
+            }
+          }}
+          onSelectOccurrence={setSelectedOccurrence}
+        />
+      )}
+
+      {/* Create / Edit Study Session Modal */}
       <TimetableSessionDialog
-        open={sessionDialogOpen}
-        onOpenChange={setSessionDialogOpen}
-        defaultDate={dialogSlotDate}
-        defaultStartTime={dialogSlotStartTime}
-        defaultSubjectId={subjectFilter !== 'all' ? subjectFilter : undefined}
-        editingOccurrence={editingOccurrence}
-        subjectsWithMetrics={subjectsWithMetrics}
-        masterBlocks={masterBlocks}
+        open={sessionDialogState.open}
+        mode={sessionDialogState.mode}
+        initialDate={sessionDialogState.initialDate}
+        initialStartTime={sessionDialogState.initialStartTime}
+        initialEndTime={sessionDialogState.initialEndTime}
+        initialSubjectId={sessionDialogState.initialSubjectId}
+        editingBlock={sessionDialogState.editingBlock}
+        subjects={subjects}
+        existingOccurrences={expandedOccurrences}
         profile={profile}
-        onCreateSession={createSession}
-        onUpdateOccurrence={updateSessionOccurrence}
+        onClose={() =>
+          setSessionDialogState((prev) => ({ ...prev, open: false }))
+        }
+        onSubmit={handleSessionFormSubmit}
       />
 
-      {/* Session Details & Quick Actions Modal */}
+      {/* Session Detail & Quick Actions Modal */}
       <TimetableSessionDetailDialog
-        open={Boolean(detailOccurrence)}
+        open={Boolean(selectedOccurrence)}
         onOpenChange={(open) => {
-          if (!open) setDetailOccurrence(null);
+          if (!open) setSelectedOccurrence(null);
         }}
-        occurrence={detailOccurrence}
+        occurrence={selectedOccurrence}
         masterBlocks={masterBlocks}
         profile={profile}
-        onEdit={(occ) => handleOpenEditSession(occ)}
+        onEdit={handleOpenEditOccurrence}
         onUpdateStatus={updateOccurrenceStatus}
         onUpdateOccurrence={updateSessionOccurrence}
         onDuplicate={(occ) => duplicateSessionOccurrence(occ)}
         onDelete={deleteSessionOccurrence}
       />
 
-      {/* Recurring Scope Prompt when Dragging / Resizing a Recurring Occurrence */}
+      {/* Recurring Scope Prompt Modal */}
       <RecurringScopeDialog
-        open={Boolean(pendingDragChange)}
+        open={Boolean(scopePrompt?.open)}
         onOpenChange={(open) => {
-          if (!open) setPendingDragChange(null);
+          if (!open) setScopePrompt(null);
         }}
-        occurrence={pendingDragChange?.occurrence ?? null}
-        onConfirmScope={async (scope: RecurrenceModificationScope) => {
-          if (!pendingDragChange) return;
-          await updateSessionOccurrence(
-            pendingDragChange.occurrence,
-            pendingDragChange.changes,
-            scope,
-          );
-          notify.success(t('timetable.toast.updated'));
-          setPendingDragChange(null);
+        occurrence={scopePrompt?.occurrence ?? null}
+        onConfirmScope={async (scope) => {
+          if (scopePrompt) {
+            await scopePrompt.onConfirmScope(scope);
+          }
         }}
       />
     </PageContainer>

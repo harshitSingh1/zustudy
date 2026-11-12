@@ -1,26 +1,12 @@
-import { useEffect, useState } from 'react';
-import {
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Coffee,
-  Flame,
-  LayoutDashboard,
-  Pause,
-  RefreshCw,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import { useState } from 'react';
+import { CheckCircle2, Flame, Sparkles } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
 import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -58,21 +44,7 @@ export function FocusCompletionDialog({
   onConfirmSave,
 }: FocusCompletionDialogProps) {
   const { t } = useTranslation();
-
-  const [notes, setNotes] = useState('');
-  const [markTimetableCompleted, setMarkTimetableCompleted] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (activeTimer && open) {
-      setNotes(activeTimer.notes ?? '');
-      const plannedMs = (activeTimer.plannedMinutes || 0) * 60_000;
-      const focusedMs = snapshot?.focusedMs ?? activeTimer.accumulatedFocusMs;
-      setMarkTimetableCompleted(
-        plannedMs > 0 ? focusedMs >= plannedMs * 0.75 : true,
-      );
-    }
-  }, [activeTimer, snapshot?.focusedMs, open]);
 
   if (!activeTimer || !snapshot) {
     return null;
@@ -87,48 +59,17 @@ export function FocusCompletionDialog({
     Math.round(snapshot.focusedMs / 60_000) ||
       (snapshot.focusedMs > 0 ? 1 : 0),
   );
-  const plannedMinutes = activeTimer.plannedMinutes || 0;
-  const diffMinutes = actualMinutes - plannedMinutes;
-  const breakMinutes = Math.round(snapshot.totalBreakMs / 60_000);
+  const plannedMs = (activeTimer.plannedMinutes || 0) * 60_000;
+  const markTimetableCompleted =
+    plannedMs > 0 ? snapshot.focusedMs >= plannedMs * 0.75 : true;
 
-  const startedTime = new Date(activeTimer.startedAt).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const endedTime = new Date().toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  const reachedPlan =
-    plannedMinutes > 0 && actualMinutes >= plannedMinutes;
-
-  function renderDifferenceText(): string {
-    if (plannedMinutes <= 0) {
-      return '—';
-    }
-    if (diffMinutes === 0) {
-      return t('focus.completion.diffExact');
-    }
-    if (diffMinutes > 0) {
-      return t('focus.completion.diffOver').replace(
-        '{min}',
-        String(diffMinutes),
-      );
-    }
-    return t('focus.completion.diffUnder').replace(
-      '{min}',
-      String(Math.abs(diffMinutes)),
-    );
-  }
-
-  async function handleAction(nextAction: PostCompletionAction) {
+  async function handleDone() {
     setSubmitting(true);
     try {
       await onConfirmSave({
-        notes,
+        notes: activeTimer?.notes ?? '',
         markTimetableCompleted,
-        nextAction,
+        nextAction: 'finish',
       });
     } finally {
       setSubmitting(false);
@@ -139,227 +80,68 @@ export function FocusCompletionDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="focus-completion-dialog"
-        className="max-h-[90vh] max-w-xl overflow-y-auto"
+        className="max-w-sm overflow-hidden rounded-3xl border-2 border-emerald-400/50 bg-gradient-to-b from-white via-emerald-50/30 to-sky-50/30 p-6 text-center shadow-2xl dark:border-emerald-400/40 dark:from-[#111A2D] dark:via-[#122230] dark:to-[#151F36]"
       >
-        <DialogHeader>
-          <div className="flex items-start gap-3">
+        <DialogHeader className="flex flex-col items-center gap-3 text-center sm:text-center">
+          {/* Celebratory Animated Badge */}
+          <div className="relative flex size-16 items-center justify-center rounded-2xl border-2 border-emerald-400/60 bg-emerald-500/15 shadow-[0_0_30px_rgba(16,185,129,0.25)]">
+            <CheckCircle2 className="size-8 text-emerald-500 dark:text-emerald-400" />
+            <Sparkles className="absolute -top-1.5 -right-1.5 size-4 text-sky-400" />
+          </div>
+
+          <DialogTitle className="font-heading text-xl font-black tracking-tight text-slate-900 dark:text-white">
+            {t('focus.completion.sessionCompleted')}
+          </DialogTitle>
+
+          <DialogDescription className="sr-only">
+            {t('focus.completion.subtitle')}
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Compact Subject & Actual Duration Pill */}
+        <div className="my-4 flex flex-col items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-700/80 dark:bg-[#0D1527]/80">
+          <div className="flex items-center gap-2">
             <span
               className={cn(
-                'flex size-11 shrink-0 items-center justify-center rounded-xl border',
+                'flex size-7 shrink-0 items-center justify-center rounded-lg border',
                 colorMeta.badgeClass,
               )}
             >
               <OnboardingIcon
                 iconKey={activeTimer.subjectIconKey}
-                className="size-5"
+                className="size-3.5"
               />
             </span>
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <DialogTitle className="text-lg">
-                  {t('focus.completion.title')}
-                </DialogTitle>
-                <Badge variant="success">
-                  {activeTimer.subjectName}
-                  {activeTimer.topicTitle ? ` · ${activeTimer.topicTitle}` : ''}
-                </Badge>
-              </div>
-              <DialogDescription>
-                {reachedPlan
-                  ? t('focus.completion.feedbackComplete')
-                  : t('focus.completion.feedbackPartial')}
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4">
-          {/* Primary Summary Metrics */}
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-background/60 p-3.5 text-xs sm:grid-cols-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.actualFocused')}
-              </span>
-              <span
-                data-testid="completion-actual-focused"
-                className="flex items-center gap-1.5 font-mono text-base font-extrabold text-primary numeric-tabular"
-              >
-                <Flame className="size-4" />
-                {formatTimerClock(snapshot.focusedMs)} ({actualMinutes}m)
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.plannedDuration')}
-              </span>
-              <span
-                data-testid="completion-planned-duration"
-                className="flex items-center gap-1.5 font-mono text-base font-bold text-foreground numeric-tabular"
-              >
-                <Clock className="size-4 text-secondary" />
-                {plannedMinutes > 0 ? `${plannedMinutes}m` : '—'}
-              </span>
-            </div>
-
-            <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.difference')}
-              </span>
-              <span
-                data-testid="completion-difference"
-                className="font-semibold text-foreground numeric-tabular"
-              >
-                {renderDifferenceText()}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 border-t border-border pt-2.5">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.pauseCount')}
-              </span>
-              <span className="flex items-center gap-1 font-semibold text-foreground numeric-tabular">
-                <Pause className="size-3.5 text-warning" />
-                {activeTimer.pauseCount}
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-1 border-t border-border pt-2.5">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.breakDuration')}
-              </span>
-              <span className="flex items-center gap-1 font-semibold text-foreground numeric-tabular">
-                <Coffee className="size-3.5 text-accent-mint" />
-                {breakMinutes}m
-              </span>
-            </div>
-
-            <div className="col-span-2 flex flex-col gap-1 border-t border-border pt-2.5 sm:col-span-1">
-              <span className="text-foreground-subtle">
-                {t('focus.completion.timeWindow')}
-              </span>
-              <span className="font-semibold text-foreground numeric-tabular">
-                {startedTime} – {endedTime}
-              </span>
-            </div>
+            <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
+              {activeTimer.subjectName}
+              {activeTimer.topicTitle ? ` · ${activeTimer.topicTitle}` : ''}
+            </span>
           </div>
 
-          {/* Linked Timetable Completion Toggle */}
-          {activeTimer.timetableSessionId ? (
-            <div
-              data-testid="completion-timetable-status-box"
-              className="flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 text-xs"
-            >
-              <Checkbox
-                id="completion-mark-timetable-checkbox"
-                data-testid="completion-mark-timetable-checkbox"
-                checked={markTimetableCompleted}
-                onCheckedChange={(checked) =>
-                  setMarkTimetableCompleted(checked === true)
-                }
-              />
-              <div className="flex flex-col gap-0.5">
-                <label
-                  htmlFor="completion-mark-timetable-checkbox"
-                  className="cursor-pointer font-semibold text-foreground"
-                >
-                  {t('focus.completion.markTimetableCompleted')}
-                </label>
-                <span className="text-foreground-soft">
-                  {t('focus.completion.keepTimetableInProgress')}
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          {/* Personal Notes */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="completion-notes-textarea"
-              className="text-xs font-semibold text-foreground"
-            >
-              {t('focus.completion.notesLabel')}
-            </label>
-            <Textarea
-              id="completion-notes-textarea"
-              data-testid="completion-notes-textarea"
-              rows={3}
-              placeholder={t('focus.dial.notesPlaceholder')}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div
+            data-testid="completion-actual-focused"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/10 px-3.5 py-1.5 font-mono text-lg font-black text-sky-600 numeric-tabular dark:bg-sky-500/20 dark:text-sky-300"
+          >
+            <Flame className="size-4 text-sky-500 dark:text-sky-400" />
+            <span>
+              {formatTimerClock(snapshot.focusedMs)} ({actualMinutes}m)
+            </span>
           </div>
         </div>
 
-        <DialogFooter className="flex flex-col gap-2 pt-2 sm:flex-col">
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={submitting}
-              data-testid="completion-save-finish-button"
-              leadingIcon={<CheckCircle2 className="size-4" />}
-              onClick={() => void handleAction('finish')}
-            >
-              {t('focus.completion.saveAndFinish')}
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={submitting}
-              data-testid="completion-continue-same-subject-button"
-              leadingIcon={<RefreshCw className="size-4" />}
-              onClick={() => void handleAction('same_subject')}
-            >
-              {t('focus.completion.continueSameSubject').replace(
-                '{subject}',
-                activeTimer.subjectName,
-              )}
-            </Button>
-          </div>
-
-          <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={submitting}
-              data-testid="completion-start-another-subject-button"
-              onClick={() => void handleAction('another_subject')}
-            >
-              {t('focus.completion.startAnotherSubject')}
-            </Button>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={submitting}
-                data-testid="completion-return-dashboard-button"
-                leadingIcon={<LayoutDashboard className="size-3.5" />}
-                onClick={() => void handleAction('dashboard')}
-              >
-                {t('focus.completion.returnDashboard')}
-              </Button>
-
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={submitting}
-                data-testid="completion-return-timetable-button"
-                leadingIcon={<Calendar className="size-3.5" />}
-                onClick={() => void handleAction('timetable')}
-              >
-                {t('focus.completion.returnTimetable')}
-              </Button>
-            </div>
-          </div>
-        </DialogFooter>
+        {/* Single Primary Action: Done */}
+        <button
+          type="button"
+          disabled={submitting}
+          data-testid="completion-save-finish-button"
+          onClick={() => void handleDone()}
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-slate-900 bg-gradient-to-r from-emerald-500 to-teal-500 px-6 text-sm font-extrabold tracking-wide text-white shadow-[0_4px_0_0_#0f172a] transition-all hover:-translate-y-0.5 active:translate-y-0.5 disabled:opacity-50 dark:border-emerald-300/40"
+        >
+          <CheckCircle2 className="size-4" />
+          <span>{t('focus.completion.done')}</span>
+        </button>
       </DialogContent>
     </Dialog>
   );
 }
+

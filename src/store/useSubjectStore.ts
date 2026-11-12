@@ -2,12 +2,15 @@ import { create } from 'zustand';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { subjectRepository } from '@/services/repositories';
 import { subjectRecordToStudentSubject } from '@/services/repositories/local/localSubjectRepository';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import type {
   SubjectCategoryKey,
+  SubjectDeletionImpact,
+  SubjectMigrationResult,
   SubjectPriority,
   SubjectRecord,
   SubjectUpsertInput,
@@ -109,6 +112,11 @@ interface SubjectStoreState {
   loadSubjects: (referenceDate?: Date) => Promise<void>;
   saveSubject: (input: SubjectUpsertInput, referenceDate?: Date) => Promise<SubjectRecord>;
   deleteSubject: (subjectId: string, referenceDate?: Date) => Promise<void>;
+  getSubjectDeletionImpact: (subjectId: string) => Promise<SubjectDeletionImpact>;
+  migrateLegacySubjects: (
+    options?: { ensureAllCoreSubjects?: boolean },
+    referenceDate?: Date,
+  ) => Promise<SubjectMigrationResult>;
   saveTopic: (input: TopicUpsertInput, referenceDate?: Date) => Promise<TopicRecord>;
   deleteTopic: (topicId: string, referenceDate?: Date) => Promise<void>;
   reorderTopics: (
@@ -213,7 +221,18 @@ export const useSubjectStore = create<SubjectStoreState>()((set) => ({
   },
 
   async saveSubject(input, referenceDate = new Date()) {
+    const isUpdate = Boolean(input.id);
     const saved = await subjectRepository.saveSubject(input, DEMO_USER_ID);
+    try {
+      await syncEngine.trackMutation(
+        'subject',
+        saved.id,
+        isUpdate ? 'UPDATE' : 'CREATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal local sync outbox tracking
+    }
     const subjectsWithMetrics = await subjectRepository.getSubjectsWithMetrics(
       DEMO_USER_ID,
       referenceDate,
@@ -225,12 +244,38 @@ export const useSubjectStore = create<SubjectStoreState>()((set) => ({
 
   async deleteSubject(subjectId, referenceDate = new Date()) {
     await subjectRepository.deleteSubject(subjectId, DEMO_USER_ID);
+    try {
+      await syncEngine.trackMutation('subject', subjectId, 'DELETE', null);
+    } catch {
+      // Non-fatal local sync outbox tracking
+    }
     const subjectsWithMetrics = await subjectRepository.getSubjectsWithMetrics(
       DEMO_USER_ID,
       referenceDate,
     );
     set({ subjectsWithMetrics, status: 'ready', error: null });
     await syncOnboardingAndDashboardInMemory(subjectsWithMetrics, referenceDate);
+  },
+
+  async getSubjectDeletionImpact(subjectId) {
+    return subjectRepository.getSubjectDeletionImpact(subjectId, DEMO_USER_ID);
+  },
+
+  async migrateLegacySubjects(
+    options = { ensureAllCoreSubjects: true },
+    referenceDate = new Date(),
+  ) {
+    const result = await subjectRepository.migrateLegacySubjects(
+      DEMO_USER_ID,
+      options,
+    );
+    const subjectsWithMetrics = await subjectRepository.getSubjectsWithMetrics(
+      DEMO_USER_ID,
+      referenceDate,
+    );
+    set({ subjectsWithMetrics, status: 'ready', error: null });
+    await syncOnboardingAndDashboardInMemory(subjectsWithMetrics, referenceDate);
+    return result;
   },
 
   async saveTopic(input, referenceDate = new Date()) {

@@ -1,0 +1,62 @@
+export const hinglishPwa = {
+  // PWA Update Notification
+  'pwa.updateAvailableTitle': 'Ek naya version available hai',
+  'pwa.updateAvailableDesc': 'Latest improvements aur features enjoy karne ke liye ZUSTUDY update karein.',
+  'pwa.updateLater': 'Baad mein',
+  'pwa.updateNow': 'Update karein',
+  'pwa.updateDeferredFocus': 'Aapke active focus session ko protect karne ke liye update postpone kiya gaya.',
+  'pwa.dismiss': 'Dismiss karein',
+
+  // Installation
+  'pwa.installOnIos': 'iOS par install karein',
+  'pwa.installApp': 'App install karein',
+  'pwa.installOnIosTitle': 'iPhone / iPad par ZUSTUDY install karein',
+  'pwa.installOnIosSubtitle': 'Bina address bar ke full-screen chalayein',
+  'pwa.iosStep1': 'Safari toolbar mein ',
+  'pwa.iosShare': 'Share',
+  'pwa.iosStep1End': ' button tap karein.',
+  'pwa.iosStep2': 'Neeche scroll karein aur ',
+  'pwa.iosAddToHome': 'Add to Home Screen',
+  'pwa.iosStep3': 'Top right mein ',
+  'pwa.iosAdd': 'Add',
+  'pwa.iosStep3End': ' par tap karein offline kabhi bhi chalane ke liye!',
+
+  // Network & Offline Status
+  'pwa.offlineBanner': 'Aap offline kaam kar rahe hain. Changes locally save hain aur reconnect hone par sync ho jayenge.',
+  'pwa.backOnlineBanner': 'Wapas online! Aapke latest study sessions aur progress sync ho rahe hain...',
+  'pwa.savedLocallyNotice': 'Saara study progress is device par safely cached hai.',
+  'pwa.dataSaverHint': 'Slow data connection mila. Data Saver mode recommended hai.',
+
+  // Backup & Restore
+  'pwa.importBackupTitle': 'Student data backup restore karein',
+  'pwa.importBackupDesc': 'Apne device se valid ZUSTUDY JSON backup file select karein.',
+  'pwa.chooseBackupFile': '.json backup file select karne ke liye click karein',
+  'pwa.backupPreview': 'Backup contents preview',
+  'pwa.restoreWarning': 'Backup restore karne se records local storage mein merge ho jayenge. Confirm karein yeh aapka backup hai.',
+  'pwa.restoreSuccess': 'Data successfully restore ho gaya! App refresh ho raha hai...',
+  'pwa.restoring': 'Restore ho raha hai...',
+  'pwa.confirmRestore': 'Backup restore karein',
+
+  // Offline Settings Card
+  'pwa.settingsTitle': 'Offline & PWA Management',
+  'pwa.settingsSubtitle': 'Offline storage, data caching, data saver mode aur backups configure karein.',
+  'pwa.installedBadge': 'Installed (Standalone)',
+  'pwa.offlineReadiness': 'Offline Readiness',
+  'pwa.online': 'Online',
+  'pwa.offline': 'Offline Mode',
+  'pwa.offlineDesc': 'Core study features, flashcards aur timers bina internet ke offline kaam karte hain.',
+  'pwa.dataSaverTitle': 'Data Saver Mode',
+  'pwa.dataSaverDesc': 'Network bandwidth reduce karta hai aur slow mobile connection ke liye data optimize karta hai.',
+  'pwa.dataSaverActive': 'Data Saver filhal active hai.',
+  'pwa.dataSaverInactive': 'Full assets enabled hain.',
+  'pwa.backupSectionTitle': 'Student Data Backup & Export',
+  'pwa.backupSectionDesc': 'Apne timetable, notes, flashcards aur history ka offline snapshot banayein.',
+  'pwa.exporting': 'Export ho raha hai...',
+  'pwa.exportBackup': 'Backup export karein (.json)',
+  'pwa.restoreBackup': 'Backup restore karein',
+  'pwa.clearing': 'Clear ho raha hai...',
+  'pwa.clearCache': 'App cache clear karein',
+  'pwa.cacheClearedSuccess': 'Cache successfully clear ho gaya. Next time fresh assets load honge.',
+  'pwa.syncTitle': 'Supabase Backend & Synchronization',
+  'pwa.clearOutbox': 'Outbox reset karein',
+} as const;

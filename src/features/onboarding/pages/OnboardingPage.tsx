@@ -6,15 +6,14 @@ import { Card, CardContent } from '@/components/ui/card';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
-import { ONBOARDING_STEPS } from '@/features/onboarding/constants/onboardingCatalog';
+import {
+  ONBOARDING_STEPS,
+  resolveOnboardingStepIndex,
+} from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingProgressHeader } from '@/features/onboarding/components/OnboardingProgressHeader';
-import { Step1WelcomeProfile } from '@/features/onboarding/components/Step1WelcomeProfile';
 import { Step2Examinations } from '@/features/onboarding/components/Step2Examinations';
 import { Step3Education } from '@/features/onboarding/components/Step3Education';
-import { Step4Subjects } from '@/features/onboarding/components/Step4Subjects';
 import { Step5Availability } from '@/features/onboarding/components/Step5Availability';
-import { Step6Preferences } from '@/features/onboarding/components/Step6Preferences';
-import { Step7Goals } from '@/features/onboarding/components/Step7Goals';
 import { Step8Review } from '@/features/onboarding/components/Step8Review';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
@@ -31,33 +30,32 @@ export function OnboardingPage() {
   const startEditingCompletedProfile = useOnboardingStore(
     (s) => s.startEditingCompletedProfile,
   );
+  const setStepIndex = useOnboardingStore((s) => s.setStepIndex);
 
   const isEditParam = searchParams.get('mode') === 'edit';
+  const stepParam = searchParams.get('step');
 
   useEffect(() => {
-    void load({ forceEdit: isEditParam });
-  }, [load, isEditParam]);
+    void load({ forceEdit: isEditParam }).then(() => {
+      if (stepParam) {
+        const idx = resolveOnboardingStepIndex(stepParam);
+        void setStepIndex(idx);
+      }
+    });
+  }, [load, isEditParam, stepParam, setStepIndex]);
 
-  const currentStepId = ONBOARDING_STEPS[currentStepIndex] ?? 'welcome';
+  const currentStepId = ONBOARDING_STEPS[currentStepIndex] ?? 'education';
   const showCompletedGuardBanner =
     profile.onboardingCompleted && !isEditingCompleted && status !== 'completed';
 
   function renderCurrentStep() {
     switch (currentStepId) {
-      case 'welcome':
-        return <Step1WelcomeProfile />;
-      case 'examinations':
-        return <Step2Examinations />;
       case 'education':
         return <Step3Education />;
-      case 'subjects':
-        return <Step4Subjects />;
+      case 'examinations':
+        return <Step2Examinations />;
       case 'availability':
         return <Step5Availability />;
-      case 'preferences':
-        return <Step6Preferences />;
-      case 'goals':
-        return <Step7Goals />;
       case 'review':
       default:
         return <Step8Review />;
@@ -68,7 +66,10 @@ export function OnboardingPage() {
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <OnboardingProgressHeader />
 
-      <main id="main-content" className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
+      >
         {showCompletedGuardBanner && (
           <Card variant="highlighted" className="mb-6">
             <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -86,7 +87,7 @@ export function OnboardingPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                 <Button
                   type="button"
                   variant="secondary"

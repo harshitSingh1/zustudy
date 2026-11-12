@@ -1,10 +1,10 @@
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  CalendarCheck,
   CalendarPlus,
   Clock,
   Play,
-  Sparkles,
 } from 'lucide-react';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -129,7 +129,7 @@ export function DashboardTimetablePreview({ blocks }: DashboardTimetablePreviewP
                             variant="primary"
                             data-testid={`dashboard-block-source-${block.id}`}
                           >
-                            <Sparkles className="mr-1 size-3" />
+                            <CalendarCheck className="mr-1 size-3" />
                             {t(
                               `planner.source.${block.generationSource}` as Parameters<
                                 typeof t

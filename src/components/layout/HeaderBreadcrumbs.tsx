@@ -22,19 +22,28 @@ export function HeaderBreadcrumbs({ pathname }: HeaderBreadcrumbsProps) {
   const showHome = meta.path !== ROUTES.dashboard;
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm">
+    <nav
+      aria-label="Breadcrumb"
+      className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-sm"
+    >
       {showHome && (
         <>
           <Link
             to={homeCrumb.to}
-            className="text-foreground-soft transition-colors hover:text-foreground"
+            className="hidden shrink-0 text-foreground-soft transition-colors hover:text-foreground sm:inline"
           >
             {homeCrumb.label}
           </Link>
-          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-foreground-subtle" />
+          <ChevronRight
+            aria-hidden="true"
+            className="hidden size-3.5 shrink-0 text-foreground-subtle sm:inline-block"
+          />
         </>
       )}
-      <span aria-current="page" className="truncate font-semibold text-foreground">
+      <span
+        aria-current="page"
+        className="min-w-0 truncate font-semibold text-foreground"
+      >
         {currentCrumb.label}
       </span>
     </nav>

@@ -460,7 +460,7 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
         }),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/Password Recovery Mode — Verifying this code lets you set a new password/i),
+        screen.getByText(/Password Recovery Mode: Verifying this code lets you set a new password/i),
       ).toBeInTheDocument();
 
       // Enter 6-digit recovery OTP via paste on first digit box

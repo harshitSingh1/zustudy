@@ -196,7 +196,15 @@ export function synchronizeAndProcessGamificationState(
   const unlockedAchievementsMap = new Map<string, UnlockedAchievementRecord>();
   for (const item of input.existingUnlockedAchievements) {
     if (item && item.achievementId) {
-      unlockedAchievementsMap.set(item.achievementId, item);
+      const existing = unlockedAchievementsMap.get(item.achievementId);
+      if (
+        !existing ||
+        (item.unlockedAt &&
+          existing.unlockedAt &&
+          item.unlockedAt < existing.unlockedAt)
+      ) {
+        unlockedAchievementsMap.set(item.achievementId, item);
+      }
     }
   }
 

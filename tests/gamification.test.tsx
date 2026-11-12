@@ -1,4 +1,11 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { GamificationHeaderNav } from '@/features/gamification/components/GamificationHeaderNav';
+import { BadgesShowcasePage } from '@/features/gamification/pages/BadgesShowcasePage';
+import { RewardsVaultPage } from '@/features/gamification/pages/RewardsVaultPage';
+import { StudentProfilePage } from '@/features/gamification/pages/StudentProfilePage';
 import {
   ACHIEVEMENT_CATALOGUE,
   evaluateAchievementsFromSources,
@@ -22,6 +29,10 @@ import {
   sanitizePersonalizationEquipment,
   VIRTUAL_STUDY_ENVIRONMENTS,
 } from '@/services/gamification/rewardEngine';
+import {
+  getLocalizedAchievementCopy,
+  getLocalizedRewardCopy,
+} from '@/features/gamification/components/GamificationArtwork3D';
 import {
   buildFocusSessionXpTransaction,
   buildManualStudyLogXpTransaction,
@@ -356,6 +367,59 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(starter5h?.targetValue).toBe(300);
       expect(starter5h?.progressPercentage).toBe(50);
     });
+
+    it('caps completed achievement progress numerators at targetValue (1/1 instead of 2/1 or 55/1) and deduplicates source records', () => {
+      const s1 = makeFocusSession({ id: 's1', activeMs: 30 * 60_000 });
+      const s2 = makeFocusSession({ id: 's2', activeMs: 30 * 60_000 });
+      const evaluated = evaluateAchievementsFromSources(
+        makeEmptyAchievementContext({
+          // Include duplicate session IDs to verify deduplication
+          sessions: [s1, s1, s2],
+          timetableBlocks: Array.from({ length: 55 }, (_, i) => ({
+            id: `blk-${i}`,
+            userId: 'user-demo-student',
+            subjectId: 'subj-math',
+            dayOfWeek: 1 as const,
+            startTime: '09:00',
+            endTime: '10:00',
+            durationMinutes: 60,
+            sessionType: 'study' as const,
+            isActive: true,
+            createdAt: '2026-05-01T00:00:00.000Z',
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          })),
+          existingUnlocked: [
+            {
+              achievementId: 'ach_first_step',
+              userId: 'user-demo-student',
+              unlockedAt: '2026-05-05T10:00:00.000Z',
+              xpAwarded: 40,
+            },
+            {
+              achievementId: 'ach_first_step',
+              userId: 'user-demo-student',
+              unlockedAt: '2026-05-01T08:00:00.000Z',
+              xpAwarded: 40,
+            },
+          ],
+        }),
+      );
+
+      const firstStep = evaluated.find(
+        (a) => a.definition.id === 'ach_first_step',
+      );
+      expect(firstStep?.isUnlocked).toBe(true);
+      expect(firstStep?.currentValue).toBe(1);
+      expect(firstStep?.targetValue).toBe(1);
+      expect(firstStep?.unlockedAt).toBe('2026-05-01T08:00:00.000Z');
+
+      const organizedMind = evaluated.find(
+        (a) => a.definition.id === 'ach_organized_mind',
+      );
+      expect(organizedMind?.isUnlocked).toBe(true);
+      expect(organizedMind?.currentValue).toBe(1);
+      expect(organizedMind?.targetValue).toBe(1);
+    });
   });
 
   describe('4. Unlockable Rewards, Avatar Studio & Study Environments (rewardEngine)', () => {
@@ -519,5 +583,199 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(storedProfile.avatar.hairStyle).toBe('curly_crown');
       expect(storedProfile.avatar.outfitStyle).toBe('academic_blazer');
     });
+
+    it('preserves all 22 cosmetic rewards across 6 categories, 3-to-6 showcase expansion at 500 XP, and trilingual copy', () => {
+      expect(REWARD_CATALOGUE.length).toBe(22);
+      const rewardCategories = new Set(REWARD_CATALOGUE.map((r) => r.category));
+      expect(rewardCategories.size).toBe(6);
+
+      const baseProfile = createDefaultPersonalizationProfile();
+      const baseRewards = evaluateUnlockedRewards({
+        totalXp: 120,
+        currentLevel: 2,
+        unlockedAchievements: [],
+        existingUnlockedRewards: [],
+        profile: baseProfile,
+      });
+      const baseUnlockedIds = baseRewards
+        .filter((r) => r.isUnlocked)
+        .map((r) => r.definition.id);
+      expect(baseUnlockedIds).not.toContain('reward_showcase_slot_6');
+
+      // At 500 XP, 6-Slot Showcase Expansion unlocks and increases capacity from 3 to 6
+      const expandedRewards = evaluateUnlockedRewards({
+        totalXp: 500,
+        currentLevel: 4,
+        unlockedAchievements: [],
+        existingUnlockedRewards: [],
+        profile: baseProfile,
+      });
+      const expandedUnlockedIds = expandedRewards
+        .filter((r) => r.isUnlocked)
+        .map((r) => r.definition.id);
+      expect(expandedUnlockedIds).toContain('reward_showcase_slot_6');
+
+      // Verify trilingual localization copy for all 45 achievements and 22 rewards
+      for (const ach of ACHIEVEMENT_CATALOGUE) {
+        for (const lang of ['en', 'hi', 'hinglish'] as const) {
+          const copy = getLocalizedAchievementCopy(ach, lang);
+          expect(copy.name.length).toBeGreaterThan(0);
+          expect(copy.badgeTitle.length).toBeGreaterThan(0);
+          expect(copy.description.length).toBeGreaterThan(0);
+        }
+      }
+      for (const rew of REWARD_CATALOGUE) {
+        for (const lang of ['en', 'hi', 'hinglish'] as const) {
+          const copy = getLocalizedRewardCopy(rew, lang);
+          expect(copy.name.length).toBeGreaterThan(0);
+          expect(copy.description.length).toBeGreaterThan(0);
+        }
+      }
+    });
+
+    it('preserves all 8 Study Spaces (4 starter + 4 progression) and resets avatar without losing unlocked rewards', async () => {
+      const store = useGamificationStore.getState();
+      await store.hydrateAndSync({ referenceDateKey: '2026-05-10' });
+
+      const starters = VIRTUAL_STUDY_ENVIRONMENTS.filter(
+        (e) => e.unlockRule.kind === 'starter',
+      );
+      const locked = VIRTUAL_STUDY_ENVIRONMENTS.filter(
+        (e) => e.unlockRule.kind !== 'starter',
+      );
+      expect(starters.length).toBe(4);
+      expect(locked.length).toBe(4);
+
+      // Starter environment can be applied immediately
+      const applyRain = await store.equipStudyEnvironment('rainy_window');
+      expect(applyRain.ok).toBe(true);
+      expect(useGamificationStore.getState().profile.equippedEnvironmentId).toBe(
+        'rainy_window',
+      );
+
+      // Locked environment cannot be applied before meeting requirement
+      const applyLocked = await store.equipStudyEnvironment('cyber_study_room');
+      expect(applyLocked.ok).toBe(false);
+      expect(useGamificationStore.getState().profile.equippedEnvironmentId).toBe(
+        'rainy_window',
+      );
+
+      // Customizing and resetting avatar restores starter look while keeping unlocked rewards intact
+      await store.saveAvatarCustomization({
+        ...useGamificationStore.getState().profile.avatar,
+        baseStyle: 'innovator',
+        skinTone: 'amber_bronze',
+        hairStyle: 'bun_focus',
+        outfitStyle: 'kurta_vest',
+      });
+      expect(useGamificationStore.getState().profile.avatar.baseStyle).toBe(
+        'innovator',
+      );
+
+      const unlockedBeforeReset =
+        useGamificationStore.getState().evaluatedRewards.filter((r) => r.isUnlocked)
+          .length;
+      const resetAvatar = await store.resetAvatarToDefault();
+      expect(resetAvatar.baseStyle).toBe('scholar');
+      const unlockedAfterReset =
+        useGamificationStore.getState().evaluatedRewards.filter((r) => r.isUnlocked)
+          .length;
+      expect(unlockedAfterReset).toBe(unlockedBeforeReset);
+    });
+  });
+
+  describe('6. UI Cleanup: Study Spaces Removal, Badges Interpolation, Rewards Filters & Student Profile Redesign', () => {
+    it('renders only the 5 core Achievements tabs in GamificationHeaderNav without Study Spaces, Student Profile, or Settings', () => {
+      render(
+        <MemoryRouter>
+          <GamificationHeaderNav hideBanner />
+        </MemoryRouter>,
+      );
+
+      const nav = screen.getByTestId('gamification-subnav');
+      expect(nav).toHaveTextContent('Overview Hub');
+      expect(nav).toHaveTextContent('Achievements');
+      expect(nav).toHaveTextContent('Badges & Showcase');
+      expect(nav).toHaveTextContent('Rewards Vault');
+      expect(nav).toHaveTextContent('Avatar Studio');
+
+      expect(nav).not.toHaveTextContent('Study Spaces');
+      expect(nav).not.toHaveTextContent('Student Profile');
+      expect(nav).not.toHaveTextContent('Settings');
+    });
+
+    it('interpolates badge slot counts in BadgesShowcasePage without raw {count} or {max} placeholders', async () => {
+      await useGamificationStore.getState().hydrateAndSync({
+        referenceDateKey: '2026-05-10',
+      });
+
+      render(
+        <MemoryRouter>
+          <BadgesShowcasePage />
+        </MemoryRouter>,
+      );
+
+      const counter = screen.getByTestId('showcase-capacity-counter');
+      expect(counter.textContent).not.toContain('{count}');
+      expect(counter.textContent).not.toContain('{max}');
+      expect(counter).toHaveTextContent('/ 3 badges displayed');
+    });
+
+    it('renders readable category names and counts in RewardsVaultPage for all 18 active rewards', async () => {
+      await useGamificationStore.getState().hydrateAndSync({
+        referenceDateKey: '2026-05-10',
+      });
+
+      render(
+        <MemoryRouter>
+          <RewardsVaultPage />
+        </MemoryRouter>,
+      );
+
+      const categoryTabs = screen.getByTestId('reward-category-tabs');
+      expect(categoryTabs).toHaveTextContent('All Rewards (18)');
+      expect(categoryTabs).toHaveTextContent('Profile Titles (4)');
+      expect(categoryTabs).toHaveTextContent('Avatar Frames (5)');
+      expect(categoryTabs).toHaveTextContent('Avatar Accessories (5)');
+      expect(categoryTabs).toHaveTextContent('Profile Themes (3)');
+      expect(categoryTabs).toHaveTextContent('Showcase Expansion (1)');
+      expect(categoryTabs).not.toHaveTextContent('Study Spaces');
+    });
+
+    it('renders redesigned StudentProfilePage without GamificationHeaderNav or Rainy Window button', async () => {
+      await useGamificationStore.getState().hydrateAndSync({
+        referenceDateKey: '2026-05-10',
+      });
+
+      render(
+        <MemoryRouter>
+          <StudentProfilePage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('student-profile-page')).toBeInTheDocument();
+      expect(screen.getByTestId('student-profile-hero')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('student-academic-summary'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('student-achievement-showcase'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('student-academic-milestones'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('student-profile-edit-section'),
+      ).toBeInTheDocument();
+
+      // Ensure the 8-tab Achievements subnav and Rainy Window button are gone from Profile
+      expect(
+        screen.queryByTestId('gamification-subnav'),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Rainy Window')).not.toBeInTheDocument();
+    });
   });
 });
+
+
+

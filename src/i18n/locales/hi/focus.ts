@@ -6,7 +6,7 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
     'स्टॉपवॉच, काउंटडाउन और पोमोडोरो फ़ोकस चक्रों के साथ सटीक अध्ययन टाइमर।',
   'focus.nav.timer': 'फ़ोकस टाइमर',
   'focus.nav.history': 'सेशन इतिहास',
-  'focus.action.exitFocus': 'फ़ोकस मोड से बाहर निकलें',
+  'focus.action.exitFocus': 'बाहर निकलें',
   'focus.action.distractionFreeOn': 'डिस्ट्रैक्शन-फ़्री दृश्य',
   'focus.action.distractionFreeOff': 'पूरा वर्कस्पेस दिखाएँ',
   'focus.action.openSettings': 'टाइमर सेटिंग्स',
@@ -18,16 +18,16 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   'focus.mode.stopwatchDesc': 'केंद्रित अध्ययन समय को स्वतंत्र रूप से ट्रैक करें।',
   'focus.mode.countdown': 'काउंटडाउन',
   'focus.mode.countdownDesc': 'लक्षित समय अवधि के लिए अलर्ट के साथ पढ़ाई करें।',
-  'focus.mode.pomodoro': 'पोमोडोरो चक्र',
+  'focus.mode.pomodoro': 'पोमोडोरो',
   'focus.mode.pomodoroDesc': 'आरामदायक ब्रेक के साथ संरचित फ़ोकस अंतराल।',
 
   // Status labels
   'focus.status.idle': 'फ़ोकस के लिए तैयार',
   'focus.status.running': 'फ़ोकस जारी है',
-  'focus.status.paused': 'रोका गया (Paused)',
-  'focus.status.break_running': 'ब्रेक चल रहा है',
+  'focus.status.paused': 'रोका गया',
+  'focus.status.break_running': 'ब्रेक समय',
   'focus.status.break_paused': 'ब्रेक रोका गया',
-  'focus.status.completed': 'सेशन लक्ष्य पूरा हुआ',
+  'focus.status.completed': 'सेशन पूरा हुआ',
   'focus.status.interrupted': 'अधूरा सेशन मिला',
 
   // Setup panel
@@ -38,19 +38,19 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   'focus.setup.sessionTitleLabel': 'सेशन शीर्षक',
   'focus.setup.sessionTitlePlaceholder': 'उदा., इलेक्ट्रोस्टैटिक्स प्रश्न अभ्यास',
   'focus.setup.sessionTypeLabel': 'सेशन प्रकार',
-  'focus.setup.durationLabel': 'लक्षित अवधि (मिनट)',
-  'focus.setup.customDurationLabel': 'कस्टम मिनट',
+  'focus.setup.durationLabel': 'अवधि',
+  'focus.setup.customDurationLabel': 'कस्टम (मिनट)',
   'focus.setup.customDurationError': 'कृपया 1 से 360 मिनट के बीच मान्य समय दर्ज करें।',
   'focus.setup.linkedTimetableBadge': 'टाइमटेबल सेशन से जुड़ा',
   'focus.setup.unlinkTimetable': 'अलग करें',
   'focus.setup.pomodoroSummary':
-    '{focus}मि फ़ोकस · {short}मि छोटा ब्रेक · हर {cycles} चक्र बाद {long}मि लंबा ब्रेक',
+    '{focus}मि फ़ोकस · {short}मि ब्रेक · {cycles} चक्र',
 
   // Controls
-  'focus.controls.start': 'फ़ोकस सेशन शुरू करें',
-  'focus.controls.pause': 'रोकें (Pause)',
-  'focus.controls.resume': 'फ़ोकस जारी रखें',
-  'focus.controls.finish': 'समाप्त और सेव करें',
+  'focus.controls.start': 'फ़ोकस शुरू करें',
+  'focus.controls.pause': 'रोकें',
+  'focus.controls.resume': 'जारी रखें',
+  'focus.controls.finish': 'समाप्त करें',
   'focus.controls.reset': 'रीसेट करें',
   'focus.controls.confirmResetTitle': 'वर्तमान टाइमर रीसेट करें?',
   'focus.controls.confirmResetDesc':
@@ -60,9 +60,9 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   'focus.controls.takeBreak': 'ब्रेक लें',
   'focus.controls.pauseBreak': 'ब्रेक रोकें',
   'focus.controls.resumeBreak': 'ब्रेक जारी रखें',
-  'focus.controls.finishBreakEarly': 'फ़ोकस जल्दी शुरू करें',
+  'focus.controls.finishBreakEarly': 'ब्रेक छोड़ें',
   'focus.controls.startNextCycle': 'अगला फ़ोकस चक्र शुरू करें',
-  'focus.controls.keyboardHint': 'सुझाव: फ़ोकस रोकने या शुरू करने के लिए Space दबाएँ।',
+  'focus.controls.keyboardHint': 'Space: रोकें / जारी रखें · Esc: बाहर निकलें',
 
   // Dial & live metrics
   'focus.dial.elapsedLabel': 'फ़ोकस समय',
@@ -81,7 +81,7 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   'focus.break.shortBadge': 'छोटा ताज़गी ब्रेक',
   'focus.break.longBadge': 'लंबा रिचार्ज ब्रेक',
   'focus.break.subtitle':
-    'ब्रेक का समय अलग से ट्रैक किया जाता है और इसे आपके फ़ोकस अध्ययन समय में नहीं जोड़ा जाता।',
+    'अगले फ़ोकस चक्र से पहले थोड़ा आराम करें।',
   'focus.break.tip1': 'आँखों को आराम देने के लिए 20 सेकंड तक 20 फीट दूर किसी वस्तु को देखें।',
   'focus.break.tip2': 'खड़े हों, कंधों को घुमाएँ और गर्दन को हल्का स्ट्रेच करें।',
   'focus.break.tip3': 'एक गिलास पानी पिएँ और तीन गहरी साँसें लें।',
@@ -105,15 +105,17 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   'focus.multiTab.banner':
     'यह फ़ोकस सेशन किसी अन्य ZUSTUDY टैब में चल रहा है। सभी टैब स्वचालित रूप से सिंक रहते हैं।',
 
-  // Completion dialog
-  'focus.completion.title': 'फ़ोकस सेशन सारांश',
+  // Completion dialog / state
+  'focus.completion.title': 'सेशन पूरा हुआ!',
+  'focus.completion.sessionCompleted': 'सेशन पूरा हुआ!',
+  'focus.completion.done': 'पूर्ण',
   'focus.completion.subtitle':
-    'शानदार एकाग्रता। अपने सेशन का विवरण देखें और अपनी प्रगति सेव करें।',
+    'शानदार एकाग्रता। आपका अध्ययन सेशन सुरक्षित हो गया है।',
   'focus.completion.feedbackComplete':
     'आपने अनुशासन के साथ अपनी निर्धारित फ़ोकस अवधि पूरी की।',
   'focus.completion.feedbackPartial':
     'एकाग्रता का हर मिनट आपकी शैक्षणिक तैयारी को मज़बूत बनाता है।',
-  'focus.completion.actualFocused': 'वास्तविक फ़ोकस समय',
+  'focus.completion.actualFocused': 'फ़ोकस समय',
   'focus.completion.plannedDuration': 'निर्धारित समय',
   'focus.completion.difference': 'योजना से तुलना',
   'focus.completion.diffExact': 'बिल्कुल लक्ष्य के बराबर',
@@ -127,12 +129,29 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
     'जुड़े हुए टाइमटेबल सेशन को पूर्ण (Completed) चिह्नित करें',
   'focus.completion.keepTimetableInProgress':
     'यदि आप बाद में जारी रखना चाहते हैं तो इसे अनचेक रखें।',
-  'focus.completion.saveAndFinish': 'सेव और समाप्त करें',
+  'focus.completion.saveAndFinish': 'पूर्ण',
   'focus.completion.continueSameSubject': 'सेव करें और {subject} जारी रखें',
   'focus.completion.startAnotherSubject': 'सेव करें और दूसरा विषय चुनें',
   'focus.completion.returnDashboard': 'सेव करें और डैशबोर्ड पर जाएँ',
   'focus.completion.returnTimetable': 'सेव करें और टाइमटेबल पर जाएँ',
   'focus.completion.toastSaved': 'फ़ोकस सेशन सेव हो गया ({min}मि रिकॉर्ड किए गए)।',
+
+  // Sound & Audio popover
+  'focus.sound.buttonLabel': 'ध्वनि',
+  'focus.sound.title': 'ध्वनि और वातावरण',
+  'focus.sound.ambientTitle': 'परिवेश ध्वनि (Ambient)',
+  'focus.sound.effectsTitle': 'टाइमर साउंड इफ़ेक्ट्स',
+  'focus.sound.effectsDesc': 'शुरू, पॉज़ और पूरा होने पर हल्की ध्वनि',
+  'focus.sound.volumeLabel': 'आवाज़ (Volume)',
+  'focus.sound.mute': 'म्यूट करें',
+  'focus.sound.unmute': 'अनम्यूट करें',
+
+  // Exit confirmation
+  'focus.exitConfirm.title': 'सक्रिय फ़ोकस सेशन से बाहर निकलें?',
+  'focus.exitConfirm.desc': 'आप अभी सेशन समाप्त करके सेव कर सकते हैं, या टाइमर को बैकग्राउंड में चालू रख सकते हैं।',
+  'focus.exitConfirm.keepRunning': 'टाइमर चालू रखें',
+  'focus.exitConfirm.finishAndExit': 'समाप्त और सेव करें',
+  'focus.exitConfirm.stay': 'यहीं रहें',
 
   // Settings dialog
   'focus.settings.title': 'फ़ोकस टाइमर प्राथमिकताएँ',

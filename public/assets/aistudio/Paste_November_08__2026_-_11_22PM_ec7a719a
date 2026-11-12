@@ -1,0 +1,886 @@
+# ZUSTUDY — Profile Identity Correction, Academic Profile Completion Experience, Navigation Refinement & Visual Iconography Upgrade
+
+## Objective
+
+Improve the existing ZUSTUDY application by fixing account identity inconsistencies, improving profile completion motivation, simplifying navigation, and upgrading the overall visual quality of icons and illustrations.
+
+This phase addresses the following user-facing issues:
+
+1. The name entered during signup is not correctly displayed after login. Instead, the application displays "ZUSTUDY Student".
+2. The Profile section unnecessarily displays "Cloud Account".
+3. Real authenticated users are shown an "Exit Demo mode" button instead of a normal Sign Out action.
+4. Extra descriptive words such as "Personal Study Setup" and "Your study space" appear alongside the ZUSTUDY logo.
+5. Profile Setup displays separate language buttons instead of using the language dropdown already available in the homepage navbar.
+6. Students need a more prominent profile completion indicator with a circular progress ring around their profile avatar.
+7. The profile completion section needs better visual hierarchy and should motivate students to complete their academic profiles.
+8. The application uses too many repetitive sparkle/sprinkle icons. Replace them with more appropriate, visually interesting icons and illustrations.
+9. Settings should be moved into the Profile section and removed as an independent sidebar navigation item.
+10. The entire sidebar should be scrollable, not just the Settings and Help area.
+
+This is a refinement of the existing application. Preserve all working functionality, existing data, authentication, and architecture.
+
+---
+
+# PART 1: FIX USER NAME PERSISTENCE AFTER SIGNUP AND LOGIN
+
+## 1.1 Current problem
+
+During signup, the user enters their name.
+
+However, after successfully verifying their email and logging in, the application displays:
+
+"ZUSTUDY Student"
+
+The name provided during signup should be retained and displayed throughout the application.
+
+## 1.2 Inspect the complete name persistence flow
+
+Inspect:
+
+- Signup form.
+- Signup validation schema.
+- Supabase signup service.
+- User metadata passed during signup.
+- Email OTP verification.
+- Supabase auth session.
+- Profile provisioning triggers.
+- User profile database table.
+- Profile repository and mapper.
+- Auth store and user state.
+- Profile store.
+- Application initialization after login.
+- Dashboard greeting.
+- Profile dropdown.
+- Profile page.
+- Avatar and account identity components.
+
+Determine exactly where the signup name is being lost or ignored.
+
+Do not assume that changing the dashboard greeting alone will fix the problem.
+
+## 1.3 Correct name storage
+
+Ensure the name entered during signup is reliably saved and retrieved.
+
+Use the existing Supabase authentication and profile architecture.
+
+Requirements:
+
+1. Save the signup name in the appropriate Supabase Auth user metadata field.
+2. Ensure the profile provisioning process copies the name into the correct profile field, if the existing architecture uses a separate profile table.
+3. Ensure the correct user profile is loaded after email OTP verification.
+4. Ensure the authenticated application state uses the persisted profile name.
+5. Ensure the profile name survives browser refresh, logout/login, and session restoration.
+6. Ensure profile edits update the same authoritative profile record.
+7. Never use another user's profile information as a fallback.
+
+If a user has an existing account with no profile name, provide a sensible fallback and encourage them to complete their profile.
+
+Do not overwrite an existing manually updated profile name with stale signup metadata on subsequent logins.
+
+## 1.4 Correct name display throughout the application
+
+Use the actual saved name wherever the user's identity is displayed.
+
+Inspect:
+- Dashboard greeting.
+- Profile menu.
+- Profile page.
+- Account settings.
+- Community profile, where applicable.
+- Avatar initials.
+- Notifications that address the user.
+- Other shared identity components.
+
+Remove the unnecessary generic "ZUSTUDY Student" display whenever a real profile name exists.
+
+Use a consistent display-name resolution strategy based on the existing profile architecture.
+
+## 1.5 Important security and data requirements
+
+- Never expose authentication tokens or sensitive metadata.
+- Never trust a client-supplied user ID to access another user's profile.
+- Preserve Supabase ownership and RLS policies.
+- Do not introduce duplicate profile records.
+- Do not overwrite existing user data.
+- Do not modify the user's email verification status.
+- Do not break existing accounts created before this fix.
+
+---
+
+# PART 2: CLEAN UP PROFILE ACCOUNT LABELS AND DEMO MODE
+
+## 2.1 Remove "Cloud Account"
+
+The Profile section currently displays:
+
+"Cloud Account"
+
+Remove this label completely from the user-facing interface.
+
+The user does not need an unnecessary account-type label.
+
+Do not replace it with another confusing label.
+
+Preserve any underlying account information needed internally.
+
+## 2.2 Fix incorrect "Exit Demo mode" action
+
+### Current problem
+
+Even after creating an actual account and successfully verifying an email, the Profile section still displays:
+
+"Exit Demo mode"
+
+This is incorrect for a real authenticated account.
+
+### Required behaviour
+
+Inspect the existing demo-mode and authentication state management.
+
+Correctly distinguish:
+
+**Real authenticated account**
+- Display a normal "Sign Out" action.
+- Do not display "Exit Demo mode".
+- Sign Out must use the existing Supabase sign-out implementation.
+- Clear only the appropriate authenticated application state.
+- Preserve local data according to the existing account isolation and data-retention policies.
+
+**Guest or demo session**
+- Display "Exit Demo mode" only when the user is genuinely using demo mode.
+- Preserve the existing demo exit behaviour.
+
+**Unauthenticated visitor**
+- Do not display authenticated account actions.
+
+### Implementation requirements
+
+Do not determine demo mode by checking whether a user has a profile name, email, or a particular display label.
+
+Use the authoritative authentication/session state and existing demo-mode state.
+
+Ensure:
+- Real Supabase sessions are identified correctly.
+- Guest/demo sessions are identified correctly.
+- Demo mode does not accidentally remain active after successful login.
+- Authentication state is restored correctly after refresh.
+- Signing out does not accidentally delete the user's cloud account or database records.
+
+## 2.3 Correct terminology
+
+Use:
+- "Sign Out" for real authenticated accounts.
+- "Exit Demo mode" only for actual demo sessions.
+
+Use consistent translations in English, Hindi, and Hinglish.
+
+---
+
+# PART 3: CLEAN UP LOGO-RELATED EXTRA TEXT
+
+## 3.1 Current problem
+
+Some application headers display extra text alongside the official logo.
+
+Examples:
+
+- "Personal Study Setup"
+- "Your study space"
+
+These are not required and make the brand area cluttered.
+
+## 3.2 Required changes
+
+Remove these additional descriptive labels from the relevant logo/header areas.
+
+The branding area should use the official ZUSTUDY logo implementation only.
+
+Requirements:
+- Reuse the centralized `BrandLogo` component.
+- Preserve the official emblem and wordmark.
+- Preserve the official logo assets.
+- Do not recreate the logo using text or a different SVG.
+- Do not remove legitimate page titles or meaningful section descriptions outside the logo area.
+- Maintain appropriate logo sizing and alignment across desktop and mobile.
+
+Inspect all shared layouts where these labels appear, including the dashboard header and profile setup header.
+
+---
+
+# PART 4: REPLACE PROFILE SETUP LANGUAGE BUTTONS WITH THE STANDARD LANGUAGE DROPDOWN
+
+## 4.1 Current problem
+
+The Profile Setup page displays separate buttons for choosing a language.
+
+This creates an inconsistent experience because the homepage navbar already has a language dropdown.
+
+## 4.2 Required implementation
+
+Replace the separate language-selection buttons in the Profile Setup navbar/header with the same language dropdown component used in the public homepage navbar.
+
+Reuse the existing shared component wherever possible.
+
+Do not build a second language selector.
+
+## 4.3 Behaviour
+
+The dropdown must support the existing languages:
+
+- English.
+- Hindi.
+- Hinglish.
+
+Requirements:
+- Same visual appearance as the homepage language selector.
+- Same selected-language indicator.
+- Same localization state management.
+- Same persistence behaviour.
+- Accessible keyboard interaction.
+- Correct mobile positioning.
+- No horizontal overflow.
+- No duplicate language controls.
+
+Changing the language must update the Profile Setup interface immediately, including labels, descriptions, validation messages, and navigation text.
+
+Do not modify the actual onboarding or profile setup data when changing the display language.
+
+---
+
+# PART 5: PROFILE COMPLETION CIRCULAR PROGRESS INDICATOR
+
+This is an important motivational feature.
+
+Students should be able to see their academic profile completion status directly from their profile avatar.
+
+## 5.1 Current requirement
+
+Add a circular progress ring around the profile icon/avatar.
+
+The ring should visually represent the user's actual academic profile completion percentage.
+
+Example:
+- 0%: empty ring.
+- 25%: one-quarter ring.
+- 50%: half ring.
+- 71%: approximately 71% of the ring.
+- 100%: complete ring.
+
+The indicator should update automatically whenever the student saves or changes relevant profile information.
+
+## 5.2 Profile avatar design
+
+Create a polished avatar component with:
+
+- Existing profile image or initials in the centre.
+- Circular progress ring around the avatar.
+- A clear visual distinction between completed and incomplete portions.
+- Smooth progress transitions.
+- Responsive sizing.
+- Theme-aware colors.
+
+Suggested visual treatment:
+- Completed portion: ZUSTUDY cyan-to-violet gradient.
+- Incomplete portion in Light Mode: subtle neutral border.
+- Incomplete portion in Dark Mode: subtle dark-theme border.
+
+Use SVG or CSS for the circular progress indicator.
+
+Do not use a large progress badge that covers the avatar.
+
+The ring should look elegant and integrated into the profile control.
+
+## 5.3 Percentage visibility
+
+The profile completion percentage should be available in the profile menu or an appropriate nearby area.
+
+The circular ring itself should communicate progress visually.
+
+Provide an accessible label, for example:
+
+"Profile 71% complete"
+
+Do not rely exclusively on color to communicate progress.
+
+## 5.4 Completion calculation
+
+Do not hardcode percentages.
+
+Inspect the existing onboarding/profile data model and implement a centralized profile completion calculation.
+
+Use actual saved information from the existing profile.
+
+Possible completion categories:
+
+1. Basic identity:
+   - Name.
+   - Email or verified account identity, according to the existing model.
+
+2. Education:
+   - Education type.
+   - Current academic level or class.
+   - College/school information where applicable.
+
+3. Exam preparation:
+   - Target examination or preparation goal, where applicable.
+
+4. Academic subjects:
+   - At least one valid subject.
+   - Relevant topics where the profile model requires them.
+
+5. Study availability:
+   - Preferred study days.
+   - Daily available study time or schedule.
+
+6. Study preferences:
+   - Relevant learning or study preferences.
+
+Important:
+- Use conditional requirements based on the user's education type.
+- Do not penalize users for fields that are genuinely irrelevant to their education path.
+- Do not count unsaved onboarding drafts as completed profile information unless the existing product explicitly treats them as saved profile data.
+- Do not count default placeholder values as genuine completion.
+- Ensure deleted or invalid data reduces the completion percentage appropriately.
+- Avoid double-counting the same information.
+
+Use a transparent, documented scoring model.
+
+Keep the scoring logic in a reusable domain service rather than duplicating percentage calculations across components.
+
+Clamp the final result between 0 and 100.
+
+## 5.5 Completion state updates
+
+Ensure the progress indicator updates when:
+
+- The user edits their profile.
+- The user adds or removes subjects.
+- The user updates academic information.
+- The user saves study preferences.
+- The user completes onboarding.
+- The profile is loaded after login.
+- The profile is restored after refresh.
+
+Use the existing store and repository architecture.
+
+Avoid unnecessary database writes just to calculate completion.
+
+---
+
+# PART 6: REDESIGN AND HIGHLIGHT THE PROFILE COMPLETION SECTION
+
+## 6.1 Current section
+
+The Profile Setup page currently displays:
+
+"Complete your ZUSTUDY academic profile"
+
+"Tell us your target exams, subjects, and daily schedule so we can personalize your study targets and subject cards."
+
+"71% profile setup completed 71%"
+
+The information is useful, but the section does not stand out sufficiently.
+
+## 6.2 Redesign direction
+
+Make this section a prominent, visually polished profile-completion card.
+
+It should clearly communicate:
+- What percentage is complete.
+- What information remains.
+- Why completing the profile benefits the student.
+- How to continue.
+
+### Suggested layout
+
+**Left area**
+- A small, attractive academic illustration or profile icon.
+- Heading: "Complete your ZUSTUDY academic profile".
+- Supporting text explaining the benefits.
+
+**Right area**
+- Large circular progress visualization.
+- Actual percentage.
+- Completion status.
+
+Below the main content:
+- A clear progress bar.
+- A concise description of the next incomplete profile section.
+- A prominent action such as "Continue setup" or "Complete profile".
+
+Adapt the layout for mobile without compressing all elements into one row.
+
+## 6.3 Visual treatment
+
+Use:
+- Light cyan/violet gradient accents in Light Mode.
+- Deep navy surfaces with restrained cyan/violet highlights in Dark Mode.
+- Rounded corners consistent with the existing design system.
+- Clear typography.
+- Soft shadows.
+- Good spacing.
+- A small meaningful vector illustration where appropriate.
+
+Do not make the card excessively large or distracting.
+
+## 6.4 Motivational messaging
+
+Use context-aware messaging based on actual completion.
+
+Examples:
+
+**0-24%**
+"Let's get your study profile started."
+
+**25-49%**
+"You're building the foundation for a better study routine."
+
+**50-74%**
+"You're making good progress. A few more details will help personalize your experience."
+
+**75-99%**
+"Almost there. Complete your profile to get the most from ZUSTUDY."
+
+**100%**
+"Your academic profile is complete. You're ready to make the most of ZUSTUDY."
+
+Do not use the same message at every percentage.
+
+The message should update automatically as completion changes.
+
+Keep the wording natural and encouraging, not pressuring.
+
+Provide English, Hindi, and natural Hinglish translations.
+
+## 6.5 Next incomplete action
+
+Where possible, identify the next genuinely incomplete profile section.
+
+For example:
+- Add your target examination.
+- Select your subjects.
+- Set your daily study availability.
+- Complete your study preferences.
+
+The action should navigate to the appropriate existing profile setup step or editing section.
+
+Do not link to nonexistent routes.
+
+## 6.6 Completion celebration
+
+When the student reaches 100% for the first time:
+
+- Show a subtle success animation.
+- Use an elegant completion state.
+- Do not display a full-screen intrusive modal.
+- Do not repeatedly celebrate on every subsequent login.
+- Persist the celebration state appropriately if the existing architecture supports it.
+
+Do not grant XP or rewards unless an existing achievement system is intentionally integrated and its rules support this action.
+
+---
+
+# PART 7: IMPROVE ICONOGRAPHY AND VISUAL ILLUSTRATIONS
+
+## 7.1 Current problem
+
+The application uses too many repetitive sparkle/sprinkle icons.
+
+This makes the interface feel generic and visually monotonous.
+
+I want a more intentional, interesting iconography system.
+
+## 7.2 Conduct an icon audit
+
+Inspect icons across:
+- Dashboard.
+- Sidebar.
+- Profile.
+- Settings.
+- Progress.
+- Goals and Missions.
+- Achievements.
+- Practice Arena.
+- Question Bank Studio.
+- Revision Centre.
+- Community.
+- Notifications.
+- Study Planner.
+- Focus Timer.
+- Onboarding.
+- Empty states.
+- Feature cards.
+- Authentication pages.
+
+Identify unnecessary repeated sparkle icons and replace them with more relevant visual elements.
+
+## 7.3 Use appropriate icons by meaning
+
+Use the existing Lucide icon library as the default source for interface icons.
+
+Examples:
+
+| Purpose | Suggested icon direction |
+|---|---|
+| Dashboard | Layout dashboard |
+| Study Planner | Calendar or calendar-check |
+| Focus Timer | Timer or stopwatch |
+| Goals | Target |
+| Missions | Flag or list-check |
+| Consistency | Trending-up or activity |
+| Community | Users or messages-square |
+| Question Bank | Library or database |
+| Subjects | Book-open |
+| Revision | Notebook or repeat |
+| Achievements | Trophy or medal |
+| Profile | User-round |
+| Settings | Settings |
+| Help | Circle-help |
+| Notifications | Bell |
+| Language | Languages |
+| Theme | Sun or moon |
+
+Choose icons that accurately communicate each feature.
+
+Do not use the same sparkle icon as a generic replacement for every feature.
+
+## 7.4 More expressive visual elements
+
+For important feature showcases, achievements, empty states, and major dashboard panels, consider:
+
+- Custom SVG vector illustrations.
+- Small 3D-inspired visual objects.
+- Themed icon compositions.
+- Layered gradients.
+- Dimensional visual accents.
+- Carefully designed illustrations.
+
+Use richer visual treatments selectively.
+
+Do not turn every small button or menu item into a large illustration.
+
+Maintain consistency in icon size, stroke width, alignment, and visual weight.
+
+## 7.5 Icon design rules
+
+- Use a consistent Lucide icon family for ordinary UI controls.
+- Use custom SVG artwork for meaningful feature illustrations.
+- Use 3D-inspired artwork only where it improves the experience.
+- Keep decorative elements subtle.
+- Ensure icon contrast in both themes.
+- Avoid random emoji as primary interface icons.
+- Avoid repetitive sparkle/sprinkle decorations.
+- Avoid mixing too many unrelated icon styles.
+
+Do not add unnecessary external icon libraries.
+
+---
+
+# PART 8: MOVE SETTINGS INTO THE PROFILE SECTION
+
+## 8.1 Current problem
+
+Settings currently appears as a separate item in the main sidebar.
+
+I want Settings to be accessed from the Profile section instead.
+
+## 8.2 Required navigation changes
+
+- Remove Settings from the primary sidebar navigation.
+- Add a Settings entry to the Profile section/menu.
+- Link it to the existing Settings route.
+- Preserve every existing Settings page and subsection.
+- Preserve all Settings functionality.
+- Do not delete the Settings route.
+- Do not create a duplicate Settings page.
+
+The Profile section should provide access to:
+- Profile details.
+- Academic profile.
+- Settings.
+- Sign Out for authenticated users.
+
+For demo sessions, retain the appropriate demo exit action.
+
+## 8.3 Profile menu organisation
+
+Create a clear, well-organized profile menu.
+
+Suggested order:
+
+1. User avatar and saved display name.
+2. Email address, where appropriate.
+3. Profile completion status.
+4. View/Edit Profile.
+5. Settings.
+6. Sign Out or Exit Demo mode, depending on the actual session.
+
+Do not show unnecessary account labels such as "Cloud Account".
+
+Make the menu responsive and accessible.
+
+## 8.4 Sidebar navigation cleanup
+
+Remove the standalone Settings item from the sidebar navigation configuration.
+
+Inspect:
+- Desktop sidebar.
+- Mobile sidebar.
+- More drawer.
+- Navigation group metadata.
+- Route-to-navigation mapping.
+- Active item highlighting.
+
+Ensure no orphaned Settings navigation entries remain.
+
+Do not remove other navigation destinations.
+
+---
+
+# PART 9: MAKE THE ENTIRE SIDEBAR SCROLLABLE
+
+## 9.1 Current problem
+
+Only the Settings and Help portion of the sidebar currently scrolls.
+
+This limits usability and makes it difficult to navigate the complete sidebar naturally.
+
+## 9.2 Required behaviour
+
+Make the entire sidebar navigation region scrollable.
+
+The sidebar should have a clear structure:
+
+**Fixed header**
+- Official ZUSTUDY logo.
+- Sidebar collapse/close control, where appropriate.
+
+**Scrollable navigation body**
+- All primary navigation groups.
+- All navigation items.
+- Any secondary navigation groups.
+- Other relevant sidebar links.
+
+**Optional fixed footer**
+- User profile control, if this is the established design.
+
+The important requirement is that all navigation items belong to one coherent scrollable region, not just Settings and Help.
+
+## 9.3 Implementation requirements
+
+- Use a flex-column sidebar layout.
+- Give the navigation body `flex: 1`.
+- Use `min-height: 0` on the correct flex containers.
+- Apply vertical overflow scrolling to the complete navigation body.
+- Keep the header visible when scrolling.
+- Keep the profile/footer area fixed only if that is the intended existing design.
+- Avoid nested scroll containers.
+- Avoid clipping the final navigation item.
+- Preserve smooth scrolling where appropriate.
+- Preserve mobile drawer behaviour.
+- Account for mobile safe areas.
+- Ensure keyboard and touch scrolling work.
+
+## 9.4 Scrollbar appearance
+
+Use a subtle scrollbar that fits both themes.
+
+Light Mode:
+- Light neutral scrollbar track.
+- Subtle thumb.
+
+Dark Mode:
+- Dark neutral track.
+- Subtle lighter thumb.
+
+The scrollbar should not dominate the sidebar design.
+
+Do not completely hide the scrollbar if doing so makes navigation difficult to discover.
+
+---
+
+# PART 10: LOCALIZATION AND BRAND CONSISTENCY
+
+All new or modified user-facing text must support:
+
+- English.
+- Hindi.
+- Hinglish.
+
+Follow the established Hinglish writing standard:
+- Natural conversational Roman Hindi.
+- Avoid artificial vowel elongation.
+- Preserve familiar English product terminology.
+- Maintain consistent pronouns and tone.
+- Do not use em dashes.
+
+Do not hardcode new English-only strings into components.
+
+Preserve all existing localization keys and interpolation variables.
+
+Ensure:
+- Profile completion messages update in all languages.
+- Profile menu labels are translated.
+- Settings menu entry is translated.
+- Sign Out and Exit Demo mode are translated.
+- Language dropdown behaves consistently.
+- No raw localization identifiers appear.
+
+---
+
+# PART 11: THEME CONSISTENCY
+
+All changes must work correctly in both existing themes.
+
+### Light Mode
+- Light backgrounds.
+- White surfaces.
+- Dark readable text.
+- Subtle cyan/violet gradients.
+- Appropriate borders and shadows.
+
+### Dark Mode
+- Deep navy backgrounds.
+- Existing dark card surfaces.
+- Light readable text.
+- Cyan/violet accents.
+- Restrained shadows and glows.
+
+Ensure the new profile completion ring, profile card, menus, sidebar, icons, and language dropdown all respond correctly to theme changes.
+
+Do not introduce hardcoded dark-only surfaces into Light Mode.
+
+Do not damage existing Dark Mode.
+
+---
+
+# PART 12: TESTING AND QUALITY ASSURANCE
+
+Add or update tests for:
+
+## Authentication and identity
+1. Signup name is saved in Supabase metadata.
+2. Name is available after OTP verification.
+3. Name is correctly loaded after login.
+4. Name persists after refresh.
+5. Profile edits update the displayed name.
+6. Existing accounts with missing names have a sensible fallback.
+7. Demo sessions are correctly distinguished from authenticated sessions.
+8. Authenticated users see Sign Out, not Exit Demo mode.
+9. Demo users retain Exit Demo mode.
+10. No "Cloud Account" label remains.
+
+## Profile completion
+1. Percentage is calculated from actual profile data.
+2. Conditional fields work for different education types.
+3. Unsaved drafts do not incorrectly increase completion.
+4. Adding subjects updates the percentage.
+5. Updating study availability updates the percentage.
+6. Removing relevant information recalculates completion.
+7. The circular avatar ring reflects the actual percentage.
+8. The next incomplete action points to a valid destination.
+9. The 100% completion celebration does not repeat on every login.
+
+## Navigation
+1. Settings is removed from the sidebar.
+2. Settings is accessible from Profile.
+3. All existing navigation destinations remain available.
+4. The full sidebar navigation region scrolls.
+5. The sidebar header remains correctly positioned.
+6. No nested scroll conflicts occur.
+7. Mobile drawer behaviour remains correct.
+
+## Localization and theme
+1. English, Hindi, and Hinglish work.
+2. Language dropdown matches the homepage.
+3. Profile completion text is translated.
+4. Profile menus render correctly in both themes.
+5. No new raw translation keys are displayed.
+
+## Iconography and visual quality
+1. Repeated unnecessary sparkle icons are replaced.
+2. Interface icons remain consistent.
+3. Feature illustrations do not overflow.
+4. Icon contrast remains sufficient in both themes.
+
+Test at:
+- 320px.
+- 360px.
+- 375px.
+- 390px.
+- 414px.
+- 768px.
+- 1024px.
+- 1280px.
+- 1440px.
+
+Run:
+
+- `npm run typecheck`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+
+Fix regressions introduced by the implementation.
+
+Do not claim that live Supabase or browser testing was performed unless it was actually completed.
+
+---
+
+# STRICT DEVELOPMENT RULES
+
+1. Inspect the existing codebase before editing.
+2. Preserve existing working functionality.
+3. Do not rewrite authentication.
+4. Do not weaken Supabase RLS or ownership rules.
+5. Do not create duplicate user profiles.
+6. Do not overwrite manually updated profile names with stale metadata.
+7. Do not determine demo mode using unreliable display-name checks.
+8. Do not hardcode profile completion percentages.
+9. Do not reward fake or unsaved profile completion.
+10. Do not remove Settings functionality when moving its navigation entry.
+11. Do not remove existing navigation destinations.
+12. Do not create a second language selector implementation.
+13. Reuse the official centralized BrandLogo component.
+14. Do not introduce unnecessary dependencies.
+15. Do not use sparkle icons as generic replacements.
+16. Preserve light and dark theme consistency.
+17. Do not claim tests passed unless they were actually executed.
+
+---
+
+# FINAL EXPECTED RESULT
+
+After this update:
+
+**User identity**
+- The name entered during signup appears correctly after login.
+- The name remains consistent after refresh and subsequent sessions.
+- No unnecessary "ZUSTUDY Student" fallback appears for users with real names.
+
+**Profile**
+- "Cloud Account" is removed.
+- Real users see Sign Out.
+- Only actual demo users see Exit Demo mode.
+- Profile menu is clean and informative.
+
+**Profile completion**
+- A circular progress ring appears around the profile avatar.
+- The actual completion percentage is calculated from saved profile data.
+- The profile completion card is prominent and motivational.
+- The next incomplete action is clearly presented.
+- Completion updates automatically as profile data changes.
+
+**Navigation**
+- Profile Setup uses the standard language dropdown.
+- Settings is accessed from Profile, not the sidebar.
+- The sidebar's entire navigation body is scrollable.
+
+**Visual design**
+- Extra descriptive logo text is removed.
+- Repetitive sparkle icons are replaced with meaningful icons.
+- Important sections use richer vector illustrations where appropriate.
+- The interface remains consistent in Light Mode and Dark Mode.
+
+ZUSTUDY should feel like a mature, personalized student platform where the user's identity, academic progress, and navigation experience are all clear and consistent.

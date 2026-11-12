@@ -1,9 +1,25 @@
 import { create } from 'zustand';
 import { DEMO_USER_ID } from '@/lib/constants/app';
-import { onboardingRepository, subjectRepository } from '@/services/repositories';
+import {
+  getLatestAuthenticatedUserName,
+  LATEST_AUTH_USER_NAME_KEY,
+} from '@/services/auth/authService';
+import {
+  calculateAcademicProfileCompletion,
+  isValidRealName,
+} from '@/services/profile/profileCompletion';
+import {
+  gamificationRepository,
+  onboardingRepository,
+  subjectRepository,
+} from '@/services/repositories';
+import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import {
   createDefaultOnboardingProfile,
+  getDefaultGoalNoteForExam,
+  getSuggestedSubjectsForExam,
+  mergeSuggestedSubjectsForExams,
   ONBOARDING_STEPS,
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { studentOnboardingProfileSchema } from '@/lib/validation/onboarding';
@@ -57,56 +73,35 @@ function clampStepIndex(index: number): number {
   return Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, index));
 }
 
+function hydrateProfileWithAuthIdentity(
+  profile: StudentOnboardingProfile,
+): StudentOnboardingProfile {
+  const authName =
+    useAuthStore.getState().user?.fullName || getLatestAuthenticatedUserName();
+  if (!isValidRealName(authName)) {
+    return profile;
+  }
+
+  const cleanAuthName = authName.trim();
+  const hasRealFull = isValidRealName(profile.fullName);
+  const hasRealDisplay = isValidRealName(profile.displayName);
+
+  if (hasRealFull && hasRealDisplay) {
+    return profile;
+  }
+
+  return {
+    ...profile,
+    fullName: hasRealFull ? profile.fullName : cleanAuthName,
+    displayName: hasRealDisplay ? profile.displayName : cleanAuthName,
+  };
+}
+
 export function calculateOnboardingCompletionPercent(
   profile: StudentOnboardingProfile,
-  completedSteps: readonly OnboardingStepId[],
+  completedSteps: readonly OnboardingStepId[] = [],
 ): number {
-  if (profile.onboardingCompleted) {
-    return 100;
-  }
-
-  let points = 0;
-  const maxPoints = 7;
-
-  // 1. Welcome profile
-  if (profile.fullName.trim().length >= 2 && profile.displayName.trim().length >= 2) {
-    points += 1;
-  }
-  // 2. Examinations
-  if (
-    profile.examinations.length > 0 ||
-    profile.exploringExaminations ||
-    completedSteps.includes('examinations')
-  ) {
-    points += 1;
-  }
-  // 3. Education
-  if (completedSteps.includes('education')) {
-    points += 1;
-  }
-  // 4. Subjects
-  if (profile.subjects.length > 0) {
-    points += 1;
-  }
-  // 5. Availability
-  if (
-    completedSteps.includes('availability') ||
-    (profile.availability.availableDays.length > 0 &&
-      profile.availability.dailyAvailableMinutes >= 30 &&
-      completedSteps.includes('subjects'))
-  ) {
-    points += 1;
-  }
-  // 6. Preferences
-  if (completedSteps.includes('preferences')) {
-    points += 1;
-  }
-  // 7. Goals
-  if (completedSteps.includes('goals')) {
-    points += 1;
-  }
-
-  return Math.min(100, Math.round((points / maxPoints) * 100));
+  return calculateAcademicProfileCompletion(profile, completedSteps).percent;
 }
 
 let activeSavePromise: Promise<void> | null = null;
@@ -130,11 +125,13 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
       ]);
 
       if (completedProfile && completedProfile.onboardingCompleted) {
+        const hydratedCompleted =
+          hydrateProfileWithAuthIdentity(completedProfile);
         if (options?.forceEdit) {
           set({
             status: 'ready',
-            profile: completedProfile,
-            savedCompletedProfile: completedProfile,
+            profile: hydratedCompleted,
+            savedCompletedProfile: hydratedCompleted,
             isEditingCompleted: true,
             currentStepIndex: 0,
             completedSteps: [
@@ -146,7 +143,7 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
               'preferences',
               'goals',
             ],
-            lastSavedAt: completedProfile.updatedAt,
+            lastSavedAt: hydratedCompleted.updatedAt,
             error: null,
           });
           return;
@@ -155,21 +152,33 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         // Do not overwrite an existing completed profile with a fresh draft
         set({
           status: 'ready',
-          profile: completedProfile,
-          savedCompletedProfile: completedProfile,
+          profile: hydratedCompleted,
+          savedCompletedProfile: hydratedCompleted,
           isEditingCompleted: false,
           currentStepIndex: ONBOARDING_STEPS.length - 1,
-          completedSteps: [...ONBOARDING_STEPS],
-          lastSavedAt: completedProfile.updatedAt,
+          completedSteps: [
+            'welcome',
+            'examinations',
+            'education',
+            'subjects',
+            'availability',
+            'preferences',
+            'goals',
+            'review',
+          ],
+          lastSavedAt: hydratedCompleted.updatedAt,
           error: null,
         });
         return;
       }
 
       if (draftRecord) {
+        const hydratedDraft = hydrateProfileWithAuthIdentity(
+          draftRecord.profile,
+        );
         set({
           status: 'ready',
-          profile: draftRecord.profile,
+          profile: hydratedDraft,
           savedCompletedProfile: null,
           isEditingCompleted: false,
           currentStepIndex: clampStepIndex(draftRecord.currentStepIndex),
@@ -180,8 +189,11 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         return;
       }
 
-      const currentInterfaceLang = usePreferenceStore.getState().preference.interfaceLanguage;
-      const freshProfile = createDefaultOnboardingProfile(DEMO_USER_ID);
+      const currentInterfaceLang =
+        usePreferenceStore.getState().preference.interfaceLanguage;
+      const freshProfile = hydrateProfileWithAuthIdentity(
+        createDefaultOnboardingProfile(DEMO_USER_ID),
+      );
       freshProfile.preferredLanguage = currentInterfaceLang;
 
       set({
@@ -264,13 +276,58 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
     const stepToMark = markStepCompleted ?? currentStepId;
     const now = new Date().toISOString();
 
-    const updatedProfile: StudentOnboardingProfile = updater
+    let updatedProfile: StudentOnboardingProfile = updater
       ? typeof updater === 'function'
         ? { ...updater(state.profile), updatedAt: now }
         : { ...state.profile, ...updater, updatedAt: now }
       : { ...state.profile, updatedAt: now };
 
-    const nextCompleted = Array.from(new Set([...state.completedSteps, stepToMark]));
+    const stepsToRecord: OnboardingStepId[] = [stepToMark];
+
+    if (stepToMark === 'education') {
+      if (isValidRealName(updatedProfile.displayName) || isValidRealName(updatedProfile.fullName)) {
+        stepsToRecord.push('welcome');
+      }
+    } else if (stepToMark === 'examinations') {
+      if (updatedProfile.examinations.length > 0) {
+        updatedProfile = {
+          ...updatedProfile,
+          subjects: mergeSuggestedSubjectsForExams(
+            updatedProfile.subjects,
+            updatedProfile.examinations,
+          ),
+          goals: {
+            ...updatedProfile.goals,
+            primaryGoal: 'crack_exam',
+            customGoalNote:
+              updatedProfile.goals.customGoalNote?.trim() ||
+              getDefaultGoalNoteForExam(updatedProfile.examinations[0].name),
+          },
+        };
+      } else if (updatedProfile.subjects.length === 0) {
+        updatedProfile = {
+          ...updatedProfile,
+          subjects: getSuggestedSubjectsForExam('ssc_cgl', 'ssc'),
+        };
+      }
+      stepsToRecord.push('subjects', 'goals');
+    } else if (stepToMark === 'availability') {
+      const dailyMins = updatedProfile.availability.dailyAvailableMinutes || 240;
+      const daysCount = Math.max(1, updatedProfile.availability.availableDays.length);
+      updatedProfile = {
+        ...updatedProfile,
+        goals: {
+          ...updatedProfile.goals,
+          dailyStudyMinutes: dailyMins,
+          weeklyStudyMinutes: dailyMins * daysCount,
+        },
+      };
+      stepsToRecord.push('preferences', 'goals');
+    }
+
+    const nextCompleted = Array.from(
+      new Set([...state.completedSteps, ...stepsToRecord]),
+    );
     const nextIndex = clampStepIndex(state.currentStepIndex + 1);
 
     set({
@@ -327,7 +384,8 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
   },
 
   async setPreferredLanguage(lang) {
-    const interfaceLang = lang === 'hi' ? 'hi' : 'en';
+    const interfaceLang =
+      lang === 'hi' ? 'hi' : lang === 'hinglish' ? 'hinglish' : 'en';
     try {
       await usePreferenceStore.getState().setInterfaceLanguage(interfaceLang);
     } catch {
@@ -362,26 +420,23 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
       return { success: false };
     }
 
+    const hydrated = hydrateProfileWithAuthIdentity(state.profile);
+    const resolvedFullName = hydrated.fullName.trim() || 'Student';
+    const resolvedDisplayName =
+      hydrated.displayName.trim() || resolvedFullName.split(/\s+/)[0] || 'Student';
+    const resolvedSubjects =
+      hydrated.subjects.length > 0
+        ? hydrated.subjects
+        : hydrated.examinations.length > 0
+          ? mergeSuggestedSubjectsForExams([], hydrated.examinations)
+          : getSuggestedSubjectsForExam('ssc_cgl', 'ssc');
+
     const candidate: StudentOnboardingProfile = {
-      ...state.profile,
-      fullName: state.profile.fullName.trim(),
-      displayName: state.profile.displayName.trim(),
+      ...hydrated,
+      fullName: resolvedFullName,
+      displayName: resolvedDisplayName,
+      subjects: resolvedSubjects,
     };
-
-    if (candidate.fullName.length < 2) {
-      set({ error: 'onboarding.validation.fullNameMin' });
-      return { success: false, errorKey: 'onboarding.validation.fullNameMin' };
-    }
-
-    if (candidate.displayName.length < 2) {
-      set({ error: 'onboarding.validation.displayNameMin' });
-      return { success: false, errorKey: 'onboarding.validation.displayNameMin' };
-    }
-
-    if (candidate.subjects.length === 0) {
-      set({ error: 'onboarding.validation.atLeastOneSubject' });
-      return { success: false, errorKey: 'onboarding.validation.atLeastOneSubject' };
-    }
 
     const validation = studentOnboardingProfileSchema.safeParse({
       ...candidate,
@@ -403,6 +458,24 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         allowOverwriteCompleted: state.isEditingCompleted,
       });
 
+      const resolvedName = saved.displayName.trim() || saved.fullName.trim();
+      if (isValidRealName(resolvedName)) {
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.setItem(LATEST_AUTH_USER_NAME_KEY, resolvedName);
+          }
+          const existingPersonalization =
+            await gamificationRepository.getPersonalizationProfile(saved.userId);
+          await gamificationRepository.savePersonalizationProfile({
+            ...existingPersonalization,
+            displayName: resolvedName,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch {
+          // Non-fatal personalization sync
+        }
+      }
+
       const dailyTarget =
         saved.goals.dailyStudyMinutes > 0
           ? saved.goals.dailyStudyMinutes
@@ -417,7 +490,12 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         defaultPerSubjectTarget,
       );
 
-      const interfaceLang = saved.preferredLanguage === 'hi' ? 'hi' : 'en';
+      const interfaceLang =
+        saved.preferredLanguage === 'hi'
+          ? 'hi'
+          : saved.preferredLanguage === 'hinglish'
+            ? 'hinglish'
+            : 'en';
       await usePreferenceStore.getState().setInterfaceLanguage(interfaceLang);
 
       set({

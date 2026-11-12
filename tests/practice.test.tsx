@@ -238,7 +238,62 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
   describe('2. Answer Evaluation & Scoring Engine (answerEvaluator.ts & scoringEngine.ts)', () => {
     const { taxonomy, questions } = createSeedFixture();
     const rng = createSeededRng('eval-seed');
-    const snapshots = questions.map((q) =>
+    const baseMcq = questions[0]!;
+    const evaluatorTestQuestions: QuestionRecord[] = [
+      ...questions,
+      {
+        ...baseMcq,
+        id: 'eval_msq_fixture',
+        type: 'multiple_select',
+        answer: {
+          kind: 'multiple_select',
+          correctOptionIds: ['opt_a', 'opt_c'],
+        },
+      },
+      {
+        ...baseMcq,
+        id: 'eval_tf_fixture',
+        type: 'true_false',
+        options: [],
+        answer: {
+          kind: 'true_false',
+          correctBoolean: true,
+        },
+      },
+      {
+        ...baseMcq,
+        id: 'eval_num_fixture',
+        type: 'numerical',
+        options: [],
+        answer: {
+          kind: 'numerical',
+          value: 25,
+          tolerance: 0.5,
+        },
+      },
+      {
+        ...baseMcq,
+        id: 'eval_fill_fixture',
+        type: 'fill_blank',
+        options: [],
+        answer: {
+          kind: 'fill_blank',
+          acceptedAnswers: ['mitochondria'],
+        },
+      },
+      {
+        ...baseMcq,
+        id: 'eval_short_fixture',
+        type: 'short_answer',
+        options: [],
+        answer: {
+          kind: 'short_answer',
+          expectedAnswerGuide: 'Fiscal deficit definition',
+          requiresManualReview: true,
+        },
+      },
+    ];
+    const snapshots = evaluatorTestQuestions.map((q) =>
       buildQuestionSnapshot(q, taxonomy, false, rng),
     );
 

@@ -2,14 +2,17 @@ import { DEMO_USER_ID } from '@/lib/constants/app';
 import type { TranslationKey } from '@/i18n/types';
 import type {
   CommitmentCategory,
+  EducationStageKey,
   EducationType,
   ExamCategoryKey,
   ExamPreparationStage,
+  ExamSelection,
   LearningStyleKey,
   OnboardingLanguagePreference,
   OnboardingStepId,
   PrimaryGoalKey,
   StudentOnboardingProfile,
+  StudentSubject,
   StudyChallengeKey,
   StudyEnvironmentKey,
   StudyPeriodKey,
@@ -19,13 +22,9 @@ import type {
 } from '@/types/onboarding';
 
 export const ONBOARDING_STEPS: readonly OnboardingStepId[] = [
-  'welcome',
-  'examinations',
   'education',
-  'subjects',
+  'examinations',
   'availability',
-  'preferences',
-  'goals',
   'review',
 ] as const;
 
@@ -39,10 +38,10 @@ export interface OnboardingStepMeta {
 
 export const ONBOARDING_STEP_META: readonly OnboardingStepMeta[] = [
   {
-    id: 'welcome',
+    id: 'education',
     stepNumber: 1,
-    titleKey: 'onboarding.step1.navTitle',
-    shortTitleKey: 'onboarding.step1.shortTitle',
+    titleKey: 'onboarding.step3.navTitle',
+    shortTitleKey: 'onboarding.step3.shortTitle',
     isOptional: false,
   },
   {
@@ -50,51 +49,53 @@ export const ONBOARDING_STEP_META: readonly OnboardingStepMeta[] = [
     stepNumber: 2,
     titleKey: 'onboarding.step2.navTitle',
     shortTitleKey: 'onboarding.step2.shortTitle',
-    isOptional: true,
-  },
-  {
-    id: 'education',
-    stepNumber: 3,
-    titleKey: 'onboarding.step3.navTitle',
-    shortTitleKey: 'onboarding.step3.shortTitle',
-    isOptional: true,
-  },
-  {
-    id: 'subjects',
-    stepNumber: 4,
-    titleKey: 'onboarding.step4.navTitle',
-    shortTitleKey: 'onboarding.step4.shortTitle',
     isOptional: false,
   },
   {
     id: 'availability',
-    stepNumber: 5,
+    stepNumber: 3,
     titleKey: 'onboarding.step5.navTitle',
     shortTitleKey: 'onboarding.step5.shortTitle',
     isOptional: false,
   },
   {
-    id: 'preferences',
-    stepNumber: 6,
-    titleKey: 'onboarding.step6.navTitle',
-    shortTitleKey: 'onboarding.step6.shortTitle',
-    isOptional: true,
-  },
-  {
-    id: 'goals',
-    stepNumber: 7,
-    titleKey: 'onboarding.step7.navTitle',
-    shortTitleKey: 'onboarding.step7.shortTitle',
-    isOptional: false,
-  },
-  {
     id: 'review',
-    stepNumber: 8,
+    stepNumber: 4,
     titleKey: 'onboarding.step8.navTitle',
     shortTitleKey: 'onboarding.step8.shortTitle',
     isOptional: false,
   },
 ] as const;
+
+const LEGACY_STEP_ID_TO_INDEX: Record<OnboardingStepId, number> = {
+  welcome: 0,
+  education: 0,
+  examinations: 1,
+  subjects: 1,
+  goals: 1,
+  availability: 2,
+  preferences: 2,
+  review: 3,
+};
+
+export function resolveOnboardingStepIndex(
+  stepParamOrIndex: string | number | null | undefined,
+): number {
+  if (typeof stepParamOrIndex === 'number' && Number.isFinite(stepParamOrIndex)) {
+    return Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, Math.trunc(stepParamOrIndex)));
+  }
+  if (typeof stepParamOrIndex === 'string') {
+    const trimmed = stepParamOrIndex.trim().toLowerCase();
+    if (trimmed in LEGACY_STEP_ID_TO_INDEX) {
+      return LEGACY_STEP_ID_TO_INDEX[trimmed as OnboardingStepId];
+    }
+    const asNumber = Number(trimmed);
+    if (Number.isInteger(asNumber) && asNumber >= 1 && asNumber <= ONBOARDING_STEPS.length) {
+      return asNumber - 1;
+    }
+  }
+  return 0;
+}
 
 export interface AvatarOption {
   key: string;
@@ -171,12 +172,15 @@ export const EXAM_CATEGORIES: readonly {
   { key: 'ssc', labelKey: 'onboarding.examCategory.ssc' },
   { key: 'banking', labelKey: 'onboarding.examCategory.banking' },
   { key: 'railway', labelKey: 'onboarding.examCategory.railway' },
-  { key: 'state_govt', labelKey: 'onboarding.examCategory.stateGovt' },
+  { key: 'upsc_psc', labelKey: 'onboarding.examCategory.upscPsc' },
+  { key: 'defence_police', labelKey: 'onboarding.examCategory.defencePolice' },
+  { key: 'teaching', labelKey: 'onboarding.examCategory.teaching' },
+  { key: 'cuet', labelKey: 'onboarding.examCategory.cuet' },
   { key: 'other', labelKey: 'onboarding.examCategory.other' },
 ] as const;
 
 export const EXAM_CATALOG: readonly ExamCatalogItem[] = [
-  // SSC
+  // 1. SSC Examinations
   {
     examKey: 'ssc_cgl',
     nameKey: 'onboarding.exam.sscCgl',
@@ -212,13 +216,35 @@ export const EXAM_CATALOG: readonly ExamCatalogItem[] = [
     category: 'ssc',
     descriptionKey: 'onboarding.exam.sscGdDesc',
   },
-  // Banking
+  {
+    examKey: 'ssc_steno',
+    nameKey: 'onboarding.exam.sscSteno',
+    defaultName: 'SSC Stenographer',
+    category: 'ssc',
+    descriptionKey: 'onboarding.exam.sscStenoDesc',
+  },
+  {
+    examKey: 'ssc_other',
+    nameKey: 'onboarding.exam.sscOther',
+    defaultName: 'Other SSC examinations',
+    category: 'ssc',
+    descriptionKey: 'onboarding.exam.sscOtherDesc',
+  },
+
+  // 2. Banking Examinations
   {
     examKey: 'ibps_po',
     nameKey: 'onboarding.exam.ibpsPo',
     defaultName: 'IBPS PO',
     category: 'banking',
     descriptionKey: 'onboarding.exam.ibpsPoDesc',
+  },
+  {
+    examKey: 'ibps_so',
+    nameKey: 'onboarding.exam.ibpsSo',
+    defaultName: 'IBPS SO',
+    category: 'banking',
+    descriptionKey: 'onboarding.exam.ibpsSoDesc',
   },
   {
     examKey: 'ibps_clerk',
@@ -242,13 +268,28 @@ export const EXAM_CATALOG: readonly ExamCatalogItem[] = [
     descriptionKey: 'onboarding.exam.sbiClerkDesc',
   },
   {
-    examKey: 'rbi_exams',
-    nameKey: 'onboarding.exam.rbiExams',
-    defaultName: 'RBI examinations',
+    examKey: 'rbi_grade_b',
+    nameKey: 'onboarding.exam.rbiGradeB',
+    defaultName: 'RBI Grade B',
     category: 'banking',
-    descriptionKey: 'onboarding.exam.rbiExamsDesc',
+    descriptionKey: 'onboarding.exam.rbiGradeBDesc',
   },
-  // Railway
+  {
+    examKey: 'rbi_assistant',
+    nameKey: 'onboarding.exam.rbiAssistant',
+    defaultName: 'RBI Assistant',
+    category: 'banking',
+    descriptionKey: 'onboarding.exam.rbiAssistantDesc',
+  },
+  {
+    examKey: 'banking_other',
+    nameKey: 'onboarding.exam.bankingOther',
+    defaultName: 'Other Banking examinations',
+    category: 'banking',
+    descriptionKey: 'onboarding.exam.bankingOtherDesc',
+  },
+
+  // 3. Railway Examinations
   {
     examKey: 'rrb_ntpc',
     nameKey: 'onboarding.exam.rrbNtpc',
@@ -270,70 +311,190 @@ export const EXAM_CATALOG: readonly ExamCatalogItem[] = [
     category: 'railway',
     descriptionKey: 'onboarding.exam.rrbAlpDesc',
   },
-  // State Government
   {
-    examKey: 'state_psc',
-    nameKey: 'onboarding.exam.statePsc',
-    defaultName: 'State PSC',
-    category: 'state_govt',
-    descriptionKey: 'onboarding.exam.statePscDesc',
+    examKey: 'rrb_je',
+    nameKey: 'onboarding.exam.rrbJe',
+    defaultName: 'RRB JE',
+    category: 'railway',
+    descriptionKey: 'onboarding.exam.rrbJeDesc',
   },
   {
-    examKey: 'state_police',
-    nameKey: 'onboarding.exam.statePolice',
-    defaultName: 'State Police',
-    category: 'state_govt',
-    descriptionKey: 'onboarding.exam.statePoliceDesc',
+    examKey: 'railway_other',
+    nameKey: 'onboarding.exam.railwayOther',
+    defaultName: 'Other Railway examinations',
+    category: 'railway',
+    descriptionKey: 'onboarding.exam.railwayOtherDesc',
   },
-  {
-    examKey: 'state_clerical',
-    nameKey: 'onboarding.exam.stateClerical',
-    defaultName: 'State-level clerical examinations',
-    category: 'state_govt',
-    descriptionKey: 'onboarding.exam.stateClericalDesc',
-  },
-  {
-    examKey: 'state_teaching',
-    nameKey: 'onboarding.exam.stateTeaching',
-    defaultName: 'State-level teaching examinations',
-    category: 'state_govt',
-    descriptionKey: 'onboarding.exam.stateTeachingDesc',
-  },
-  // Other
+
+  // 4. UPSC & State PSC Examinations
   {
     examKey: 'upsc',
     nameKey: 'onboarding.exam.upsc',
-    defaultName: 'UPSC',
-    category: 'other',
+    defaultName: 'UPSC Civil Services',
+    category: 'upsc_psc',
     descriptionKey: 'onboarding.exam.upscDesc',
   },
   {
-    examKey: 'defence',
-    nameKey: 'onboarding.exam.defence',
-    defaultName: 'Defence',
-    category: 'other',
-    descriptionKey: 'onboarding.exam.defenceDesc',
+    examKey: 'state_pcs',
+    nameKey: 'onboarding.exam.statePcs',
+    defaultName: 'State PCS',
+    category: 'upsc_psc',
+    descriptionKey: 'onboarding.exam.statePcsDesc',
   },
   {
-    examKey: 'cuet',
-    nameKey: 'onboarding.exam.cuet',
-    defaultName: 'CUET',
-    category: 'other',
-    descriptionKey: 'onboarding.exam.cuetDesc',
+    examKey: 'state_psc',
+    nameKey: 'onboarding.exam.statePsc',
+    defaultName: 'State PSC examinations',
+    category: 'upsc_psc',
+    descriptionKey: 'onboarding.exam.statePscDesc',
   },
   {
-    examKey: 'teaching_exams',
-    nameKey: 'onboarding.exam.teachingExams',
-    defaultName: 'Teaching examinations',
-    category: 'other',
-    descriptionKey: 'onboarding.exam.teachingExamsDesc',
+    examKey: 'civil_other',
+    nameKey: 'onboarding.exam.civilOther',
+    defaultName: 'Other supported public-service examinations',
+    category: 'upsc_psc',
+    descriptionKey: 'onboarding.exam.civilOtherDesc',
+  },
+
+  // 5. Defence & Police Examinations
+  {
+    examKey: 'cds',
+    nameKey: 'onboarding.exam.cds',
+    defaultName: 'CDS',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.cdsDesc',
   },
   {
-    examKey: 'other_govt',
-    nameKey: 'onboarding.exam.otherGovt',
-    defaultName: 'Other government examinations',
+    examKey: 'nda',
+    nameKey: 'onboarding.exam.nda',
+    defaultName: 'NDA',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.ndaDesc',
+  },
+  {
+    examKey: 'capf',
+    nameKey: 'onboarding.exam.capf',
+    defaultName: 'CAPF',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.capfDesc',
+  },
+  {
+    examKey: 'afcat',
+    nameKey: 'onboarding.exam.afcat',
+    defaultName: 'AFCAT',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.afcatDesc',
+  },
+  {
+    examKey: 'agniveer',
+    nameKey: 'onboarding.exam.agniveer',
+    defaultName: 'Agniveer examinations',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.agniveerDesc',
+  },
+  {
+    examKey: 'state_police_si',
+    nameKey: 'onboarding.exam.statePoliceSi',
+    defaultName: 'State Police SI',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.statePoliceSiDesc',
+  },
+  {
+    examKey: 'state_police_constable',
+    nameKey: 'onboarding.exam.statePoliceConstable',
+    defaultName: 'State Police Constable',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.statePoliceConstableDesc',
+  },
+  {
+    examKey: 'defence_other',
+    nameKey: 'onboarding.exam.defenceOther',
+    defaultName: 'Other supported Defence and Police examinations',
+    category: 'defence_police',
+    descriptionKey: 'onboarding.exam.defenceOtherDesc',
+  },
+
+  // 6. Teaching Examinations
+  {
+    examKey: 'ctet',
+    nameKey: 'onboarding.exam.ctet',
+    defaultName: 'CTET',
+    category: 'teaching',
+    descriptionKey: 'onboarding.exam.ctetDesc',
+  },
+  {
+    examKey: 'state_tet',
+    nameKey: 'onboarding.exam.stateTet',
+    defaultName: 'State TET examinations',
+    category: 'teaching',
+    descriptionKey: 'onboarding.exam.stateTetDesc',
+  },
+  {
+    examKey: 'ugc_net',
+    nameKey: 'onboarding.exam.ugcNet',
+    defaultName: 'UGC NET',
+    category: 'teaching',
+    descriptionKey: 'onboarding.exam.ugcNetDesc',
+  },
+  {
+    examKey: 'teaching_other',
+    nameKey: 'onboarding.exam.teachingOther',
+    defaultName: 'Other supported teaching examinations',
+    category: 'teaching',
+    descriptionKey: 'onboarding.exam.teachingOtherDesc',
+  },
+
+  // 7. CUET Examinations
+  {
+    examKey: 'cuet_ug',
+    nameKey: 'onboarding.exam.cuetUg',
+    defaultName: 'CUET UG',
+    category: 'cuet',
+    descriptionKey: 'onboarding.exam.cuetUgDesc',
+  },
+  {
+    examKey: 'cuet_pg',
+    nameKey: 'onboarding.exam.cuetPg',
+    defaultName: 'CUET PG',
+    category: 'cuet',
+    descriptionKey: 'onboarding.exam.cuetPgDesc',
+  },
+  {
+    examKey: 'cuet_other',
+    nameKey: 'onboarding.exam.cuetOther',
+    defaultName: 'Other CUET-supported preparation categories',
+    category: 'cuet',
+    descriptionKey: 'onboarding.exam.cuetOtherDesc',
+  },
+
+  // 8. Other Entrance Examinations
+  {
+    examKey: 'university_entrance',
+    nameKey: 'onboarding.exam.universityEntrance',
+    defaultName: 'University entrance examinations',
     category: 'other',
-    descriptionKey: 'onboarding.exam.otherGovtDesc',
+    descriptionKey: 'onboarding.exam.universityEntranceDesc',
+  },
+  {
+    examKey: 'pg_entrance',
+    nameKey: 'onboarding.exam.pgEntrance',
+    defaultName: 'Postgraduate entrance examinations',
+    category: 'other',
+    descriptionKey: 'onboarding.exam.pgEntranceDesc',
+  },
+  {
+    examKey: 'national_entrance',
+    nameKey: 'onboarding.exam.nationalEntrance',
+    defaultName: 'National-level entrance examinations',
+    category: 'other',
+    descriptionKey: 'onboarding.exam.nationalEntranceDesc',
+  },
+  {
+    examKey: 'entrance_other',
+    nameKey: 'onboarding.exam.entranceOther',
+    defaultName: 'Other supported entrance examination categories',
+    category: 'other',
+    descriptionKey: 'onboarding.exam.entranceOtherDesc',
   },
 ] as const;
 
@@ -348,6 +509,52 @@ export const PREPARATION_STAGE_OPTIONS: readonly {
 ] as const;
 
 export const TARGET_YEAR_OPTIONS: readonly number[] = [2026, 2027, 2028, 2029] as const;
+
+export interface EducationStageOption {
+  stage: EducationStageKey;
+  mappedType: EducationType;
+  titleKey: TranslationKey;
+  descriptionKey: TranslationKey;
+  iconKey: string;
+}
+
+export const EDUCATION_STAGE_OPTIONS: readonly EducationStageOption[] = [
+  {
+    stage: 'school',
+    mappedType: 'school',
+    titleKey: 'onboarding.step3.option.school.title',
+    descriptionKey: 'onboarding.step3.option.school.desc',
+    iconKey: 'school',
+  },
+  {
+    stage: 'college',
+    mappedType: 'college',
+    titleKey: 'onboarding.step3.option.college.title',
+    descriptionKey: 'onboarding.step3.option.college.desc',
+    iconKey: 'graduation-cap',
+  },
+  {
+    stage: 'graduate',
+    mappedType: 'aspirant',
+    titleKey: 'onboarding.step3.option.graduate.title',
+    descriptionKey: 'onboarding.step3.option.graduate.desc',
+    iconKey: 'target',
+  },
+  {
+    stage: 'working_professional',
+    mappedType: 'aspirant',
+    titleKey: 'onboarding.step3.option.working.title',
+    descriptionKey: 'onboarding.step3.option.working.desc',
+    iconKey: 'briefcase',
+  },
+  {
+    stage: 'other',
+    mappedType: 'independent',
+    titleKey: 'onboarding.step3.option.other.title',
+    descriptionKey: 'onboarding.step3.option.other.desc',
+    iconKey: 'compass',
+  },
+] as const;
 
 export const EDUCATION_OPTIONS: readonly {
   type: EducationType;
@@ -396,6 +603,14 @@ export const SCHOOL_CLASSES: readonly string[] = [
   'Other',
 ] as const;
 
+export const COLLEGE_YEAR_PRESETS: readonly string[] = [
+  '1st Year',
+  '2nd Year',
+  '3rd Year',
+  'Final Year',
+  'Postgraduate / Masters',
+] as const;
+
 export const SCHOOL_STREAMS: readonly string[] = [
   'Science (PCM)',
   'Science (PCB)',
@@ -416,9 +631,19 @@ export interface SubjectCatalogItem {
   defaultDailyMinutes: number;
 }
 
+/**
+ * Standardized 7 Core Built-In Subjects for ZUSTUDY / EligibleIQ:
+ * 1. Quantitative Aptitude
+ * 2. Verbal Reasoning
+ * 3. Speed Maths
+ * 4. General Awareness
+ * 5. Computer Knowledge
+ * 6. Professional Knowledge
+ * 7. English
+ */
 export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
   {
-    subjectKey: 'quant',
+    subjectKey: 'quantitative_aptitude',
     defaultName: 'Quantitative Aptitude',
     nameKey: 'onboarding.subject.quant',
     descriptionKey: 'onboarding.subject.quantDesc',
@@ -426,11 +651,11 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     colorKey: 'sky',
     defaultPriority: 'high',
     defaultDifficulty: 'medium',
-    defaultDailyMinutes: 60,
+    defaultDailyMinutes: 45,
   },
   {
-    subjectKey: 'reasoning',
-    defaultName: 'Logical Reasoning',
+    subjectKey: 'verbal_reasoning',
+    defaultName: 'Verbal Reasoning',
     nameKey: 'onboarding.subject.reasoning',
     descriptionKey: 'onboarding.subject.reasoningDesc',
     iconKey: 'brain',
@@ -438,61 +663,6 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     defaultPriority: 'high',
     defaultDifficulty: 'medium',
     defaultDailyMinutes: 45,
-  },
-  {
-    subjectKey: 'english',
-    defaultName: 'English Language',
-    nameKey: 'onboarding.subject.english',
-    descriptionKey: 'onboarding.subject.englishDesc',
-    iconKey: 'book-open',
-    colorKey: 'mint',
-    defaultPriority: 'medium',
-    defaultDifficulty: 'medium',
-    defaultDailyMinutes: 45,
-  },
-  {
-    subjectKey: 'gk',
-    defaultName: 'General Knowledge',
-    nameKey: 'onboarding.subject.gk',
-    descriptionKey: 'onboarding.subject.gkDesc',
-    iconKey: 'globe',
-    colorKey: 'amber',
-    defaultPriority: 'medium',
-    defaultDifficulty: 'easy',
-    defaultDailyMinutes: 30,
-  },
-  {
-    subjectKey: 'gs',
-    defaultName: 'General Studies',
-    nameKey: 'onboarding.subject.gs',
-    descriptionKey: 'onboarding.subject.gsDesc',
-    iconKey: 'landmark',
-    colorKey: 'pink',
-    defaultPriority: 'high',
-    defaultDifficulty: 'medium',
-    defaultDailyMinutes: 45,
-  },
-  {
-    subjectKey: 'current_affairs',
-    defaultName: 'Current Affairs',
-    nameKey: 'onboarding.subject.currentAffairs',
-    descriptionKey: 'onboarding.subject.currentAffairsDesc',
-    iconKey: 'newspaper',
-    colorKey: 'rose',
-    defaultPriority: 'medium',
-    defaultDifficulty: 'easy',
-    defaultDailyMinutes: 30,
-  },
-  {
-    subjectKey: 'computer',
-    defaultName: 'Computer Awareness',
-    nameKey: 'onboarding.subject.computer',
-    descriptionKey: 'onboarding.subject.computerDesc',
-    iconKey: 'laptop',
-    colorKey: 'sky',
-    defaultPriority: 'low',
-    defaultDifficulty: 'easy',
-    defaultDailyMinutes: 30,
   },
   {
     subjectKey: 'speed_maths',
@@ -503,7 +673,51 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     colorKey: 'amber',
     defaultPriority: 'medium',
     defaultDifficulty: 'medium',
-    defaultDailyMinutes: 25,
+    defaultDailyMinutes: 30,
+  },
+  {
+    subjectKey: 'general_awareness',
+    defaultName: 'General Awareness',
+    nameKey: 'onboarding.subject.gk',
+    descriptionKey: 'onboarding.subject.gkDesc',
+    iconKey: 'globe',
+    colorKey: 'mint',
+    defaultPriority: 'medium',
+    defaultDifficulty: 'easy',
+    defaultDailyMinutes: 45,
+  },
+  {
+    subjectKey: 'computer_knowledge',
+    defaultName: 'Computer Knowledge',
+    nameKey: 'onboarding.subject.computer',
+    descriptionKey: 'onboarding.subject.computerDesc',
+    iconKey: 'laptop',
+    colorKey: 'sky',
+    defaultPriority: 'low',
+    defaultDifficulty: 'easy',
+    defaultDailyMinutes: 30,
+  },
+  {
+    subjectKey: 'professional_knowledge',
+    defaultName: 'Professional Knowledge',
+    nameKey: 'onboarding.subject.gs',
+    descriptionKey: 'onboarding.subject.gsDesc',
+    iconKey: 'briefcase',
+    colorKey: 'pink',
+    defaultPriority: 'medium',
+    defaultDifficulty: 'medium',
+    defaultDailyMinutes: 40,
+  },
+  {
+    subjectKey: 'english',
+    defaultName: 'English',
+    nameKey: 'onboarding.subject.english',
+    descriptionKey: 'onboarding.subject.englishDesc',
+    iconKey: 'book-open',
+    colorKey: 'rose',
+    defaultPriority: 'medium',
+    defaultDifficulty: 'medium',
+    defaultDailyMinutes: 45,
   },
 ] as const;
 
@@ -586,14 +800,1054 @@ export const STUDY_PERIOD_OPTIONS: readonly {
 export const DAILY_DURATION_PRESETS: readonly {
   id: string;
   minutes: number;
+  targetHoursLabel: string;
   labelKey: TranslationKey;
+  descKey: TranslationKey;
 }[] = [
-  { id: 'under_2', minutes: 90, labelKey: 'onboarding.duration.under2h' },
-  { id: '2_to_4', minutes: 180, labelKey: 'onboarding.duration.2to4h' },
-  { id: '4_to_6', minutes: 300, labelKey: 'onboarding.duration.4to6h' },
-  { id: '6_to_8', minutes: 420, labelKey: 'onboarding.duration.6to8h' },
-  { id: 'over_8', minutes: 540, labelKey: 'onboarding.duration.over8h' },
+  {
+    id: '1_to_2',
+    minutes: 120,
+    targetHoursLabel: '2h / day',
+    labelKey: 'onboarding.duration.1to2h',
+    descKey: 'onboarding.duration.1to2hDesc',
+  },
+  {
+    id: '3_to_4',
+    minutes: 240,
+    targetHoursLabel: '4h / day',
+    labelKey: 'onboarding.duration.3to4h',
+    descKey: 'onboarding.duration.3to4hDesc',
+  },
+  {
+    id: '5_to_6',
+    minutes: 300,
+    targetHoursLabel: '5h / day',
+    labelKey: 'onboarding.duration.5to6h',
+    descKey: 'onboarding.duration.5to6hDesc',
+  },
+  {
+    id: '7_to_8',
+    minutes: 420,
+    targetHoursLabel: '7h / day',
+    labelKey: 'onboarding.duration.7to8h',
+    descKey: 'onboarding.duration.7to8hDesc',
+  },
+  {
+    id: 'over_8',
+    minutes: 480,
+    targetHoursLabel: '8h / day',
+    labelKey: 'onboarding.duration.8plus',
+    descKey: 'onboarding.duration.8plusDesc',
+  },
 ] as const;
+
+export interface ExamSuggestedSubjectTemplate {
+  id: string;
+  subjectKey: string;
+  name: string;
+  description: string;
+  iconKey: string;
+  colorKey: SubjectColorKey;
+  priority: SubjectPriority;
+  difficulty: SubjectDifficulty;
+  dailyTargetMinutes: number;
+}
+
+/**
+ * Canonical 7 Core Built-in Subject Templates.
+ * Every new user receives exactly these 7 core subjects by default, avoiding
+ * exam-category duplicate variations.
+ */
+export const CORE_SUBJECT_TEMPLATES: readonly ExamSuggestedSubjectTemplate[] = [
+  {
+    id: 'sub_quant',
+    subjectKey: 'quantitative_aptitude',
+    name: 'Quantitative Aptitude',
+    description: 'Arithmetic, Algebra, Geometry, Trigonometry & Data Interpretation',
+    iconKey: 'calculator',
+    colorKey: 'sky',
+    priority: 'high',
+    difficulty: 'medium',
+    dailyTargetMinutes: 45,
+  },
+  {
+    id: 'sub_verbal_reasoning',
+    subjectKey: 'verbal_reasoning',
+    name: 'Verbal Reasoning',
+    description: 'Puzzles, Seating Arrangement, Syllogism, Coding-Decoding & Logic',
+    iconKey: 'brain',
+    colorKey: 'violet',
+    priority: 'high',
+    difficulty: 'medium',
+    dailyTargetMinutes: 45,
+  },
+  {
+    id: 'sub_speed_maths',
+    subjectKey: 'speed_maths',
+    name: 'Speed Maths',
+    description: 'Simplification, Approximation, Number Series & Quadratic Equations',
+    iconKey: 'zap',
+    colorKey: 'amber',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 30,
+  },
+  {
+    id: 'sub_general_awareness',
+    subjectKey: 'general_awareness',
+    name: 'General Awareness',
+    description: 'Current Affairs, Static GK, Banking & Financial Awareness, Polity & History',
+    iconKey: 'globe',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 45,
+  },
+  {
+    id: 'sub_computer_knowledge',
+    subjectKey: 'computer_knowledge',
+    name: 'Computer Knowledge',
+    description: 'Hardware, Software, Networking, DBMS & Office Shortcuts',
+    iconKey: 'laptop',
+    colorKey: 'sky',
+    priority: 'low',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+  },
+  {
+    id: 'sub_professional_knowledge',
+    subjectKey: 'professional_knowledge',
+    name: 'Professional Knowledge',
+    description: 'Domain-Specific & Specialist Officer Technical Subjects',
+    iconKey: 'briefcase',
+    colorKey: 'pink',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 40,
+  },
+  {
+    id: 'sub_english',
+    subjectKey: 'english',
+    name: 'English',
+    description: 'Reading Comprehension, Grammar, Vocabulary, Cloze Test & Para Jumbles',
+    iconKey: 'book-open',
+    colorKey: 'rose',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 45,
+  },
+] as const;
+
+export interface CuratedSubjectOption {
+  readonly id: string;
+  readonly subjectKey: string;
+  readonly name: string;
+  readonly categoryGroup: string;
+  readonly description: string;
+  readonly iconKey: string;
+  readonly colorKey: SubjectColorKey;
+  readonly priority: SubjectPriority;
+  readonly difficulty: SubjectDifficulty;
+  readonly dailyTargetMinutes: number;
+  readonly aliases: readonly string[];
+}
+
+export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
+  // General Science
+  {
+    id: 'sub_physics',
+    subjectKey: 'physics',
+    name: 'Physics',
+    categoryGroup: 'General Science',
+    description: 'Mechanics, Optics, Electricity, Magnetism & Modern Physics',
+    iconKey: 'atom',
+    colorKey: 'violet',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 30,
+    aliases: ['physics', 'phys', 'भौतिकी', 'mechanics', 'science'],
+  },
+  {
+    id: 'sub_chemistry',
+    subjectKey: 'chemistry',
+    name: 'Chemistry',
+    categoryGroup: 'General Science',
+    description: 'Atomic Structure, Periodic Table, Acids & Bases, Organic Basics',
+    iconKey: 'atom',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 30,
+    aliases: ['chemistry', 'chem', 'रसायन विज्ञान', 'organic', 'science'],
+  },
+  {
+    id: 'sub_biology',
+    subjectKey: 'biology',
+    name: 'Biology',
+    categoryGroup: 'General Science',
+    description: 'Human Physiology, Cell Biology, Genetics, Botany & Ecology',
+    iconKey: 'atom',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['biology', 'bio', 'जीव विज्ञान', 'botany', 'zoology', 'science'],
+  },
+  {
+    id: 'sub_everyday_science',
+    subjectKey: 'everyday_science',
+    name: 'Everyday Science',
+    categoryGroup: 'General Science',
+    description: 'Scientific Phenomena in Daily Life, Discoveries & Applied Tech',
+    iconKey: 'atom',
+    colorKey: 'sky',
+    priority: 'low',
+    difficulty: 'easy',
+    dailyTargetMinutes: 20,
+    aliases: ['everyday science', 'general science', 'applied science', 'science'],
+  },
+
+  // Indian General Studies
+  {
+    id: 'sub_history',
+    subjectKey: 'history',
+    name: 'History',
+    categoryGroup: 'Indian General Studies',
+    description: 'Ancient, Medieval & Modern Indian History & National Movement',
+    iconKey: 'book-open',
+    colorKey: 'amber',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 35,
+    aliases: ['history', 'इतिहास', 'modern history', 'freedom struggle', 'gk'],
+  },
+  {
+    id: 'sub_geography',
+    subjectKey: 'geography',
+    name: 'Geography',
+    categoryGroup: 'Indian General Studies',
+    description: 'Physical Geography, Indian Rivers, Climate, Agriculture & Resources',
+    iconKey: 'globe',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 35,
+    aliases: ['geography', 'भूगोल', 'indian geography', 'maps', 'gk'],
+  },
+  {
+    id: 'sub_polity',
+    subjectKey: 'polity',
+    name: 'Polity',
+    categoryGroup: 'Indian General Studies',
+    description: 'Indian Constitution, Fundamental Rights, Parliament & Judiciary',
+    iconKey: 'briefcase',
+    colorKey: 'sky',
+    priority: 'high',
+    difficulty: 'medium',
+    dailyTargetMinutes: 40,
+    aliases: ['polity', 'constitution', 'राजव्यवस्था', 'indian polity', 'civics'],
+  },
+  {
+    id: 'sub_economy',
+    subjectKey: 'economy',
+    name: 'Economy',
+    categoryGroup: 'Indian General Studies',
+    description: 'Macroeconomics, Budget, Monetary Policy, Inflation & Sectors',
+    iconKey: 'calculator',
+    colorKey: 'amber',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 35,
+    aliases: ['economy', 'economics', 'अर्थव्यवस्था', 'indian economy'],
+  },
+  {
+    id: 'sub_environment_ecology',
+    subjectKey: 'environment_ecology',
+    name: 'Environment & Ecology',
+    categoryGroup: 'Indian General Studies',
+    description: 'Biodiversity, Climate Change, Conservation & Wildlife Sanctuaries',
+    iconKey: 'globe',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['environment', 'ecology', 'पर्यावरण', 'climate change'],
+  },
+  {
+    id: 'sub_art_culture',
+    subjectKey: 'art_culture',
+    name: 'Art & Culture',
+    categoryGroup: 'Indian General Studies',
+    description: 'Classical Dances, Music, Monuments, Literature & Indian Heritage',
+    iconKey: 'book-open',
+    colorKey: 'pink',
+    priority: 'low',
+    difficulty: 'easy',
+    dailyTargetMinutes: 25,
+    aliases: ['art and culture', 'art & culture', 'कला एवं संस्कृति', 'heritage'],
+  },
+  {
+    id: 'sub_static_gk',
+    subjectKey: 'static_gk',
+    name: 'Static GK',
+    categoryGroup: 'Indian General Studies',
+    description: 'First in India/World, National Parks, Capitals, Currencies & Awards',
+    iconKey: 'globe',
+    colorKey: 'amber',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['static gk', 'gk', 'सामान्य ज्ञान', 'general knowledge'],
+  },
+  {
+    id: 'sub_current_affairs',
+    subjectKey: 'current_affairs',
+    name: 'Current Affairs',
+    categoryGroup: 'Indian General Studies',
+    description: 'Monthly Roundups, Summits, Government Schemes & Sports Events',
+    iconKey: 'globe',
+    colorKey: 'rose',
+    priority: 'high',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['current affairs', 'करेंट अफेयर्स', 'daily news', 'ca'],
+  },
+
+  // Banking & Finance
+  {
+    id: 'sub_banking_awareness',
+    subjectKey: 'banking_awareness',
+    name: 'Banking Awareness',
+    categoryGroup: 'Banking & Finance',
+    description: 'RBI Functions, Monetary Policy, Banking Terms, NPA & Basel Norms',
+    iconKey: 'briefcase',
+    colorKey: 'sky',
+    priority: 'high',
+    difficulty: 'medium',
+    dailyTargetMinutes: 35,
+    aliases: ['banking awareness', 'बैंकिंग', 'rbi policy', 'banking'],
+  },
+  {
+    id: 'sub_financial_awareness',
+    subjectKey: 'financial_awareness',
+    name: 'Financial Awareness',
+    categoryGroup: 'Banking & Finance',
+    description: 'Capital Markets, SEBI, Mutual Funds, Insurance & Financial Inclusion',
+    iconKey: 'calculator',
+    colorKey: 'mint',
+    priority: 'medium',
+    difficulty: 'medium',
+    dailyTargetMinutes: 30,
+    aliases: ['financial awareness', 'वित्त', 'finance', 'stock market'],
+  },
+
+  // Teaching
+  {
+    id: 'sub_child_development_pedagogy',
+    subjectKey: 'child_development_pedagogy',
+    name: 'Child Development & Pedagogy',
+    categoryGroup: 'Teaching & Pedagogy',
+    description: 'Educational Psychology, Learning Theories, Piaget & Vygotsky',
+    iconKey: 'brain',
+    colorKey: 'violet',
+    priority: 'high',
+    difficulty: 'medium',
+    dailyTargetMinutes: 40,
+    aliases: ['cdp', 'child development', 'pedagogy', 'बाल विकास', 'tet cdp'],
+  },
+  {
+    id: 'sub_teaching_aptitude',
+    subjectKey: 'teaching_aptitude',
+    name: 'Teaching Aptitude',
+    categoryGroup: 'Teaching & Pedagogy',
+    description: 'Classroom Management, Evaluation Systems, Teaching Methods & Ethics',
+    iconKey: 'book-open',
+    colorKey: 'pink',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['teaching aptitude', 'शिक्षण अभिक्षमता', 'ugc net teaching'],
+  },
+
+  // Languages
+  {
+    id: 'sub_hindi_language',
+    subjectKey: 'hindi_language',
+    name: 'Hindi Language',
+    categoryGroup: 'Languages',
+    description: 'Hindi Grammar, Sandhi, Samas, Muhavare, Vyakaran & Comprehension',
+    iconKey: 'languages',
+    colorKey: 'amber',
+    priority: 'medium',
+    difficulty: 'easy',
+    dailyTargetMinutes: 30,
+    aliases: ['hindi', 'हिंदी', 'hindi language', 'सामान्य हिंदी', 'vyakaran'],
+  },
+] as const;
+
+export const CURATED_ALL_SUBJECT_OPTIONS: readonly CuratedSubjectOption[] = [
+  ...CORE_SUBJECT_TEMPLATES.map((tpl) => ({
+    id: tpl.id,
+    subjectKey: tpl.subjectKey,
+    name: tpl.name,
+    categoryGroup: 'Core Platform Families',
+    description: tpl.description,
+    iconKey: tpl.iconKey,
+    colorKey: tpl.colorKey,
+    priority: tpl.priority,
+    difficulty: tpl.difficulty,
+    dailyTargetMinutes: tpl.dailyTargetMinutes,
+    aliases: [tpl.name.toLowerCase(), tpl.subjectKey],
+  })),
+  ...CURATED_ADDITIONAL_SUBJECTS,
+];
+
+/**
+ * Legacy built-in subject aliases that map deterministically to the 7 canonical core subjects.
+ * Note: Ambiguous or unrelated custom subjects are never mapped to Professional Knowledge.
+ */
+const LEGACY_SUBJECT_ALIAS_TO_CORE_KEY: Readonly<Record<string, string>> = {
+  // Quantitative Aptitude
+  'quantitative aptitude': 'quantitative_aptitude',
+  quant: 'quantitative_aptitude',
+  sub_quant: 'quantitative_aptitude',
+
+  // Verbal Reasoning
+  'verbal reasoning': 'verbal_reasoning',
+  'logical reasoning': 'verbal_reasoning',
+  'reasoning ability': 'verbal_reasoning',
+  'general intelligence and reasoning': 'verbal_reasoning',
+  'reasoning & military aptitude': 'verbal_reasoning',
+  reasoning: 'verbal_reasoning',
+  reasoning_ability: 'verbal_reasoning',
+  sub_reasoning: 'verbal_reasoning',
+  sub_reasoning_ability: 'verbal_reasoning',
+  sub_verbal_reasoning: 'verbal_reasoning',
+
+  // Speed Maths
+  'speed maths': 'speed_maths',
+  speed_maths: 'speed_maths',
+  sub_speed_maths: 'speed_maths',
+
+  // General Awareness
+  'general awareness': 'general_awareness',
+  'general intelligence': 'general_awareness',
+  'general awareness / banking awareness': 'general_awareness',
+  'banking awareness': 'general_awareness',
+  'general knowledge': 'general_awareness',
+  'general ability & gk': 'general_awareness',
+  'general awareness & social studies': 'general_awareness',
+  general_awareness: 'general_awareness',
+  banking_awareness: 'general_awareness',
+  gk: 'general_awareness',
+  sub_general_awareness: 'general_awareness',
+  sub_banking_awareness: 'general_awareness',
+  sub_gk: 'general_awareness',
+
+  // Computer Knowledge
+  'computer knowledge': 'computer_knowledge',
+  'computer awareness': 'computer_knowledge',
+  computer: 'computer_knowledge',
+  computer_knowledge: 'computer_knowledge',
+  sub_computer: 'computer_knowledge',
+  sub_computer_knowledge: 'computer_knowledge',
+
+  // Professional Knowledge
+  'professional knowledge': 'professional_knowledge',
+  professional_knowledge: 'professional_knowledge',
+  sub_professional_knowledge: 'professional_knowledge',
+
+  // English
+  english: 'english',
+  'english language': 'english',
+  'english comprehension': 'english',
+  'language i & ii (english / hindi)': 'english',
+  sub_english: 'english',
+};
+
+const DEPRECATED_LEGACY_SUBJECT_NAMES: ReadonlySet<string> = new Set([
+  'general intelligence',
+  'general intelligence and reasoning',
+  'general awareness / banking awareness',
+  'banking awareness',
+  'logical reasoning',
+  'reasoning ability',
+  'reasoning & military aptitude',
+  'english language',
+  'english comprehension',
+  'language i & ii (english / hindi)',
+  'computer',
+  'computer awareness',
+  'general knowledge',
+  'general ability & gk',
+  'general awareness & social studies',
+]);
+
+export function resolveCanonicalBuiltInSubject(
+  nameOrKey: string | null | undefined,
+): ExamSuggestedSubjectTemplate | null {
+  if (!nameOrKey) return null;
+  const normalized = nameOrKey.trim().toLowerCase();
+  const targetCoreKey = LEGACY_SUBJECT_ALIAS_TO_CORE_KEY[normalized];
+  if (!targetCoreKey) return null;
+  return (
+    CORE_SUBJECT_TEMPLATES.find((tpl) => tpl.subjectKey === targetCoreKey) ??
+    null
+  );
+}
+
+export function isDeprecatedLegacySubjectName(
+  name: string | null | undefined,
+): boolean {
+  if (!name) return false;
+  return DEPRECATED_LEGACY_SUBJECT_NAMES.has(name.trim().toLowerCase());
+}
+
+export function getDefaultCoreSubjects(examId?: string): StudentSubject[] {
+  return CORE_SUBJECT_TEMPLATES.map((tpl) => ({
+    id: tpl.id,
+    subjectKey: tpl.subjectKey,
+    name: tpl.name,
+    description: tpl.description,
+    category: 'competitive',
+    iconKey: tpl.iconKey,
+    colorKey: tpl.colorKey,
+    priority: tpl.priority,
+    difficulty: tpl.difficulty,
+    dailyTargetMinutes: tpl.dailyTargetMinutes,
+    isActive: true,
+    examIds: examId ? [examId] : [],
+    isCustom: false,
+  }));
+}
+
+export const CATEGORY_TO_SUBJECT_KEYS_MAP: Readonly<
+  Record<ExamCategoryKey, readonly string[]>
+> = {
+  ssc: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  banking: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  railway: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  upsc_psc: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+  defence_police: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  teaching: [
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'professional_knowledge',
+    'computer_knowledge',
+  ],
+  cuet: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  state_govt: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+};
+
+export const EXAM_TO_SUBJECT_KEYS_MAP: Readonly<
+  Record<string, readonly string[]>
+> = {
+  // SSC
+  ssc_cgl: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  ssc_chsl: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  ssc_mts: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  ssc_cpo: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  ssc_gd: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  ssc_steno: [
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  ssc_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+
+  // Banking
+  ibps_po: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  ibps_so: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'professional_knowledge',
+    'computer_knowledge',
+  ],
+  ibps_clerk: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  sbi_po: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  sbi_clerk: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  rbi_grade_b: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'professional_knowledge',
+  ],
+  rbi_assistant: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  banking_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+
+  // Railway
+  rrb_ntpc: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  rrb_group_d: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'speed_maths',
+    'general_awareness',
+  ],
+  rrb_alp: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'general_awareness',
+    'professional_knowledge',
+  ],
+  rrb_je: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'general_awareness',
+    'professional_knowledge',
+    'computer_knowledge',
+  ],
+  railway_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'general_awareness',
+    'speed_maths',
+  ],
+
+  // UPSC & State PSC
+  upsc: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+  state_pcs: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+  state_psc: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+  civil_other: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+
+  // Defence & Police
+  cds: [
+    'english',
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+  ],
+  nda: [
+    'quantitative_aptitude',
+    'english',
+    'general_awareness',
+    'verbal_reasoning',
+  ],
+  capf: [
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+  ],
+  afcat: [
+    'verbal_reasoning',
+    'quantitative_aptitude',
+    'english',
+    'general_awareness',
+  ],
+  agniveer: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  state_police_si: [
+    'general_awareness',
+    'verbal_reasoning',
+    'quantitative_aptitude',
+    'english',
+  ],
+  state_police_constable: [
+    'general_awareness',
+    'verbal_reasoning',
+    'quantitative_aptitude',
+  ],
+  defence_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+
+  // Teaching
+  ctet: [
+    'professional_knowledge',
+    'english',
+    'quantitative_aptitude',
+    'general_awareness',
+    'verbal_reasoning',
+  ],
+  state_tet: [
+    'professional_knowledge',
+    'english',
+    'quantitative_aptitude',
+    'general_awareness',
+    'verbal_reasoning',
+  ],
+  ugc_net: [
+    'verbal_reasoning',
+    'professional_knowledge',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  teaching_other: [
+    'professional_knowledge',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+
+  // CUET
+  cuet_ug: [
+    'english',
+    'general_awareness',
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'professional_knowledge',
+  ],
+  cuet_pg: [
+    'professional_knowledge',
+    'verbal_reasoning',
+    'quantitative_aptitude',
+    'english',
+    'general_awareness',
+  ],
+  cuet_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+
+  // Other Entrance
+  university_entrance: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+  pg_entrance: [
+    'professional_knowledge',
+    'verbal_reasoning',
+    'quantitative_aptitude',
+    'english',
+  ],
+  national_entrance: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+    'computer_knowledge',
+  ],
+  entrance_other: [
+    'quantitative_aptitude',
+    'verbal_reasoning',
+    'english',
+    'general_awareness',
+  ],
+};
+
+export function getSuggestedSubjectTemplatesForExam(
+  examKey?: string,
+  category?: ExamCategoryKey,
+): readonly ExamSuggestedSubjectTemplate[] {
+  if (!examKey && !category) {
+    return CORE_SUBJECT_TEMPLATES;
+  }
+  const normalizedExamKey = examKey?.trim().toLowerCase() ?? '';
+  const mappedSubjectKeys =
+    (normalizedExamKey && EXAM_TO_SUBJECT_KEYS_MAP[normalizedExamKey]) ||
+    (category && CATEGORY_TO_SUBJECT_KEYS_MAP[category]) ||
+    null;
+
+  if (!mappedSubjectKeys || mappedSubjectKeys.length === 0) {
+    return CORE_SUBJECT_TEMPLATES;
+  }
+
+  const keySet = new Set(mappedSubjectKeys);
+  const matched = CORE_SUBJECT_TEMPLATES.filter((tpl) =>
+    keySet.has(tpl.subjectKey),
+  );
+  return matched.length > 0 ? matched : CORE_SUBJECT_TEMPLATES;
+}
+
+export function getSuggestedSubjectsForExam(
+  examKey?: string,
+  category?: ExamCategoryKey,
+  examId?: string,
+): StudentSubject[] {
+  const templates = getSuggestedSubjectTemplatesForExam(examKey, category);
+  return templates.map((tpl) => ({
+    id: tpl.id,
+    subjectKey: tpl.subjectKey,
+    name: tpl.name,
+    description: tpl.description,
+    category: 'competitive',
+    iconKey: tpl.iconKey,
+    colorKey: tpl.colorKey,
+    priority: tpl.priority,
+    difficulty: tpl.difficulty,
+    dailyTargetMinutes: tpl.dailyTargetMinutes,
+    isActive: true,
+    examIds: examId ? [examId] : [],
+    isCustom: false,
+  }));
+}
+
+export function mergeSuggestedSubjectsForExams(
+  existingSubjects: StudentSubject[],
+  exams: readonly Pick<ExamSelection, 'id' | 'examKey' | 'category'>[],
+): StudentSubject[] {
+  const byNormalizedName = new Map<string, StudentSubject>();
+  const allExamIds = exams.map((e) => e.id).filter(Boolean);
+
+  // Determine relevant canonical subjects for the selected exams (or all 7 when no exam is selected)
+  if (exams.length === 0) {
+    for (const coreSub of getDefaultCoreSubjects()) {
+      byNormalizedName.set(coreSub.name.trim().toLowerCase(), {
+        ...coreSub,
+        examIds: [],
+      });
+    }
+  } else {
+    const examIdsBySubjectKey = new Map<string, Set<string>>();
+    for (const exam of exams) {
+      const templates = getSuggestedSubjectTemplatesForExam(
+        exam.examKey,
+        exam.category,
+      );
+      for (const tpl of templates) {
+        const set = examIdsBySubjectKey.get(tpl.subjectKey) ?? new Set<string>();
+        if (exam.id) set.add(exam.id);
+        examIdsBySubjectKey.set(tpl.subjectKey, set);
+      }
+    }
+
+    for (const tpl of CORE_SUBJECT_TEMPLATES) {
+      const mappedExams = examIdsBySubjectKey.get(tpl.subjectKey);
+      if (!mappedExams) continue;
+      byNormalizedName.set(tpl.name.trim().toLowerCase(), {
+        id: tpl.id,
+        subjectKey: tpl.subjectKey,
+        name: tpl.name,
+        description: tpl.description,
+        category: 'competitive',
+        iconKey: tpl.iconKey,
+        colorKey: tpl.colorKey,
+        priority: tpl.priority,
+        difficulty: tpl.difficulty,
+        dailyTargetMinutes: tpl.dailyTargetMinutes,
+        isActive: true,
+        examIds: Array.from(mappedExams),
+        isCustom: false,
+      });
+    }
+  }
+
+  // Merge existing canonical subject preferences (priority, dailyTargetMinutes) without creating duplicate or custom student subjects
+  for (const sub of existingSubjects) {
+    const canonical =
+      resolveCanonicalBuiltInSubject(sub.name) ??
+      resolveCanonicalBuiltInSubject(sub.subjectKey);
+
+    if (canonical) {
+      const key = canonical.name.toLowerCase();
+      const current = byNormalizedName.get(key);
+      if (current) {
+        const mergedExams = Array.from(
+          new Set([
+            ...current.examIds,
+            ...(sub.examIds ?? []).filter((id) => allExamIds.includes(id)),
+          ]),
+        );
+        byNormalizedName.set(key, {
+          ...current,
+          priority: sub.priority ?? current.priority,
+          dailyTargetMinutes: Math.max(
+            current.dailyTargetMinutes ?? 30,
+            sub.dailyTargetMinutes ?? 30,
+          ),
+          examIds: mergedExams.length > 0 ? mergedExams : current.examIds,
+        });
+      }
+    } else {
+      // Preserve any curated additional subjects the student opted to add
+      const curated = CURATED_ADDITIONAL_SUBJECTS.find(
+        (c) =>
+          c.subjectKey === sub.subjectKey ||
+          c.name.toLowerCase() === sub.name.trim().toLowerCase(),
+      );
+      if (curated) {
+        const key = curated.name.toLowerCase();
+        if (!byNormalizedName.has(key)) {
+          byNormalizedName.set(key, {
+            ...sub,
+            examIds: sub.examIds ?? [],
+            isCustom: false,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(byNormalizedName.values());
+}
+
+export function getDefaultGoalNoteForExam(examName: string): string {
+  const clean = examName.trim();
+  if (!clean) {
+    return 'Build consistent daily study habits';
+  }
+  if (clean.toUpperCase().startsWith('RRB ')) {
+    return `Crack ${clean}`;
+  }
+  return `Prepare for ${clean}`;
+}
 
 export const WEEKDAYS: readonly {
   day: number;

@@ -28,6 +28,7 @@ export function useAuth() {
   const clearError = useAuthStore((s) => s.clearError);
 
   const isAuthenticated = status === 'authenticated' && Boolean(user?.id);
+  const isDemoMode = !isAuthenticated && status === 'local_only';
   const activeUserId = user?.id ?? DEMO_USER_ID;
 
   return {
@@ -36,6 +37,7 @@ export function useAuth() {
     user,
     activeUserId,
     isAuthenticated,
+    isDemoMode,
     pendingVerificationEmail,
     pendingRecoveryEmail,
     isPasswordRecoveryMode,

@@ -1,6 +1,8 @@
-import { Check, LogOut, Save } from 'lucide-react';
+import { useEffect } from 'react';
+import { Check, LogOut, Save, UserCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { BrandLogo } from '@/components/layout/BrandLogo';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { ProgressBar } from '@/components/ui/progress';
@@ -12,11 +14,13 @@ import {
   ONBOARDING_STEP_META,
   ONBOARDING_STEPS,
 } from '@/features/onboarding/constants/onboardingCatalog';
+import { resolveStudentDisplayName } from '@/services/profile/profileCompletion';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useGamificationStore } from '@/store/useGamificationStore';
 import {
   calculateOnboardingCompletionPercent,
   useOnboardingStore,
 } from '@/store/useOnboardingStore';
-import type { Language } from '@/types/common';
 
 export function OnboardingProgressHeader() {
   const { t, language } = useTranslation();
@@ -28,13 +32,39 @@ export function OnboardingProgressHeader() {
   const status = useOnboardingStore((s) => s.status);
   const setStepIndex = useOnboardingStore((s) => s.setStepIndex);
   const saveDraftNow = useOnboardingStore((s) => s.saveDraftNow);
-  const setPreferredLanguage = useOnboardingStore((s) => s.setPreferredLanguage);
+  const updateProfileDraft = useOnboardingStore((s) => s.updateProfileDraft);
+
+  const authUser = useAuthStore((s) => s.user);
+  const personalizationName = useGamificationStore((s) => s.profile.displayName);
+
+  const resolvedAccountName = resolveStudentDisplayName({
+    onboardingDisplayName: profile.displayName,
+    onboardingFullName: profile.fullName,
+    personalizationDisplayName: personalizationName,
+    authFullName: authUser?.fullName,
+    authEmail: authUser?.email,
+    fallback: '',
+  });
 
   const totalSteps = ONBOARDING_STEPS.length;
-  const currentStepNumber = currentStepIndex + 1;
-  const completedCount = completedSteps.length;
+  const currentStepNumber = Math.min(totalSteps, currentStepIndex + 1);
+  const completedCount = ONBOARDING_STEPS.filter((stepId) =>
+    completedSteps.includes(stepId),
+  ).length;
   const remainingCount = Math.max(0, totalSteps - completedCount);
-  const completionPercent = calculateOnboardingCompletionPercent(profile, completedSteps);
+  const completionPercent = calculateOnboardingCompletionPercent(
+    profile,
+    completedSteps,
+  );
+
+  useEffect(() => {
+    if (status === 'ready' && profile.preferredLanguage !== language) {
+      void updateProfileDraft(
+        { preferredLanguage: language },
+        { persistDraft: false },
+      );
+    }
+  }, [language, profile.preferredLanguage, status, updateProfileDraft]);
 
   async function handleSaveProgress() {
     const ok = await saveDraftNow();
@@ -43,9 +73,8 @@ export function OnboardingProgressHeader() {
     }
   }
 
-  async function handleSwitchInterfaceLanguage(nextLang: Language) {
-    await setPreferredLanguage(nextLang);
-  }
+  const stepMeta =
+    ONBOARDING_STEP_META[currentStepIndex] ?? ONBOARDING_STEP_META[0];
 
   const stepCounterText = t('onboarding.header.stepCounter')
     .replace('{current}', String(currentStepNumber))
@@ -57,49 +86,28 @@ export function OnboardingProgressHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-3 sm:px-6">
-        {/* Top Row: Brand, Theme Toggle, Language Switch, Save & Exit */}
+      <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3 sm:px-6">
+        {/* Top Row: Brand, Signup Account Pill, Theme Toggle, Language Switch, Save & Exit */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <BrandLogo
-            to={ROUTES.dashboard}
-            subtitleText={t('onboarding.brand.subtitle')}
-          />
+          <div className="flex items-center gap-3">
+            <BrandLogo to={ROUTES.dashboard} />
+            {resolvedAccountName && resolvedAccountName !== 'Student' && (
+              <div
+                data-testid="onboarding-signup-identity-pill"
+                className="hidden items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground sm:inline-flex"
+              >
+                <UserCheck aria-hidden="true" className="size-3.5 text-primary" />
+                <span className="font-semibold">{resolvedAccountName}</span>
+                {authUser?.email && authUser.email !== 'demo@zustudy.app' && (
+                  <span className="text-foreground-soft">· {authUser.email}</span>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            {/* Quick interface language toggle */}
-            <div
-              role="group"
-              aria-label={t('shell.language.label')}
-              className="inline-flex items-center rounded-md border border-border bg-surface p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => void handleSwitchInterfaceLanguage('en')}
-                aria-pressed={language === 'en'}
-                className={cn(
-                  'rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap',
-                  language === 'en'
-                    ? 'bg-primary text-background'
-                    : 'text-foreground-soft hover:text-foreground',
-                )}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSwitchInterfaceLanguage('hi')}
-                aria-pressed={language === 'hi'}
-                className={cn(
-                  'rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap',
-                  language === 'hi'
-                    ? 'bg-primary text-background'
-                    : 'text-foreground-soft hover:text-foreground',
-                )}
-              >
-                हिंदी
-              </button>
-            </div>
+            <LanguageSelector />
 
             <Button
               type="button"
@@ -109,7 +117,9 @@ export function OnboardingProgressHeader() {
               leadingIcon={<Save className="size-4" />}
               onClick={() => void handleSaveProgress()}
             >
-              <span className="hidden sm:inline">{t('onboarding.header.saveProgress')}</span>
+              <span className="hidden sm:inline">
+                {t('onboarding.header.saveProgress')}
+              </span>
             </Button>
 
             <Button
@@ -130,7 +140,7 @@ export function OnboardingProgressHeader() {
             <div className="flex items-center gap-2 font-medium text-foreground">
               <span className="numeric-tabular">{stepCounterText}</span>
               <span aria-hidden="true">·</span>
-              <span>{t(ONBOARDING_STEP_META[currentStepIndex].titleKey)}</span>
+              <span>{t(stepMeta.titleKey)}</span>
             </div>
             <span className="numeric-tabular">{completedCountText}</span>
           </div>
@@ -144,9 +154,9 @@ export function OnboardingProgressHeader() {
           />
         </div>
 
-        {/* Step Navigation Pills (Desktop / Tablet) */}
-        <nav aria-label="Onboarding steps" className="hidden md:block">
-          <ol className="grid grid-cols-8 gap-1.5">
+        {/* 4-Step Navigation Stepper */}
+        <nav aria-label="Onboarding steps">
+          <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {ONBOARDING_STEP_META.map((step, index) => {
               const isCurrent = index === currentStepIndex;
               const isCompleted = completedSteps.includes(step.id);
@@ -160,7 +170,7 @@ export function OnboardingProgressHeader() {
                     onClick={() => void setStepIndex(index)}
                     aria-current={isCurrent ? 'step' : undefined}
                     className={cn(
-                      'flex w-full items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs font-medium transition-colors',
+                      'flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isCurrent &&
                         'border-primary bg-primary/15 text-foreground shadow-card',
@@ -178,7 +188,9 @@ export function OnboardingProgressHeader() {
                         'inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold numeric-tabular',
                         isCurrent && 'bg-primary text-background',
                         !isCurrent && isCompleted && 'bg-success text-background',
-                        !isCurrent && !isCompleted && 'bg-surface-hover text-foreground-soft',
+                        !isCurrent &&
+                          !isCompleted &&
+                          'bg-surface-hover text-foreground-soft',
                       )}
                     >
                       {isCompleted && !isCurrent ? (

@@ -1,64 +1,59 @@
-import { useEffect, useState } from 'react';
-import { useFocusStore } from '@/store/useFocusStore';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  swUpdateManager,
+  type SWUpdateLifecycleStatus,
+  type SWUpdateSnapshot,
+} from '@/services/pwa/swUpdateManager';
 
-export function useServiceWorkerUpdate() {
-  const [needRefresh, setNeedRefresh] = useState(false);
-  const [offlineReady, setOfflineReady] = useState(false);
-  const [updateFunction, setUpdateFunction] = useState<(() => Promise<void>) | null>(null);
+export interface UseServiceWorkerUpdateResult {
+  needRefresh: boolean;
+  offlineReady: boolean;
+  status: SWUpdateLifecycleStatus;
+  isActivating: boolean;
+  pendingVersionId: string | null;
+  activatedVersionId: string | null;
+  dismissedVersionId: string | null;
+  triggerUpdate: () => Promise<boolean>;
+  dismissUpdate: () => void;
+  setNeedRefreshForTesting: (value: boolean, versionId?: string) => void;
+}
+
+export function useServiceWorkerUpdate(): UseServiceWorkerUpdateResult {
+  const [snapshot, setSnapshot] = useState<SWUpdateSnapshot>(() =>
+    swUpdateManager.getSnapshot(),
+  );
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-      return;
-    }
-
-    import('virtual:pwa-register')
-      .then(({ registerSW }) => {
-        const updateSW = registerSW({
-          onNeedRefresh() {
-            setNeedRefresh(true);
-          },
-          onOfflineReady() {
-            setOfflineReady(true);
-          },
-        });
-        setUpdateFunction(() => async () => {
-          await updateSW(true);
-        });
-      })
-      .catch(() => {
-        // Fallback for environments without virtual:pwa-register (e.g. tests)
-      });
+    swUpdateManager.initialize();
+    const unsubscribe = swUpdateManager.subscribe(setSnapshot);
+    return unsubscribe;
   }, []);
 
-  const triggerUpdate = async (): Promise<boolean> => {
-    // Critical safety rule: Do NOT interrupt active focus timer
-    const isFocusActive = Boolean(
-      useFocusStore.getState().activeTimer?.status === 'running',
-    );
-    if (isFocusActive) {
-      return false;
-    }
+  const triggerUpdate = useCallback(async (): Promise<boolean> => {
+    return swUpdateManager.triggerUpdate();
+  }, []);
 
-    if (updateFunction) {
-      await updateFunction();
-      return true;
-    } else {
-      if (typeof window !== 'undefined') {
-        window.location.reload();
-      }
-      return true;
-    }
-  };
+  const dismissUpdate = useCallback((): void => {
+    swUpdateManager.dismissUpdate();
+  }, []);
 
-  const dismissUpdate = () => {
-    setNeedRefresh(false);
-  };
+  const setNeedRefreshForTesting = useCallback(
+    (value: boolean, versionId?: string): void => {
+      swUpdateManager.setNeedRefreshForTesting(value, versionId);
+    },
+    [],
+  );
 
   return {
-    needRefresh,
-    offlineReady,
+    needRefresh: snapshot.needRefresh,
+    offlineReady: snapshot.offlineReady,
+    status: snapshot.status,
+    isActivating: snapshot.isActivating,
+    pendingVersionId: snapshot.pendingVersionId,
+    activatedVersionId: snapshot.activatedVersionId,
+    dismissedVersionId: snapshot.dismissedVersionId,
     triggerUpdate,
     dismissUpdate,
-    setNeedRefreshForTesting: setNeedRefresh,
+    setNeedRefreshForTesting,
   };
 }

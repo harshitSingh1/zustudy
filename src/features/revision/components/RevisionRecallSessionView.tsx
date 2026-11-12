@@ -236,7 +236,7 @@ export function RevisionRecallSessionView({
           </span>
           <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
             Question {currentIndex + 1} of {sessionQueue.length} •{' '}
-            {snap.subjectName} — {snap.topicName}
+            {snap.subjectName} – {snap.topicName}
           </div>
         </div>
 

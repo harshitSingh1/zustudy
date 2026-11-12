@@ -88,12 +88,16 @@ export interface GoalRecommendation {
 
 export type MissionHorizon = 'daily' | 'weekly';
 
+export type MissionRarity = 'common' | 'rare' | 'epic' | 'special';
+
 export type MissionCategory =
   | 'study_time'
   | 'focus_sessions'
   | 'subject_study'
   | 'timetable_session'
   | 'topic_progress'
+  | 'practice_questions'
+  | 'revision_items'
   | 'consistency_target'
   | 'weekly_study_time'
   | 'weekly_focus_sessions'
@@ -113,13 +117,16 @@ export type MissionUnit =
   | 'sessions'
   | 'subjects'
   | 'topics'
-  | 'days';
+  | 'days'
+  | 'questions'
+  | 'reviews';
 
 export interface MissionInstance {
   id: Id;
   userId: Id;
   horizon: MissionHorizon;
   category: MissionCategory;
+  rarity?: MissionRarity;
   periodKey: string; // YYYY-MM-DD for daily, YYYY-MM-DD (weekStartMonday) for weekly
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD

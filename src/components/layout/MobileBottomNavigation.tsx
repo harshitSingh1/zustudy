@@ -26,13 +26,13 @@ export function MobileBottomNavigation() {
             key={item.route}
             to={item.route}
             aria-current={active ? 'page' : undefined}
-            className="group relative flex flex-1 flex-col items-center justify-center gap-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             {active && (
               <motion.span
                 layoutId="mobile-nav-active"
                 aria-hidden="true"
-                className="absolute top-0 h-0.5 w-12 rounded-full bg-primary"
+                className="absolute top-0 h-0.5 w-10 sm:w-12 rounded-full bg-primary"
                 transition={motionTransition.spring}
               />
             )}
@@ -45,7 +45,7 @@ export function MobileBottomNavigation() {
             />
             <span
               className={cn(
-                'text-[10px] leading-tight transition-colors duration-micro ease-standard',
+                'max-w-full truncate text-[10px] leading-tight transition-colors duration-micro ease-standard',
                 active ? 'font-semibold text-primary' : 'text-foreground-subtle',
               )}
             >

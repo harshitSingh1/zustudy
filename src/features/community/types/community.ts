@@ -177,11 +177,13 @@ export interface StudyRoomRecord {
   id: string;
   hostId: string;
   hostDisplayName: string;
+  hostLevel?: number;
   circleId: string | null;
   name: string;
   description: string;
   subjectOrExam: string | null;
   roomType: StudyRoomType;
+  visibility: 'public' | 'private';
   accessPolicy: StudyRoomAccessPolicy;
   maxParticipants: number;
   sessionDurationMinutes: number;
@@ -190,9 +192,11 @@ export interface StudyRoomRecord {
   scheduledStartAt: string | null;
   roomRules: string | null;
   isLocked: boolean;
+  isOfficialAdmin?: boolean;
   chatEnabled: boolean;
   status: 'scheduled' | 'active' | 'ended' | 'archived';
   participantCount: number;
+  popularityScore?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -204,9 +208,47 @@ export interface StudyRoomMemberRecord {
   role: StudyRoomMemberRole;
   status: 'joined' | 'left' | 'removed';
   personalStudyGoal: string | null;
+  activeSubjectId?: string | null;
+  activeSubjectName?: string | null;
+  todayStudyMinutes?: number;
+  userLevel?: number;
+  userTotalXp?: number;
   joinedAt: string;
   leftAt: string | null;
   updatedAt: string;
+}
+
+export interface StudyRoomInvitationRecord {
+  id: string;
+  roomId: string;
+  roomName: string;
+  inviterId: string;
+  inviterDisplayName: string;
+  inviteeId: string;
+  inviteeDisplayName?: string;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+  createdAt: string;
+  respondedAt: string | null;
+}
+
+export interface RoomStudyRecord {
+  id: string;
+  roomId: string;
+  roomName: string;
+  userId: string;
+  subjectId: string;
+  subjectName: string;
+  startedAt: string;
+  endedAt: string;
+  durationMinutes: number;
+  localDate: string; // YYYY-MM-DD
+}
+
+export interface CommunityOverviewMetrics {
+  createdRoomsCount: number;
+  joinedRoomsCount: number;
+  totalRoomStudyMinutes: number;
+  distinctRoomSubjectsCount: number;
 }
 
 export type SharedRoomPhase =

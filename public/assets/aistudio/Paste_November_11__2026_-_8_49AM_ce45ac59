@@ -1,0 +1,1151 @@
+# ZUSTUDY — Complete Community Redesign
+## Study Rooms | Multiplayer Study Experience | Fantasy Gaming × Hypercolor × Gen Z UI
+
+Completely redesign the existing Community page and consolidate the existing Study Circles and Focus Rooms into one unified feature called **Study Rooms**.
+
+Do not retain separate Study Circle and Focus Room systems.
+
+The new Community experience should allow students to:
+- Discover public Study Rooms.
+- Join private Study Rooms through invitations.
+- Create one public and one private Study Room.
+- Study together using a synchronized focus and break timer.
+- Track their individual study time by subject.
+- See other participants and their study activity.
+- Discuss topics with other participants.
+- Send and receive friend requests.
+- Invite friends to rooms.
+
+Administrators must have additional privileges to create and manage fully customized Study Rooms.
+
+**The experience should feel like entering a multiplayer gaming lobby designed for serious students.**
+
+Preserve the existing ZUSTUDY application architecture, authentication, Supabase integration, local-first architecture, repositories, and working community functionality wherever reusable.
+
+---
+
+# 1. Inspect the existing implementation first
+
+Before making changes, inspect:
+
+- Existing Community page.
+- Study Circle implementation.
+- Focus Rooms implementation.
+- Room creation and editing.
+- Room joining and exit workflows.
+- Participant management.
+- Room membership and invitations.
+- Friend requests and friendships.
+- Chat and discussion functionality.
+- Shared focus timer.
+- Timer synchronization and automatic phase transitions.
+- Study activity tracking.
+- Subject selection.
+- XP and level integration.
+- Existing admin role system.
+- User profile and avatar information.
+- Supabase tables, functions, triggers, RLS policies, and realtime subscriptions.
+- Existing repositories, Zustand stores, and synchronization mechanisms.
+- English, Hindi, and Hinglish localization.
+- Light and Dark theme support.
+
+Identify which existing features can be reused and which must be consolidated.
+
+Do not create a second community backend or duplicate timer engine unnecessarily.
+
+Do not rebuild the application from scratch.
+
+# 2. New Community page structure
+
+The main Community page should be simple and compact.
+
+Use this navigation structure:
+
+1. Discover
+2. My Rooms
+3. Friends
+4. Invitations
+
+Keep **Discover** as the main landing experience.
+
+Do not show Study Circles or Focus Rooms as separate navigation items.
+
+### Community header
+
+Display:
+
+**Study Community**
+
+"Find your study squad."
+
+Use a beautiful, modern, gaming-inspired visual treatment.
+
+Create one tasteful abstract visual inspired by:
+- Multiplayer gaming lobbies.
+- Connected study spaces.
+- Glowing portals.
+- Shared learning environments.
+
+Use colourful geometric shapes, layered depth, and subtle animations.
+
+Do not make the header excessively large.
+
+# 3. Community overview and status indicators
+
+Display a compact row of useful status indicators:
+
+- My Rooms: number of rooms created by the user.
+- Joined Rooms: number of other rooms the user has joined.
+- Study Time: actual time spent studying in rooms.
+- Subjects Studied: number of distinct subjects studied in rooms.
+
+These values must come from real backend records.
+
+Do not display fake statistics or duplicate metrics.
+
+Study Time should represent the user's actual room study activity, not merely time spent with a room page open.
+
+Use small colourful indicators with hover tooltips.
+
+Do not add lengthy explanations.
+
+# 4. Discover Study Rooms
+
+The Discover section is the main Community page.
+
+Display public Study Rooms that users can join.
+
+### Search
+
+Provide one compact search field:
+
+**Search rooms by name or Room ID**
+
+Allow exact ID lookup and name search.
+
+Search results must only expose public rooms and private rooms that the authenticated user is authorized to access.
+
+Do not reveal private room details to unauthorized users.
+
+### Room listing
+
+Display attractive room cards containing:
+
+- Room name.
+- Host name.
+- Short description.
+- Public badge.
+- Number of current participants.
+- Study and break interval.
+- Current timer phase.
+- Host level, if useful.
+- Join action.
+
+Use subject-coloured and fantasy-inspired visual identities.
+
+Keep the cards compact.
+
+Do not display excessive participant lists, statistics, or technical metadata on discovery cards.
+
+### Sorting
+
+Use the following ranking:
+
+1. Administrator-created public rooms always appear at the top.
+2. Within administrator-created rooms, prioritize popularity, then oldest creation date.
+3. Normal public rooms follow, prioritizing popularity, then oldest creation date.
+
+Popularity should be calculated using a meaningful, abuse-resistant metric such as unique active members or legitimate membership activity, not arbitrary page views.
+
+Use stable sorting so the room list does not jump unpredictably.
+
+Do not expose internal administrative information beyond an appropriate verified official-room indicator.
+
+### Joining
+
+For public rooms:
+- Any authenticated user can join, subject to room capacity and access rules.
+
+For private rooms:
+- Only invited and authorized users can join.
+
+Do not provide an option to bypass private-room invitations through direct URL or ID lookup.
+
+If the user opens a private room ID without an invitation, display an appropriate access-denied message without revealing private details.
+
+# 5. Create Your Own Study Rooms
+
+Display a prominent but compact option:
+
+**Create Study Room**
+
+Normal users have strict creation limits:
+
+- Maximum ONE active public Study Room.
+- Maximum ONE active private Study Room.
+
+This means a normal user can own up to two active rooms in total, one of each visibility type.
+
+These limits must be enforced server-side and through database constraints or transaction-safe logic.
+
+Do not rely on hiding the Create button to enforce limits.
+
+If a user already owns a public room, allow them to edit or delete that public room but do not allow creation of another public room.
+
+The same applies to private rooms.
+
+### Room creation form
+
+Keep the form compact and attractive.
+
+Use exactly these essential fields:
+
+**Room Name \***
+
+Required.
+
+**Description / Etiquette**
+
+Optional description of the room and expected participant behaviour.
+
+**Visibility**
+
+- Public.
+- Private.
+
+Explain briefly:
+- Public: Anyone can discover and join.
+- Private: Invite-only access.
+
+**Study Interval (Minutes)**
+
+Default: 25 minutes.
+
+**Break Interval (Minutes)**
+
+Default: 5 minutes.
+
+Validate reasonable configurable intervals using the existing timer constraints or safe limits.
+
+Do not ask students to configure unnecessary advanced settings.
+
+Do not add unnecessary fields for:
+- Room category.
+- Room tags.
+- Multiple timer presets.
+- Separate study-circle settings.
+- Separate focus-room settings.
+- XP multiplier.
+- Reward configuration.
+
+### Creation confirmation
+
+After successful creation:
+- Generate a unique, permanent Room ID.
+- Save the room in the authenticated user's ownership context.
+- Open the newly created room.
+- Provide an easy way to copy and share its Room ID.
+
+The Room ID must be unique and unpredictable enough to prevent easy enumeration.
+
+Never use a sequential database ID as the publicly shareable room identifier.
+
+# 6. Administrator privileges
+
+Use the existing secure administrator authorization system.
+
+Administrators have additional privileges to create fully customized Study Rooms.
+
+### Administrator capabilities
+
+- Create unlimited administrative Study Rooms.
+- Configure room names and descriptions.
+- Select public or private visibility.
+- Configure study and break intervals.
+- Edit administrative rooms.
+- Delete administrative rooms.
+- Manage membership and room access.
+- Moderate discussions.
+- Manage invitations.
+- Manage room settings and other supported room controls.
+
+Administrator-created rooms must appear above normal rooms in Discover.
+
+### Normal user restrictions
+
+Normal users:
+- Can create one public room.
+- Can create one private room.
+- Can edit their own rooms.
+- Can delete their own rooms.
+- Cannot change the administrator status of a room.
+- Cannot claim ownership of administrative rooms.
+- Cannot access administrative room management APIs.
+
+### Security
+
+Do not rely on frontend email comparisons or hidden buttons.
+
+Use the existing server-side admin role and RLS authorization system.
+
+Verify administrator privileges through trusted backend records and secure database functions.
+
+Every privileged operation must be independently authorized on the server.
+
+Do not expose service-role keys in frontend code.
+
+Do not weaken existing RLS policies.
+
+# 7. Study Room detail page
+
+When any authorized user opens a room, show a dedicated immersive Study Room workspace.
+
+The layout should be:
+
+## Room header
+
+Display:
+
+**Room Name**
+
+(host: Host Name)
+
+Description / Etiquette.
+
+Include:
+- Edit description icon where the viewer is authorized.
+- Room ID with copy action.
+- Exit button.
+
+Only the room owner or an authorized administrator can edit room information.
+
+For administrative rooms, preserve the administrator's control rules.
+
+Keep the header compact.
+
+Do not display excessive room statistics.
+
+## Main room navigation
+
+Immediately below the header, display exactly three primary tabs:
+
+1. Focus Room
+2. Participants
+3. Discussion
+
+**Focus Room must be active by default.**
+
+Use beautiful animated tab transitions.
+
+Do not show separate Study Circle or Focus Room navigation anywhere.
+
+---
+
+# 8. Focus Room — synchronized multiplayer timer
+
+This is the core of the Study Room experience.
+
+Create a beautiful, immersive shared focus timer.
+
+The timer must synchronize across all participants.
+
+### Timer display
+
+Show:
+
+**Phase: Focus**
+
+**Cycle #4**
+
+**05:50**
+
+Configured: 25m Focus / 5m Break
+
+Display the remaining time prominently.
+
+Use a beautiful animated circular or ring-based timer with:
+- Subject-inspired colours.
+- Subtle glowing progress.
+- Smooth countdown animation.
+- Clear focus and break states.
+
+Use the actual configured study and break intervals.
+
+### Automatic transitions
+
+When the focus timer reaches zero:
+- Automatically transition to the break phase.
+- Start the configured break interval.
+- Notify connected participants.
+- Update the shared timer state.
+
+When the break timer reaches zero:
+- Automatically transition to the next focus cycle.
+- Increment the cycle number.
+- Continue the process.
+
+This must continue without requiring a user to click Next Focus.
+
+### Timer controls
+
+Display these controls:
+
+- Pause Timer.
+- Switch to Break.
+- Next Focus Cycle.
+- End Session.
+
+Use compact icon-led controls with helpful tooltips.
+
+### Permissions
+
+The room host and authorized administrators control the shared timer.
+
+Normal participants can:
+- View the shared timer.
+- Follow the current cycle.
+- Select their own study subject.
+- Pause their personal participation tracking if supported.
+- Leave the room.
+
+Normal participants must not independently pause, reset, or change the shared timer for everyone.
+
+Define and enforce timer permissions on the backend.
+
+If the host disconnects unexpectedly, preserve the shared timer state.
+
+Use the existing room ownership and administrative rules to determine who can take over control.
+
+### Server-authoritative timer
+
+Do not implement the shared timer as independent frontend countdowns.
+
+Store the authoritative phase, cycle number, interval configuration, phase start timestamp, pause state, and session status on the backend.
+
+Clients should calculate displayed remaining time using the server-synchronized timestamps.
+
+Automatic phase transitions must be processed reliably even when:
+- The host closes their browser.
+- A participant refreshes.
+- A user opens another tab.
+- The network disconnects temporarily.
+- Multiple clients reconnect.
+- The host's device sleeps.
+
+Use server-side transition logic, transaction-safe updates, and idempotency.
+
+Prevent duplicate cycle transitions.
+
+Realtime subscriptions should update clients without creating competing timer states.
+
+---
+
+# 9. Individual subject study tracking
+
+Place a compact **What are you studying?** panel on the right side of the Focus Room on desktop.
+
+On mobile, place it below the shared timer.
+
+Display the authenticated participant's actual enrolled subjects.
+
+Allow the participant to select the subject they are currently studying.
+
+Examples:
+- Quantitative Aptitude.
+- Verbal Reasoning.
+- Speed Maths.
+- General Awareness.
+- Computer Knowledge.
+- Professional Knowledge.
+- English.
+
+Use the student's actual saved subject records. Do not hardcode the list.
+
+### Subject selection behavior
+
+- A participant can change subjects at any time.
+- The currently selected subject must be clearly highlighted.
+- Subject changes should take effect at the exact transition time.
+- Previously recorded time remains attached to the previous subject.
+- New study time is recorded against the newly selected subject.
+- Display today's study time for the selected subject.
+
+### Study time tracking
+
+When the shared timer is in the Focus phase:
+- Track each participant's actual participation time independently.
+- Attribute it to their currently selected subject.
+- Record time only while the participant is genuinely connected and eligible for tracking.
+- Respect individual pause/leave/disconnection rules.
+- Do not count break time.
+- Do not count room waiting time.
+- Do not count inactive or disconnected time.
+- Prevent overlapping sessions from being counted twice.
+
+When the room enters a Break phase, subject study time must stop accumulating.
+
+### Integration with personal Progress
+
+This is extremely important.
+
+Study Room activity must contribute to the student's existing subject study progress and daily activity calendar.
+
+Use the existing study-session repositories and authoritative tracking model.
+
+Requirements:
+- Save valid room study activity against the selected subject.
+- Preserve the room as the recording source.
+- Update the existing Progress calendar.
+- Update relevant subject study time.
+- Update eligible missions.
+- Update the existing streak calculations.
+- Prevent duplicate XP or study-time credit.
+- Do not mix break time with focused study time.
+
+A shared room timer does not mean every participant receives credit for the entire session regardless of attendance.
+
+Each participant must receive credit only for their own valid participation.
+
+Do not double-count room time when the same user also has an individual Focus Timer running.
+
+If overlapping focus sources are not supported, prevent or safely reconcile overlapping records using the existing activity accounting rules.
+
+---
+
+# 10. Participants tab
+
+The Participants tab should show everyone currently in the room.
+
+Display a compact, attractive participant list.
+
+Each participant entry should include:
+
+- Avatar.
+- Name.
+- Level.
+- Total XP.
+- Today's study time in this room.
+- Friend request action, where appropriate.
+
+### Ordering
+
+Sort participants in exactly this order:
+
+1. Host always appears at the top.
+2. Other participants sorted by XP, highest first.
+3. If XP is equal, sort by today's room study time, highest first.
+4. If both are equal, sort alphabetically by name.
+
+The host must remain at the top regardless of XP or study time.
+
+### Friend requests
+
+Display a compact **Add Friend** action for users who are not already friends and have not already received a request.
+
+Handle:
+- Send friend request.
+- Pending request.
+- Already friends.
+- Incoming request.
+- Request accepted.
+- Request rejected.
+
+Use the existing friend-request and friendship backend.
+
+Do not allow duplicate requests.
+
+Do not show Add Friend to oneself.
+
+### Daily room study time
+
+Display each participant's actual study time in the current room for the student's local calendar day.
+
+This value resets at local midnight.
+
+Historical activity must remain stored.
+
+Do not reset or delete actual study-session records when the daily participant display resets.
+
+Use the authenticated user's timezone where available, defaulting to Asia/Kolkata.
+
+---
+
+# 11. Discussion tab
+
+Create a clean, real-time room discussion experience.
+
+Participants should be able to:
+- Send text messages.
+- Read previous messages.
+- See sender names and avatars.
+- See message timestamps.
+- Share study-related messages.
+- Communicate with other participants.
+
+Use a familiar chat layout with a compact message composer.
+
+Do not add unnecessary social-media features.
+
+### Message moderation and anti-abuse system
+
+The room must actively prevent abusive and bullying language.
+
+Implement a server-side moderation pipeline.
+
+Requirements:
+- Block known abusive and bullying terms.
+- Support English, Hindi, and Hinglish.
+- Detect common transliteration variations.
+- Detect obvious attempts to bypass filters through inserted punctuation, repeated characters, or spacing.
+- Handle offensive emojis and combinations of symbols when used abusively.
+- Reject prohibited content before it is persisted or broadcast.
+- Return a short, respectful localized moderation message.
+- Avoid displaying offensive words in the rejection message.
+- Log moderation events appropriately for authorized administrative review.
+
+Do not rely solely on a frontend list of banned words.
+
+### Moderation accuracy
+
+Avoid indiscriminate blocking of harmless language.
+
+A naive substring filter can incorrectly block normal words.
+
+Use contextual moderation where available, with a deterministic prohibited-term baseline.
+
+Do not automatically ban a user for one rejected message.
+
+Repeated violations may trigger server-enforced rate limits or temporary restrictions according to a clear moderation policy.
+
+Provide room owners and administrators with appropriate moderation controls.
+
+Do not allow ordinary participants to silently censor other users.
+
+### Chat safety
+
+Also implement:
+- Message rate limits.
+- Spam protection.
+- Maximum message length.
+- Safe rendering and input sanitization.
+- Protection against malicious links or scripts.
+- Correct message ownership.
+- Authorized room membership checks.
+
+Messages from users who are not authorized members must never be readable or writable.
+
+---
+
+# 12. Invitations and Room IDs
+
+Every Study Room must have a unique Room ID.
+
+Any authorized user can share this ID to invite others.
+
+### Room discovery by ID
+
+On the Discover page, searching a public Room ID should open that room.
+
+Searching a private Room ID should only allow access if the user is authorized or invited.
+
+Never expose private room contents through search results.
+
+### Invitations
+
+Any authorized participant should be able to invite another user, subject to the room's access rules.
+
+For private rooms:
+- Generate a secure invitation associated with the room and invitee.
+- Allow the recipient to accept or decline.
+- Verify invitation validity on the backend.
+- Prevent duplicate active invitations.
+- Support invitation expiry.
+- Revoke an invitation when authorized.
+
+For public rooms, users can simply share the Room ID or send a room invitation.
+
+Do not allow invitations to bypass room membership or access controls.
+
+### Copy and share
+
+Provide a compact Copy Room ID action.
+
+Use the host clipboard integration.
+
+Do not invent share links.
+
+Use the existing application's actual route format if a shareable room URL is implemented.
+
+---
+
+# 13. My Rooms
+
+Create a compact My Rooms section.
+
+Display:
+- Rooms created by the current user.
+- Rooms joined by the current user.
+
+Clearly distinguish ownership and membership.
+
+Normal users can own:
+- One public room.
+- One private room.
+
+They can join other public rooms and authorized private rooms, subject to the application's membership limits if any already exist.
+
+Room cards should provide:
+- Open Room.
+- Edit, if owner.
+- Delete, if owner.
+
+Do not show management controls for rooms owned by other users.
+
+### Editing a room
+
+Owners may edit:
+- Room Name.
+- Description / Etiquette.
+- Visibility, if allowed by the existing security and invitation rules.
+- Study Interval.
+- Break Interval.
+
+Changing timer intervals must not silently alter an active timer mid-cycle.
+
+Apply configuration changes at an appropriate safe boundary or require the host to end the active session first.
+
+### Deleting a room
+
+The owner can delete their own room.
+
+Administrators can delete administrative rooms according to their privileges.
+
+The user explicitly requires that deleting a Study Room deletes all its previous data.
+
+Implement a secure, transaction-safe deletion workflow that removes all room-owned data, including:
+- Room record.
+- Membership records.
+- Room invitations.
+- Discussion messages.
+- Room-specific timer sessions.
+- Room participation records.
+- Room activity summaries.
+- Room-specific configuration.
+- Other records exclusively owned by that room.
+
+Do not delete:
+- Global user accounts.
+- Friendships unrelated to the room.
+- Other room memberships.
+- Personal study sessions that are independently owned by the student.
+- XP or achievements earned through legitimate completed activity.
+- Historical subject study records that have already been committed to the user's personal Progress.
+
+Important: room deletion should remove the room's own history, but it must not erase legitimate study credit already recorded in the user's personal learning history.
+
+Use foreign-key cascades or a secure transactional deletion function where appropriate.
+
+Before deletion, show a confirmation dialog clearly stating:
+
+"Delete this Study Room? All room messages, invitations, memberships, and room history will be permanently deleted."
+
+Require explicit confirmation.
+
+Do not silently delete a room.
+
+---
+
+# 14. Friends section
+
+Create a dedicated Friends view using the existing friendship system.
+
+Display:
+- Existing friends.
+- Search users, if supported.
+- Friend request status.
+- Online or active status, only if accurately available.
+- Open profile action.
+
+Keep it compact and attractive.
+
+Do not create a separate duplicate friend database.
+
+Use the existing friendship records and authorization rules.
+
+---
+
+# 15. Invitations section
+
+Create a dedicated Invitations view with two groups:
+
+**Received**
+- Friend requests.
+- Private Study Room invitations.
+- Accept and Decline actions.
+
+**Sent**
+- Pending friend requests.
+- Pending Study Room invitations.
+- Cancel invitation where authorized.
+
+Use concise cards and clear status indicators.
+
+Do not display expired or already resolved invitations as active.
+
+Prevent duplicate requests and duplicate room invitations.
+
+---
+
+# 16. Room privacy and participant security
+
+Enforce all room access on the backend.
+
+### Public rooms
+- Discoverable to authenticated users.
+- Joinable by eligible users.
+- Room discussions readable only by authorized members, unless the product explicitly supports a public preview.
+
+### Private rooms
+- Hidden from public discovery.
+- Invitation-only.
+- Room details and discussions must not be exposed to unauthorized users.
+- A valid invitation is required for membership.
+
+### Room membership
+- Only authorized users can enter.
+- Prevent duplicate membership records.
+- Validate the room's active status.
+- Handle simultaneous join attempts safely.
+- Handle exit and reconnect behavior correctly.
+
+### Room host
+- The creator is the host.
+- The host has room management privileges.
+- If the host leaves permanently, use a safe ownership-transfer or room-closure policy.
+- Do not leave an active room in an invalid state.
+- Never grant host privileges based only on frontend state.
+
+---
+
+# 17. Complete backend and database integration
+
+This is a critical part of the implementation.
+
+Use the existing authenticated ZUSTUDY backend and Supabase architecture.
+
+Inspect existing schemas before deciding whether new tables or migrations are necessary.
+
+The data model must support, as required:
+
+- Study Rooms.
+- Room ownership.
+- Room memberships.
+- Room invitations.
+- Friend requests and friendships.
+- Shared timer state.
+- Focus and break cycles.
+- Room participant activity.
+- Participant subject selection.
+- Room study-time records.
+- Discussion messages.
+- Moderation events.
+- Room deletion and cascading cleanup.
+
+Do not create duplicate tables if equivalent structures already exist.
+
+### Required server-side enforcement
+
+- One active public room per normal user.
+- One active private room per normal user.
+- Unlimited administrative room creation.
+- Unique room IDs.
+- Private-room authorization.
+- Host and administrator privileges.
+- Timer control permissions.
+- Invitation validation.
+- Message moderation.
+- Membership validation.
+- Duplicate prevention.
+- Idempotent study-time accounting.
+- Safe deletion.
+
+### RLS and credentials
+
+- Preserve RLS.
+- Enforce room membership for private data.
+- Validate ownership for editing and deletion.
+- Validate host/admin permissions for shared timer controls.
+- Enforce message ownership.
+- Prevent unauthorized XP and study-time modifications.
+- Do not trust client-provided XP, duration, user ID, or admin status.
+- Never expose service-role credentials in frontend code.
+
+Do not disable RLS to make realtime features work.
+
+If secure database functions or migrations are needed, explain why they are required.
+
+---
+
+# 18. Realtime behavior and reliability
+
+The Community feature must work correctly with multiple participants using different devices.
+
+Use the existing Supabase realtime capabilities or established realtime architecture.
+
+Synchronize:
+- Participant joins and exits.
+- Participant list.
+- Shared timer phase.
+- Timer cycle number.
+- Pause and resume.
+- Discussion messages.
+- Invitations.
+- Participant subject selection.
+- Relevant participant activity.
+
+Handle:
+- Refreshing the browser.
+- Temporary internet loss.
+- Reconnection.
+- Multiple browser tabs.
+- Host disconnection.
+- Duplicate realtime events.
+- Simultaneous actions.
+- Stale client state.
+
+Use server-authoritative state.
+
+Realtime messages are notifications of state changes, not the authority for permissions or rewards.
+
+---
+
+# 19. English, Hindi, and Hinglish localization
+
+Support all three existing ZUSTUDY languages:
+
+1. English.
+2. Hindi.
+3. Hinglish.
+
+Translate all newly introduced interface text:
+- Community.
+- Discover.
+- My Rooms.
+- Friends.
+- Invitations.
+- Create Study Room.
+- Room Name.
+- Description / Etiquette.
+- Public and Private.
+- Study and Break Intervals.
+- Focus Room.
+- Participants.
+- Discussion.
+- Timer phases.
+- Participant actions.
+- Invitation status.
+- Delete confirmation.
+- Errors.
+- Empty states.
+- Tooltips.
+- Accessibility labels.
+
+Do not hardcode English strings inside components.
+
+Use natural Hindi and conversational Hinglish.
+
+Avoid artificial transliterations and unnaturally extended vowels.
+
+User-generated room names, descriptions, and messages should remain as entered by the user.
+
+Language switching must update the interface immediately.
+
+---
+
+# 20. Light Mode and Dark Mode
+
+Follow the established ZUSTUDY design system.
+
+### Light Mode
+- Background: #F8FAFC.
+- White and softly tinted surfaces.
+- Dark readable typography.
+- Cyan: #0284C7.
+- Violet: #7C3AED.
+- Colourful but controlled accents.
+
+### Dark Mode
+- Background: #080D1B.
+- Surfaces: #111A2D and #151F36.
+- Cyan: #38BDF8.
+- Violet: #8B5CF6.
+- Beautiful blue, purple, emerald, and gold highlights.
+
+The design should feel like a premium multiplayer gaming environment in both themes.
+
+Do not simply invert the Light Mode colours.
+
+Verify:
+- Discover cards.
+- Room creation form.
+- Focus timer.
+- Participant list.
+- Discussion.
+- Tooltips.
+- Invitations.
+- Drawers.
+- Delete confirmation.
+- Loading and empty states.
+
+---
+
+# 21. Responsive design and animations
+
+Use the established ZUSTUDY Hypercolor × Gen Z gaming visual identity.
+
+### Visual direction
+
+- Modern multiplayer lobby aesthetics.
+- Fantasy-inspired room visuals.
+- Layered geometric elements.
+- Subject-specific colour accents.
+- Controlled gradients.
+- Subtle 3D depth.
+- Beautiful timer visualization.
+- Smooth tab transitions.
+- Colourful participant avatars.
+- Animated status indicators.
+
+### Interaction animations
+
+- Room cards lift gently on hover.
+- Timer ring animates smoothly.
+- Focus-to-break transitions are visually clear.
+- Participant lists update smoothly.
+- New messages enter naturally.
+- Invitations have subtle interaction feedback.
+- Selected subjects receive a clear highlight.
+- Successful room creation has a small celebration.
+
+Do not use excessive glow, flashing effects, or generic sparkle decorations.
+
+Respect reduced-motion preferences.
+
+### Mobile
+
+- Discover cards fit the viewport.
+- Search is compact.
+- Create Room form uses a mobile drawer or page.
+- Focus timer remains prominent.
+- Subject selector is easy to use.
+- Participants are displayed in a clean list.
+- Discussion composer remains accessible.
+- No horizontal overflow.
+- No overlapping buttons.
+- Safe-area handling for mobile browsers.
+
+---
+
+# 22. Implementation and verification
+
+Implement the redesigned Community system in the existing project.
+
+After implementation, verify the following.
+
+### Room creation
+- Normal user can create one public room.
+- Normal user can create one private room.
+- A second public room is rejected.
+- A second private room is rejected.
+- Editing existing rooms works.
+- Administrators can create unlimited custom rooms.
+- Unique Room IDs are generated.
+
+### Discover and access
+- Public rooms appear in Discover.
+- Administrator-created rooms appear first.
+- Popularity and oldest ordering work.
+- Search by room name works.
+- Search by Room ID works.
+- Private rooms remain hidden from unauthorized users.
+- Private invitations authorize the correct recipient only.
+
+### Room management
+- Owner can edit their rooms.
+- Owner can delete their rooms.
+- Other normal users cannot edit or delete another user's rooms.
+- Administrative privileges are enforced server-side.
+- Deletion removes room-owned records.
+- Legitimate personal study history remains intact.
+
+### Shared timer
+- Focus timer synchronizes across devices.
+- Break transition occurs automatically.
+- Next focus cycle begins automatically.
+- Pause and resume are synchronized.
+- Only authorized users control the shared timer.
+- Host disconnection does not break the timer.
+- Duplicate transitions are prevented.
+
+### Study tracking
+- Participant can select a subject.
+- Subject changes are recorded at the correct time.
+- Only valid focus time counts.
+- Break time is excluded.
+- Disconnected time is excluded according to the tracking policy.
+- Progress page updates correctly.
+- Subject progress updates correctly.
+- No double-counting occurs.
+
+### Participants and social
+- Host is always at the top.
+- Remaining users follow XP, daily room time, then alphabetical order.
+- Daily room time resets at local midnight.
+- Friend requests work.
+- Duplicate requests are prevented.
+- Invitations work.
+
+### Discussion
+- Messages synchronize.
+- Unauthorized users cannot access private discussion.
+- Abusive content is rejected server-side.
+- Hindi, English, and Hinglish moderation is tested.
+- Harmless words are not indiscriminately blocked.
+- Spam and duplicate messages are handled safely.
+
+### Product quality
+- English, Hindi, Hinglish.
+- Light and Dark Mode.
+- Desktop, tablet, and mobile.
+- Empty, loading, and error states.
+- Existing community functionality is preserved where intended.
+- Tests, typecheck, lint, and production build run successfully where available.
+
+Do not claim live backend verification, RLS verification, or passing tests unless actually executed.
+
+---
+
+# FINAL PRODUCT EXPECTATION
+
+The new Community experience should feel like a multiplayer learning world.
+
+A student opens ZUSTUDY, discovers a Study Room, joins their friends, selects Quantitative Aptitude, and studies together while the shared timer moves between focus and break cycles.
+
+They can:
+- Discover public rooms.
+- Join private rooms through invitations.
+- Create one public and one private room.
+- Share Room IDs.
+- Study together.
+- Track their individual subject-wise study time.
+- Meet other students.
+- Send friend requests.
+- Discuss learning topics.
+
+Administrators can create and manage unlimited custom Study Rooms.
+
+There must be only ONE unified room concept: **Study Rooms**.
+
+Do not retain separate Study Circles or Focus Rooms.
+
+**Make Community feel like the multiplayer heart of ZUSTUDY: beautiful, social, motivating, safe, synchronized, and genuinely useful for studying.**

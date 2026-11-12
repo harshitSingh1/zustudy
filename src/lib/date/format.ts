@@ -2,7 +2,7 @@ import { format, isValid, parseISO } from 'date-fns';
 
 export type DateInput = Date | string | number | null | undefined;
 
-const EMPTY_VALUE = '—';
+const EMPTY_VALUE = '–';
 
 export function toValidDate(value: DateInput): Date | null {
   if (value === null || value === undefined || value === '') {

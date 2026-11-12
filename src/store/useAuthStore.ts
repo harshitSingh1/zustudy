@@ -37,6 +37,8 @@ function clearDemoSessionStorage(): void {
 }
 import {
   authService,
+  clearLatestAuthenticatedUserName,
+  seedLocalProfileIdentityIfEmpty,
   type AccountDeletionRequestParams,
   type AccountDeletionResult,
   type AuthenticatedUserSummary,
@@ -142,6 +144,7 @@ function captureErrorState(err: unknown) {
 export const useAuthStore = create<AuthStoreState>((set, get) => {
   function applyAuthenticatedIdentity(user: AuthenticatedUserSummary) {
     clearDemoSessionStorage();
+    seedLocalProfileIdentityIfEmpty(user.fullName);
     handleAccountIdentityTransition(user);
     set({
       status: 'authenticated',
@@ -567,6 +570,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
         // Still clear local session state even if network signOut fails
       } finally {
         clearDemoSessionStorage();
+        clearLatestAuthenticatedUserName();
         handleAccountIdentityTransition(null);
         set({
           status: 'unauthenticated',
@@ -609,6 +613,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
 
     resetForTesting: () => {
       clearDemoSessionStorage();
+      clearLatestAuthenticatedUserName();
       handleAccountIdentityTransition(null);
       set({
         status: getInitialStatus(),

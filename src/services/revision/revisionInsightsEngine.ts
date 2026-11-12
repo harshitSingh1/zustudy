@@ -469,7 +469,7 @@ export function computePlannerRevisionSuggestions(params: {
         repeatedCount > 0
           ? 'repeated_mistakes_revision'
           : 'due_subject_revision',
-      title: `Revision: ${snap.subjectName} — ${snap.topicName}`,
+      title: `Revision: ${snap.subjectName} – ${snap.topicName}`,
       globalSubjectId: first.entry.globalSubjectId,
       studentSubjectId,
       subjectName: snap.subjectName,

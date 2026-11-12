@@ -167,18 +167,21 @@ export function PWAOfflineSettingsCard() {
         : 'Configured (Not Connected)';
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div
+      data-testid="settings-pwa-offline-card"
+      className="rounded-2xl border border-border bg-surface p-6 text-foreground shadow-card"
+    >
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2.5">
           <div className="flex size-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
             <HardDrive className="size-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-lg font-bold text-foreground">
               {t('pwa.settingsTitle') ||
                 'PWA, Offline Storage & Data Protection'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-foreground-soft">
               {t('pwa.settingsSubtitle') ||
                 'Install app, manage local persistence, data saver, and export backups.'}
             </p>
@@ -199,9 +202,9 @@ export function PWAOfflineSettingsCard() {
 
       <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
         {/* Offline Readiness & Storage */}
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <div className="flex items-center gap-2 text-sm font-bold text-foreground">
               <Database className="h-4 w-4 text-sky-500" />
               <span>{t('pwa.offlineReadiness') || 'Offline Readiness'}</span>
             </div>
@@ -226,28 +229,28 @@ export function PWAOfflineSettingsCard() {
             </span>
           </div>
 
-          <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="mt-2 text-xs text-foreground-soft leading-relaxed">
             {t('pwa.offlineDesc') ||
               'Dashboard, Timetable, Focus Timer, Practice Quizzes, and Mistake Notebook work 100% offline using local-first storage.'}
           </p>
 
-          <div className="mt-4 space-y-1.5 rounded-lg bg-white/80 p-3 text-xs dark:bg-slate-900/80">
-            <div className="flex justify-between text-slate-600 dark:text-slate-300">
+          <div className="mt-4 space-y-1.5 rounded-lg border border-border bg-surface p-3 text-xs">
+            <div className="flex justify-between text-foreground-soft">
               <span>Local Storage:</span>
-              <span className="font-mono font-semibold">
+              <span className="font-mono font-semibold text-foreground">
                 {storageInfo?.localStorageFormatted || 'Calculating...'}
               </span>
             </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-300">
+            <div className="flex justify-between text-foreground-soft">
               <span>Cache Storage:</span>
-              <span className="font-mono font-semibold">
+              <span className="font-mono font-semibold text-foreground">
                 {storageInfo?.cacheStorageFormatted || 'N/A'}
               </span>
             </div>
             {storageInfo?.percentUsed !== null && (
-              <div className="flex justify-between text-slate-600 dark:text-slate-300">
+              <div className="flex justify-between text-foreground-soft">
                 <span>Storage Quota:</span>
-                <span className="font-mono font-semibold">
+                <span className="font-mono font-semibold text-foreground">
                   {storageInfo?.percentUsed}% used
                 </span>
               </div>
@@ -256,9 +259,9 @@ export function PWAOfflineSettingsCard() {
         </div>
 
         {/* Low-Bandwidth Data Saver */}
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <div className="flex items-center gap-2 text-sm font-bold text-foreground">
               <Zap className="h-4 w-4 text-amber-500" />
               <span>{t('pwa.dataSaverTitle') || 'Data Saver Mode'}</span>
             </div>
@@ -269,7 +272,7 @@ export function PWAOfflineSettingsCard() {
             />
           </div>
 
-          <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="mt-2 text-xs text-foreground-soft leading-relaxed">
             {t('pwa.dataSaverDesc') ||
               'Reduces decorative animations, avoids prefetching nonessential assets, and optimizes network requests for unstable 4G and mobile data.'}
           </p>
@@ -287,14 +290,14 @@ export function PWAOfflineSettingsCard() {
       </div>
 
       {/* Local Data Protection (Backup & Restore) */}
-      <div className="mt-6 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+      <div className="mt-6 rounded-xl border border-border bg-surface-elevated/60 p-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h3 className="text-sm font-bold text-foreground">
               {t('pwa.backupSectionTitle') ||
                 'Student Data Protection & Backup'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-foreground-soft">
               {t('pwa.backupSectionDesc') ||
                 'Export an encrypted snapshot of all your study sessions, flashcards, timetable, and achievements.'}
             </p>
@@ -330,7 +333,7 @@ export function PWAOfflineSettingsCard() {
               size="sm"
               disabled={isClearingCache}
               onClick={handleClearCache}
-              className="gap-1.5 text-xs text-slate-600 dark:text-slate-400 hover:text-destructive"
+              className="gap-1.5 text-xs text-foreground-soft hover:text-destructive"
               title="Clears temporary application cache without touching student data"
             >
               <Trash2 className="size-3.5" />
@@ -350,31 +353,31 @@ export function PWAOfflineSettingsCard() {
       </div>
 
       {/* Supabase Backend Health, Synchronization & Migration Readiness */}
-      <div className="mt-6 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+      <div className="mt-6 rounded-xl border border-border bg-surface-elevated/60 p-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-start gap-2.5">
             {healthResult?.status === 'connected' ? (
               <Cloud className="mt-0.5 size-4 text-emerald-500 shrink-0" />
             ) : (
-              <CloudOff className="mt-0.5 size-4 text-slate-400 shrink-0" />
+              <CloudOff className="mt-0.5 size-4 text-muted shrink-0" />
             )}
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-bold uppercase tracking-wider text-foreground-soft">
                   {t('pwa.syncTitle') || 'Supabase Backend & Synchronization'}
                 </span>
-                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-300">
+                <span className="rounded bg-surface-hover px-1.5 py-0.5 text-[10px] font-bold text-foreground">
                   {backendBadgeLabel}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="mt-1 text-xs text-foreground-soft leading-relaxed">
                 {healthResult?.status === 'connected'
                   ? isAuthenticated
                     ? `Signed in as ${authUser?.email ?? 'Authenticated Student'}. Private records are isolated by auth.uid() Row Level Security.`
                     : 'Supabase PostgreSQL backend is reachable. Sign in with your ZUSTUDY account before uploading private study records.'
                   : 'Your data is stored safely on this device. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect a live Supabase instance.'}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+              <p className="mt-1 text-[11px] text-muted">
                 {pendingCount > 0
                   ? `${pendingCount} local mutation${pendingCount > 1 ? 's' : ''} queued in outbox (${failedCount} failed).`
                   : 'Outbox clean. 0 pending sync mutations.'}
@@ -416,7 +419,7 @@ export function PWAOfflineSettingsCard() {
                 variant="ghost"
                 size="sm"
                 onClick={() => void clearOutbox()}
-                className="gap-1.5 text-xs text-slate-500 hover:text-foreground"
+                className="gap-1.5 text-xs text-foreground-soft hover:text-foreground"
               >
                 <RefreshCw className="size-3" />
                 {t('pwa.clearOutbox') || 'Reset Outbox'}
@@ -426,9 +429,9 @@ export function PWAOfflineSettingsCard() {
         </div>
 
         {migrationPreview && (
-          <div className="mt-4 rounded-xl border border-slate-200 bg-white/90 p-3.5 text-xs dark:border-slate-700 dark:bg-slate-900/90">
+          <div className="mt-4 rounded-xl border border-border bg-surface p-3.5 text-xs">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="font-bold text-slate-900 dark:text-white">
+              <span className="font-bold text-foreground">
                 Local-to-Cloud Migration Inventory (
                 {migrationPreview.totalReadyRecords} records,{' '}
                 {migrationPreview.estimatedSizeFormatted})
@@ -454,12 +457,12 @@ export function PWAOfflineSettingsCard() {
               {migrationPreview.steps.map((step) => (
                 <div
                   key={step.stepKey}
-                  className="flex items-center justify-between rounded bg-slate-100/80 px-2 py-1 dark:bg-slate-800/80"
+                  className="flex items-center justify-between rounded bg-surface-elevated px-2 py-1"
                 >
-                  <span className="truncate text-[11px] text-slate-600 dark:text-slate-300">
+                  <span className="truncate text-[11px] text-foreground-soft">
                     {step.stepKey}
                   </span>
-                  <span className="ml-1 font-mono text-[11px] font-bold text-slate-900 dark:text-white">
+                  <span className="ml-1 font-mono text-[11px] font-bold text-foreground">
                     {step.readyCount}
                   </span>
                 </div>
@@ -467,7 +470,7 @@ export function PWAOfflineSettingsCard() {
             </div>
 
             {migrationPreview.warnings.length > 0 && (
-              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="mt-2 text-[11px] text-foreground-soft">
                 {migrationPreview.warnings[0]}
               </p>
             )}
@@ -514,7 +517,7 @@ export function PWAOfflineSettingsCard() {
             {migrationResult && (
               <p
                 role="status"
-                className="mt-2.5 rounded-lg bg-slate-100 p-2 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="mt-2.5 rounded-lg bg-surface-elevated p-2 text-[11px] font-medium text-foreground"
               >
                 {migrationResult.success
                   ? `Migration complete: ${migrationResult.migratedCount} uploaded, ${migrationResult.skippedAlreadyMigratedCount} already synced. 100% of local data preserved.`

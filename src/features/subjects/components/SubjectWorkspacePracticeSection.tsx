@@ -1,8 +1,7 @@
-import { useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Gamepad2, Play } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Gamepad2, Play } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
@@ -20,8 +19,9 @@ export function SubjectWorkspacePracticeSection({
   const navigate = useNavigate();
 
   const subjectDiscovery = usePracticeStore((s) => s.subjectDiscovery);
-  const attempts = usePracticeStore((s) => s.attempts);
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
+
+  const [selectedTopicId, setSelectedTopicId] = useState<string>('all');
 
   useEffect(() => {
     void loadPracticeArena();
@@ -42,173 +42,163 @@ export function SubjectWorkspacePracticeSection({
     );
   }, [subject.subjectKey, subject.name, subjectDiscovery]);
 
-  const recentSubjectAttempts = useMemo(() => {
-    if (!mappedTaxonomySubject) return [];
-    return attempts
-      .filter(
-        (a) =>
-          (a.status === 'completed' || a.status === 'expired') &&
-          a.questionSnapshots.some(
-            (s) => s.subjectId === mappedTaxonomySubject.subjectId,
-          ),
-      )
-      .slice(0, 3);
-  }, [attempts, mappedTaxonomySubject]);
+  const availableTopics = useMemo(
+    () =>
+      mappedTaxonomySubject
+        ? mappedTaxonomySubject.topics.filter(
+            (top) => top.publishedQuestionCount > 0,
+          )
+        : [],
+    [mappedTaxonomySubject],
+  );
+
+  const publishedCount = mappedTaxonomySubject?.publishedQuestionCount ?? 0;
+  const attemptedCount = mappedTaxonomySubject?.attemptedQuestionCount ?? 0;
+  // Only show accuracy when sample size is meaningful (>= 5 questions attempted)
+  const meaningfulAccuracy =
+    mappedTaxonomySubject &&
+    attemptedCount >= 5 &&
+    mappedTaxonomySubject.accuracyPercentage !== null
+      ? mappedTaxonomySubject.accuracyPercentage
+      : null;
+
+  function handleStartPractice() {
+    if (!mappedTaxonomySubject || publishedCount === 0) {
+      navigate(ROUTES.practice);
+      return;
+    }
+
+    if (selectedTopicId !== 'all') {
+      navigate(
+        `/app/practice/subject/${encodeURIComponent(
+          mappedTaxonomySubject.subjectId,
+        )}/topic/${encodeURIComponent(selectedTopicId)}`,
+      );
+      return;
+    }
+
+    navigate(
+      `/app/practice/subject/${encodeURIComponent(
+        mappedTaxonomySubject.subjectId,
+      )}`,
+    );
+  }
 
   return (
     <Card
       data-testid="subject-workspace-practice-section"
-      className="border-primary/25 bg-surface/95"
+      className="h-full border-border bg-surface transition-colors hover:border-border-strong"
     >
-      <CardContent className="flex flex-col gap-3.5 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
-              <Gamepad2 className="size-3.5" />
-              {t('practice.workspace.sectionTitle')}
-            </h3>
-            <p className="text-xs text-foreground-soft">
-              {t('practice.workspace.sectionSubtitle')}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {mappedTaxonomySubject &&
-            mappedTaxonomySubject.publishedQuestionCount > 0 ? (
-              <Button
-                type="button"
-                size="xs"
-                data-testid="workspace-start-subject-practice-button"
-                leadingIcon={<Play className="size-3.5" />}
-                onClick={() =>
-                  navigate(
-                    `/app/practice/subject/${encodeURIComponent(
-                      mappedTaxonomySubject.subjectId,
-                    )}`,
-                  )
-                }
+      <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary"
               >
-                {t('practice.discovery.startSubjectPractice')} (
-                {mappedTaxonomySubject.publishedQuestionCount})
-              </Button>
-            ) : null}
-
-            <Link
-              to={ROUTES.practice}
-              className={buttonVariants({ variant: 'ghost', size: 'xs' })}
-            >
-              {t('practice.dashboard.openArenaCta')}
-              <ArrowRight className="size-3.5" />
-            </Link>
-          </div>
-        </div>
-
-        {mappedTaxonomySubject &&
-        mappedTaxonomySubject.publishedQuestionCount > 0 ? (
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 p-3 text-xs">
-                <span className="text-foreground-subtle">
-                  {t('practice.stats.availableQuestions')}
-                </span>
-                <span
-                  data-testid="workspace-practice-question-count"
-                  className="font-heading text-base font-extrabold text-foreground numeric-tabular"
-                >
-                  {mappedTaxonomySubject.publishedQuestionCount}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 p-3 text-xs">
-                <span className="text-foreground-subtle">
-                  {t('practice.stats.questionsAttempted')}
-                </span>
-                <span className="font-heading text-base font-extrabold text-foreground numeric-tabular">
-                  {mappedTaxonomySubject.attemptedQuestionCount}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 p-3 text-xs">
-                <span className="text-foreground-subtle">
-                  {t('practice.stats.overallAccuracy')}
-                </span>
-                <span className="font-heading text-base font-extrabold text-foreground numeric-tabular">
-                  {mappedTaxonomySubject.accuracyPercentage !== null
-                    ? `${mappedTaxonomySubject.accuracyPercentage}%`
-                    : '—'}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-background/60 p-3 text-xs">
-                <span className="text-foreground-subtle">
-                  {t('practice.discovery.topicsCount').replace(
-                    '{count}',
-                    String(mappedTaxonomySubject.topicCount),
-                  )}
-                </span>
-                <span className="font-heading text-base font-extrabold text-foreground numeric-tabular">
-                  {mappedTaxonomySubject.topicCount}
-                </span>
+                <Gamepad2 className="size-4" />
+              </span>
+              <div>
+                <h3 className="font-heading text-base font-extrabold text-foreground">
+                  {t('subjects.workspace.practice.title')}
+                </h3>
+                <p className="text-xs text-foreground-soft">
+                  {t('subjects.workspace.practice.subtitle')}
+                </p>
               </div>
             </div>
+          </div>
 
-            {/* Topic-Wise Practice Quick Drills */}
-            {mappedTaxonomySubject.topics.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {mappedTaxonomySubject.topics
-                  .filter((top) => top.publishedQuestionCount > 0)
-                  .map((top) => (
-                    <button
-                      key={top.topicId}
-                      type="button"
-                      data-testid={`workspace-practice-topic-${top.topicId}`}
-                      onClick={() =>
-                        navigate(
-                          `/app/practice/subject/${encodeURIComponent(
-                            mappedTaxonomySubject.subjectId,
-                          )}/topic/${encodeURIComponent(top.topicId)}`,
-                        )
-                      }
-                      className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary"
-                    >
-                      <span>
-                        {language === 'hi' && top.nameHi
-                          ? top.nameHi
-                          : top.name}
-                      </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        {top.publishedQuestionCount}
-                      </Badge>
-                    </button>
-                  ))}
-              </div>
-            ) : null}
+          {publishedCount > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground-soft numeric-tabular">
+              <span
+                data-testid="workspace-practice-question-count"
+                className="font-semibold text-foreground"
+              >
+                {t('subjects.workspace.practice.availableCount').replace(
+                  '{count}',
+                  String(publishedCount),
+                )}
+              </span>
 
-            {/* Recent Subject Quiz Attempts */}
-            {recentSubjectAttempts.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-xs">
-                {recentSubjectAttempts.map((att) => (
-                  <Link
-                    key={att.id}
-                    to={`/app/practice/results/${att.id}`}
-                    className="flex items-center gap-1.5 rounded-lg border border-border bg-background/70 px-2.5 py-1 text-foreground hover:border-primary"
-                  >
-                    <CheckCircle2 className="size-3.5 text-success" />
-                    <span className="font-semibold">{att.config.title}</span>
-                    {att.scoreSummary ? (
-                      <span className="text-foreground-soft numeric-tabular">
-                        ({att.scoreSummary.accuracyPercentage}%)
-                      </span>
-                    ) : null}
-                  </Link>
+              {attemptedCount > 0 ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t('subjects.workspace.practice.attemptedCount').replace(
+                      '{count}',
+                      String(attemptedCount),
+                    )}
+                  </span>
+                </>
+              ) : null}
+
+              {meaningfulAccuracy !== null ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t('subjects.workspace.practice.accuracySummary').replace(
+                      '{accuracy}',
+                      String(meaningfulAccuracy),
+                    )}
+                  </span>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-foreground-soft">
+              {t('subjects.workspace.practice.emptyQuestions')}
+            </p>
+          )}
+        </div>
+
+        {publishedCount > 0 ? (
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            {availableTopics.length > 0 ? (
+              <select
+                aria-label={t('subjects.workspace.practice.topicSelectAria')}
+                data-testid="workspace-practice-topic-select"
+                value={selectedTopicId}
+                onChange={(e) => setSelectedTopicId(e.target.value)}
+                className="h-9 min-w-0 flex-1 rounded-xl border border-border-input bg-surface-elevated px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <option value="all">
+                  {t('subjects.workspace.practice.allTopicsOption')} (
+                  {publishedCount})
+                </option>
+                {availableTopics.map((top) => (
+                  <option key={top.topicId} value={top.topicId}>
+                    {language === 'hi' && top.nameHi ? top.nameHi : top.name} (
+                    {top.publishedQuestionCount})
+                  </option>
                 ))}
-              </div>
+              </select>
             ) : null}
+
+            <Button
+              type="button"
+              size="sm"
+              data-testid="workspace-start-subject-practice-button"
+              leadingIcon={<Play className="size-3.5" />}
+              onClick={handleStartPractice}
+              className="shrink-0"
+            >
+              {t('subjects.workspace.practice.startPracticeCta')}
+            </Button>
           </div>
         ) : (
-          <p className="text-xs text-foreground-soft">
-            {t('practice.discovery.emptySubjectDesc')}
-          </p>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              trailingIcon={<ArrowRight className="size-3.5" />}
+              onClick={() => navigate(ROUTES.practice)}
+            >
+              {t('subjects.workspace.practice.openArenaCta')}
+            </Button>
+          </div>
         )}
       </CardContent>
     </Card>

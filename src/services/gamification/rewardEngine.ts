@@ -552,7 +552,7 @@ export function createDefaultAvatarConfig(): StudentAvatarConfig {
 }
 
 export function createDefaultPersonalizationProfile(
-  displayName = 'ZUSTUDY Student',
+  displayName = 'Student',
 ): StudentPersonalizationProfile {
   return {
     userId: DEMO_USER_ID,

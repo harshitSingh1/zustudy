@@ -651,6 +651,8 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     });
     const saved = await quizAttemptRepository.saveAttempt(submitted);
     await useRevisionStore.getState().processFinalizedAttempt(saved);
+    const { useConsistencyStore } = await import('@/store/useConsistencyStore');
+    await useConsistencyStore.getState().refreshConsistencyModule(true);
     void useGamificationStore.getState().hydrateAndSync({ emitNotifications: true });
 
     const { questions, taxonomy } = get();

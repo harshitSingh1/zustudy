@@ -15,11 +15,17 @@ export function translate(
   key: TranslationKey | (string & {}),
   params?: Record<string, string | number>,
 ): string {
-  const raw = messagesByLanguage[language][key as TranslationKey] ?? key;
-  if (!params) return raw;
+  const dictionary = messagesByLanguage[language] ?? enMessages;
+  const raw = dictionary[key as TranslationKey] ?? enMessages[key as TranslationKey];
+
+  // If translation is missing: never display raw technical dot identifiers (e.g. 'pwa.key') to users.
+  // Return empty string so caller fallbacks (t(k) || 'Human text') activate, or return key if plain text.
+  const resolved = raw ?? (typeof key === 'string' && key.includes('.') ? '' : String(key));
+
+  if (!params) return resolved;
   return Object.entries(params).reduce(
     (acc, [k, v]) => acc.replaceAll(`{${k}}`, String(v)),
-    raw,
+    resolved,
   );
 }
 

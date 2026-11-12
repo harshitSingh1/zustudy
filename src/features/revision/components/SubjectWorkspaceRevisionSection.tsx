@@ -1,18 +1,15 @@
 import { useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  Bookmark,
-  BookOpen,
-  Clock,
-  Flame,
-  Play,
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { enrichNotebookItems } from '@/services/revision/revisionQueueAndCalendarEngine';
-import { resolveStudentSubjectIdForGlobalSubject } from '@/services/revision/mistakeCaptureEngine';
-import { useRevisionStore } from '@/store/useRevisionStore';
-import { usePracticeStore } from '@/store/usePracticeStore';
+import { Card, CardContent } from '@/components/ui/card';
+import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
+import { cn } from '@/lib/utils/cn';
+import { resolveStudentSubjectIdForGlobalSubject } from '@/services/revision/mistakeCaptureEngine';
+import { enrichNotebookItems } from '@/services/revision/revisionQueueAndCalendarEngine';
+import { usePracticeStore } from '@/store/usePracticeStore';
+import { useRevisionStore } from '@/store/useRevisionStore';
 import type { SubjectRecord } from '@/types/domain';
 
 interface SubjectWorkspaceRevisionSectionProps {
@@ -22,6 +19,7 @@ interface SubjectWorkspaceRevisionSectionProps {
 export function SubjectWorkspaceRevisionSection({
   subject,
 }: SubjectWorkspaceRevisionSectionProps) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const notebookEntries = useRevisionStore((s) => s.notebookEntries);
@@ -80,120 +78,129 @@ export function SubjectWorkspaceRevisionSection({
     [subjectNotebookItems],
   );
 
-  const weakTopicNames = useMemo(() => {
-    const counts = new Map<string, { name: string; count: number }>();
-    for (const item of subjectNotebookItems) {
-      const tId = item.entry.topicId;
-      const curr = counts.get(tId) ?? {
-        name: item.entry.questionSnapshot.topicName,
-        count: 0,
-      };
-      curr.count += item.entry.mistakeCount;
-      counts.set(tId, curr);
-    }
-    return Array.from(counts.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 3);
-  }, [subjectNotebookItems]);
-
   const primaryGlobalSubjectId =
     subjectNotebookItems[0]?.entry.globalSubjectId ??
     subjectSavedItems[0]?.globalSubjectId ??
     subject.id;
 
+  const hasSavedOrMistakes =
+    subjectNotebookItems.length > 0 || subjectSavedItems.length > 0;
+
+  const statusText = useMemo(() => {
+    if (dueCount === 1) {
+      return t('subjects.workspace.revision.dueSingleStatus');
+    }
+    if (dueCount > 1) {
+      return t('subjects.workspace.revision.dueStatus').replace(
+        '{count}',
+        String(dueCount),
+      );
+    }
+    if (hasSavedOrMistakes) {
+      return t('subjects.workspace.revision.noDueWithSavedStatus');
+    }
+    return t('subjects.workspace.revision.noDueEmptyStatus');
+  }, [dueCount, hasSavedOrMistakes, t]);
+
+  function handleReviewNow() {
+    if (dueCount > 0) {
+      navigate(
+        `${ROUTES.revisionDue}?subjectId=${encodeURIComponent(
+          primaryGlobalSubjectId,
+        )}&autostart=1`,
+      );
+      return;
+    }
+    navigate(
+      `${ROUTES.revisionNotebook}?subjectId=${encodeURIComponent(
+        primaryGlobalSubjectId,
+      )}`,
+    );
+  }
+
   return (
-    <section
+    <Card
       data-testid="subject-workspace-revision-section"
-      className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+      className={cn(
+        'h-full transition-colors',
+        dueCount > 0
+          ? 'border-amber-500/35 bg-amber-500/[0.04] dark:border-amber-400/30 dark:bg-amber-400/[0.06]'
+          : 'border-border bg-surface hover:border-border-strong',
+      )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Subject Mistake Notebook & Spaced Revision
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Mistakes, saved bookmarks, and due spaced-repetition items for{' '}
-            {subject.name}.
-          </p>
+      <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'flex size-9 items-center justify-center rounded-xl',
+                dueCount > 0
+                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  : 'bg-secondary/10 text-secondary',
+              )}
+            >
+              <RotateCcw className="size-4" />
+            </span>
+            <div>
+              <h3 className="font-heading text-base font-extrabold text-foreground">
+                {t('subjects.workspace.revision.title')}
+              </h3>
+              <p
+                data-testid="subject-revision-status-text"
+                className={cn(
+                  'text-xs font-medium',
+                  dueCount > 0
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-foreground-soft',
+                )}
+              >
+                {statusText}
+              </p>
+            </div>
+          </div>
+
+          {hasSavedOrMistakes ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground-soft numeric-tabular">
+              <span data-testid="subject-revision-mistake-count">
+                {t('subjects.workspace.revision.mistakesCountMeta').replace(
+                  '{count}',
+                  String(subjectNotebookItems.length),
+                )}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span data-testid="subject-revision-saved-count">
+                {t('subjects.workspace.revision.savedCountMeta').replace(
+                  '{count}',
+                  String(subjectSavedItems.length),
+                )}
+              </span>
+              <span
+                data-testid="subject-revision-due-count"
+                className="sr-only"
+              >
+                {dueCount}
+              </span>
+            </div>
+          ) : (
+            <span data-testid="subject-revision-due-count" className="sr-only">
+              0
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div>
           <Button
             type="button"
-            variant="primary"
+            variant={dueCount > 0 ? 'primary' : 'outline'}
             size="sm"
             data-testid="subject-revise-now-btn"
-            onClick={() =>
-              navigate(
-                `${ROUTES.revisionDue}?subjectId=${primaryGlobalSubjectId}&autostart=1`,
-              )
-            }
-            disabled={subjectNotebookItems.length === 0}
+            onClick={handleReviewNow}
           >
-            <Play className="mr-1.5 h-3.5 w-3.5" />
-            Revise This Subject ({dueCount} Due)
+            {t('subjects.workspace.revision.reviewNowCta')}
           </Button>
-          <Link
-            to={`${ROUTES.revisionNotebook}?subjectId=${primaryGlobalSubjectId}`}
-            className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-          >
-            Open Notebook →
-          </Link>
         </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <BookOpen className="h-3.5 w-3.5 text-rose-500" />
-            <span>Mistake Count</span>
-          </div>
-          <div
-            data-testid="subject-revision-mistake-count"
-            className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-100"
-          >
-            {subjectNotebookItems.length}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Bookmark className="h-3.5 w-3.5 text-indigo-500" />
-            <span>Saved Questions</span>
-          </div>
-          <div
-            data-testid="subject-revision-saved-count"
-            className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-100"
-          >
-            {subjectSavedItems.length}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Clock className="h-3.5 w-3.5 text-amber-500" />
-            <span>Due Revisions</span>
-          </div>
-          <div
-            data-testid="subject-revision-due-count"
-            className="mt-1 text-lg font-bold text-amber-600 dark:text-amber-400"
-          >
-            {dueCount}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Flame className="h-3.5 w-3.5 text-orange-500" />
-            <span>Weak Topics</span>
-          </div>
-          <div className="mt-1 truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-            {weakTopicNames.length > 0
-              ? weakTopicNames.map((w) => w.name).join(', ')
-              : 'None recorded'}
-          </div>
-        </div>
-      </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }

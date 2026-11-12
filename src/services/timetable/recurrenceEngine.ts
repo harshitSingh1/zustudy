@@ -716,3 +716,46 @@ export function applyScopedSessionDelete(
   next[masterIndex] = updatedMaster;
   return next;
 }
+
+export const parseDateKeyToLocal = parseLocalDateKey;
+export const expandBlocksForRange = expandBlocksForDateRange;
+
+export function getTodayDateKey(): string {
+  return formatLocalDateKey(new Date());
+}
+
+export function getWeekDaysMondayFirst(dateKey: string): string[] {
+  const anchor = parseLocalDateKey(dateKey);
+  const jsDay = anchor.getDay();
+  const offsetToMonday = jsDay === 0 ? -6 : 1 - jsDay;
+  const monday = addDays(anchor, offsetToMonday);
+  return Array.from({ length: 7 }, (_, i) => formatLocalDateKey(addDays(monday, i)));
+}
+
+export function getMonthGridRange(dateKey: string): { start: string; end: string } {
+  const anchor = parseLocalDateKey(dateKey);
+  const firstOfMonth = new Date(anchor.getFullYear(), anchor.getMonth(), 1, 12, 0, 0, 0);
+  const firstWeekDays = getWeekDaysMondayFirst(formatLocalDateKey(firstOfMonth));
+  const start = firstWeekDays[0];
+  const end = addDaysToDateKey(start, 41);
+  return { start, end };
+}
+
+export function formatDateHeading(dateKey: string, locale = 'en-IN'): string {
+  const d = parseLocalDateKey(dateKey);
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(d);
+}
+
+export function formatMonthHeading(dateKey: string, locale = 'en-IN'): string {
+  const d = parseLocalDateKey(dateKey);
+  return new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    year: 'numeric',
+  }).format(d);
+}
+

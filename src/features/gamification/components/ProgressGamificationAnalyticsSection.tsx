@@ -38,24 +38,25 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
   return (
     <section
       aria-label="Gamification & Milestone Analytics"
-      className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs dark:border-slate-800 dark:bg-slate-900"
+      data-testid="progress-gamification-analytics-section"
+      className="rounded-2xl border border-border bg-surface p-6 text-foreground shadow-card"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <Trophy className="h-5 w-5 text-amber-500" />
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-lg font-bold text-foreground">
               {t('gamification.hub.title')}
             </h2>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-foreground-soft">
             {t('gamification.hub.xpSeparationNotice')}
           </p>
         </div>
 
         <Link
           to={ROUTES.gamification}
-          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-surface-hover"
         >
           <span>{t('gamification.tabs.overview')}</span>
           <ArrowRight className="h-3.5 w-3.5" />
@@ -63,18 +64,18 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3.5">
+          <span className="text-xs text-foreground-soft">
             {t('gamification.hub.totalXpLabel')}
           </span>
-          <p className="mt-1 flex items-center gap-1 text-xl font-bold text-slate-900 dark:text-white">
+          <p className="mt-1 flex items-center gap-1 text-xl font-bold text-foreground">
             <Sparkles className="h-4 w-4 text-amber-500" />
             {analyticsSummary.totalXp.toLocaleString()} XP
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3.5">
+          <span className="text-xs text-foreground-soft">
             {t('gamification.hub.rankLabel')}
           </span>
           <p className="mt-1 text-xl font-bold text-sky-600 dark:text-sky-400">
@@ -83,11 +84,11 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3.5">
+          <span className="text-xs text-foreground-soft">
             {t('gamification.tabs.achievements')}
           </span>
-          <p className="mt-1 flex items-center gap-1.5 text-xl font-bold text-slate-900 dark:text-white">
+          <p className="mt-1 flex items-center gap-1.5 text-xl font-bold text-foreground">
             <Award className="h-4 w-4 text-emerald-500" />
             {analyticsSummary.unlockedAchievementsCount}/
             {analyticsSummary.totalAchievementsCount} (
@@ -95,11 +96,11 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-border bg-surface-elevated/60 p-3.5">
+          <span className="text-xs text-foreground-soft">
             {t('gamification.tabs.rewards')}
           </span>
-          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+          <p className="mt-1 text-xl font-bold text-foreground">
             {analyticsSummary.unlockedRewardsCount}/
             {analyticsSummary.totalRewardsCount}
           </p>
@@ -107,7 +108,7 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
       </div>
 
       <div className="mt-5">
-        <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+        <h3 className="text-xs font-semibold tracking-wider text-foreground-soft uppercase">
           {t('gamification.hub.xpByCategoryTitle')}
         </h3>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -120,15 +121,15 @@ export const ProgressGamificationAnalyticsSection: React.FC = () => {
             return (
               <div
                 key={category}
-                className="rounded-xl border border-slate-200/70 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-xl border border-border bg-surface p-3"
               >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-600 dark:text-slate-300">
+                  <span className="font-medium text-foreground-soft">
                     {t(`gamification.xpCategories.${category}`)}
                   </span>
-                  <span className="text-slate-400">{share}%</span>
+                  <span className="text-muted">{share}%</span>
                 </div>
-                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                <p className="mt-1 text-sm font-bold text-foreground">
                   {amount.toLocaleString()} XP
                 </p>
               </div>

@@ -267,7 +267,7 @@ export function generateStudyPlan({
       }
 
       // Pick the best subject for this slot using priority score + remaining deficit + rotation
-      const candidateBreakdowns = priorityBreakdowns.filter((b) => {
+      const allEligibleToday = priorityBreakdowns.filter((b) => {
         const countToday = sessionsPerSubjectToday.get(b.subjectId) ?? 0;
         if (countToday >= maxSessionsPerSingleSubjectToday) return false;
         if (
@@ -279,30 +279,41 @@ export function generateStudyPlan({
         return true;
       });
 
-      if (candidateBreakdowns.length === 0) {
+      if (allEligibleToday.length === 0) {
         break;
       }
+
+      // Prefer subjects that have not yet met their periodTargetMinutes so no subject is over-allocated while others have deficit
+      const underTargetCandidates = allEligibleToday.filter(
+        (b) => (allocatedBySubject.get(b.subjectId) ?? 0) < b.periodTargetMinutes,
+      );
+      const candidateBreakdowns =
+        underTargetCandidates.length > 0 ? underTargetCandidates : allEligibleToday;
 
       // Rank candidates dynamically by (priorityScore * deficitMultiplier - todayCountPenalty)
       const rankedCandidates = [...candidateBreakdowns].sort((a, b) => {
         const allocA = allocatedBySubject.get(a.subjectId) ?? 0;
         const allocB = allocatedBySubject.get(b.subjectId) ?? 0;
-        const remA = Math.max(15, a.periodTargetMinutes - allocA);
-        const remB = Math.max(15, b.periodTargetMinutes - allocB);
+        const remA = Math.max(0, a.periodTargetMinutes - allocA);
+        const remB = Math.max(0, b.periodTargetMinutes - allocB);
         const todayCountA = sessionsPerSubjectToday.get(a.subjectId) ?? 0;
         const todayCountB = sessionsPerSubjectToday.get(b.subjectId) ?? 0;
 
         // Encourage variety across the day while respecting priority and deficit
         const dynamicScoreA =
           a.totalScore +
-          Math.min(40, Math.round(remA / 10)) -
+          Math.min(45, Math.round(remA / 10)) -
           todayCountA * 35 +
-          (( priorityBreakdowns.indexOf(a) === rotationOffset % priorityBreakdowns.length ) ? 12 : 0);
+          (priorityBreakdowns.indexOf(a) === rotationOffset % priorityBreakdowns.length
+            ? 12
+            : 0);
         const dynamicScoreB =
           b.totalScore +
-          Math.min(40, Math.round(remB / 10)) -
+          Math.min(45, Math.round(remB / 10)) -
           todayCountB * 35 +
-          (( priorityBreakdowns.indexOf(b) === rotationOffset % priorityBreakdowns.length ) ? 12 : 0);
+          (priorityBreakdowns.indexOf(b) === rotationOffset % priorityBreakdowns.length
+            ? 12
+            : 0);
 
         if (dynamicScoreB !== dynamicScoreA) {
           return dynamicScoreB - dynamicScoreA;
@@ -321,11 +332,21 @@ export function generateStudyPlan({
         preferredSessionDurationMinutes: request.preferredSessionDurationMinutes,
       });
 
+      const currentSubjectAllocated =
+        allocatedBySubject.get(chosenBreakdown.subjectId) ?? 0;
+      const remainingSubjectTarget = Math.max(
+        20,
+        chosenBreakdown.periodTargetMinutes - currentSubjectAllocated,
+      );
+
       // Compute concrete session duration (snapped to 5m, minimum 20m)
       const desiredMinutes = Math.min(
         topicSelection.recommendedMinutes,
         remainingDailyBudget,
         slot.durationMinutes,
+        underTargetCandidates.length > 0
+          ? remainingSubjectTarget
+          : topicSelection.recommendedMinutes,
       );
       const sessionMinutes = Math.max(
         20,

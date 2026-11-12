@@ -1,11 +1,36 @@
-import { BrandLogo } from '@/components/layout/BrandLogo';
-import { LandingHeader } from '@/features/landing/components/LandingHeader';
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { FaqSection } from '@/features/landing/components/FaqSection';
+import { FeaturesSection } from '@/features/landing/components/FeaturesSection';
 import { HeroSection } from '@/features/landing/components/HeroSection';
+import { HowItWorksSection } from '@/features/landing/components/HowItWorksSection';
+import { LandingCtaSection } from '@/features/landing/components/LandingCtaSection';
+import { LandingFooter } from '@/features/landing/components/LandingFooter';
+import { LandingHeader } from '@/features/landing/components/LandingHeader';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 
 export function LandingPage() {
   const { t } = useTranslation();
+  const location = useLocation();
+
+  useEffect(() => {
+    const hashId = location.hash ? location.hash.replace('#', '') : '';
+    const routeSectionId =
+      location.pathname === ROUTES.features
+        ? 'features'
+        : location.pathname === ROUTES.howItWorks
+          ? 'how-it-works'
+          : '';
+    const targetId = hashId || routeSectionId;
+
+    if (targetId) {
+      const element = document.getElementById(targetId);
+      if (element) {
+        element.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [location.hash, location.pathname]);
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -18,15 +43,12 @@ export function LandingPage() {
       <LandingHeader />
       <main id="main-content">
         <HeroSection />
+        <FeaturesSection />
+        <HowItWorksSection />
+        <FaqSection />
+        <LandingCtaSection />
       </main>
-      <footer className="border-t border-border px-4 py-8 text-sm text-foreground-soft md:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <BrandLogo to={ROUTES.home} showSubtitle={false} size="sm" />
-          <p className="text-center sm:text-right">
-            {t('app.name')} · {t('landing.footer.rights')}
-          </p>
-        </div>
-      </footer>
+      <LandingFooter />
     </div>
   );
 }

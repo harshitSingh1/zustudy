@@ -230,6 +230,14 @@ export function resolveAnalyticsDateRange(
       previousEndDate = lastMonthBounds.previousEndDate;
       break;
     }
+    case 'all_time': {
+      // 365 days back from reference date for all time view
+      startDate = addDaysToDateKey(safeRefKey, -364);
+      endDate = safeRefKey;
+      previousStartDate = addDaysToDateKey(safeRefKey, -729);
+      previousEndDate = addDaysToDateKey(safeRefKey, -365);
+      break;
+    }
     case 'custom': {
       const trimmedStart = customStartDate?.trim() ?? '';
       const trimmedEnd = customEndDate?.trim() ?? '';

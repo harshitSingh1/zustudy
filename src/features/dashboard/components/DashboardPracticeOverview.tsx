@@ -8,6 +8,61 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { usePracticeStore } from '@/store/usePracticeStore';
 
+function PracticeArenaIllustration() {
+  return (
+    <svg
+      viewBox="0 0 84 64"
+      fill="none"
+      aria-hidden="true"
+      className="hidden h-14 w-20 shrink-0 select-none sm:block"
+    >
+      <rect
+        x="6"
+        y="10"
+        width="54"
+        height="42"
+        rx="10"
+        fill="#6366F1"
+        fillOpacity="0.18"
+      />
+      <rect
+        x="14"
+        y="18"
+        width="54"
+        height="36"
+        rx="9"
+        fill="#4F46E5"
+      />
+      <circle cx="28" cy="31" r="5" fill="#38BDF8" />
+      <path
+        d="M26 31 L27.5 32.5 L30.5 29.5"
+        stroke="#0F172A"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line
+        x1="38"
+        y1="31"
+        x2="58"
+        y2="31"
+        stroke="#E0E7FF"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <line
+        x1="24"
+        y1="42"
+        x2="52"
+        y2="42"
+        stroke="#A5B4FC"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function DashboardPracticeOverview() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -28,46 +83,29 @@ export function DashboardPracticeOverview() {
   return (
     <Card
       data-testid="dashboard-practice-overview"
-      className="border-primary/25 bg-surface/95"
+      className="h-full border-indigo-500/25 bg-gradient-to-br from-indigo-500/10 via-surface to-cyan-500/5 shadow-card"
     >
-      <CardContent className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+        <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shadow-sm">
               <Gamepad2 className="size-5" />
             </span>
             <div>
-              <h2 className="font-heading text-base font-bold text-foreground">
+              <h3 className="font-heading text-base font-bold text-foreground">
                 {t('practice.dashboard.cardTitle')}
-              </h2>
+              </h3>
               <p className="text-xs text-foreground-soft">
                 {t('practice.dashboard.cardSubtitle')}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="xs"
-              data-testid="dashboard-quick-start-practice"
-              leadingIcon={<Play className="size-3.5" />}
-              onClick={() => navigate(ROUTES.practice)}
-            >
-              {t('practice.arena.startPracticing')}
-            </Button>
-            <Link
-              to={ROUTES.practice}
-              className={buttonVariants({ variant: 'ghost', size: 'xs' })}
-            >
-              {t('practice.dashboard.openArenaCta')}
-              <ArrowRight className="size-3.5" />
-            </Link>
-          </div>
+          <PracticeArenaIllustration />
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3 text-xs">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
             <span className="text-foreground-subtle">
               {t('practice.dashboard.attemptedToday')}
             </span>
@@ -79,7 +117,7 @@ export function DashboardPracticeOverview() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3 text-xs">
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
             <span className="text-foreground-subtle">
               {t('practice.dashboard.recentAccuracy')}
             </span>
@@ -89,11 +127,11 @@ export function DashboardPracticeOverview() {
             >
               {overview.overallAccuracyPercentage !== null
                 ? `${overview.overallAccuracyPercentage}%`
-                : '—'}
+                : '–'}
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3 text-xs">
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
             <span className="text-foreground-subtle">
               {t('practice.dashboard.availableQuestions')}
             </span>
@@ -105,7 +143,7 @@ export function DashboardPracticeOverview() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/60 p-3 text-xs">
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
             <span className="text-foreground-subtle">
               {t('practice.dashboard.recentQuizLabel')}
             </span>
@@ -128,6 +166,25 @@ export function DashboardPracticeOverview() {
               </span>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+          <Button
+            type="button"
+            size="sm"
+            data-testid="dashboard-quick-start-practice"
+            leadingIcon={<Play className="size-3.5 fill-current" />}
+            onClick={() => navigate(ROUTES.practice)}
+          >
+            {t('practice.arena.startPracticing')}
+          </Button>
+          <Link
+            to={ROUTES.practice}
+            className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+          >
+            {t('practice.dashboard.openArenaCta')}
+            <ArrowRight className="size-3.5" />
+          </Link>
         </div>
       </CardContent>
     </Card>

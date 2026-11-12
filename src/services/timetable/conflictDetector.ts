@@ -1,8 +1,12 @@
 import {
   calculateDurationMinutes,
   getIsoDayOfWeek,
+  minutesToTime,
   timeToMinutes,
 } from '@/services/timetable/recurrenceEngine';
+
+export { calculateDurationMinutes, minutesToTime, timeToMinutes };
+
 import type {
   Commitment,
   ExpandedTimetableOccurrence,
@@ -381,3 +385,86 @@ export function computeVisibleHourRange(
 
   return { startHour: minHour, endHour: maxHour };
 }
+
+export const detectCandidateConflicts = detectSessionConflicts;
+
+export function getFixedCommitmentsForDate(
+  profile: StudentOnboardingProfile,
+  dateKey: string,
+): Commitment[] {
+  return getActiveCommitmentsForDate(dateKey, profile);
+}
+
+/**
+ * Adds `durationMinutes` to an `HH:mm` start time, clamping safely at `23:59`.
+ */
+export function addMinutesToTimeString(startTime: string, durationMinutes: number): string {
+  const startMin = timeToMinutes(startTime);
+  const endMin = Math.min(23 * 60 + 59, Math.max(startMin + 15, startMin + durationMinutes));
+  return minutesToTime(endMin);
+}
+
+/**
+ * Suggests the next sensible non-overlapping start time on `dateKey` for a new study session.
+ * Defaults to `09:00` when free, or finds the next clean slot after existing sessions/commitments.
+ */
+export function suggestNextAvailableStartTime(
+  dateKey: string,
+  existingOccurrencesOnDate: ExpandedTimetableOccurrence[],
+  profile?: StudentOnboardingProfile,
+  durationMinutes = 60,
+): string {
+  const daySessions = existingOccurrencesOnDate.filter(
+    (occ) => occ.date === dateKey && occ.status !== 'skipped',
+  );
+  const commitments = profile ? getActiveCommitmentsForDate(dateKey, profile) : [];
+
+  const isRangeFree = (candidateStartMin: number): boolean => {
+    const candidateEndMin = candidateStartMin + durationMinutes;
+    if (candidateEndMin > 23 * 60 + 45) return false;
+
+    for (const occ of daySessions) {
+      const occStart = timeToMinutes(occ.startTime);
+      const occEnd = Math.max(occStart + 15, timeToMinutes(occ.endTime)) + (occ.breakMinutes || 0);
+      if (getIntervalOverlapMinutes(candidateStartMin, candidateEndMin, occStart, occEnd) > 0) {
+        return false;
+      }
+    }
+
+    for (const comm of commitments) {
+      const commStart = timeToMinutes(comm.startTime);
+      const commEnd = timeToMinutes(comm.endTime);
+      if (
+        commEnd > commStart &&
+        getIntervalOverlapMinutes(candidateStartMin, candidateEndMin, commStart, commEnd) > 0
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  // Prefer 09:00 first if free
+  const nineAm = 9 * 60;
+  if (isRangeFree(nineAm)) {
+    return '09:00';
+  }
+
+  // Otherwise check right after the latest session or scan 15-min slots from 09:00 onward
+  for (let slot = nineAm; slot <= 22 * 60; slot += 15) {
+    if (isRangeFree(slot)) {
+      return minutesToTime(slot);
+    }
+  }
+
+  // Fallback to early morning slots if daytime is full
+  for (let slot = 6 * 60; slot < nineAm; slot += 30) {
+    if (isRangeFree(slot)) {
+      return minutesToTime(slot);
+    }
+  }
+
+  return '09:00';
+}
+

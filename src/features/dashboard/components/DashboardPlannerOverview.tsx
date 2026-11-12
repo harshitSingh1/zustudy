@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarCheck,
   Clock,
   RotateCcw,
-  Sparkles,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -90,7 +90,7 @@ export function DashboardPlannerOverview({
             {/* 1. Next Recommended Session */}
             <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-background/60 p-3.5">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground-subtle">
-                <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+                <CalendarCheck aria-hidden="true" className="size-3.5 text-primary" />
                 {t('planner.dashboard.nextRecommended')}
               </span>
               {nextUpcomingBlock ? (
@@ -176,7 +176,7 @@ export function DashboardPlannerOverview({
                 type="button"
                 size="sm"
                 data-testid="dashboard-generate-plan-cta"
-                leadingIcon={<Sparkles className="size-4" />}
+                leadingIcon={<CalendarCheck className="size-4" />}
                 onClick={() => navigate(`${ROUTES.planner}?tab=generate`)}
               >
                 {t('planner.dashboard.generateQuickCta')}

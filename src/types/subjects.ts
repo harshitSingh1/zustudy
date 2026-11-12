@@ -94,6 +94,22 @@ export interface SubjectUpsertInput {
   examIds?: Id[];
   targetCompletionDate?: string;
   isActive?: boolean;
+  isCustom?: boolean;
+}
+
+export interface SubjectDeletionImpact {
+  subjectId: Id;
+  subjectName: string;
+  scheduledBlocksCount: number;
+  recordedSessionsCount: number;
+  topicsCount: number;
+  hasStudyHistory: boolean;
+}
+
+export interface SubjectMigrationResult {
+  migratedCount: number;
+  mergedSubjectIds: Record<string, string>;
+  subjects: SubjectRecord[];
 }
 
 export interface TopicUpsertInput {

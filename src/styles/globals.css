@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 /*
  * ZUSTUDY Semantic Design Tokens
  * Light mode is the default theme (:root and [data-theme="light"]).
@@ -103,6 +105,7 @@
 
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-card: var(--surface);
   --color-surface-elevated: var(--surface-elevated);
   --color-surface-hover: var(--surface-hover);
   --color-border: var(--border);
@@ -112,6 +115,7 @@
   --color-foreground: var(--text-primary);
   --color-foreground-soft: var(--text-secondary);
   --color-foreground-subtle: var(--text-muted);
+  --color-foreground-muted: var(--text-muted);
 
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -358,6 +362,28 @@
     background-color: color-mix(in srgb, var(--primary) 25%, transparent);
     color: var(--text-primary);
   }
+}
+
+.sidebar-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 65%, transparent) transparent;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--border-strong) 65%, transparent);
+  border-radius: 9999px;
+}
+
+.sidebar-scrollbar:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
