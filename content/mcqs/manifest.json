@@ -1,0 +1,566 @@
+{
+  "schemaVersion": 1,
+  "expected_topic_count": 62,
+  "expected_question_count": 3100,
+  "question_count": 350,
+  "topics": [
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_number_system",
+      "topic_code": "QA-ARI-001",
+      "topic_name": "Number System",
+      "file": "quantitative-aptitude/QA-ARI-001.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_simplification",
+      "topic_code": "QA-ARI-002",
+      "topic_name": "Simplification",
+      "file": "quantitative-aptitude/QA-ARI-002.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_lcm_hcf",
+      "topic_code": "QA-ARI-003",
+      "topic_name": "LCM and HCF",
+      "file": "quantitative-aptitude/QA-ARI-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_fractions_decimals",
+      "topic_code": "QA-ARI-004",
+      "topic_name": "Fractions and Decimals",
+      "file": "quantitative-aptitude/QA-ARI-004.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_percentage",
+      "topic_code": "QA-ARI-005",
+      "topic_name": "Percentage",
+      "file": "quantitative-aptitude/QA-ARI-005.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_ratio",
+      "topic_code": "QA-ARI-006",
+      "topic_name": "Ratio and Proportion",
+      "file": "quantitative-aptitude/QA-ARI-006.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_average",
+      "topic_code": "QA-ARI-007",
+      "topic_name": "Average",
+      "file": "quantitative-aptitude/QA-ARI-007.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_profit_loss",
+      "topic_code": "QA-ARI-008",
+      "topic_name": "Profit and Loss",
+      "file": "quantitative-aptitude/QA-ARI-008.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_si_ci",
+      "topic_code": "QA-ARI-009",
+      "topic_name": "Simple and Compound Interest",
+      "file": "quantitative-aptitude/QA-ARI-009.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_time_work",
+      "topic_code": "QA-ARI-010",
+      "topic_name": "Time and Work",
+      "file": "quantitative-aptitude/QA-ARI-010.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_pipes_cisterns",
+      "topic_code": "QA-ARI-011",
+      "topic_name": "Pipes and Cisterns",
+      "file": "quantitative-aptitude/QA-ARI-011.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_time_speed_distance",
+      "topic_code": "QA-ARI-012",
+      "topic_name": "Time, Speed and Distance",
+      "file": "quantitative-aptitude/QA-ARI-012.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_boats_streams",
+      "topic_code": "QA-ARI-013",
+      "topic_name": "Boats and Streams",
+      "file": "quantitative-aptitude/QA-ARI-013.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_mixture_alligation",
+      "topic_code": "QA-ARI-014",
+      "topic_name": "Mixture and Alligation",
+      "file": "quantitative-aptitude/QA-ARI-014.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_partnership",
+      "topic_code": "QA-ARI-015",
+      "topic_name": "Partnership",
+      "file": "quantitative-aptitude/QA-ARI-015.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_ages",
+      "topic_code": "QA-ARI-016",
+      "topic_name": "Problems on Ages",
+      "file": "quantitative-aptitude/QA-ARI-016.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_algebra",
+      "topic_code": "QA-ALG-001",
+      "topic_name": "Algebraic Identities",
+      "file": "quantitative-aptitude/QA-ALG-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_linear_equations",
+      "topic_code": "QA-ALG-002",
+      "topic_name": "Linear Equations",
+      "file": "quantitative-aptitude/QA-ALG-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_quadratic_equations",
+      "topic_code": "QA-ALG-003",
+      "topic_name": "Quadratic Equations",
+      "file": "quantitative-aptitude/QA-ALG-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_polynomials",
+      "topic_code": "QA-ALG-004",
+      "topic_name": "Polynomials",
+      "file": "quantitative-aptitude/QA-ALG-004.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_geometry",
+      "topic_code": "QA-GEO-001",
+      "topic_name": "Lines and Angles",
+      "file": "quantitative-aptitude/QA-GEO-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_triangles",
+      "topic_code": "QA-GEO-002",
+      "topic_name": "Triangles",
+      "file": "quantitative-aptitude/QA-GEO-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_circles",
+      "topic_code": "QA-GEO-003",
+      "topic_name": "Circles",
+      "file": "quantitative-aptitude/QA-GEO-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_quadrilaterals",
+      "topic_code": "QA-GEO-004",
+      "topic_name": "Quadrilaterals",
+      "file": "quantitative-aptitude/QA-GEO-004.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_mensuration",
+      "topic_code": "QA-GEO-005",
+      "topic_name": "2D Mensuration",
+      "file": "quantitative-aptitude/QA-GEO-005.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_mensuration_3d",
+      "topic_code": "QA-GEO-006",
+      "topic_name": "3D Mensuration",
+      "file": "quantitative-aptitude/QA-GEO-006.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_trig_ratios",
+      "topic_code": "QA-TRI-001",
+      "topic_name": "Trigonometric Ratios",
+      "file": "quantitative-aptitude/QA-TRI-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_trig_identities",
+      "topic_code": "QA-TRI-002",
+      "topic_name": "Trigonometric Identities",
+      "file": "quantitative-aptitude/QA-TRI-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_heights_distances",
+      "topic_code": "QA-TRI-003",
+      "topic_name": "Heights and Distances",
+      "file": "quantitative-aptitude/QA-TRI-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_mathematics",
+      "subject_name": "Mathematics & Quantitative Aptitude",
+      "topic_id": "tax_topic_math_di",
+      "topic_code": "QA-DI-001",
+      "topic_name": "Tables, Bar Graphs, Line Charts & Pie Charts",
+      "file": "quantitative-aptitude/QA-DI-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_analogy",
+      "topic_code": "VR-VER-001",
+      "topic_name": "Analogy & Classification",
+      "file": "verbal-reasoning/VR-VER-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_coding",
+      "topic_code": "VR-VER-002",
+      "topic_name": "Coding-Decoding",
+      "file": "verbal-reasoning/VR-VER-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_series",
+      "topic_code": "VR-VER-003",
+      "topic_name": "Number & Alphanumeric Series",
+      "file": "verbal-reasoning/VR-VER-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_order_ranking",
+      "topic_code": "VR-VER-004",
+      "topic_name": "Order, Ranking & Position Test",
+      "file": "verbal-reasoning/VR-VER-004.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_venn_diagrams",
+      "topic_code": "VR-VER-005",
+      "topic_name": "Logical Venn Diagrams & Set Relations",
+      "file": "verbal-reasoning/VR-VER-005.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_blood_relations",
+      "topic_code": "VR-LOG-001",
+      "topic_name": "Blood Relations & Direction Sense",
+      "file": "verbal-reasoning/VR-LOG-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_syllogism",
+      "topic_code": "VR-LOG-002",
+      "topic_name": "Syllogism & Statement Conclusion",
+      "file": "verbal-reasoning/VR-LOG-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_inequality",
+      "topic_code": "VR-LOG-003",
+      "topic_name": "Coded & Mathematical Inequalities",
+      "file": "verbal-reasoning/VR-LOG-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_critical_reasoning",
+      "topic_code": "VR-LOG-004",
+      "topic_name": "Statement, Assumptions & Course of Action",
+      "file": "verbal-reasoning/VR-LOG-004.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_reasoning",
+      "subject_name": "Logical & Analytical Reasoning",
+      "topic_id": "tax_topic_reas_seating",
+      "topic_code": "VR-PUZ-001",
+      "topic_name": "Seating Arrangement & Puzzles",
+      "file": "verbal-reasoning/VR-PUZ-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_grammar",
+      "topic_code": "EN-GRM-001",
+      "topic_name": "Grammar & Error Detection",
+      "file": "english/EN-GRM-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_subject_verb",
+      "topic_code": "EN-GRM-002",
+      "topic_name": "Subject-Verb Agreement Rules",
+      "file": "english/EN-GRM-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_voice_narration",
+      "topic_code": "EN-GRM-003",
+      "topic_name": "Active-Passive Voice & Direct-Indirect Speech",
+      "file": "english/EN-GRM-003.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_vocabulary",
+      "topic_code": "EN-VOC-001",
+      "topic_name": "Vocabulary, Idioms & One-Word Substitution",
+      "file": "english/EN-VOC-001.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_idioms_phrases",
+      "topic_code": "EN-VOC-002",
+      "topic_name": "Idioms, Phrasal Verbs & Fixed Prepositions",
+      "file": "english/EN-VOC-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_english",
+      "subject_name": "English Language & Comprehension",
+      "topic_id": "tax_topic_eng_comprehension",
+      "topic_code": "EN-REA-001",
+      "topic_name": "Reading Comprehension & Sentence Improvement",
+      "file": "english/EN-REA-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_polity",
+      "topic_code": "GA-POL-001",
+      "topic_name": "Indian Polity & Constitution",
+      "file": "general-awareness/GA-POL-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_history_geography",
+      "topic_code": "GA-HGE-001",
+      "topic_name": "Indian History & Geography",
+      "file": "general-awareness/GA-HGE-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_economy",
+      "topic_code": "GA-ECO-001",
+      "topic_name": "Indian Economy & Financial Awareness",
+      "file": "general-awareness/GA-ECO-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_ancient_medieval_history",
+      "topic_code": "GA-HIS-001",
+      "topic_name": "Ancient & Medieval Indian History",
+      "file": "general-awareness/GA-HIS-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_physical_geography",
+      "topic_code": "GA-GEO-001",
+      "topic_name": "Indian Physical Geography & River Systems",
+      "file": "general-awareness/GA-GEO-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_general_awareness",
+      "subject_name": "General Awareness & GK",
+      "topic_id": "tax_topic_ga_static_gk",
+      "topic_code": "GA-STA-001",
+      "topic_name": "Static GK, National Parks & Indian Heritage",
+      "file": "general-awareness/GA-STA-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_professional_knowledge",
+      "subject_name": "Professional Knowledge",
+      "topic_id": "tax_topic_prof_it_so",
+      "topic_code": "PK-IT-001",
+      "topic_name": "DBMS, Software Engineering & Data Structures",
+      "file": "professional-knowledge/PK-IT-001.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_professional_knowledge",
+      "subject_name": "Professional Knowledge",
+      "topic_id": "tax_topic_pk_os_networks",
+      "topic_code": "PK-IT-002",
+      "topic_name": "Operating Systems & Computer Networks",
+      "file": "professional-knowledge/PK-IT-002.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_speed_maths",
+      "subject_name": "Speed Maths",
+      "topic_id": "tax_topic_speed_approx",
+      "topic_code": "SM-CAL-001",
+      "topic_name": "Approximation, Squares, Cubes & Percentage Splits",
+      "file": "speed-maths/SM-CAL-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_speed_maths",
+      "subject_name": "Speed Maths",
+      "topic_id": "tax_topic_sm_percentage_fractions_speed",
+      "topic_code": "SM-CAL-002",
+      "topic_name": "Fraction-to-Percentage Rapid Splits",
+      "file": "speed-maths/SM-CAL-002.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_speed_maths",
+      "subject_name": "Speed Maths",
+      "topic_id": "tax_topic_speed_series_quad",
+      "topic_code": "SM-SER-001",
+      "topic_name": "Missing/Wrong Number Series & Quadratic Inequality",
+      "file": "speed-maths/SM-SER-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_speed_maths",
+      "subject_name": "Speed Maths",
+      "topic_id": "tax_topic_sm_squares_cubes_tricks",
+      "topic_code": "SM-ROOT-001",
+      "topic_name": "Squares, Cubes & Roots Speed Tricks",
+      "file": "speed-maths/SM-ROOT-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_computer",
+      "subject_name": "Computer Knowledge",
+      "topic_id": "tax_topic_comp_fundamentals",
+      "topic_code": "CK-HW-001",
+      "topic_name": "Hardware, Memory & Operating Systems",
+      "file": "computer-knowledge/CK-HW-001.json",
+      "question_count": 50
+    },
+    {
+      "subject_id": "tax_subj_computer",
+      "subject_name": "Computer Knowledge",
+      "topic_id": "tax_topic_comp_networking",
+      "topic_code": "CK-NET-001",
+      "topic_name": "Networking, Internet & Cybersecurity",
+      "file": "computer-knowledge/CK-NET-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_computer",
+      "subject_name": "Computer Knowledge",
+      "topic_id": "tax_topic_comp_office_productivity",
+      "topic_code": "CK-OFF-001",
+      "topic_name": "MS Office Suite & Productivity Shortcuts",
+      "file": "computer-knowledge/CK-OFF-001.json",
+      "question_count": 0
+    },
+    {
+      "subject_id": "tax_subj_computer",
+      "subject_name": "Computer Knowledge",
+      "topic_id": "tax_topic_comp_emerging_tech",
+      "topic_code": "CK-EMG-001",
+      "topic_name": "Cloud Computing, AI & Modern Digital Tech",
+      "file": "computer-knowledge/CK-EMG-001.json",
+      "question_count": 50
+    }
+  ]
+}

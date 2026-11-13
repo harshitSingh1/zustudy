@@ -3,13 +3,12 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
-
-if (!process.env.VITEST) {
-  process.env.CI = 'true';
-}
+import { mcqBankPlugin } from './scripts/mcq-vite-plugin';
 
 export default defineConfig({
+  base: '/',
   plugins: [
+    mcqBankPlugin(),
     react(),
     tailwindcss(),
     VitePWA({
@@ -97,6 +96,12 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
+          {
+            urlPattern: /\/mcq-bank\/(?:index|[A-Z]{2}-[A-Z]{2,4}-\d{3})\.json(?:\?|$)/,
+            handler: 'NetworkFirst',
+            options: { cacheName: 'published-topic-mcqs', networkTimeoutSeconds: 5,
+              expiration: { maxEntries: 8, maxAgeSeconds: 24 * 60 * 60 }, cacheableResponse: { statuses: [200] } },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',

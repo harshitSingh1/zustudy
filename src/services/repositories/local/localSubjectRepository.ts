@@ -674,7 +674,7 @@ export function createLocalSubjectRepository(
       if (isPkSubject && topic.source !== 'user') {
         const replacementTopicId = resolveReplacementForLegacyPkTopic(topic.name);
         if (replacementTopicId) {
-          const replacementStarter = starterById.get(replacementTopicId);
+          const replacementStarter = starterById.get(replacementTopicId.replacementTopicId);
           if (replacementStarter) {
             changed = true;
             reconciled.push({

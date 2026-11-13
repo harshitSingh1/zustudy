@@ -445,7 +445,7 @@ export function generateTopicCodeForCustomTopic(
  * renders complete Hindi educational content.
  */
 export function enrichStarterTopicLearningContent(
-  topicId: string,
+  _topicId: string,
   nameEn: string,
   nameHi: string | undefined,
   chapterNameHi: string | undefined,

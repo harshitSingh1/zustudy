@@ -428,6 +428,7 @@ describe('Prompt 21 — Supabase Backend, Database Architecture & Data Migration
       // Test fetchPublishedQuestionsFromSupabase filters strictly by status = 'published'
       const mockQueryChain = {
         eq: vi.fn().mockReturnThis(),
+        abortSignal: vi.fn().mockReturnThis(),
         order: vi.fn().mockReturnThis(),
         range: vi.fn().mockResolvedValue({
           data: [
@@ -465,6 +466,7 @@ describe('Prompt 21 — Supabase Backend, Database Architecture & Data Migration
 
       const page = await fetchPublishedQuestionsFromSupabase({ page: 1, pageSize: 10 });
       expect(mockQueryChain.eq).toHaveBeenCalledWith('status', 'published');
+      expect(mockQueryChain.abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
       expect(page.items.length).toBe(1);
       expect(page.items[0].status).toBe('published');
     });

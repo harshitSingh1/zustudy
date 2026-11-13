@@ -8,6 +8,7 @@ import type {
 } from '@/types/domain';
 
 export interface QuestionRepository {
+  getPublishedIndex?(): Promise<import('@/services/questionBank/publishedBankIndex').PublishedBankIndex>;
   getAll(): Promise<QuestionRecord[]>;
   getById(questionId: Id): Promise<QuestionRecord | null>;
   saveQuestion(

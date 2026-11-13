@@ -158,7 +158,8 @@ describe('ZUSTUDY — Subject Learning Studio & Clickable Subject Card Redesign'
     // 6. Switch to "Practice" tab and answer a 4-option single-correct-answer MCQ
     fireEvent.click(screen.getByTestId('topic-tab-practice'));
     expect(await screen.findByTestId('topic-panel-practice')).toBeInTheDocument();
-    expect(screen.getByTestId('inline-topic-mcq-card')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('start-topic-practice-btn'));
+    expect(await screen.findByTestId('inline-topic-mcq-card')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('mcq-option-B'));
     fireEvent.click(screen.getByTestId('submit-mcq-answer-btn'));

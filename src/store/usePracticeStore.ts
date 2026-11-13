@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { publishedQuestionSummaries, filterQuestionSummaries, type PublishedBankIndex } from '@/services/questionBank/publishedBankIndex';
 import { getEligiblePracticeQuestionPool } from '@/services/practice/questionSelector';
 import {
   buildDefaultPracticeConfig,
@@ -68,6 +69,7 @@ const DEFAULT_HISTORY_FILTERS: PracticeHistoryFilterState = {
 };
 
 interface PracticeStoreState {
+  publishedIndex: PublishedBankIndex;
   isLoading: boolean;
   isHydrated: boolean;
   error: string | null;
@@ -160,6 +162,7 @@ function recomputeDerivedState(
   questions: QuestionRecord[],
   taxonomy: QuestionTaxonomySnapshot,
   attempts: QuizAttemptRecord[],
+  publishedIndex: PublishedBankIndex = [],
 ) {
   const { overview, subjects, exams, attemptedQuestionIds } =
     computePracticeDiscoveryAndOverview({
@@ -167,6 +170,23 @@ function recomputeDerivedState(
       taxonomy,
       attempts,
     });
+  if (publishedIndex.length) {
+    const summaries = publishedQuestionSummaries(questions, taxonomy, publishedIndex);
+    const breakdown = (items: typeof summaries) => ({ easy: items.filter((q) => q.difficulty === 'easy').length,
+      medium: items.filter((q) => q.difficulty === 'medium').length, hard: items.filter((q) => q.difficulty === 'hard').length });
+    for (const subject of subjects) {
+      const items = summaries.filter((q) => q.subjectId === subject.subjectId);
+      subject.publishedQuestionCount = items.length;
+      subject.byDifficulty = breakdown(items);
+      for (const topic of subject.topics) {
+        const topicItems = items.filter((q) => q.topicId === topic.topicId);
+        topic.publishedQuestionCount = topicItems.length;
+        topic.byDifficulty = breakdown(topicItems);
+      }
+    }
+    overview.totalPublishedQuestions = summaries.length;
+    overview.availableSubjectsCount = subjects.filter((s) => s.publishedQuestionCount > 0).length;
+  }
   return {
     overview,
     subjectDiscovery: subjects,
@@ -178,6 +198,7 @@ function recomputeDerivedState(
 const initialDerived = recomputeDerivedState([], INITIAL_TAXONOMY, []);
 
 export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
+  publishedIndex: [],
   isLoading: false,
   isHydrated: false,
   error: null,
@@ -204,7 +225,10 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
         quizAttemptRepository.getAll(),
       ]);
 
-      const derived = recomputeDerivedState(questions, taxonomy, attempts);
+      let publishedIndex: PublishedBankIndex = [];
+      try { publishedIndex = await questionRepository.getPublishedIndex?.() ?? []; }
+      catch (error) { if (!questions.length) throw error; }
+      const derived = recomputeDerivedState(questions, taxonomy, attempts, publishedIndex);
       const currentActiveId = get().activeAttempt?.id;
       const refreshedActive = currentActiveId
         ? attempts.find((a) => a.id === currentActiveId) ?? null
@@ -214,6 +238,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
 
       set({
         taxonomy,
+        publishedIndex,
         questions,
         attempts,
         ...derived,
@@ -301,6 +326,11 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     const cfg = overrideConfig
       ? { ...setupConfig, ...overrideConfig }
       : setupConfig;
+    if (get().publishedIndex.length && cfg.subtopicId === 'all') {
+      const summaries = filterQuestionSummaries(publishedQuestionSummaries(questions, taxonomy, get().publishedIndex), cfg);
+      const eligible = cfg.excludeAttemptedQuestions ? summaries.filter((q) => !attemptedQuestionIds.has(q.id)) : summaries;
+      return { eligibleCount: eligible.length, totalBeforeHistoryFilter: summaries.length, excludedByHistoryCount: summaries.length - eligible.length };
+    }
 
     const poolEval = getEligiblePracticeQuestionPool({
       questions,
@@ -326,16 +356,25 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
 
   startPracticeSession: async (overrideConfig) => {
     set({ error: null });
-    const [taxonomy, questions, attempts] = await Promise.all([
+    const cfg: QuizAttemptConfig = overrideConfig
+      ? { ...get().setupConfig, ...overrideConfig }
+      : get().setupConfig;
+    const [taxonomy, storedQuestions, attempts] = await Promise.all([
       questionTaxonomyRepository.getSnapshot(),
       questionRepository.getAll(),
       quizAttemptRepository.getAll(),
     ]);
-    const derived = recomputeDerivedState(questions, taxonomy, attempts);
-
-    const cfg: QuizAttemptConfig = overrideConfig
-      ? { ...get().setupConfig, ...overrideConfig }
-      : get().setupConfig;
+    const topicQuestions: QuestionRecord[] = [];
+    const topicIds = cfg.topicId && cfg.topicId !== 'all' ? [cfg.topicId] :
+      [...new Set(filterQuestionSummaries(publishedQuestionSummaries(storedQuestions, taxonomy, get().publishedIndex), cfg).map((q) => q.topicId))];
+    for (const topicId of topicIds) {
+      topicQuestions.push(...await questionRepository.getPublishedForPractice(taxonomy, { topicId }));
+      if (topicQuestions.length >= cfg.requestedQuestionCount && cfg.subjectIds.length <= 1) break;
+    }
+    const bankTopics = new Set(topicQuestions.filter((q) => q.tags.includes('mcq-bank')).map((q) => q.topicId));
+    const bankIds = new Set(topicQuestions.map((q) => q.id));
+    const questions = [...new Map([...storedQuestions.filter((q) => !bankTopics.has(q.topicId) || bankIds.has(q.id)), ...topicQuestions].map((q) => [q.id, q])).values()];
+    const derived = recomputeDerivedState(questions, taxonomy, attempts, get().publishedIndex);
 
     // Validate duration for timed quizzes
     if (
@@ -374,6 +413,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       questions,
       taxonomy,
       nextAttempts,
+      get().publishedIndex,
     );
 
     set({
@@ -401,7 +441,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       quizAttemptRepository.getAll(),
     ]);
     const found = attempts.find((a) => a.id === attemptId) ?? null;
-    const derived = recomputeDerivedState(questions, taxonomy, attempts);
+    const derived = recomputeDerivedState(questions, taxonomy, attempts, get().publishedIndex);
     set({
       taxonomy,
       questions,
@@ -439,6 +479,9 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     });
 
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation('quiz_attempt', saved.id, 'UPDATE', saved as unknown as Record<string, unknown>);
+    } catch { /* Existing local-first queue can be retried while offline. */ }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -482,6 +525,9 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       questionId,
     });
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation('quiz_attempt', saved.id, 'UPDATE', saved as unknown as Record<string, unknown>);
+    } catch { /* Keep saved feedback available offline. */ }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -553,6 +599,9 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       elapsedOnCurrentQuestionMs,
     });
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation('quiz_attempt', saved.id, 'UPDATE', saved as unknown as Record<string, unknown>);
+    } catch { /* The local cursor remains saved while offline. */ }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -678,7 +727,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
 
     const { questions, taxonomy } = get();
     const allAttempts = await quizAttemptRepository.getAll();
-    const derived = recomputeDerivedState(questions, taxonomy, allAttempts);
+    const derived = recomputeDerivedState(questions, taxonomy, allAttempts, get().publishedIndex);
 
     set({
       attempts: allAttempts,
@@ -759,7 +808,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       // Non-fatal offline sync queue enqueue
     }
     const nextAttempts = [saved, ...attempts];
-    const derived = recomputeDerivedState(questions, taxonomy, nextAttempts);
+    const derived = recomputeDerivedState(questions, taxonomy, nextAttempts, get().publishedIndex);
 
     set({
       questions,

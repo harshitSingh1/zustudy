@@ -90,7 +90,8 @@ export function searchAndFilterQuestions(
     if (
       filters.language &&
       filters.language !== 'all' &&
-      q.language !== filters.language
+      q.language !== filters.language &&
+      !(q.tags.includes('bilingual') && q.statementHi?.trim() && q.explanationHi?.trim() && q.options.every((o) => o.textHi?.trim()))
     ) {
       return false;
     }

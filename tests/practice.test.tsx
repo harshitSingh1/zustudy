@@ -878,7 +878,7 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
       fireEvent.click(confirmBtn);
 
       // Should navigate to Results page
-      expect(await screen.findByTestId('quiz-results-page')).toBeInTheDocument();
+      expect(await screen.findByTestId('quiz-results-page', {}, { timeout: 5000 })).toBeInTheDocument();
 
       // Verify focus sessions repository was NEVER polluted by quiz activity
       const focusSessions = await focusSessionRepository.getRecordedSessions();

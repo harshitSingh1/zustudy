@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "subject_id": {
+      "type": "string"
+    },
+    "subject_name": {
+      "type": "string"
+    },
+    "topic_id": {
+      "type": "string"
+    },
+    "topic_code": {
+      "type": "string"
+    },
+    "topic_name": {
+      "type": "string"
+    },
+    "question_count": {
+      "type": "integer",
+      "const": 50
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}-[A-Z]{2,4}-\\d{3}$"
+          },
+          "question_type": {
+            "type": "string",
+            "const": "single_correct_mcq"
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "medium",
+              "hard"
+            ]
+          },
+          "exam_codes": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "question_en": {
+            "type": "string",
+            "minLength": 8
+          },
+          "question_hi": {
+            "type": "string",
+            "minLength": 8
+          },
+          "option_a_en": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_a_hi": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_b_en": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_b_hi": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_c_en": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_c_hi": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_d_en": {
+            "type": "string",
+            "minLength": 1
+          },
+          "option_d_hi": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correct_option": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          },
+          "explanation_en": {
+            "type": "string",
+            "minLength": 15
+          },
+          "explanation_hi": {
+            "type": "string",
+            "minLength": 15
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_review",
+              "approved",
+              "published"
+            ]
+          }
+        },
+        "required": [
+          "question_id",
+          "topic_code",
+          "question_type",
+          "difficulty",
+          "exam_codes",
+          "question_en",
+          "question_hi",
+          "option_a_en",
+          "option_a_hi",
+          "option_b_en",
+          "option_b_hi",
+          "option_c_en",
+          "option_c_hi",
+          "option_d_en",
+          "option_d_hi",
+          "correct_option",
+          "explanation_en",
+          "explanation_hi",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 50,
+      "maxItems": 50
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "subject_id",
+    "subject_name",
+    "topic_id",
+    "topic_code",
+    "topic_name",
+    "question_count",
+    "questions"
+  ],
+  "additionalProperties": false
+}

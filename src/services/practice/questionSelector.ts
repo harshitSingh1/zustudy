@@ -411,9 +411,13 @@ export function selectQuestionsForQuizAttempt(params: {
     selectedRecords = baseOrdered.slice(0, targetCount);
   }
 
-  const selectedSnapshots = selectedRecords.map((q) =>
-    buildQuestionSnapshot(q, taxonomy, config.shuffleOptions, rng),
-  );
+  const selectedSnapshots = selectedRecords.map((q) => {
+    const snapshot = buildQuestionSnapshot(q, taxonomy, config.shuffleOptions, rng);
+    if (q.tags.includes('bilingual') && config.language !== 'all') {
+      snapshot.language = config.language === 'hi' ? 'hi' : 'en';
+    }
+    return snapshot;
+  });
 
   return {
     selectedSnapshots,

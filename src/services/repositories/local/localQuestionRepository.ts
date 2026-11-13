@@ -68,7 +68,7 @@ export function createLocalQuestionRepository(
         input.status ?? existing?.status ?? 'draft';
       const nextVersion = existing ? existing.version + 1 : 1;
 
-      const matchedTopic = taxonomy.topics.find(
+      const matchedTopic = taxonomy?.topics.find(
         (t) =>
           t.id === input.topicId ||
           (input.topicCode &&

@@ -216,7 +216,7 @@ export const StudentProfilePage: React.FC = () => {
   );
 
   const favoriteSubjectsResolved = useMemo(() => {
-    const activeSubjects = subjects.filter((s) => !s.isArchived);
+    const activeSubjects = subjects.filter((s) => s.isActive);
     if (favoriteSubjectIds.length > 0) {
       const matched = activeSubjects.filter((s) =>
         favoriteSubjectIds.includes(s.id),
@@ -841,7 +841,7 @@ export const StudentProfilePage: React.FC = () => {
                 </span>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {subjects
-                    .filter((s) => !s.isArchived)
+                    .filter((s) => s.isActive)
                     .map((subj) => {
                       const isSelected = favoriteSubjectIds.includes(subj.id);
                       return (

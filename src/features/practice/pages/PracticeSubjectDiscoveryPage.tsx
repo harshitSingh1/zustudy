@@ -38,6 +38,7 @@ export function PracticeSubjectDiscoveryPage() {
 
   const isLoading = usePracticeStore((s) => s.isLoading);
   const isHydrated = usePracticeStore((s) => s.isHydrated);
+  const error = usePracticeStore((s) => s.error);
   const subjectDiscovery = usePracticeStore((s) => s.subjectDiscovery);
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
   const resetSetupConfig = usePracticeStore((s) => s.resetSetupConfig);
@@ -108,6 +109,7 @@ export function PracticeSubjectDiscoveryPage() {
           mode: 'topic_practice',
           subjectIds: [currentSubject.subjectId],
           topicId: matchedTopic.topicId,
+          requestedQuestionCount: matchedTopic.publishedQuestionCount,
           title: `${currentSubject.name}: ${matchedTopic.name}`,
         });
         setSetupOpen(true);
@@ -168,6 +170,7 @@ export function PracticeSubjectDiscoveryPage() {
       mode: 'topic_practice',
       subjectIds: [currentSubject.subjectId],
       topicId,
+      requestedQuestionCount: currentSubject.topics.find((t) => t.topicId === topicId)?.publishedQuestionCount ?? 0,
       subtopicId: subtopicId ?? 'all',
       title: `${currentSubject.name}: ${topicName}`,
     });
@@ -190,6 +193,9 @@ export function PracticeSubjectDiscoveryPage() {
       data-testid="practice-subject-discovery-page"
       className="flex flex-col gap-8"
     >
+      {error && <div role="alert" className="rounded-xl border border-border p-4 text-destructive">
+        <p>{error}</p><Button variant="outline" size="sm" onClick={() => void loadPracticeArena()}>{language === 'hi' ? 'फिर प्रयास करें' : 'Retry'}</Button>
+      </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to={ROUTES.practice}

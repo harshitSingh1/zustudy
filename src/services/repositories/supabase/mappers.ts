@@ -695,7 +695,8 @@ export function mapQuestionToRow(
     topic_id: question.topicId,
     subtopic: question.subtopicId ?? null,
     exam_ids: question.examCategoryIds,
-    language_mode: question.language,
+    language_mode: question.statementHi?.trim() && question.explanationHi?.trim() && question.options.every((o) => o.textHi?.trim())
+      ? 'bilingual' : question.language === 'hi' ? 'hi' : 'en',
     marks: question.marks,
     negative_marks: question.negativeMarks,
     tags: question.tags,
@@ -722,10 +723,10 @@ export function mapRowToQuestion(
     topicId: row.topic_id,
     subtopicId: row.subtopic ?? null,
     examCategoryIds: row.exam_ids,
-    language: row.language_mode as QuestionRecord['language'],
+    language: row.language_mode === 'hi' ? 'hi' : 'en',
     marks: Number(row.marks),
     negativeMarks: Number(row.negative_marks),
-    tags: row.tags,
+    tags: row.language_mode === 'bilingual' ? [...new Set([...row.tags, 'bilingual'])] : row.tags,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -13,7 +13,7 @@ export class AppErrorBoundary extends Component<
   AppErrorBoundaryProps,
   AppErrorBoundaryState
 > {
-  state: AppErrorBoundaryState = {
+  override state: AppErrorBoundaryState = {
     hasError: false,
     errorMessage: null,
   };
@@ -25,7 +25,7 @@ export class AppErrorBoundary extends Component<
     };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('ZUSTUDY runtime error caught by AppErrorBoundary:', error, info);
   }
 
@@ -42,7 +42,7 @@ export class AppErrorBoundary extends Component<
     window.location.assign('/');
   };
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       return (
         <div className="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">

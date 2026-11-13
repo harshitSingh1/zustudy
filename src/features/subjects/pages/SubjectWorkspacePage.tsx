@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -37,23 +37,16 @@ import { DEMO_USER_ID } from '@/lib/constants/app';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
 import {
-  buildDefaultPracticeConfig,
-  createQuizAttemptRecord,
-  submitQuizAttempt,
-  updateAttemptQuestionResponse,
-} from '@/services/practice/quizAttemptEngine';
-import {
   enrichStarterTopicLearningContent,
   filterProfessionalKnowledgeTopicsForExams,
   isDisallowedImageReasoningText,
 } from '@/services/questionBank/approvedCurriculum';
 import { getPublishedQuestionsForPractice } from '@/services/questionBank/questionSearch';
-import { buildOriginalSampleQuestions } from '@/services/questionBank/sampleQuestionBank';
 import {
   STARTER_TAXONOMY_SUBJECTS,
   STARTER_TAXONOMY_TOPICS,
 } from '@/services/questionBank/starterTaxonomy';
-import { quizAttemptRepository } from '@/services/repositories';
+import { questionRepository } from '@/services/repositories';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
@@ -62,6 +55,7 @@ import { useRevisionStore } from '@/store/useRevisionStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import type {
   QuestionRecord,
+  QuizAttemptRecord,
   SubjectRecord,
   SubjectWithMetrics,
   TopicStatus,
@@ -168,7 +162,7 @@ function buildFallbackLearningContent(
     subjectName,
     chapterNameHi || subjectName,
     base,
-  );
+  ) ?? base;
 }
 
 function resolveTaxonomySubjectIdForStudentSubject(
@@ -257,7 +251,7 @@ export function SubjectWorkspacePage() {
   // Global Language Rule: Educational content is exclusively English ('en') or Hindi ('hi').
   // When UI is 'hinglish' or 'en', educational content renders in English.
   const isHindiContent = interfaceLanguage === 'hi';
-  const onboardingExams = useOnboardingStore((s) => s.profile.exams);
+  const onboardingExams = useOnboardingStore((s) => s.profile.examinations);
 
   const status = useSubjectStore((s) => s.status);
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
@@ -273,8 +267,20 @@ export function SubjectWorkspacePage() {
 
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
   const practiceQuestions = usePracticeStore((s) => s.questions);
-  const topicMasteryList = useRevisionStore((s) => s.topicMastery);
-  const loadRevisionEngine = useRevisionStore((s) => s.loadRevisionEngine);
+  const practiceAttempts = usePracticeStore((s) => s.attempts);
+  const loadRevisionEngine = useRevisionStore((s) => s.refresh);
+  const topicMasteryList = useMemo(() => {
+    const results = new Map<string, { topicId: string; attemptedCount: number; correctCount: number }>();
+    for (const attempt of practiceAttempts) for (const snapshot of attempt.questionSnapshots) {
+      const item = attempt.itemStates[snapshot.questionId];
+      if (!item?.evaluation?.isAttempted) continue;
+      const current = results.get(snapshot.topicId) ?? { topicId: snapshot.topicId, attemptedCount: 0, correctCount: 0 };
+      current.attemptedCount++;
+      if (item.evaluation.isCorrect) current.correctCount++;
+      results.set(snapshot.topicId, current);
+    }
+    return [...results.values()].map((r) => ({ ...r, level: r.correctCount / r.attemptedCount >= 0.75 ? 'mastered' : r.correctCount / r.attemptedCount < 0.5 ? 'needs_work' : 'practised' }));
+  }, [practiceAttempts]);
 
   const initialTabParam = searchParams.get('tab');
   const validInitialTab: TopicLearningTab =
@@ -307,6 +313,10 @@ export function SubjectWorkspacePage() {
     correct: number;
     incorrect: number;
   }>({ attempted: 0, correct: 0, incorrect: 0 });
+  const [topicBankState, setTopicBankState] = useState<{ topicId: string; questions: QuestionRecord[]; loading: boolean; error: string | null }>({ topicId: '', questions: [], loading: false, error: null });
+  const [inlineAttempt, setInlineAttempt] = useState<QuizAttemptRecord | null>(null);
+  const [topicBankRetry, setTopicBankRetry] = useState(0);
+  const submitLock = useRef(false);
 
   useEffect(() => {
     void loadSubjects();
@@ -502,8 +512,7 @@ export function SubjectWorkspacePage() {
       practiceQuestions,
       qbTaxonomy,
     );
-    if (fromPractice.length > 0) return fromPractice;
-    return buildOriginalSampleQuestions('published');
+    return fromPractice;
   }, [allQuestions, practiceQuestions, qbTaxonomy]);
 
   // Merge central taxonomy topics for this subject with any student TopicRecord statuses
@@ -532,7 +541,7 @@ export function SubjectWorkspacePage() {
       ...(onboardingExams ?? []).flatMap((e) => [
         e.id,
         e.examKey,
-        e.examName,
+        e.name,
         e.category,
       ]),
     ].filter(Boolean);
@@ -606,7 +615,7 @@ export function SubjectWorkspacePage() {
         nameHi: taxTopic.nameHi,
         chapterName: taxTopic.chapterName || 'Core Syllabus',
         chapterNameHi: taxTopic.chapterNameHi,
-        applicableExams: taxTopic.applicableExams ?? [],
+        applicableExams: taxTopic.applicableExamStreams ?? [],
         status,
         masteryState,
         learningContent:
@@ -704,6 +713,34 @@ export function SubjectWorkspacePage() {
     [studioTopics, selectedTopicId],
   );
 
+  const practiceTopicId = selectedTopic?.taxonomyTopicId ?? '';
+  useEffect(() => {
+    if (activeTab !== 'practice' || !practiceTopicId) return;
+    let cancelled = false;
+    setTopicBankState({ topicId: practiceTopicId, questions: [], loading: true, error: null });
+    questionRepository.getPublishedForPractice(qbTaxonomy, { topicId: practiceTopicId }).then((questions) => {
+      if (!cancelled) setTopicBankState({ topicId: practiceTopicId, questions, loading: false, error: null });
+    }).catch((error) => {
+      if (!cancelled) setTopicBankState({ topicId: practiceTopicId, questions: [], loading: false, error: String(error) });
+    });
+    return () => { cancelled = true; };
+  }, [activeTab, practiceTopicId, qbTaxonomy, topicBankRetry]);
+
+  useEffect(() => {
+    // Restore the immutable session snapshots and saved cursor after leaving the workspace.
+    const saved = usePracticeStore.getState().attempts.find((a) => a.config.topicId === practiceTopicId && a.config.title.startsWith('Topic workspace:') && a.status === 'in_progress');
+    if (!saved) return;
+    setInlineAttempt(saved);
+    setQuizStarted(true);
+    setCurrentQuestionIndex(saved.currentQuestionIndex);
+    const item = saved.itemStates[saved.questionIds[saved.currentQuestionIndex]];
+    setSelectedOptionId(item?.response?.kind === 'single_choice' ? item.response.selectedOptionId : null);
+    setAnswerSubmitted(Boolean(item?.immediateChecked));
+    setLastAnswerCorrect(item?.evaluation ? item.evaluation.status === 'correct' : null);
+    const checked = Object.values(saved.itemStates).filter((s) => s.immediateChecked);
+    setSessionStats({ attempted: checked.length, correct: checked.filter((s) => s.evaluation?.status === 'correct').length, incorrect: checked.filter((s) => s.evaluation?.status === 'incorrect').length });
+  }, [practiceTopicId, practiceQuestions]);
+
   // Filter topics for the Topic Explorer
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -773,7 +810,7 @@ export function SubjectWorkspacePage() {
       .size;
   }, [studioTopics]);
 
-  // Questions for the selected topic (or subject-level fallback if topic has 0 direct questions)
+  // Strict topic isolation. An empty topic must never borrow another topic's questions.
   const topicPracticeQuestions = useMemo<QuestionRecord[]>(() => {
     if (!selectedTopic) return [];
     if (selectedTopic.taxonomyTopicId) {
@@ -782,15 +819,19 @@ export function SubjectWorkspacePage() {
           q.topicId === selectedTopic.taxonomyTopicId ||
           q.subtopicId === selectedTopic.taxonomyTopicId,
       );
-      if (direct.length > 0) return direct;
+      const loaded = topicBankState.topicId === selectedTopic.taxonomyTopicId ? topicBankState.questions : [];
+      const combined = [...new Map([...direct, ...loaded].map((q) => [q.id, q])).values()];
+      const eligible = combined.filter((q) => q.type === 'single_choice' && q.options.length === 4);
+      if (inlineAttempt?.config.topicId === selectedTopic.taxonomyTopicId && quizStarted) {
+        return inlineAttempt.questionSnapshots.map((snapshot) => ({
+          ...(eligible.find((q) => q.id === snapshot.questionId) ?? eligible[0]),
+          ...snapshot, id: snapshot.questionId, answer: snapshot.answerSnapshot,
+        } as QuestionRecord));
+      }
+      return eligible;
     }
-    if (resolvedTaxonomySubjectId) {
-      return publishedPracticeQuestions.filter(
-        (q) => q.subjectId === resolvedTaxonomySubjectId,
-      );
-    }
-    return publishedPracticeQuestions.slice(0, 5);
-  }, [selectedTopic, publishedPracticeQuestions, resolvedTaxonomySubjectId]);
+    return [];
+  }, [selectedTopic, publishedPracticeQuestions, topicBankState, inlineAttempt, quizStarted]);
 
   const difficultyBreakdown = useMemo(() => {
     let easy = 0;
@@ -882,6 +923,7 @@ export function SubjectWorkspacePage() {
   }
 
   function handleSelectTopic(topic: UnifiedStudioTopic) {
+    setInlineAttempt(null);
     setSelectedTopicId(topic.id);
     setMobileExplorerOpen(false);
     setQuizStarted(false);
@@ -926,8 +968,23 @@ export function SubjectWorkspacePage() {
     navigate(ROUTES.practice);
   }
 
-  function handleStartInlineTopicQuiz() {
+  async function handleStartInlineTopicQuiz() {
     handleSwitchTab('practice');
+    if (!selectedTopic?.taxonomyTopicId || !topicPracticeQuestions.length || submitLock.current) return;
+    submitLock.current = true;
+    try {
+      const attempt = await usePracticeStore.getState().startPracticeSession({
+        mode: 'topic_practice', title: `Topic workspace: ${selectedTopic.name}`,
+        subjectIds: resolvedTaxonomySubjectId ? [resolvedTaxonomySubjectId] : [],
+        topicId: selectedTopic.taxonomyTopicId, requestedQuestionCount: topicPracticeQuestions.length,
+        timingMode: 'untimed', feedbackMode: 'immediate', shuffleQuestions: false, shuffleOptions: false,
+        excludeAttemptedQuestions: false,
+      });
+      setInlineAttempt(attempt);
+    } catch (error) {
+      setTopicBankState((s) => ({ ...s, error: String(error) }));
+      return;
+    } finally { submitLock.current = false; }
     setQuizStarted(true);
     setQuizCompleted(false);
     setCurrentQuestionIndex(0);
@@ -939,7 +996,8 @@ export function SubjectWorkspacePage() {
 
   async function handleSubmitMcqAnswer() {
     const activeQuestion = topicPracticeQuestions[currentQuestionIndex];
-    if (!activeQuestion || !selectedOptionId || answerSubmitted) return;
+    if (!activeQuestion || !selectedOptionId || answerSubmitted || !inlineAttempt || submitLock.current || inlineAttempt.itemStates[activeQuestion.id]?.immediateChecked) return;
+    submitLock.current = true;
 
     const correctOptionId =
       activeQuestion.answer.kind === 'single_choice'
@@ -951,50 +1009,20 @@ export function SubjectWorkspacePage() {
     const nextCorrect = sessionStats.correct + (isCorrect ? 1 : 0);
     const nextIncorrect = sessionStats.incorrect + (isCorrect ? 0 : 1);
 
-    setAnswerSubmitted(true);
-    setLastAnswerCorrect(isCorrect);
-    setSessionStats({
-      attempted: nextAttempted,
-      correct: nextCorrect,
-      incorrect: nextIncorrect,
-    });
-
-    // Persist genuine MCQ attempt to quizAttemptRepository (without adding fake study timer minutes)
     try {
-      const attemptConfig = buildDefaultPracticeConfig({
-        mode: 'topic_practice',
-        title: `${selectedTopic?.name ?? subject.name} — Topic Practice`,
-        subjectIds: resolvedTaxonomySubjectId ? [resolvedTaxonomySubjectId] : [],
-        topicId: selectedTopic?.taxonomyTopicId ?? 'all',
-        requestedQuestionCount: 1,
-        timingMode: 'untimed',
-        feedbackMode: 'immediate',
-        shuffleQuestions: false,
-      });
-      const draftAttempt = createQuizAttemptRecord({
-        config: attemptConfig,
-        questions: [activeQuestion],
-        taxonomy: qbTaxonomy,
-        specificQuestionIds: [activeQuestion.id],
-      });
-      const answeredAttempt = updateAttemptQuestionResponse({
-        attempt: draftAttempt,
-        questionId: activeQuestion.id,
-        response: {
-          kind: 'single_choice',
-          selectedOptionId,
-        },
-        elapsedOnQuestionMs: 15000,
-      });
-      const submittedAttempt = submitQuizAttempt({
-        attempt: answeredAttempt,
-        status: 'completed',
-      });
-      await quizAttemptRepository.save(submittedAttempt);
-      void loadRevisionEngine();
-    } catch {
-      // Non-blocking fallback if repository save fails in isolated test context
-    }
+      const store = usePracticeStore.getState();
+      await store.saveAnswer({ attemptId: inlineAttempt.id, questionId: activeQuestion.id,
+        response: { kind: 'single_choice', selectedOptionId } });
+      const saved = await store.checkImmediateAnswer({ attemptId: inlineAttempt.id, questionId: activeQuestion.id });
+      if (!saved) throw new Error('Could not save answer.');
+      setInlineAttempt(saved);
+      setAnswerSubmitted(true);
+      setLastAnswerCorrect(isCorrect);
+      setSessionStats({ attempted: nextAttempted, correct: nextCorrect, incorrect: nextIncorrect });
+    } catch (error) {
+      setTopicBankState((s) => ({ ...s, error: String(error) }));
+      return;
+    } finally { submitLock.current = false; }
 
     // Update topic status automatically based on real MCQ practice performance
     const accuracy = (nextCorrect / nextAttempted) * 100;
@@ -1007,7 +1035,20 @@ export function SubjectWorkspacePage() {
     }
   }
 
-  function handleNextMcqQuestion() {
+  async function handleNextMcqQuestion() {
+    if (!inlineAttempt || submitLock.current) return;
+    submitLock.current = true;
+    try {
+      if (currentQuestionIndex + 1 < topicPracticeQuestions.length) {
+        const saved = await usePracticeStore.getState().navigateQuestion({ attemptId: inlineAttempt.id, nextIndex: currentQuestionIndex + 1 });
+        if (saved) setInlineAttempt(saved);
+      } else {
+        await usePracticeStore.getState().submitAttempt({ attemptId: inlineAttempt.id });
+        void loadRevisionEngine();
+      }
+    } catch (error) {
+      setTopicBankState((s) => ({ ...s, error: String(error) })); return;
+    } finally { submitLock.current = false; }
     if (currentQuestionIndex + 1 < topicPracticeQuestions.length) {
       setCurrentQuestionIndex((prev) => prev + 1);
       setSelectedOptionId(null);
@@ -1077,7 +1118,7 @@ export function SubjectWorkspacePage() {
     }
   }
 
-  const activeQuestion = topicPracticeQuestions[currentQuestionIndex] ?? null;
+  const activeQuestion = quizStarted && !quizCompleted ? topicPracticeQuestions[currentQuestionIndex] ?? null : null;
   const activeCorrectOptionId =
     activeQuestion?.answer.kind === 'single_choice'
       ? activeQuestion.answer.correctOptionId
@@ -2142,6 +2183,11 @@ export function SubjectWorkspacePage() {
                   className="flex flex-col gap-6"
                 >
                   {/* Practice Overview & Difficulty Distribution Header */}
+                  {topicBankState.loading && <p role="status">{isHindiContent ? 'प्रश्न लोड हो रहे हैं…' : 'Loading topic questions…'}</p>}
+                  {topicBankState.error && <div role="alert" className="flex items-center gap-3 text-destructive">
+                    <p>{isHindiContent ? 'प्रश्न लोड या सहेज नहीं सके। फिर प्रयास करें।' : 'Could not load or save topic practice. Please try again.'}</p>
+                    <Button size="sm" variant="outline" onClick={() => setTopicBankRetry((n) => n + 1)}>{isHindiContent ? 'फिर प्रयास करें' : 'Retry'}</Button>
+                  </div>}
                   <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface-elevated/70 p-5 lg:flex-row lg:items-center">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -2464,21 +2510,6 @@ export function SubjectWorkspacePage() {
                                   ? 'अभ्यास परिणाम देखें'
                                   : 'Complete Practice'}
                             </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              leadingIcon={<RotateCcw className="size-3.5" />}
-                              onClick={() => {
-                                setSelectedOptionId(null);
-                                setAnswerSubmitted(false);
-                                setLastAnswerCorrect(null);
-                              }}
-                            >
-                              {interfaceLanguage === 'hi'
-                                ? 'पुनः प्रयास करें'
-                                : 'Retry Question'}
-                            </Button>
                           </div>
                         )}
 
@@ -2539,11 +2570,11 @@ export function SubjectWorkspacePage() {
                         </div>
                       )}
                     </div>
-                  ) : (
+                  ) : topicPracticeQuestions.length === 0 && !topicBankState.loading && !topicBankState.error ? (
                     <EmptyState
                       icon={<Target className="size-6" />}
-                      title="No published MCQs for this topic yet"
-                      description="Open the Practice Arena to practice across all published competitive exam subjects."
+                      title={isHindiContent ? 'इस टॉपिक के प्रकाशित प्रश्न अभी उपलब्ध नहीं हैं।' : 'No published MCQs for this topic yet'}
+                      description={isHindiContent ? 'प्रश्न समीक्षा और प्रकाशन के बाद यहाँ दिखाई देंगे।' : 'Questions will appear here after review and publication.'}
                       primaryAction={
                         <Button
                           type="button"
@@ -2554,7 +2585,7 @@ export function SubjectWorkspacePage() {
                         </Button>
                       }
                     />
-                  )}
+                  ) : null}
                 </div>
               )}
             </>

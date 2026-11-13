@@ -116,8 +116,7 @@ function resolveSubjectPalette(subject: SubjectAnalyticsItem): {
     lower.includes('computer') ||
     lower.includes('science') ||
     lower.includes('कंप्यूटर') ||
-    subject.colorKey === 'mint' ||
-    subject.colorKey === 'emerald'
+    subject.colorKey === 'mint'
   ) {
     return {
       cardBorder: 'hover:border-teal-500/50',

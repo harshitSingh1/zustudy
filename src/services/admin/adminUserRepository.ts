@@ -1585,7 +1585,7 @@ export async function fetchAdminStudents(
     def.selectedSubjectNames =
       profile.subjects && profile.subjects.length > 0
         ? profile.subjects.map((s) => s.name)
-        : userSubjects.filter((s) => s.isActive && !s.isArchived).map((s) => s.name);
+        : userSubjects.filter((s) => s.isActive && s.isActive).map((s) => s.name);
     def.profileCompletion = completionSummary.percent;
     def.onboardingCompleted = completionSummary.isComplete;
     def.registrationStatus = profile.onboardingCompleted ? 'verified' : 'incomplete';
@@ -2249,7 +2249,7 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
     def.selectedSubjectNames =
       localOnboarding.subjects && localOnboarding.subjects.length > 0
         ? localOnboarding.subjects.map((s) => s.name)
-        : userSubjects.filter((s) => s.isActive && !s.isArchived).map((s) => s.name);
+        : userSubjects.filter((s) => s.isActive && s.isActive).map((s) => s.name);
     def.profileCompletion = completionSummary.percent;
     def.onboardingCompleted = completionSummary.isComplete;
     def.registrationStatus = localOnboarding.onboardingCompleted ? 'verified' : 'incomplete';

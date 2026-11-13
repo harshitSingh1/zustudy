@@ -11,6 +11,8 @@ import { createLocalMissionRepository } from '@/services/repositories/local/loca
 import { createLocalConsistencyRepository } from '@/services/repositories/local/localConsistencyRepository';
 import { createLocalQuestionTaxonomyRepository } from '@/services/repositories/local/localQuestionTaxonomyRepository';
 import { createLocalQuestionRepository } from '@/services/repositories/local/localQuestionRepository';
+import { withTopicBank } from '@/services/repositories/topicBankQuestionRepository';
+import { createSupabaseHybridQuestionRepository } from '@/services/repositories/supabase/supabaseQuestionRepository';
 import { createLocalQuestionImportRepository } from '@/services/repositories/local/localQuestionImportRepository';
 import { createLocalQuizAttemptRepository } from '@/services/repositories/local/localQuizAttemptRepository';
 import { createLocalRevisionRepository } from '@/services/repositories/local/localRevisionRepository';
@@ -402,7 +404,7 @@ export const questionTaxonomyRepository: QuestionTaxonomyRepository =
   });
 
 export const questionRepository: QuestionRepository =
-  createLocalQuestionRepository(questionBankStore);
+  withTopicBank(createSupabaseHybridQuestionRepository(createLocalQuestionRepository(questionBankStore)));
 
 export const questionImportRepository: QuestionImportRepository =
   createLocalQuestionImportRepository(questionImportBatchesStore);

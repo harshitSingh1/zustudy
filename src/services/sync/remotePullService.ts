@@ -71,18 +71,18 @@ function isMeaningfulAcademicProfile(
 ): boolean {
   if (!profile) return false;
   if (profile.onboardingCompleted) return true;
-  if (profile.examinations?.selectedExamIds?.length) return true;
+  if (profile.examinations?.length) return true;
   if (profile.subjects?.length) return true;
   if (
     profile.education?.educationStage &&
-    profile.education.educationStage !== 'aspirant'
+    profile.education.educationStage !== 'other'
   ) {
     return true;
   }
   if (profile.goals?.dailyStudyMinutes || profile.goals?.weeklyStudyMinutes) {
     return true;
   }
-  return Boolean(profile.personalMotivation?.trim());
+  return Boolean(profile.goals.personalMotivation?.trim());
 }
 
 function scoreAcademicProfileRichness(
@@ -91,14 +91,14 @@ function scoreAcademicProfileRichness(
   if (!profile) return 0;
   let score = 0;
   if (profile.onboardingCompleted) score += 100;
-  if (profile.examinations?.selectedExamIds?.length) score += 20;
+  if (profile.examinations?.length) score += 20;
   if (profile.subjects?.length) score += 10 + profile.subjects.length;
   if (profile.education?.institutionName?.trim()) score += 10;
-  if (profile.education?.educationStage && profile.education.educationStage !== 'aspirant') {
+  if (profile.education?.educationStage && profile.education.educationStage !== 'other') {
     score += 10;
   }
   if (profile.goals?.dailyStudyMinutes) score += 10;
-  if (profile.personalMotivation?.trim()) score += 5;
+  if (profile.goals.personalMotivation?.trim()) score += 5;
   return score;
 }
 

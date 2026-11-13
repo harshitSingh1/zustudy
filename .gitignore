@@ -7,7 +7,9 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+node_modules/
 dist
+dist/
 dist-ssr
 *.local
 
@@ -21,3 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 .env
+.env.*
+!.env.example
+coverage/
+.vite/
+
+dev-dist/
+__pycache__/
+*.py[cod]

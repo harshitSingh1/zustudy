@@ -353,7 +353,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 7 chronological Supabase migrations, 38 public tables, and dependency order', async () => {
+    it('verifies all 8 chronological Supabase migrations, 38 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -372,6 +372,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261107000005_community_rls_and_realtime.sql',
         '20261107000006_security_and_rls_audit_fixes.sql',
         '20261109000001_secure_admin_center_and_user_roles.sql',
+        '20261113000001_mcq_bank_admin_import.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -391,7 +392,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 38 tables across all 7 migrations
+      // Exact 38 tables; the MCQ extension reuses existing question tables.
       expect(createdTables.size).toBe(38);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
@@ -484,7 +485,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(mig006).toContain('NOT public.current_user_has_removed_room_membership(room_id)');
     });
 
-    it('ensures every CREATE POLICY across all 7 migrations is guarded by DROP POLICY IF EXISTS', async () => {
+    it('ensures every CREATE POLICY across all migrations is guarded by DROP POLICY IF EXISTS', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');
@@ -506,7 +507,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       }
     });
 
-    it('verifies obsolete trigger wrapper is removed and consolidated bundle matches the 7 migrations exactly', async () => {
+    it('verifies obsolete trigger wrapper is removed and consolidated bundle matches the migrations exactly', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const migrationsDir = path.resolve(process.cwd(), 'supabase/migrations');

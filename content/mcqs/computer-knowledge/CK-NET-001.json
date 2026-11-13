@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "subject_id": "tax_subj_computer",
+  "subject_name": "Computer Knowledge",
+  "topic_id": "tax_topic_comp_networking",
+  "topic_code": "CK-NET-001",
+  "topic_name": "Networking, Internet & Cybersecurity",
+  "question_count": 0,
+  "questions": []
+}

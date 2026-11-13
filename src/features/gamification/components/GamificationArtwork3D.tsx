@@ -7,7 +7,7 @@ import type {
   RankTierId,
   RewardItemDefinition,
 } from '@/types/domain';
-import type { AppLanguage } from '@/types/i18n';
+import type { Language as AppLanguage } from '@/types/common';
 
 const HINGLISH_RANK_COPY: Record<
   RankTierId,

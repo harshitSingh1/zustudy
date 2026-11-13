@@ -65,7 +65,7 @@ function GamingGeometricPattern() {
         transition: {
           duration: 4,
           repeat: Infinity,
-          ease: 'easeInOut',
+          ease: 'easeInOut' as const,
         },
       };
 
@@ -79,7 +79,7 @@ function GamingGeometricPattern() {
         transition: {
           duration: 3.5,
           repeat: Infinity,
-          ease: 'easeInOut',
+          ease: 'easeInOut' as const,
         },
       };
 
@@ -262,8 +262,8 @@ export function DashboardWelcomeBanner({
                 {formattedDate}
               </span>
               <ContextualHelpButton
-                titleKey="help.dashboard.title"
-                contentKey="help.dashboard.content"
+                titleKey="contextHelp.dashboard.title"
+                contentKey="contextHelp.dashboard.content"
                 relatedTourStepId="dashboard_overview"
               />
             </div>

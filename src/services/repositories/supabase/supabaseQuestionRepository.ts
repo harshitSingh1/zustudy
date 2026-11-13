@@ -57,12 +57,15 @@ export async function fetchPublishedQuestionsFromSupabase(
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 25));
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
     let query = client
       .from('questions')
       .select('*', { count: 'exact' })
-      .eq('status', 'published');
+      .eq('status', 'published')
+      .abortSignal(controller.signal);
 
     if (options.subjectId && options.subjectId !== 'all') {
       query = query.eq('subject_id', options.subjectId);
@@ -117,6 +120,8 @@ export async function fetchPublishedQuestionsFromSupabase(
     };
   } catch (err) {
     throw translateSupabaseError(err);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -262,8 +267,11 @@ export function createSupabaseHybridQuestionRepository(
             );
             await localRepo.replaceAll(merged);
           }
-        } catch {
-          // Graceful offline fallback to local repository
+        } catch (error) {
+          const cached = await localRepo.getPublishedForPractice(taxonomy, filters);
+          if (cached.length) return cached;
+          // A failed query is not evidence that a topic has no published questions.
+          throw error;
         }
       }
 

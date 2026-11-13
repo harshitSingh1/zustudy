@@ -115,14 +115,14 @@ function isMeaningfulProfile(
   if (profile.education?.institutionName?.trim()) return true;
   if (
     profile.education?.educationStage &&
-    profile.education.educationStage !== 'aspirant'
+    profile.education.educationStage !== 'other'
   ) {
     return true;
   }
   if (profile.goals?.dailyStudyMinutes || profile.goals?.weeklyStudyMinutes) {
     return true;
   }
-  return Boolean(profile.personalMotivation?.trim());
+  return Boolean(profile.goals.personalMotivation?.trim());
 }
 
 function synthesizeSubjectForMissingReference(

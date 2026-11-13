@@ -216,7 +216,7 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       scope,
       DEMO_USER_ID,
     );
-    const updatedBlock = masterBlocks.find((b) => b.id === target.masterId);
+    const updatedBlock = masterBlocks.find((b) => b.id === target.masterBlockId);
     if (updatedBlock) {
       try {
         await syncEngine.trackMutation(
@@ -239,7 +239,7 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       scope,
       DEMO_USER_ID,
     );
-    const remainingBlock = masterBlocks.find((b) => b.id === target.masterId);
+    const remainingBlock = masterBlocks.find((b) => b.id === target.masterBlockId);
     try {
       if (remainingBlock) {
         await syncEngine.trackMutation(
@@ -249,7 +249,7 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
           remainingBlock as unknown as Record<string, unknown>,
         );
       } else {
-        await syncEngine.trackMutation('timetable', target.masterId, 'DELETE', null);
+        await syncEngine.trackMutation('timetable', target.masterBlockId, 'DELETE', null);
       }
     } catch {
       // Non-fatal
@@ -286,7 +286,7 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       status,
       DEMO_USER_ID,
     );
-    const updatedBlock = masterBlocks.find((b) => b.id === target.masterId);
+    const updatedBlock = masterBlocks.find((b) => b.id === target.masterBlockId);
     if (updatedBlock) {
       try {
         await syncEngine.trackMutation(
