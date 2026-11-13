@@ -399,12 +399,12 @@ export const BadgesShowcasePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={(e) => handleTogglePin(pinned.definition.id, e)}
+                    aria-label={t('gamification.badges.unpinAction')}
                     title={t('gamification.badges.unpinAction')}
                     data-testid={`showcase-unpin-${pinned.definition.id}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2 py-1 text-[10px] font-black text-rose-600 dark:text-rose-300 transition-colors"
+                    className="inline-flex items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 p-1.5 text-rose-600 dark:text-rose-300 transition-colors"
                   >
-                    <PinOff className="h-3 w-3" />
-                    <span>{t('gamification.badges.unpinAction')}</span>
+                    <PinOff className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
@@ -613,10 +613,11 @@ export const BadgesShowcasePage: React.FC = () => {
                         type="button"
                         onClick={(e) => handleTogglePin(item.definition.id, e)}
                         data-testid={`badge-pin-toggle-${item.definition.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-600 dark:text-rose-300 transition-colors shrink-0"
+                        aria-label={t('gamification.badges.unpinAction')}
+                        title={t('gamification.badges.unpinAction')}
+                        className="inline-flex items-center justify-center p-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 transition-colors shrink-0"
                       >
-                        <PinOff className="h-3.5 w-3.5" />
-                        <span>{t('gamification.badges.unpinAction')}</span>
+                        <PinOff className="h-4 w-4" />
                       </button>
                     ) : (
                       <button
@@ -624,18 +625,23 @@ export const BadgesShowcasePage: React.FC = () => {
                         onClick={(e) => handleTogglePin(item.definition.id, e)}
                         disabled={isShowcaseFull}
                         data-testid={`badge-pin-toggle-${item.definition.id}`}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black transition-all shrink-0 ${
+                        aria-label={
+                          isShowcaseFull
+                            ? t('gamification.badges.showcaseFull')
+                            : t('gamification.badges.pinAction')
+                        }
+                        title={
+                          isShowcaseFull
+                            ? t('gamification.badges.showcaseFull')
+                            : t('gamification.badges.pinAction')
+                        }
+                        className={`inline-flex items-center justify-center p-2 rounded-xl transition-all shrink-0 ${
                           isShowcaseFull
                             ? 'border border-border bg-background/60 text-text-secondary opacity-60 cursor-not-allowed'
                             : 'border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200'
                         }`}
                       >
-                        <Pin className="h-3.5 w-3.5" />
-                        <span>
-                          {isShowcaseFull
-                            ? t('gamification.badges.showcaseFull')
-                            : t('gamification.badges.pinAction')}
-                        </span>
+                        <Pin className="h-4 w-4" />
                       </button>
                     )}
                   </div>
@@ -880,7 +886,21 @@ export const BadgesShowcasePage: React.FC = () => {
                           }
                           disabled={!isPinned && isShowcaseFull}
                           data-testid="modal-badge-pin-toggle"
-                          className={`flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black transition-all ${
+                          aria-label={
+                            isPinned
+                              ? t('gamification.badges.unpinAction')
+                              : isShowcaseFull
+                                ? t('gamification.badges.showcaseFull')
+                                : t('gamification.badges.pinAction')
+                          }
+                          title={
+                            isPinned
+                              ? t('gamification.badges.unpinAction')
+                              : isShowcaseFull
+                                ? t('gamification.badges.showcaseFull')
+                                : t('gamification.badges.pinAction')
+                          }
+                          className={`flex-1 inline-flex items-center justify-center p-3 rounded-xl transition-all ${
                             isPinned
                               ? 'border-2 border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25'
                               : isShowcaseFull
@@ -889,19 +909,9 @@ export const BadgesShowcasePage: React.FC = () => {
                           }`}
                         >
                           {isPinned ? (
-                            <>
-                              <PinOff className="h-4 w-4" />
-                              <span>{t('gamification.badges.unpinAction')}</span>
-                            </>
+                            <PinOff className="h-4 w-4" />
                           ) : (
-                            <>
-                              <Pin className="h-4 w-4" />
-                              <span>
-                                {isShowcaseFull
-                                  ? t('gamification.badges.showcaseFull')
-                                  : t('gamification.badges.pinAction')}
-                              </span>
-                            </>
+                            <Pin className="h-4 w-4" />
                           )}
                         </button>
                       )}
