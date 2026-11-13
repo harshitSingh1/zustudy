@@ -17,6 +17,7 @@ import {
   formatLocalDateKey,
   parseLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
@@ -193,6 +194,16 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
   async createSession(input) {
     const created = await timetableRepository.createSession(input, DEMO_USER_ID);
     const masterBlocks = await timetableRepository.getMasterBlocks(DEMO_USER_ID);
+    try {
+      await syncEngine.trackMutation(
+        'timetable',
+        created.id,
+        'CREATE',
+        created as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal
+    }
     set({ masterBlocks, status: 'ready', error: null });
     await syncDependentStores();
     return created;
@@ -205,6 +216,19 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       scope,
       DEMO_USER_ID,
     );
+    const updatedBlock = masterBlocks.find((b) => b.id === target.masterId);
+    if (updatedBlock) {
+      try {
+        await syncEngine.trackMutation(
+          'timetable',
+          updatedBlock.id,
+          'UPDATE',
+          updatedBlock as unknown as Record<string, unknown>,
+        );
+      } catch {
+        // Non-fatal
+      }
+    }
     set({ masterBlocks, status: 'ready', error: null });
     await syncDependentStores();
   },
@@ -215,6 +239,21 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       scope,
       DEMO_USER_ID,
     );
+    const remainingBlock = masterBlocks.find((b) => b.id === target.masterId);
+    try {
+      if (remainingBlock) {
+        await syncEngine.trackMutation(
+          'timetable',
+          remainingBlock.id,
+          'UPDATE',
+          remainingBlock as unknown as Record<string, unknown>,
+        );
+      } else {
+        await syncEngine.trackMutation('timetable', target.masterId, 'DELETE', null);
+      }
+    } catch {
+      // Non-fatal
+    }
     set({ masterBlocks, status: 'ready', error: null });
     await syncDependentStores();
   },
@@ -226,6 +265,16 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       DEMO_USER_ID,
     );
     const masterBlocks = await timetableRepository.getMasterBlocks(DEMO_USER_ID);
+    try {
+      await syncEngine.trackMutation(
+        'timetable',
+        duplicated.id,
+        'CREATE',
+        duplicated as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal
+    }
     set({ masterBlocks, status: 'ready', error: null });
     await syncDependentStores();
     return duplicated;
@@ -237,6 +286,19 @@ export const useTimetableStore = create<TimetableStoreState>()((set, get) => ({
       status,
       DEMO_USER_ID,
     );
+    const updatedBlock = masterBlocks.find((b) => b.id === target.masterId);
+    if (updatedBlock) {
+      try {
+        await syncEngine.trackMutation(
+          'timetable',
+          updatedBlock.id,
+          'UPDATE',
+          updatedBlock as unknown as Record<string, unknown>,
+        );
+      } catch {
+        // Non-fatal
+      }
+    }
     set({ masterBlocks, status: 'ready', error: null });
     await syncDependentStores();
   },

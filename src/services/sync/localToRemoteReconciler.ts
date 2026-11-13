@@ -1,0 +1,957 @@
+import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { translateSupabaseError } from '@/lib/supabase/errors';
+import {
+  CORE_SUBJECT_TEMPLATES,
+  CURATED_ADDITIONAL_SUBJECTS,
+} from '@/features/onboarding/constants/onboardingCatalog';
+import {
+  ensureAuthenticatedProfile,
+  type AuthenticatedUserSummary,
+} from '@/services/auth/authService';
+import {
+  gamificationAchievementsStore,
+  gamificationLedgerStore,
+  gamificationProfileStore,
+  gamificationRewardsStore,
+  goalsStore,
+  missionInstancesStore,
+  mistakeNotebookStore,
+  onboardingProfileStore,
+  preferenceStore,
+  quizAttemptsStore,
+  recordedSessionsStore,
+  revisionSchedulesStore,
+  savedQuestionsStore,
+  subjectsStore,
+  timetableBlocksStore,
+} from '@/services/repositories';
+import {
+  mapAcademicProfileToRow,
+  mapGamificationProfileToRow,
+  mapGoalToRow,
+  mapMissionToRow,
+  mapMistakeEntryToRow,
+  mapPreferenceToRow,
+  mapQuizAttemptToRow,
+  mapRevisionScheduleToRow,
+  mapSavedQuestionToRow,
+  mapStudySessionToRow,
+  mapSubjectToRow,
+  mapTimetableBlockToRow,
+  mapXpTransactionToRow,
+  type GamificationProfileBundle,
+} from '@/services/repositories/supabase/mappers';
+import { pullAndReconcileRemoteStudentData } from '@/services/sync/remotePullService';
+import { syncEngine } from '@/services/sync/syncEngine';
+import type {
+  GoalRecord,
+  MissionInstance,
+  MistakeNotebookEntry,
+  QuizAttemptRecord,
+  RecordedStudySession,
+  RevisionScheduleEntry,
+  SavedQuestionEntry,
+  StudentOnboardingProfile,
+  StudentPersonalizationProfile,
+  SubjectRecord,
+  TimetableSessionBlock,
+  UnlockedAchievementRecord,
+  UnlockedRewardRecord,
+  UserPreference,
+  XpTransactionRecord,
+} from '@/types/domain';
+
+export interface ReconciliationSummary {
+  reconciled: boolean;
+  userId: string;
+  uploadedCounts: {
+    academicProfile: number;
+    preferences: number;
+    subjects: number;
+    timetableBlocks: number;
+    studySessions: number;
+    goals: number;
+    missions: number;
+    quizAttempts: number;
+    mistakes: number;
+    savedQuestions: number;
+    revisionSchedules: number;
+    xpTransactions: number;
+    gamificationProfile: number;
+  };
+  errors: string[];
+}
+
+function isLegacyOrActiveOwner(
+  recordUserId: string | null | undefined,
+  authUserId: string,
+): boolean {
+  if (!recordUserId || !recordUserId.trim()) return true;
+  const trimmed = recordUserId.trim();
+  if (trimmed === authUserId) return true;
+  if (
+    trimmed === DEMO_USER_ID ||
+    trimmed === 'demo-user' ||
+    trimmed === 'local-student' ||
+    trimmed === 'local-user'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isMeaningfulProfile(
+  profile: StudentOnboardingProfile | null | undefined,
+): boolean {
+  if (!profile) return false;
+  if (profile.onboardingCompleted) return true;
+  if (Array.isArray(profile.examinations) && profile.examinations.length > 0) {
+    return true;
+  }
+  if (Array.isArray(profile.subjects) && profile.subjects.length > 0) {
+    return true;
+  }
+  if (profile.education?.institutionName?.trim()) return true;
+  if (
+    profile.education?.educationStage &&
+    profile.education.educationStage !== 'aspirant'
+  ) {
+    return true;
+  }
+  if (profile.goals?.dailyStudyMinutes || profile.goals?.weeklyStudyMinutes) {
+    return true;
+  }
+  return Boolean(profile.personalMotivation?.trim());
+}
+
+function synthesizeSubjectForMissingReference(
+  userId: string,
+  subjectId: string,
+  profile: StudentOnboardingProfile | null,
+  sessions: RecordedStudySession[],
+  blocks: TimetableSessionBlock[],
+): SubjectRecord {
+  const onboardingSubject = profile?.subjects?.find(
+    (s) => s.id === subjectId || s.subjectKey === subjectId || s.name === subjectId,
+  );
+  const template = [...CORE_SUBJECT_TEMPLATES, ...CURATED_ADDITIONAL_SUBJECTS].find(
+    (t) => t.id === subjectId || t.subjectKey === subjectId,
+  );
+  const sessionHint = sessions.find((s) => s.subjectId === subjectId);
+  const blockHint = blocks.find((b) => b.subjectId === subjectId);
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: subjectId,
+    userId,
+    name:
+      sessionHint?.subjectName?.trim() ||
+      blockHint?.subjectName?.trim() ||
+      onboardingSubject?.name?.trim() ||
+      template?.name ||
+      subjectId.replace(/^sub_/, '').replace(/[-_]+/g, ' ').trim() ||
+      'Study Subject',
+    subjectKey:
+      template?.subjectKey ??
+      subjectId.replace(/^sub_/, '').replace(/_/g, '-'),
+    category: onboardingSubject?.category ?? 'competitive',
+    colorKey: template?.colorKey ?? 'sky',
+    iconKey: template?.iconKey ?? 'book-open',
+    isCustom: Boolean(onboardingSubject?.isCustom),
+    priority: onboardingSubject?.priority ?? 'medium',
+    difficulty: onboardingSubject?.difficulty ?? 'medium',
+    dailyTargetMinutes:
+      onboardingSubject?.dailyTargetMinutes ??
+      template?.dailyTargetMinutes ??
+      45,
+    examIds: Array.isArray(profile?.examinations)
+      ? profile.examinations.map((e) => e.id)
+      : [],
+    isActive: true,
+    displayOrder: 0,
+    source: 'user',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Automatically, idempotently reconciles ALL historical local study records
+ * (profile, subjects, timetable, focus sessions, quiz attempts, goals, missions,
+ * mistakes, saved questions, revision schedules, XP transactions, and gamification
+ * personalization/achievements/rewards) to Supabase for the authenticated user.
+ *
+ * - Normalizes legacy single-user local IDs (`demo-student`, `local-student`, empty)
+ *   to `authUser.id` WITHOUT touching records belonging to distinct foreign UUIDs or
+ *   seed fixtures (`usr-student-*`).
+ * - Compares existing Supabase records before uploading so only missing or locally
+ *   newer records are pushed.
+ * - Strictly honors foreign-key dependencies (`profiles` -> `user_subjects` -> children).
+ */
+export async function reconcileLocalStudentDataToSupabase(
+  authUser: AuthenticatedUserSummary,
+): Promise<ReconciliationSummary> {
+  const summary: ReconciliationSummary = {
+    reconciled: false,
+    userId: authUser.id,
+    uploadedCounts: {
+      academicProfile: 0,
+      preferences: 0,
+      subjects: 0,
+      timetableBlocks: 0,
+      studySessions: 0,
+      goals: 0,
+      missions: 0,
+      quizAttempts: 0,
+      mistakes: 0,
+      savedQuestions: 0,
+      revisionSchedules: 0,
+      xpTransactions: 0,
+      gamificationProfile: 0,
+    },
+    errors: [],
+  };
+
+  if (!isSupabaseConfigured()) {
+    return summary;
+  }
+
+  const client = getSupabaseClient();
+  if (
+    !client ||
+    typeof client.from !== 'function' ||
+    !authUser.id ||
+    authUser.id === DEMO_USER_ID ||
+    authUser.id === 'demo-user'
+  ) {
+    return summary;
+  }
+
+  const userId = authUser.id.trim();
+
+  // Fetch existing remote snapshots & IDs so we don't overwrite newer remote rows
+  // and only push missing or locally-richer/newer rows.
+  const [
+    remoteAcademicRes,
+    remotePrefsRes,
+    remoteSubjectsRes,
+    remoteTimetableRes,
+    remoteSessionsRes,
+    remoteGoalsRes,
+    remoteMissionsRes,
+    remoteQuizzesRes,
+    remoteMistakesRes,
+    remoteSavedRes,
+    remoteSchedulesRes,
+    remoteXpRes,
+    remoteGamRes,
+  ] = await Promise.all([
+    client
+      .from('academic_profiles')
+      .select('user_id, onboarding_completed, exam_goals, updated_at, payload')
+      .eq('user_id', userId)
+      .maybeSingle(),
+    client
+      .from('user_preferences')
+      .select('user_id, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle(),
+    client
+      .from('user_subjects')
+      .select('id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('timetable_blocks')
+      .select('id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('study_sessions')
+      .select('id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('study_goals')
+      .select('id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('mission_instances')
+      .select('id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('quiz_attempts')
+      .select('id, status, completed_at')
+      .eq('user_id', userId),
+    client
+      .from('mistake_notebook_entries')
+      .select('id, question_id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('saved_questions')
+      .select('id, question_id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('revision_schedules')
+      .select('id, question_id, updated_at')
+      .eq('user_id', userId),
+    client
+      .from('xp_transactions')
+      .select('event_id')
+      .eq('user_id', userId),
+    client
+      .from('gamification_profiles')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle(),
+  ]);
+
+  const recordStepError = (label: string, err: unknown) => {
+    summary.errors.push(`${label}: ${translateSupabaseError(err).message}`);
+  };
+
+  // 1. Academic Profile
+  const rawProfile = onboardingProfileStore.read();
+  const localProfile =
+    rawProfile && isLegacyOrActiveOwner(rawProfile.userId, userId)
+      ? rawProfile
+      : null;
+
+  if (localProfile && isMeaningfulProfile(localProfile)) {
+    const normalizedProfile: StudentOnboardingProfile = {
+      ...localProfile,
+      userId,
+      fullName: localProfile.fullName?.trim() || authUser.fullName || 'Student',
+      displayName:
+        localProfile.displayName?.trim() || authUser.fullName || 'Student',
+    };
+    if (localProfile.userId !== userId) {
+      onboardingProfileStore.write(normalizedProfile);
+    }
+
+    const remoteAcad = remoteAcademicRes.data as {
+      onboarding_completed?: boolean;
+      exam_goals?: unknown;
+      updated_at?: string;
+      payload?: unknown;
+    } | null;
+
+    const remoteTime = remoteAcad?.updated_at
+      ? Date.parse(remoteAcad.updated_at)
+      : 0;
+    const localTime = normalizedProfile.updatedAt
+      ? Date.parse(normalizedProfile.updatedAt)
+      : Date.now();
+    const remotePayload = (remoteAcad?.payload ?? {}) as Partial<StudentOnboardingProfile>;
+    const remoteHasExams =
+      (Array.isArray(remoteAcad?.exam_goals) && remoteAcad.exam_goals.length > 0) ||
+      (Array.isArray(remotePayload.examinations) && remotePayload.examinations.length > 0);
+    const remoteEmptyShell =
+      !remoteAcad ||
+      (!remoteAcad.onboarding_completed &&
+        !remoteHasExams &&
+        !remotePayload.education?.institutionName);
+
+    if (remoteEmptyShell || localTime > remoteTime) {
+      try {
+        const { error } = await client
+          .from('academic_profiles')
+          .upsert(mapAcademicProfileToRow(userId, normalizedProfile) as never, {
+            onConflict: 'user_id',
+          });
+        if (error) {
+          recordStepError('academic_profiles', error);
+        } else {
+          summary.uploadedCounts.academicProfile += 1;
+        }
+      } catch (err) {
+        recordStepError('academic_profiles', err);
+      }
+    }
+  }
+
+  // 2. Preferences
+  const rawPref = preferenceStore.read();
+  const localPref: UserPreference | null =
+    rawPref && isLegacyOrActiveOwner(rawPref.userId, userId) ? rawPref : null;
+  if (localPref) {
+    const remotePref = remotePrefsRes.data as { updated_at?: string } | null;
+    const remoteTime = remotePref?.updated_at
+      ? Date.parse(remotePref.updated_at)
+      : 0;
+    const localTime = localPref.updatedAt
+      ? Date.parse(localPref.updatedAt)
+      : Date.now();
+    if (!remotePref || localTime > remoteTime) {
+      try {
+        const normalizedPref = { ...localPref, userId };
+        if (localPref.userId !== userId) {
+          preferenceStore.write(normalizedPref);
+        }
+        const { error } = await client
+          .from('user_preferences')
+          .upsert(mapPreferenceToRow(userId, normalizedPref) as never, {
+            onConflict: 'user_id',
+          });
+        if (error) recordStepError('user_preferences', error);
+        else summary.uploadedCounts.preferences += 1;
+      } catch (err) {
+        recordStepError('user_preferences', err);
+      }
+    }
+  }
+
+  // 3. Collect Sessions, Timetable, & Subjects (ensuring ALL referenced subjects exist first)
+  const rawSubjects = (subjectsStore.read() ?? []).filter((s) =>
+    isLegacyOrActiveOwner(s.userId, userId),
+  );
+  const rawBlocks = (timetableBlocksStore.read() ?? []).filter((b) =>
+    isLegacyOrActiveOwner((b as { userId?: string }).userId, userId),
+  );
+  const rawSessions = (recordedSessionsStore.read() ?? []).filter(
+    (s) => s.source === 'user' && isLegacyOrActiveOwner(s.userId, userId),
+  );
+
+  const remoteSubjectMap = new Map<string, number>();
+  for (const r of (remoteSubjectsRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteSubjectMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+
+  const subjectsById = new Map<string, SubjectRecord>();
+  for (const s of rawSubjects) {
+    if (s.id && s.name?.trim()) {
+      subjectsById.set(s.id, { ...s, userId });
+    }
+  }
+  for (const s of rawSessions) {
+    if (s.subjectId && !subjectsById.has(s.subjectId)) {
+      subjectsById.set(
+        s.subjectId,
+        synthesizeSubjectForMissingReference(
+          userId,
+          s.subjectId,
+          localProfile,
+          rawSessions,
+          rawBlocks,
+        ),
+      );
+    }
+  }
+  for (const b of rawBlocks) {
+    if (b.subjectId && !subjectsById.has(b.subjectId)) {
+      subjectsById.set(
+        b.subjectId,
+        synthesizeSubjectForMissingReference(
+          userId,
+          b.subjectId,
+          localProfile,
+          rawSessions,
+          rawBlocks,
+        ),
+      );
+    }
+  }
+
+  const subjectsToUpload = Array.from(subjectsById.values()).filter((subj) => {
+    const remoteTime = remoteSubjectMap.get(subj.id);
+    if (remoteTime === undefined) return true;
+    const localTime = subj.updatedAt ? Date.parse(subj.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+
+  if (subjectsToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('user_subjects')
+        .upsert(
+          subjectsToUpload.map((s) => mapSubjectToRow(userId, s)) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('user_subjects', error);
+      else summary.uploadedCounts.subjects += subjectsToUpload.length;
+    } catch (err) {
+      recordStepError('user_subjects', err);
+    }
+  }
+
+  // 4. Timetable Blocks
+  const remoteBlockMap = new Map<string, number>();
+  for (const r of (remoteTimetableRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteBlockMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const blocksToUpload = rawBlocks.filter((b) => {
+    if (!b.id || !b.subjectId || b.plannedMinutes <= 0) return false;
+    const remoteTime = remoteBlockMap.get(b.id);
+    if (remoteTime === undefined) return true;
+    const localTime = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (blocksToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('timetable_blocks')
+        .upsert(
+          blocksToUpload.map((b) => mapTimetableBlockToRow(userId, b)) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('timetable_blocks', error);
+      else summary.uploadedCounts.timetableBlocks += blocksToUpload.length;
+    } catch (err) {
+      recordStepError('timetable_blocks', err);
+    }
+  }
+
+  // 5. Study Sessions (user-recorded)
+  const remoteSessionMap = new Map<string, number>();
+  for (const r of (remoteSessionsRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteSessionMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const sessionsToUpload = rawSessions.filter((s) => {
+    if (!s.id || !s.subjectId || s.activeMs <= 0) return false;
+    const remoteTime = remoteSessionMap.get(s.id);
+    if (remoteTime === undefined) return true;
+    const localTime = s.updatedAt ? Date.parse(s.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (sessionsToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('study_sessions')
+        .upsert(
+          sessionsToUpload.map((s) => mapStudySessionToRow(userId, s)) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('study_sessions', error);
+      else summary.uploadedCounts.studySessions += sessionsToUpload.length;
+    } catch (err) {
+      recordStepError('study_sessions', err);
+    }
+  }
+
+  // 6. Goals
+  const rawGoals: GoalRecord[] = (goalsStore.read() ?? []).filter((g) =>
+    isLegacyOrActiveOwner(g.userId, userId),
+  );
+  const remoteGoalMap = new Map<string, number>();
+  for (const r of (remoteGoalsRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteGoalMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const goalsToUpload = rawGoals.filter((g) => {
+    if (!g.id || !g.title || g.targetValue <= 0) return false;
+    const remoteTime = remoteGoalMap.get(g.id);
+    if (remoteTime === undefined) return true;
+    const localTime = g.updatedAt ? Date.parse(g.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (goalsToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('study_goals')
+        .upsert(
+          goalsToUpload.map((g) =>
+            mapGoalToRow(userId, { ...g, userId }),
+          ) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('study_goals', error);
+      else summary.uploadedCounts.goals += goalsToUpload.length;
+    } catch (err) {
+      recordStepError('study_goals', err);
+    }
+  }
+
+  // 7. Missions
+  const rawMissions: MissionInstance[] = (
+    missionInstancesStore.read() ?? []
+  ).filter((m) => isLegacyOrActiveOwner(m.userId, userId));
+  const remoteMissionMap = new Map<string, number>();
+  for (const r of (remoteMissionsRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteMissionMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const missionsToUpload = rawMissions.filter((m) => {
+    if (!m.id) return false;
+    const remoteTime = remoteMissionMap.get(m.id);
+    if (remoteTime === undefined) return true;
+    const localTime = m.updatedAt ? Date.parse(m.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (missionsToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('mission_instances')
+        .upsert(
+          missionsToUpload.map((m) =>
+            mapMissionToRow(userId, { ...m, userId }),
+          ) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('mission_instances', error);
+      else summary.uploadedCounts.missions += missionsToUpload.length;
+    } catch (err) {
+      recordStepError('mission_instances', err);
+    }
+  }
+
+  // 8. Quiz Attempts (also push finished updates when remote is still 'in_progress')
+  const rawQuizzes: QuizAttemptRecord[] = (quizAttemptsStore.read() ?? []).filter(
+    (q) =>
+      isLegacyOrActiveOwner((q as { userId?: string }).userId, userId) &&
+      Array.isArray(q.questionIds) &&
+      q.questionIds.length > 0,
+  );
+  const remoteQuizMap = new Map<string, { status: string; completedAt: string | null }>();
+  for (const r of (remoteQuizzesRes.data ?? []) as Array<{
+    id: string;
+    status: string;
+    completed_at: string | null;
+  }>) {
+    remoteQuizMap.set(r.id, {
+      status: r.status,
+      completedAt: r.completed_at,
+    });
+  }
+  const quizzesToUpload = rawQuizzes.filter((q) => {
+    const remote = remoteQuizMap.get(q.id);
+    if (!remote) return true;
+    if (remote.status === 'in_progress' && q.status !== 'in_progress') {
+      return true;
+    }
+    return false;
+  });
+  if (quizzesToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('quiz_attempts')
+        .upsert(
+          quizzesToUpload.map((q) => mapQuizAttemptToRow(userId, q)) as never,
+          { onConflict: 'user_id,id' },
+        );
+      if (error) recordStepError('quiz_attempts', error);
+      else summary.uploadedCounts.quizAttempts += quizzesToUpload.length;
+    } catch (err) {
+      recordStepError('quiz_attempts', err);
+    }
+  }
+
+  // 9. Mistake Notebook Entries
+  const rawMistakes: MistakeNotebookEntry[] = (
+    mistakeNotebookStore.read() ?? []
+  ).filter((m) =>
+    isLegacyOrActiveOwner((m as { userId?: string }).userId, userId),
+  );
+  const remoteMistakeIds = new Set(
+    ((remoteMistakesRes.data ?? []) as Array<{ id: string }>).map((r) => r.id),
+  );
+  const mistakesToUpload = rawMistakes.filter(
+    (m) => Boolean(m.id && m.sourceQuestionId && !remoteMistakeIds.has(m.id)),
+  );
+  if (mistakesToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('mistake_notebook_entries')
+        .upsert(
+          mistakesToUpload.map((m) => mapMistakeEntryToRow(userId, m)) as never,
+          { onConflict: 'user_id,question_id' },
+        );
+      if (error) recordStepError('mistake_notebook_entries', error);
+      else summary.uploadedCounts.mistakes += mistakesToUpload.length;
+    } catch (err) {
+      recordStepError('mistake_notebook_entries', err);
+    }
+  }
+
+  // 10. Saved Questions
+  const rawSaved: SavedQuestionEntry[] = (savedQuestionsStore.read() ?? []).filter(
+    (sq) => isLegacyOrActiveOwner((sq as { userId?: string }).userId, userId),
+  );
+  const remoteSavedIds = new Set(
+    ((remoteSavedRes.data ?? []) as Array<{ id: string }>).map((r) => r.id),
+  );
+  const savedToUpload = rawSaved.filter(
+    (sq) => Boolean(sq.id && sq.sourceQuestionId && !remoteSavedIds.has(sq.id)),
+  );
+  if (savedToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('saved_questions')
+        .upsert(
+          savedToUpload.map((sq) => mapSavedQuestionToRow(userId, sq)) as never,
+          { onConflict: 'user_id,question_id' },
+        );
+      if (error) recordStepError('saved_questions', error);
+      else summary.uploadedCounts.savedQuestions += savedToUpload.length;
+    } catch (err) {
+      recordStepError('saved_questions', err);
+    }
+  }
+
+  // 11. Revision Schedules
+  const rawSchedules: RevisionScheduleEntry[] = (
+    revisionSchedulesStore.read() ?? []
+  ).filter((rs) =>
+    isLegacyOrActiveOwner((rs as { userId?: string }).userId, userId),
+  );
+  const remoteScheduleIds = new Set(
+    ((remoteSchedulesRes.data ?? []) as Array<{ id: string }>).map((r) => r.id),
+  );
+  const schedulesToUpload = rawSchedules.filter(
+    (rs) =>
+      Boolean(
+        rs.id &&
+          rs.sourceQuestionId &&
+          rs.dueDate &&
+          !remoteScheduleIds.has(rs.id),
+      ),
+  );
+  if (schedulesToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('revision_schedules')
+        .upsert(
+          schedulesToUpload.map((rs) =>
+            mapRevisionScheduleToRow(userId, rs),
+          ) as never,
+          { onConflict: 'user_id,question_id' },
+        );
+      if (error) recordStepError('revision_schedules', error);
+      else summary.uploadedCounts.revisionSchedules += schedulesToUpload.length;
+    } catch (err) {
+      recordStepError('revision_schedules', err);
+    }
+  }
+
+  // 12. XP Transactions (deduplicated by event_id)
+  const rawLedger: XpTransactionRecord[] = (
+    gamificationLedgerStore.read() ?? []
+  ).filter((tx) => isLegacyOrActiveOwner(tx.userId, userId) && tx.totalXp > 0);
+  const remoteXpIds = new Set(
+    ((remoteXpRes.data ?? []) as Array<{ event_id: string }>).map(
+      (r) => r.event_id,
+    ),
+  );
+  const dedupedLedger = Array.from(
+    new Map(rawLedger.map((tx) => [tx.eventId, tx])).values(),
+  ).filter((tx) => tx.eventId && !remoteXpIds.has(tx.eventId));
+
+  if (dedupedLedger.length > 0) {
+    try {
+      const { error } = await client
+        .from('xp_transactions')
+        .upsert(
+          dedupedLedger.map((tx) =>
+            mapXpTransactionToRow(userId, { ...tx, userId }),
+          ) as never,
+          { onConflict: 'user_id,event_id', ignoreDuplicates: true },
+        );
+      if (error) recordStepError('xp_transactions', error);
+      else summary.uploadedCounts.xpTransactions += dedupedLedger.length;
+    } catch (err) {
+      recordStepError('xp_transactions', err);
+    }
+  }
+
+  // 13. Gamification Profile (Personalization, Equipped Title, Showcase Pins, Favorites, Achievements, Rewards)
+  const localGamProfile = gamificationProfileStore.read();
+  const localAch: UnlockedAchievementRecord[] = (
+    gamificationAchievementsStore.read() ?? []
+  ).filter((a) => isLegacyOrActiveOwner(a.userId, userId));
+  const localRew: UnlockedRewardRecord[] = (
+    gamificationRewardsStore.read() ?? []
+  ).filter((r) => isLegacyOrActiveOwner(r.userId, userId));
+
+  const remoteGamRow = remoteGamRes.data as {
+    unlocked_achievements?: unknown;
+    unlocked_rewards?: unknown;
+    personalization?: unknown;
+    updated_at?: string;
+  } | null;
+  const remoteAchCount = Array.isArray(remoteGamRow?.unlocked_achievements)
+    ? remoteGamRow.unlocked_achievements.length
+    : 0;
+  const remoteRewCount = Array.isArray(remoteGamRow?.unlocked_rewards)
+    ? remoteGamRow.unlocked_rewards.length
+    : 0;
+  const remoteP = (remoteGamRow?.personalization ??
+    {}) as Partial<StudentPersonalizationProfile>;
+
+  const hasLocalGamContent = Boolean(
+    (localGamProfile &&
+      isLegacyOrActiveOwner(localGamProfile.userId, userId)) ||
+      localAch.length > 0 ||
+      localRew.length > 0,
+  );
+
+  if (hasLocalGamContent) {
+    const mergedAchMap = new Map<string, UnlockedAchievementRecord>();
+    if (Array.isArray(remoteGamRow?.unlocked_achievements)) {
+      for (const a of remoteGamRow.unlocked_achievements as UnlockedAchievementRecord[]) {
+        if (a?.achievementId) {
+          mergedAchMap.set(a.achievementId, { ...a, userId });
+        }
+      }
+    }
+    for (const a of localAch) {
+      if (a?.achievementId) {
+        mergedAchMap.set(a.achievementId, { ...a, userId });
+      }
+    }
+
+    const mergedRewMap = new Map<string, UnlockedRewardRecord>();
+    if (Array.isArray(remoteGamRow?.unlocked_rewards)) {
+      for (const r of remoteGamRow.unlocked_rewards as UnlockedRewardRecord[]) {
+        if (r?.rewardId) {
+          mergedRewMap.set(r.rewardId, { ...r, userId });
+        }
+      }
+    }
+    for (const r of localRew) {
+      if (r?.rewardId) {
+        mergedRewMap.set(r.rewardId, { ...r, userId });
+      }
+    }
+
+    const mergedPersonalization: StudentPersonalizationProfile = {
+      userId,
+      displayName:
+        localGamProfile?.displayName?.trim() ||
+        remoteP.displayName?.trim() ||
+        localProfile?.displayName?.trim() ||
+        authUser.fullName ||
+        'Student',
+      bioStatus:
+        localGamProfile?.bioStatus?.trim() || remoteP.bioStatus?.trim() || '',
+      avatarId:
+        localGamProfile?.avatarId ?? remoteP.avatarId ?? 'avatar_scholar',
+      equippedThemePackId:
+        localGamProfile?.equippedThemePackId ?? remoteP.equippedThemePackId,
+      equippedTitleId:
+        localGamProfile?.equippedTitleId ?? remoteP.equippedTitleId,
+      favoriteSubjectIds:
+        localGamProfile?.favoriteSubjectIds?.length
+          ? localGamProfile.favoriteSubjectIds
+          : (remoteP.favoriteSubjectIds ?? []),
+      showcaseAchievementIds:
+        localGamProfile?.showcaseAchievementIds?.length
+          ? localGamProfile.showcaseAchievementIds
+          : (remoteP.showcaseAchievementIds ?? []),
+      updatedAt:
+        localGamProfile?.updatedAt ||
+        remoteGamRow?.updated_at ||
+        new Date().toISOString(),
+    };
+
+    const localGamTime = localGamProfile?.updatedAt
+      ? Date.parse(localGamProfile.updatedAt)
+      : 0;
+    const remoteGamTime = remoteGamRow?.updated_at
+      ? Date.parse(remoteGamRow.updated_at)
+      : 0;
+
+    const remoteMissingData =
+      !remoteGamRow ||
+      mergedAchMap.size > remoteAchCount ||
+      mergedRewMap.size > remoteRewCount ||
+      (mergedPersonalization.showcaseAchievementIds.length > 0 &&
+        !(remoteP.showcaseAchievementIds?.length)) ||
+      (mergedPersonalization.favoriteSubjectIds.length > 0 &&
+        !(remoteP.favoriteSubjectIds?.length)) ||
+      (Boolean(mergedPersonalization.bioStatus) && !remoteP.bioStatus) ||
+      (Boolean(mergedPersonalization.equippedTitleId) &&
+        !remoteP.equippedTitleId) ||
+      localGamTime > remoteGamTime;
+
+    if (remoteMissingData) {
+      const bundle: GamificationProfileBundle = {
+        personalization: mergedPersonalization,
+        unlockedAchievements: Array.from(mergedAchMap.values()),
+        unlockedRewards: Array.from(mergedRewMap.values()),
+        updatedAt: mergedPersonalization.updatedAt,
+      };
+      try {
+        const { error } = await client
+          .from('gamification_profiles')
+          .upsert(mapGamificationProfileToRow(userId, bundle) as never, {
+            onConflict: 'user_id',
+          });
+        if (error) recordStepError('gamification_profiles', error);
+        else summary.uploadedCounts.gamificationProfile += 1;
+      } catch (err) {
+        recordStepError('gamification_profiles', err);
+      }
+    }
+  }
+
+  summary.reconciled = summary.errors.length === 0;
+  return summary;
+}
+
+const inflightReconciliationByUser = new Map<string, Promise<ReconciliationSummary>>();
+const completedReconciliationAtByUser = new Map<string, number>();
+const RECONCILE_COOLDOWN_MS = 10_000;
+
+/**
+ * Serialized, deduplicated startup/on-demand reconciliation pipeline:
+ * 1. Ensures `public.profiles` exists for the authenticated user
+ * 2. Pulls remote records safely without clobbering richer local profiles
+ * 3. Reconciles any missing/newer historical local records up to Supabase
+ * 4. Flushes any queued outbox mutations
+ */
+export async function ensureUserRemoteReconciled(
+  authUser: AuthenticatedUserSummary,
+  options?: { force?: boolean },
+): Promise<ReconciliationSummary | null> {
+  if (
+    !isSupabaseConfigured() ||
+    !getSupabaseClient() ||
+    !authUser?.id ||
+    authUser.id === DEMO_USER_ID ||
+    authUser.id === 'demo-user'
+  ) {
+    return null;
+  }
+
+  const userId = authUser.id.trim();
+  const existingPromise = inflightReconciliationByUser.get(userId);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const lastCompleted = completedReconciliationAtByUser.get(userId) ?? 0;
+  if (!options?.force && Date.now() - lastCompleted < RECONCILE_COOLDOWN_MS) {
+    return null;
+  }
+
+  const runPromise = (async () => {
+    try {
+      await ensureAuthenticatedProfile(authUser);
+      await pullAndReconcileRemoteStudentData(authUser);
+      const result = await reconcileLocalStudentDataToSupabase(authUser);
+      await syncEngine.processOutbox({ authenticatedUserId: userId });
+      completedReconciliationAtByUser.set(userId, Date.now());
+      return result;
+    } finally {
+      inflightReconciliationByUser.delete(userId);
+    }
+  })();
+
+  inflightReconciliationByUser.set(userId, runPromise);
+  return runPromise;
+}
+
+export function resetReconciliationTrackerForTesting(): void {
+  inflightReconciliationByUser.clear();
+  completedReconciliationAtByUser.clear();
+}

@@ -7,6 +7,7 @@ export const hiAdmin = {
   'admin.tabs.import': 'बल्क इम्पोर्ट',
   'admin.tabs.review': 'समीक्षा कतार',
   'admin.tabs.taxonomy': 'विषय और टॉपिक्स',
+  'admin.tabs.notifications': 'नोटिफिकेशन्स',
   'admin.tabs.users': 'छात्र और गतिविधि',
   'admin.tabs.audit': 'ऑडिट लॉग्स',
   'admin.actions.addQuestion': 'प्रश्न जोड़ें',
@@ -23,4 +24,15 @@ export const hiAdmin = {
   'admin.overview.quickActions': 'त्वरित कार्रवाइयां',
   'admin.overview.recentActivity': 'हाल की प्रशासनिक और प्लेटफ़ॉर्म गतिविधि',
   'admin.users.searchPlaceholder': 'नाम या ईमेल से छात्र खोजें...',
+  'admin.notifications.title': 'नोटिफिकेशन और घोषणा ब्रॉडकास्ट',
+  'admin.notifications.subtitle': 'उच्च प्राथमिकता अलर्ट, पाठ्यक्रम परिवर्तन, या अध्ययन रिमाइंडर छात्रों को भेजें।',
+  'admin.broadcast.composerTitle': 'घोषणा तैयार करें',
+  'admin.broadcast.targetAudience': 'लक्षित दर्शक',
+  'admin.broadcast.successTitle': 'घोषणा ब्रॉडकास्ट सफलतापूर्वक भेजा गया',
+  'admin.broadcast.errorTitle': 'ब्रॉडकास्ट डिलीवरी विफल रही',
+  'admin.broadcast.errors.titleRequired': 'नोटिफिकेशन शीर्षक आवश्यक है।',
+  'admin.broadcast.errors.messageRequired': 'नोटिफिकेशन संदेश आवश्यक है।',
+  'admin.broadcast.errors.selectOne': 'कृपया एक छात्र चुनें।',
+  'admin.broadcast.errors.selectMultiple': 'कृपया कम से कम एक प्राप्तकर्ता चुनें।',
 };
+

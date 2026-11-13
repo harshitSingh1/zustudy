@@ -12,17 +12,24 @@ export type NotificationCategory =
   | 'achievements_rewards'
   | 'community'
   | 'system_account'
-  | 'daily_digest';
+  | 'daily_digest'
+  | 'admin_broadcast'
+  | 'announcement';
 
 export type NotificationPriority = 'info' | 'normal' | 'important';
+
+export const MAX_NOTIFICATION_INBOX_LIMIT = 20;
 
 export interface NotificationItem {
   id: Id;
   type: string;
   category: NotificationCategory;
-  titleKey: string;
-  descriptionKey: string;
-  params: Record<string, string | number>;
+  titleKey?: string;
+  descriptionKey?: string;
+  title?: string;
+  message?: string;
+  senderAdminEmail?: string;
+  params?: Record<string, string | number>;
   createdAt: IsoDateTime;
   readAt: IsoDateTime | null;
   isRead: boolean;
@@ -34,6 +41,26 @@ export interface NotificationItem {
   metadata?: Record<string, string | number | boolean>;
   expiresAt?: IsoDateTime;
 }
+
+export type NotificationTargetMode = 'single' | 'multiple' | 'all';
+
+export interface AdminNotificationCampaign {
+  id: string;
+  title: string;
+  message: string;
+  targetMode: NotificationTargetMode;
+  targetUserIds?: string[];
+  targetUserEmails?: string[];
+  actionUrl?: string;
+  priority: NotificationPriority;
+  createdByAdminEmail: string;
+  createdAt: IsoDateTime;
+  intendedCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  status: 'sent' | 'failed' | 'partial';
+}
+
 
 export type StudyReminderType =
   | 'study_session'

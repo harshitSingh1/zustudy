@@ -19,6 +19,7 @@ export type SyncEntityType =
   | 'saved_question'
   | 'revision_schedule'
   | 'xp_transaction'
+  | 'gamification_profile'
   | 'notification_preference'
   | 'tour_state';
 

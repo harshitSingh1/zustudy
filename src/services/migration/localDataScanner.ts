@@ -1,6 +1,7 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
   dashboardRepository,
+  gamificationProfileStore,
   gamificationRepository,
   goalRepository,
   missionRepository,
@@ -21,8 +22,11 @@ import type {
   RevisionScheduleEntry,
   SavedQuestionEntry,
   StudentOnboardingProfile,
+  StudentPersonalizationProfile,
   SubjectRecord,
   TimetableSessionBlock,
+  UnlockedAchievementRecord,
+  UnlockedRewardRecord,
   UserPreference,
   XpTransactionRecord,
 } from '@/types/domain';
@@ -57,6 +61,11 @@ export interface LocalDataScanReport {
   savedQuestions: LocalEntityInventory<SavedQuestionEntry>;
   revisionSchedules: LocalEntityInventory<RevisionScheduleEntry>;
   xpTransactions: LocalEntityInventory<XpTransactionRecord>;
+  gamificationBundle?: {
+    personalization: StudentPersonalizationProfile;
+    unlockedAchievements: UnlockedAchievementRecord[];
+    unlockedRewards: UnlockedRewardRecord[];
+  } | null;
   notificationsCount: number;
 }
 
@@ -119,6 +128,9 @@ export async function scanLocalStudentData(
     rawSchedules,
     rawLedger,
     rawNotifications,
+    rawGamProfile,
+    rawUnlockedAchievements,
+    rawUnlockedRewards,
   ] = await Promise.all([
     onboardingRepository.getProfile(userId),
     preferenceRepository.get(userId),
@@ -133,6 +145,20 @@ export async function scanLocalStudentData(
     revisionRepository.getSchedules(),
     gamificationRepository.getLedger(userId),
     notificationRepository.getNotifications(userId),
+    Promise.resolve(gamificationProfileStore?.read?.() ?? null).then((prof) => {
+      if (!prof) return null;
+      if (
+        userId &&
+        prof.userId &&
+        prof.userId !== userId &&
+        userId !== DEMO_USER_ID
+      ) {
+        return null;
+      }
+      return prof;
+    }),
+    gamificationRepository.getUnlockedAchievements(userId),
+    gamificationRepository.getUnlockedRewards(userId),
   ]);
 
   const subjects = deduplicateAndValidate(
@@ -217,12 +243,27 @@ export async function scanLocalStudentData(
     xpTransactions,
   ];
 
+  const hasGamificationBundle = Boolean(
+    rawGamProfile ||
+      rawUnlockedAchievements.length > 0 ||
+      rawUnlockedRewards.length > 0,
+  );
+  const gamificationBundle = hasGamificationBundle && rawGamProfile
+    ? {
+        personalization: rawGamProfile,
+        unlockedAchievements: rawUnlockedAchievements,
+        unlockedRewards: rawUnlockedRewards,
+      }
+    : null;
+
   const profileCount = profile ? 1 : 0;
   const prefCount = preferences ? 1 : 0;
+  const gamProfileCount = gamificationBundle ? 1 : 0;
 
   const readyToMigrateCount =
     profileCount +
     prefCount +
+    gamProfileCount +
     inventories.reduce((acc, inv) => acc + inv.validRecords.length, 0);
 
   const duplicateCount = inventories.reduce(
@@ -238,6 +279,7 @@ export async function scanLocalStudentData(
   const totalRecordsCount =
     profileCount +
     prefCount +
+    gamProfileCount +
     inventories.reduce((acc, inv) => acc + inv.totalCount, 0);
 
   const estimatedBytes = JSON.stringify({
@@ -252,6 +294,7 @@ export async function scanLocalStudentData(
     savedQuestions: savedQuestions.validRecords,
     revisionSchedules: revisionSchedules.validRecords,
     xpTransactions: xpTransactions.validRecords,
+    gamificationBundle,
   }).length;
 
   return {
@@ -276,6 +319,7 @@ export async function scanLocalStudentData(
     savedQuestions,
     revisionSchedules,
     xpTransactions,
+    gamificationBundle,
     notificationsCount: rawNotifications.length,
   };
 }

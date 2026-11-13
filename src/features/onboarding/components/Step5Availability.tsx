@@ -29,6 +29,7 @@ export function Step5Availability() {
   const advanceStep = useOnboardingStore((s) => s.advanceStep);
   const goBackStep = useOnboardingStore((s) => s.goBackStep);
 
+  const isEditingCompleted = useOnboardingStore((s) => s.isEditingCompleted);
   const availability = profile.availability;
 
   const isPresetDuration = DAILY_DURATION_PRESETS.some(
@@ -36,6 +37,11 @@ export function Step5Availability() {
   );
   const [showCustomDuration, setShowCustomDuration] = useState(!isPresetDuration);
   const [stepError, setStepError] = useState<string | null>(null);
+
+  const shouldMirrorIntoGoals =
+    (!profile.onboardingCompleted && !isEditingCompleted) ||
+    profile.goals.dailyStudyMinutes <= 0 ||
+    profile.goals.dailyStudyMinutes === availability.dailyAvailableMinutes;
 
   async function updateDailyMinutes(minutes: number) {
     setStepError(null);
@@ -45,11 +51,15 @@ export function Step5Availability() {
         ...availability,
         dailyAvailableMinutes: minutes,
       },
-      goals: {
-        ...profile.goals,
-        dailyStudyMinutes: minutes,
-        weeklyStudyMinutes: minutes * daysCount,
-      },
+      ...(shouldMirrorIntoGoals
+        ? {
+            goals: {
+              ...profile.goals,
+              dailyStudyMinutes: minutes,
+              weeklyStudyMinutes: minutes * daysCount,
+            },
+          }
+        : {}),
     });
   }
 
@@ -62,11 +72,15 @@ export function Step5Availability() {
     const daysCount = Math.max(1, nextAvail.availableDays.length);
     await updateProfileDraft({
       availability: nextAvail,
-      goals: {
-        ...profile.goals,
-        dailyStudyMinutes: nextAvail.dailyAvailableMinutes,
-        weeklyStudyMinutes: nextAvail.dailyAvailableMinutes * daysCount,
-      },
+      ...(shouldMirrorIntoGoals
+        ? {
+            goals: {
+              ...profile.goals,
+              dailyStudyMinutes: nextAvail.dailyAvailableMinutes,
+              weeklyStudyMinutes: nextAvail.dailyAvailableMinutes * daysCount,
+            },
+          }
+        : {}),
     });
   }
 

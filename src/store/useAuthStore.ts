@@ -235,19 +235,23 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
         return;
       }
 
-      const restoredUser = await authService.restoreSession();
-      if (restoredUser) {
-        if (get().isPasswordRecoveryMode) {
-          set({
-            status: 'unauthenticated',
-            workspaceMode: 'local_only',
-            isInitialized: true,
-            user: restoredUser,
-          });
-        } else {
-          applyAuthenticatedIdentity(restoredUser);
+      try {
+        const restoredUser = await authService.restoreSession();
+        if (restoredUser) {
+          if (get().isPasswordRecoveryMode) {
+            set({
+              status: 'unauthenticated',
+              workspaceMode: 'local_only',
+              isInitialized: true,
+              user: restoredUser,
+            });
+          } else {
+            applyAuthenticatedIdentity(restoredUser);
+          }
+          return;
         }
-        return;
+      } catch {
+        // Fall through to local/unauthenticated fallback when session restore fails
       }
 
       if (get().status === 'authenticated' && get().user) {

@@ -10,9 +10,17 @@ import {
 } from '@/services/profile/profileCompletion';
 import {
   gamificationRepository,
+  goalsStore,
+  onboardingProfileStore,
   onboardingRepository,
+  plannerPreferencesStore,
   subjectRepository,
 } from '@/services/repositories';
+import {
+  resolveAuthoritativeStudyTargets,
+  synchronizeStudyTargetsInStores,
+} from '@/services/student/canonicalStudentService';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import {
@@ -53,6 +61,11 @@ interface OnboardingState {
       | Partial<StudentOnboardingProfile>
       | ((prev: StudentOnboardingProfile) => StudentOnboardingProfile),
     options?: { markStepCompleted?: OnboardingStepId; persistDraft?: boolean },
+  ) => Promise<void>;
+  saveProfileDraft: (
+    updater:
+      | Partial<StudentOnboardingProfile>
+      | ((prev: StudentOnboardingProfile) => StudentOnboardingProfile),
   ) => Promise<void>;
   advanceStep: (
     updater?:
@@ -260,6 +273,46 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
             profile: get().profile,
             updatedAt: now,
           });
+          if (
+            updatedProfile.onboardingCompleted &&
+            !get().isEditingCompleted &&
+            studentOnboardingProfileSchema.safeParse(updatedProfile).success
+          ) {
+            const savedProfile = await onboardingRepository.saveProfile(updatedProfile);
+            set({ savedCompletedProfile: savedProfile });
+            try {
+              await syncEngine.trackMutation(
+                'profile',
+                savedProfile.userId,
+                'UPDATE',
+                savedProfile,
+              );
+              const syncedTargets = resolveAuthoritativeStudyTargets({
+                profile: savedProfile,
+              });
+              synchronizeStudyTargetsInStores({
+                userId: savedProfile.userId,
+                dailyStudyMinutes: syncedTargets.dailyTargetMinutes,
+                weeklyStudyMinutes: syncedTargets.weeklyTargetMinutes,
+                onboardingProfileStore,
+                goalsStore,
+                plannerPreferencesStore,
+              });
+              const updatedGoals = goalsStore.read() ?? [];
+              for (const g of updatedGoals) {
+                if (g.id) {
+                  await syncEngine.trackMutation(
+                    'goal',
+                    g.id,
+                    'UPDATE',
+                    g as unknown as Record<string, unknown>,
+                  );
+                }
+              }
+            } catch {
+              // Non-fatal offline sync queue enqueue
+            }
+          }
           set({ lastSavedAt: now });
         } catch {
           set({ error: 'errors.storage' });
@@ -268,6 +321,10 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
       activeSavePromise = (activeSavePromise ?? Promise.resolve()).then(saveTask);
       await activeSavePromise;
     }
+  },
+
+  async saveProfileDraft(updater) {
+    await get().updateProfileDraft(updater);
   },
 
   async advanceStep(updater, markStepCompleted) {
@@ -314,14 +371,19 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
     } else if (stepToMark === 'availability') {
       const dailyMins = updatedProfile.availability.dailyAvailableMinutes || 240;
       const daysCount = Math.max(1, updatedProfile.availability.availableDays.length);
-      updatedProfile = {
-        ...updatedProfile,
-        goals: {
-          ...updatedProfile.goals,
-          dailyStudyMinutes: dailyMins,
-          weeklyStudyMinutes: dailyMins * daysCount,
-        },
-      };
+      const shouldInitializeGoalsFromAvailability =
+        (!state.profile.onboardingCompleted && !state.isEditingCompleted) ||
+        updatedProfile.goals.dailyStudyMinutes <= 0;
+      if (shouldInitializeGoalsFromAvailability) {
+        updatedProfile = {
+          ...updatedProfile,
+          goals: {
+            ...updatedProfile.goals,
+            dailyStudyMinutes: dailyMins,
+            weeklyStudyMinutes: dailyMins * daysCount,
+          },
+        };
+      }
       stepsToRecord.push('preferences', 'goals');
     }
 
@@ -476,15 +538,25 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         }
       }
 
-      const dailyTarget =
-        saved.goals.dailyStudyMinutes > 0
-          ? saved.goals.dailyStudyMinutes
-          : saved.availability.dailyAvailableMinutes || 240;
+      const resolvedTargets = resolveAuthoritativeStudyTargets({
+        profile: saved,
+      });
+      const dailyTarget = resolvedTargets.dailyTargetMinutes;
+
+      synchronizeStudyTargetsInStores({
+        userId: saved.userId,
+        dailyStudyMinutes: dailyTarget,
+        weeklyStudyMinutes: resolvedTargets.weeklyTargetMinutes,
+        onboardingProfileStore,
+        goalsStore,
+        plannerPreferencesStore,
+      });
+
       const defaultPerSubjectTarget = Math.max(
         30,
         Math.round(dailyTarget / Math.max(1, saved.subjects.length)),
       );
-      await subjectRepository.syncFromOnboardingSubjects(
+      const syncedSubjects = await subjectRepository.syncFromOnboardingSubjects(
         saved.userId,
         saved.subjects,
         defaultPerSubjectTarget,
@@ -498,13 +570,44 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
             : 'en';
       await usePreferenceStore.getState().setInterfaceLanguage(interfaceLang);
 
+      const finalSaved = onboardingProfileStore.read() ?? saved;
+      try {
+        await syncEngine.trackMutation(
+          'profile',
+          finalSaved.userId,
+          'UPDATE',
+          finalSaved,
+        );
+        for (const subj of syncedSubjects) {
+          await syncEngine.trackMutation(
+            'subject',
+            subj.id,
+            'UPDATE',
+            subj as unknown as Record<string, unknown>,
+          );
+        }
+        const syncedGoals = goalsStore.read() ?? [];
+        for (const g of syncedGoals) {
+          if (g.id) {
+            await syncEngine.trackMutation(
+              'goal',
+              g.id,
+              'UPDATE',
+              g as unknown as Record<string, unknown>,
+            );
+          }
+        }
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+
       set({
         status: 'completed',
-        profile: saved,
-        savedCompletedProfile: saved,
+        profile: finalSaved,
+        savedCompletedProfile: finalSaved,
         isEditingCompleted: false,
         completedSteps: [...ONBOARDING_STEPS],
-        lastSavedAt: saved.updatedAt,
+        lastSavedAt: finalSaved.updatedAt,
         error: null,
       });
       return { success: true };

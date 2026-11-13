@@ -7,6 +7,7 @@ export const enAdmin = {
   'admin.tabs.import': 'Bulk Import',
   'admin.tabs.review': 'Review Queue',
   'admin.tabs.taxonomy': 'Subjects & Topics',
+  'admin.tabs.notifications': 'Notifications',
   'admin.tabs.users': 'Users & Activity',
   'admin.tabs.audit': 'Audit Logs',
   'admin.actions.addQuestion': 'Add Question',
@@ -23,4 +24,15 @@ export const enAdmin = {
   'admin.overview.quickActions': 'Quick Actions',
   'admin.overview.recentActivity': 'Recent Administrative & Platform Activity',
   'admin.users.searchPlaceholder': 'Search students by name or email...',
+  'admin.notifications.title': 'Notification & Announcement Broadcast',
+  'admin.notifications.subtitle': 'Broadcast high-priority alerts, syllabus changes, or study reminders to single learners, cohorts, or all registered students.',
+  'admin.broadcast.composerTitle': 'Compose Announcement',
+  'admin.broadcast.targetAudience': 'Target Audience',
+  'admin.broadcast.successTitle': 'Announcement Broadcast Delivered',
+  'admin.broadcast.errorTitle': 'Broadcast Delivery Failed',
+  'admin.broadcast.errors.titleRequired': 'Notification title is required.',
+  'admin.broadcast.errors.messageRequired': 'Notification message is required.',
+  'admin.broadcast.errors.selectOne': 'Please select a recipient student.',
+  'admin.broadcast.errors.selectMultiple': 'Please select at least one recipient.',
 };
+

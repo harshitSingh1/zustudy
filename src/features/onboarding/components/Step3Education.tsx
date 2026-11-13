@@ -67,7 +67,11 @@ export function Step3Education() {
       await updateEducation({
         type: 'college',
         educationStage: 'college',
-        institutionName: education.institutionName || 'College / University',
+        institutionName:
+          education.institutionName &&
+          education.institutionName.trim().toLowerCase() !== 'college / university'
+            ? education.institutionName
+            : undefined,
         course:
           education.course &&
           education.course !== 'Graduate' &&
@@ -114,8 +118,12 @@ export function Step3Education() {
       nextEducation.className = nextEducation.className || 'Class 12';
     } else if (activeStage === 'college') {
       nextEducation.type = 'college';
-      nextEducation.institutionName =
-        nextEducation.institutionName || 'College / University';
+      if (
+        nextEducation.institutionName?.trim().toLowerCase() ===
+        'college / university'
+      ) {
+        nextEducation.institutionName = undefined;
+      }
       nextEducation.course = nextEducation.course?.trim() || '2nd Year';
     }
 
@@ -278,8 +286,6 @@ export function Step3Education() {
                         void updateEducation({
                           type: 'college',
                           educationStage: 'college',
-                          institutionName:
-                            education.institutionName || 'College / University',
                           course: yr,
                         })
                       }
@@ -304,8 +310,6 @@ export function Step3Education() {
                   void updateEducation({
                     type: 'college',
                     educationStage: 'college',
-                    institutionName:
-                      education.institutionName || 'College / University',
                     course: e.target.value,
                   })
                 }

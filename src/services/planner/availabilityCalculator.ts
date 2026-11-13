@@ -1,3 +1,4 @@
+import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
 import { getActiveCommitmentsForDate } from '@/services/timetable/conflictDetector';
 import {
   addDaysToDateKey,
@@ -143,11 +144,10 @@ export function calculateDailyAvailability(
   const replaceExistingGenerated = options.replaceExistingGenerated ?? true;
   const protectManualSessions = options.protectManualSessions ?? true;
 
-  const dailyTargetMinutes =
-    options.dailyTargetMinutesOverride ??
-    (profile.goals?.dailyStudyMinutes > 0
-      ? profile.goals.dailyStudyMinutes
-      : profile.availability?.dailyAvailableMinutes || 240);
+  const dailyTargetMinutes = resolveAuthoritativeStudyTargets({
+    profile,
+    explicitDailyOverride: options.dailyTargetMinutesOverride,
+  }).dailyTargetMinutes;
 
   const awakeIntervals = getAwakeIntervalsForProfile(profile);
   const wakeWindowMinutes = awakeIntervals.reduce(

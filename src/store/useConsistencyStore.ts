@@ -32,13 +32,18 @@ import {
   consistencyRepository,
   focusSessionRepository,
   goalRepository,
+  goalsStore,
   missionRepository,
+  onboardingProfileStore,
   onboardingRepository,
+  plannerPreferencesStore,
   quizAttemptRepository,
   revisionRepository,
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
+import { synchronizeStudyTargetsInStores } from '@/services/student/canonicalStudentService';
+import { syncEngine } from '@/services/sync/syncEngine';
 import type { SaveGoalInput } from '@/services/repositories/interfaces/GoalRepository';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
@@ -225,6 +230,18 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         });
         if (seeded.length > 0) {
           goals = await goalRepository.replaceAllGoals(DEMO_USER_ID, seeded);
+          for (const g of goals) {
+            try {
+              await syncEngine.trackMutation(
+                'goal',
+                g.id,
+                'CREATE',
+                g as unknown as Record<string, unknown>,
+              );
+            } catch {
+              // Non-fatal
+            }
+          }
         }
       }
 
@@ -574,40 +591,66 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   saveGoal: async (input) => {
     const saved = await goalRepository.saveGoal(DEMO_USER_ID, input);
 
-    // Keep onboarding profile daily/weekly goals synchronized if primary daily/weekly study goal changed
+    // Keep onboarding profile, study goals, and planner daily/weekly targets synchronized atomically
     if (
       saved.status === 'active' &&
       (saved.type === 'daily_study_time' || saved.type === 'weekly_study_time')
     ) {
-      const currentProfile = useOnboardingStore.getState().profile;
-      const nextDaily =
-        saved.type === 'daily_study_time'
-          ? saved.targetValue
-          : currentProfile.goals.dailyStudyMinutes;
-      const nextWeekly =
-        saved.type === 'weekly_study_time'
-          ? saved.targetValue
-          : currentProfile.goals.weeklyStudyMinutes;
-
-      await useOnboardingStore.getState().updateProfileDraft({
-        goals: {
-          ...currentProfile.goals,
-          dailyStudyMinutes: nextDaily,
-          weeklyStudyMinutes: nextWeekly,
-        },
+      const synced = synchronizeStudyTargetsInStores({
+        userId: DEMO_USER_ID,
+        dailyStudyMinutes:
+          saved.type === 'daily_study_time' ? saved.targetValue : undefined,
+        weeklyStudyMinutes:
+          saved.type === 'weekly_study_time' ? saved.targetValue : undefined,
+        onboardingProfileStore,
+        goalsStore,
+        plannerPreferencesStore,
+        referenceDateKey: get().referenceDateKey,
       });
-      const storedProfile = await onboardingRepository.getProfile(DEMO_USER_ID);
-      if (storedProfile) {
-        await onboardingRepository.saveProfile({
-          ...storedProfile,
-          goals: {
-            ...storedProfile.goals,
-            dailyStudyMinutes: nextDaily,
-            weeklyStudyMinutes: nextWeekly,
-          },
-          updatedAt: new Date().toISOString(),
+
+      if (synced.updatedProfile) {
+        useOnboardingStore.setState({
+          profile: synced.updatedProfile,
+          savedCompletedProfile: synced.updatedProfile.onboardingCompleted
+            ? synced.updatedProfile
+            : useOnboardingStore.getState().savedCompletedProfile,
         });
+        try {
+          await syncEngine.trackMutation(
+            'profile',
+            synced.updatedProfile.userId,
+            'UPDATE',
+            synced.updatedProfile,
+          );
+        } catch {
+          // Non-fatal offline sync queue enqueue
+        }
       }
+      for (const cg of synced.updatedGoals) {
+        if (cg.id !== saved.id) {
+          try {
+            await syncEngine.trackMutation(
+              'goal',
+              cg.id,
+              'UPDATE',
+              cg as unknown as Record<string, unknown>,
+            );
+          } catch {
+            // Non-fatal offline sync queue enqueue
+          }
+        }
+      }
+    }
+
+    try {
+      await syncEngine.trackMutation(
+        'goal',
+        saved.id,
+        input.id ? 'UPDATE' : 'CREATE',
+        saved,
+      );
+    } catch {
+      // Non-fatal offline sync queue enqueue
     }
 
     await get().refreshConsistencyModule(false);
@@ -619,7 +662,24 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   },
 
   updateGoalStatus: async (goalId, status, note) => {
-    await goalRepository.updateGoalStatus(DEMO_USER_ID, goalId, status, note);
+    const updated = await goalRepository.updateGoalStatus(
+      DEMO_USER_ID,
+      goalId,
+      status,
+      note,
+    );
+    if (updated) {
+      try {
+        await syncEngine.trackMutation(
+          'goal',
+          updated.id,
+          'UPDATE',
+          updated as unknown as Record<string, unknown>,
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+    }
     await get().refreshConsistencyModule(false);
     await Promise.all([
       useDashboardStore.getState().loadDashboard(),
@@ -629,6 +689,11 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
   deleteGoal: async (goalId) => {
     await goalRepository.deleteGoal(DEMO_USER_ID, goalId);
+    try {
+      await syncEngine.trackMutation('goal', goalId, 'DELETE', null);
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     await get().refreshConsistencyModule(false);
     await Promise.all([
       useDashboardStore.getState().loadDashboard(),

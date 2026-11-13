@@ -366,7 +366,13 @@ export interface GamificationAnalyticsSummary {
   unlockedRewardsCount: number;
   totalRewardsCount: number;
   focusHoursTotal: number;
+  totalFocusHours: number;
+  totalStudyMinutes: number;
+  currentStreakDays: number;
+  longestStreakDays: number;
   completedQuizzesTotal: number;
+  completedQuizzesCount: number;
   uniqueQuestionsAttemptedTotal: number;
   masteredRevisionQuestionsTotal: number;
+  masteredQuestionsCount: number;
 }

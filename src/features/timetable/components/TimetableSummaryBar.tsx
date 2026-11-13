@@ -5,6 +5,8 @@ import {
   getTodayDateKey,
   parseDateKeyToLocal,
 } from '@/services/timetable/recurrenceEngine';
+import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
+import { useConsistencyStore } from '@/store/useConsistencyStore';
 import type { TimetableSubjectOption } from '@/features/timetable/components/TimetableSubjectGrid';
 import type { StudentOnboardingProfile } from '@/types/onboarding';
 import type { ExpandedTimetableOccurrence } from '@/types/timetable';
@@ -116,10 +118,12 @@ export function TimetableSummaryBar({
   ).length;
   const totalSessionsCount = activeForSelectedDate.length;
 
-  const dailyTargetMinutes =
-    profile.goals?.dailyStudyMinutes && profile.goals.dailyStudyMinutes > 0
-      ? profile.goals.dailyStudyMinutes
-      : profile.availability?.dailyAvailableMinutes || 240;
+  const goals = useConsistencyStore((s) => s.goals);
+
+  const dailyTargetMinutes = resolveAuthoritativeStudyTargets({
+    profile,
+    goals,
+  }).dailyTargetMinutes;
 
   const goalProgressPercent =
     dailyTargetMinutes > 0

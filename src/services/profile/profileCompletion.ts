@@ -157,10 +157,15 @@ function hasCustomEducationDetails(profile: StudentOnboardingProfile): boolean {
     collegeName?: string;
     degree?: string;
   };
+  if (
+    edu.educationStage === 'graduate' ||
+    edu.educationStage === 'working_professional'
+  ) {
+    return true;
+  }
   if (edu.type === 'college') {
-    const inst = edu.institutionName || edu.collegeName || '';
-    const course = edu.course || edu.degree || edu.branch || edu.semester || '';
-    return inst.trim().length >= 2 && course.trim().length >= 1;
+    const course = (edu.course || edu.degree || edu.branch || edu.semester || '').trim();
+    return course.length >= 1;
   }
   if (edu.type === 'school') {
     const hasBoard = Boolean(

@@ -1,3 +1,4 @@
+import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
 import {
   calculateDurationMinutes,
   getIsoDayOfWeek,
@@ -218,10 +219,9 @@ export function detectSessionConflicts(
   }
 
   // 6. Soft warning: exceeds daily study target
-  const dailyTargetMinutes =
-    profile.goals?.dailyStudyMinutes > 0
-      ? profile.goals.dailyStudyMinutes
-      : profile.availability?.dailyAvailableMinutes || 240;
+  const dailyTargetMinutes = resolveAuthoritativeStudyTargets({
+    profile,
+  }).dailyTargetMinutes;
 
   if (dailyTargetMinutes > 0) {
     const otherPlannedMinutes = existingOccurrencesOnDate

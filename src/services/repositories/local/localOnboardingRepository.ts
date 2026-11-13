@@ -1,3 +1,4 @@
+import { DEMO_USER_ID } from '@/lib/constants/app';
 import type { Id } from '@/types/common';
 import type { OnboardingDraftRecord, StudentOnboardingProfile } from '@/types/onboarding';
 import type { VersionedStore } from '@/services/storage/versionedStore';
@@ -15,7 +16,12 @@ export function createLocalOnboardingRepository(
   return {
     async getProfile(userId: Id) {
       const stored = profileStore.read();
-      return stored && stored.userId === userId ? stored : null;
+      if (!stored) return null;
+      if (stored.userId === userId) return stored;
+      if (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')) {
+        return stored;
+      }
+      return null;
     },
 
     async saveProfile(profile: StudentOnboardingProfile) {
@@ -32,7 +38,12 @@ export function createLocalOnboardingRepository(
 
     async getDraft(userId: Id) {
       const stored = draftStore.read();
-      return stored && stored.userId === userId ? stored : null;
+      if (!stored) return null;
+      if (stored.userId === userId) return stored;
+      if (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')) {
+        return stored;
+      }
+      return null;
     },
 
     async saveDraft(draft: OnboardingDraftRecord) {

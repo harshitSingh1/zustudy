@@ -1,10 +1,10 @@
 import { getSupabaseClient } from '@/lib/supabase/client';
 import {
-  ensureAuthenticatedProfile,
   extractSanitizedUser,
   type AuthenticatedUserSummary,
 } from '@/services/auth/authService';
 import { syncEngine } from '@/services/sync/syncEngine';
+import { ensureUserRemoteReconciled } from '@/services/sync/localToRemoteReconciler';
 import { cleanupAllCommunityChannels } from '@/features/community/services/roomPresenceService';
 
 export type AuthLifecycleEvent =
@@ -58,8 +58,7 @@ export function handleAccountIdentityTransition(
   }
 
   if (nextUser) {
-    void ensureAuthenticatedProfile(nextUser);
-    void syncEngine.processOutbox({ authenticatedUserId: nextUser.id });
+    void ensureUserRemoteReconciled(nextUser).catch(() => null);
   }
 }
 

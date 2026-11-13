@@ -1,5 +1,15 @@
+import { DEMO_USER_ID } from '@/lib/constants/app';
 import { addDays, format, startOfWeek } from 'date-fns';
+import {
+  filterSlicesForDateRange,
+  normalizeAndSplitSessions,
+  sumSlicesMinutes,
+} from '@/services/analytics/studyTimeAggregator';
 import { computeStreaksFromRawSessions } from '@/services/consistency/streakEngine';
+import {
+  resolveAuthoritativeStudyTargets,
+  sessionBelongsToStudent,
+} from '@/services/student/canonicalStudentService';
 import type { DashboardRepository } from '@/services/repositories/interfaces/DashboardRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
@@ -59,11 +69,19 @@ export function createLocalDashboardRepository(
   return {
     async getTimetableBlocks(userId) {
       const all = timetableBlocksStore.read() ?? [];
-      return all.filter((b) => b.userId === userId);
+      return all.filter(
+        (b) =>
+          b.userId === userId ||
+          (userId === DEMO_USER_ID && !b.userId.startsWith('usr-student-')),
+      );
     },
 
     async getTimetableBlocksForDate(userId, date) {
-      const all = (timetableBlocksStore.read() ?? []).filter((b) => b.userId === userId);
+      const all = (timetableBlocksStore.read() ?? []).filter(
+        (b) =>
+          b.userId === userId ||
+          (userId === DEMO_USER_ID && !b.userId.startsWith('usr-student-')),
+      );
       return expandBlocksForDateRange(all, date, date);
     },
 
@@ -76,7 +94,13 @@ export function createLocalDashboardRepository(
 
     async getRecordedSessions(userId) {
       const all = recordedSessionsStore.read() ?? [];
-      return all.filter((s) => s.userId === userId);
+      return all.filter(
+        (s) =>
+          sessionBelongsToStudent(s, userId) ||
+          (userId === DEMO_USER_ID &&
+            !s.userId.startsWith('usr-student-') &&
+            sessionBelongsToStudent(s, s.userId)),
+      );
     },
 
     async saveRecordedSessions(userId, sessions) {
@@ -88,48 +112,56 @@ export function createLocalDashboardRepository(
 
     async getDashboardSnapshot(userId, profile, referenceDate = new Date()): Promise<DashboardSnapshot> {
       const todayKey = formatLocalDateKey(referenceDate);
-      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) => b.userId === userId);
+      const allBlocks = (timetableBlocksStore.read() ?? []).filter(
+        (b) =>
+          b.userId === userId ||
+          (userId === DEMO_USER_ID && Boolean(profile?.userId) && b.userId === profile.userId),
+      );
       const allSessions = (recordedSessionsStore.read() ?? []).filter(
-        (s) => s.userId === userId && s.source === 'user',
+        (s) =>
+          sessionBelongsToStudent(s, userId) ||
+          (userId === DEMO_USER_ID &&
+            (profile?.userId
+              ? sessionBelongsToStudent(s, profile.userId)
+              : !s.userId.startsWith('usr-student-') &&
+                sessionBelongsToStudent(s, s.userId))),
       );
       const storedPrefs = consistencyPreferencesStore?.read() ?? null;
       const storedComeback = comebackStateStore?.read() ?? null;
-      const storedGoals = (goalsStore?.read() ?? []).filter((g) => g.userId === userId);
+      const storedGoals = (goalsStore?.read() ?? []).filter(
+        (g) =>
+          g.userId === userId ||
+          (profile?.userId && g.userId === profile.userId) ||
+          (userId === DEMO_USER_ID && !profile?.userId && !g.userId.startsWith('usr-student-')),
+      );
 
       const todayTimetableBlocks = expandBlocksForDateRange(allBlocks, todayKey, todayKey);
       const activeTodayBlocks = todayTimetableBlocks.filter((b) => b.status !== 'skipped');
 
+      const allValidSlices = normalizeAndSplitSessions(allSessions, todayKey);
+      const todaySlices = filterSlicesForDateRange(allValidSlices, todayKey, todayKey);
       const todaySessions = allSessions.filter(
         (s) => s.localDate === todayKey && s.status === 'completed',
       );
 
-      const activeDailyGoal = storedGoals.find(
-        (g) => g.type === 'daily_study_time' && g.status === 'active',
-      );
-      const dailyTargetMinutes =
-        activeDailyGoal && activeDailyGoal.targetValue > 0
-          ? activeDailyGoal.targetValue
-          : profile.goals.dailyStudyMinutes > 0
-            ? profile.goals.dailyStudyMinutes
-            : profile.availability.dailyAvailableMinutes || 240;
-
+      const targets = resolveAuthoritativeStudyTargets({
+        profile,
+        goals: storedGoals,
+      });
+      const dailyTargetMinutes = targets.dailyTargetMinutes;
 
       const plannedStudyMinutes = activeTodayBlocks.reduce(
         (acc, block) => acc + block.plannedMinutes,
         0,
       );
 
-      const timerMsToday = todaySessions
-        .filter((s) => s.recordingMethod === 'timer')
-        .reduce((acc, s) => acc + s.activeMs, 0);
-
-      const manualMsToday = todaySessions
-        .filter((s) => s.recordingMethod === 'manual')
-        .reduce((acc, s) => acc + s.activeMs, 0);
-
-      const timerStudyMinutes = Math.round(timerMsToday / 60_000);
-      const manualStudyMinutes = Math.round(manualMsToday / 60_000);
-      const actualStudyMinutes = timerStudyMinutes + manualStudyMinutes;
+      const timerStudyMinutes = sumSlicesMinutes(
+        todaySlices.filter((s) => s.recordingMethod === 'timer'),
+      ).totalActualMinutes;
+      const manualStudyMinutes = sumSlicesMinutes(
+        todaySlices.filter((s) => s.recordingMethod === 'manual'),
+      ).totalActualMinutes;
+      const actualStudyMinutes = sumSlicesMinutes(todaySlices).totalActualMinutes;
       const remainingTargetMinutes = Math.max(0, dailyTargetMinutes - actualStudyMinutes);
 
       const completedBlockCount = activeTodayBlocks.filter(
@@ -169,18 +201,16 @@ export function createLocalDashboardRepository(
           .filter((b) => b.subjectId === subject.id)
           .reduce((acc, b) => acc + b.plannedMinutes, 0);
 
-        const subjectSessions = todaySessions.filter((s) => s.subjectId === subject.id);
-        const subjectTimerMinutes = Math.round(
-          subjectSessions
-            .filter((s) => s.recordingMethod === 'timer')
-            .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
+        const subjectTodaySlices = todaySlices.filter(
+          (s) => s.subjectId === subject.id,
         );
-        const subjectManualMinutes = Math.round(
-          subjectSessions
-            .filter((s) => s.recordingMethod === 'manual')
-            .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
-        );
-        const subjectActualMinutes = subjectTimerMinutes + subjectManualMinutes;
+        const subjectTimerMinutes = sumSlicesMinutes(
+          subjectTodaySlices.filter((s) => s.recordingMethod === 'timer'),
+        ).totalActualMinutes;
+        const subjectManualMinutes = sumSlicesMinutes(
+          subjectTodaySlices.filter((s) => s.recordingMethod === 'manual'),
+        ).totalActualMinutes;
+        const subjectActualMinutes = sumSlicesMinutes(subjectTodaySlices).totalActualMinutes;
         const subjectCompletion =
           subjectTarget > 0
             ? Math.min(100, Math.round((subjectActualMinutes / subjectTarget) * 100))
@@ -215,10 +245,9 @@ export function createLocalDashboardRepository(
         const dayOfWeek = jsDay === 0 ? 7 : jsDay; // 1 (Mon) .. 7 (Sun)
         const isScheduledStudyDay = availableDaysSet.has(dayOfWeek);
 
-        const dayActualMs = allSessions
-          .filter((s) => s.localDate === dayKey && s.status === 'completed')
-          .reduce((acc, s) => acc + s.activeMs, 0);
-        const dayActualMinutes = Math.round(dayActualMs / 60_000);
+        const dayActualMinutes = sumSlicesMinutes(
+          filterSlicesForDateRange(allValidSlices, dayKey, dayKey),
+        ).totalActualMinutes;
 
         const dayPlannedMinutes = weekExpandedBlocks
           .filter((b) => b.date === dayKey && b.status !== 'skipped')
@@ -235,15 +264,7 @@ export function createLocalDashboardRepository(
         };
       });
 
-      const activeWeeklyGoal = storedGoals.find(
-        (g) => g.type === 'weekly_study_time' && g.status === 'active',
-      );
-      const weeklyTargetMinutes =
-        activeWeeklyGoal && activeWeeklyGoal.targetValue > 0
-          ? activeWeeklyGoal.targetValue
-          : profile.goals.weeklyStudyMinutes > 0
-            ? profile.goals.weeklyStudyMinutes
-            : dailyTargetMinutes * Math.max(1, availableDaysSet.size);
+      const weeklyTargetMinutes = targets.weeklyTargetMinutes;
 
       const weeklyActualMinutes = weeklyDays.reduce((acc, d) => acc + d.actualMinutes, 0);
       const weeklyCompletionPercentage =

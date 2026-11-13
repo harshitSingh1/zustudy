@@ -20,6 +20,7 @@ import {
   focusSessionRepository,
   timetableRepository,
 } from '@/services/repositories';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
@@ -262,6 +263,19 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
           b.id === masterId ? { ...b, status: 'in_progress' as const } : b,
         );
         await timetableRepository.saveMasterBlocks(updatedBlocks);
+        const modifiedBlock = updatedBlocks.find((b) => b.id === masterId);
+        if (modifiedBlock) {
+          try {
+            await syncEngine.trackMutation(
+              'timetable',
+              modifiedBlock.id,
+              'UPDATE',
+              modifiedBlock as unknown as Record<string, unknown>,
+            );
+          } catch {
+            // Non-fatal
+          }
+        }
         await useTimetableStore.getState().loadTimetable();
       } catch {
         // Non-blocking
@@ -502,6 +516,32 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
     });
 
     await focusSessionRepository.clearActiveTimer();
+    try {
+      await syncEngine.trackMutation(
+        'study_session',
+        savedSession.id,
+        'CREATE',
+        savedSession as unknown as Record<string, unknown>,
+      );
+      if (savedSession.timetableBlockId) {
+        const blocks = await timetableRepository.getMasterBlocks();
+        const occMatch = savedSession.timetableBlockId.match(
+          /^(.+)_occ_(\d{4}-\d{2}-\d{2})$/,
+        );
+        const masterId = occMatch ? occMatch[1] : savedSession.timetableBlockId;
+        const linkedBlock = blocks.find((b) => b.id === masterId);
+        if (linkedBlock) {
+          await syncEngine.trackMutation(
+            'timetable',
+            linkedBlock.id,
+            'UPDATE',
+            linkedBlock as unknown as Record<string, unknown>,
+          );
+        }
+      }
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     focusTabCoordinator.broadcastTimerUpdate(null);
     focusTabCoordinator.broadcastSessionSaved(savedSession.id);
 
@@ -590,6 +630,18 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
 
   updateRecordedSession: async (input) => {
     const updated = await focusSessionRepository.updateRecordedSession(input);
+    if (updated) {
+      try {
+        await syncEngine.trackMutation(
+          'study_session',
+          updated.id,
+          'UPDATE',
+          updated as unknown as Record<string, unknown>,
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+    }
     const allSessions = await focusSessionRepository.getRecordedSessions();
     const filteredSessions = await focusSessionRepository.getRecordedSessions(
       get().historyFilter,
@@ -609,6 +661,11 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
 
   deleteRecordedSession: async (sessionId) => {
     await focusSessionRepository.deleteRecordedSession(sessionId);
+    try {
+      await syncEngine.trackMutation('study_session', sessionId, 'DELETE', null);
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     const allSessions = await focusSessionRepository.getRecordedSessions();
     const filteredSessions = await focusSessionRepository.getRecordedSessions(
       get().historyFilter,
@@ -645,6 +702,17 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
       endedAt,
       localDate: input.localDate,
     });
+
+    try {
+      await syncEngine.trackMutation(
+        'study_session',
+        saved.id,
+        'CREATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
 
     const allSessions = await focusSessionRepository.getRecordedSessions();
     const filteredSessions = await focusSessionRepository.getRecordedSessions(

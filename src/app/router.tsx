@@ -38,7 +38,9 @@ import { AdminOverviewPage } from '@/features/admin/pages/AdminOverviewPage';
 import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage';
 import { AdminUserDetailPage } from '@/features/admin/pages/AdminUserDetailPage';
 import { AdminAuditLogsPage } from '@/features/admin/pages/AdminAuditLogsPage';
+import { AdminNotificationsPage } from '@/features/admin/pages/AdminNotificationsPage';
 import { QuestionBankDashboardPage } from '@/features/question-bank/pages/QuestionBankDashboardPage';
+
 import { QuestionEditorPage } from '@/features/question-bank/pages/QuestionEditorPage';
 import { QuestionImportPage } from '@/features/question-bank/pages/QuestionImportPage';
 import { QuestionReviewQueuePage } from '@/features/question-bank/pages/QuestionReviewQueuePage';
@@ -127,7 +129,9 @@ const applicationRoutes: RouteObject[] = [
       { path: ROUTES.adminQuestionImport, element: <QuestionImportPage /> },
       { path: ROUTES.adminQuestionReview, element: <QuestionReviewQueuePage /> },
       { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
+      { path: ROUTES.adminNotifications, element: <AdminNotificationsPage /> },
     ],
+
   },
   { path: ROUTES.practice, element: <PracticeArenaPage /> },
   { path: ROUTES.practiceSetup, element: <PracticeArenaPage /> },

@@ -10,8 +10,18 @@ import {
   analyzeAndOptimizeSchedule,
   computeOptimizedPreviewOccurrences,
 } from '@/services/planner/scheduleOptimizer';
-import { plannerRepository } from '@/services/repositories';
+import {
+  goalsStore,
+  onboardingProfileStore,
+  plannerPreferencesStore,
+  plannerRepository,
+} from '@/services/repositories';
 import { buildDefaultPlannerPreferences } from '@/services/repositories/local/localPlannerRepository';
+import {
+  resolveAuthoritativeStudyTargets,
+  synchronizeStudyTargetsInStores,
+} from '@/services/student/canonicalStudentService';
+import { syncEngine } from '@/services/sync/syncEngine';
 import {
   addDaysToDateKey,
   calculateDurationMinutes,
@@ -19,6 +29,7 @@ import {
 } from '@/services/timetable/recurrenceEngine';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { useProgressStore } from '@/store/useProgressStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
 import type {
@@ -239,7 +250,31 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
 
       const profile = useOnboardingStore.getState().profile;
       const subjectsWithMetrics = useSubjectStore.getState().subjectsWithMetrics;
-      const prefs = await plannerRepository.getPreferences(DEMO_USER_ID, profile);
+      const storedPrefs = await plannerRepository.getPreferences(DEMO_USER_ID, profile);
+      const userGoals = (goalsStore.read() ?? []).filter(
+        (g) =>
+          g.userId === DEMO_USER_ID ||
+          (profile?.userId && g.userId === profile.userId),
+      );
+      const authoritativeTargets = resolveAuthoritativeStudyTargets({
+        profile,
+        goals: userGoals,
+        plannerPreferences: storedPrefs,
+      });
+
+      const prefs: PlannerPreferences =
+        storedPrefs.defaultDailyTargetMinutes !== authoritativeTargets.dailyTargetMinutes
+          ? await plannerRepository.savePreferences(
+              {
+                defaultDailyTargetMinutes: Math.max(
+                  30,
+                  Math.min(960, authoritativeTargets.dailyTargetMinutes),
+                ),
+              },
+              DEMO_USER_ID,
+              profile,
+            )
+          : storedPrefs;
 
       const activeSubjectIds = subjectsWithMetrics
         .filter((s) => s.subject.isActive)
@@ -341,6 +376,38 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
         protectManualSessions: saved.protectManualSessions,
       },
     });
+
+    if (updates.defaultDailyTargetMinutes !== undefined) {
+      const synced = synchronizeStudyTargetsInStores({
+        userId: DEMO_USER_ID,
+        dailyStudyMinutes: saved.defaultDailyTargetMinutes,
+        onboardingProfileStore,
+        goalsStore,
+        plannerPreferencesStore,
+      });
+      if (synced.updatedProfile) {
+        useOnboardingStore.setState({
+          profile: synced.updatedProfile,
+          savedCompletedProfile: synced.updatedProfile.onboardingCompleted
+            ? synced.updatedProfile
+            : useOnboardingStore.getState().savedCompletedProfile,
+        });
+        try {
+          await syncEngine.trackMutation(
+            'profile',
+            synced.updatedProfile.userId,
+            'UPDATE',
+            synced.updatedProfile,
+          );
+        } catch {
+          // Non-fatal sync enqueue
+        }
+      }
+      await Promise.all([
+        useDashboardStore.getState().loadDashboard(),
+        useProgressStore.getState().refreshAnalytics(),
+      ]);
+    }
   },
 
   async toggleSubjectInNextPlan(subjectId, included) {

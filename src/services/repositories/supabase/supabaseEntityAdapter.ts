@@ -4,7 +4,16 @@ import {
 } from '@/lib/supabase/client';
 import { SupabaseBackendError, translateSupabaseError } from '@/lib/supabase/errors';
 import {
+  CORE_SUBJECT_TEMPLATES,
+  CURATED_ADDITIONAL_SUBJECTS,
+} from '@/features/onboarding/constants/onboardingCatalog';
+import {
+  onboardingProfileStore,
+  subjectsStore,
+} from '@/services/repositories';
+import {
   mapAcademicProfileToRow,
+  mapGamificationProfileToRow,
   mapGoalToRow,
   mapMissionToRow,
   mapMistakeEntryToRow,
@@ -17,7 +26,116 @@ import {
   mapTimetableBlockToRow,
   mapXpTransactionToRow,
 } from '@/services/repositories/supabase/mappers';
+import type { SubjectRecord } from '@/types/domain';
 import type { SyncOperation } from '@/types/sync';
+
+function isForeignKeyViolation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: string }).code ?? '').toLowerCase();
+  const message = String(
+    (error as { message?: string; details?: string }).message ?? '',
+  ).toLowerCase();
+  const details = String(
+    (error as { details?: string }).details ?? '',
+  ).toLowerCase();
+  return (
+    code === '23503' ||
+    message.includes('foreign key constraint') ||
+    details.includes('is not present in table')
+  );
+}
+
+function buildFallbackSubjectRecord(
+  userId: string,
+  subjectId: string,
+  hintName?: string,
+): SubjectRecord {
+  const localSubjects = subjectsStore.read() ?? [];
+  const existingLocal = localSubjects.find((s) => s.id === subjectId);
+  if (existingLocal) {
+    return { ...existingLocal, userId };
+  }
+
+  const profile = onboardingProfileStore.read();
+  const onboardingSubject = profile?.subjects?.find(
+    (s) => s.id === subjectId || s.subjectKey === subjectId || s.name === subjectId,
+  );
+  const template = [...CORE_SUBJECT_TEMPLATES, ...CURATED_ADDITIONAL_SUBJECTS].find(
+    (t) => t.id === subjectId || t.subjectKey === subjectId,
+  );
+
+  const nowIso = new Date().toISOString();
+  const normalizedKey = (
+    template?.subjectKey ??
+    subjectId.replace(/^sub_/, '').replace(/_/g, '-')
+  );
+
+  return {
+    id: subjectId,
+    userId,
+    name:
+      hintName?.trim() ||
+      onboardingSubject?.name?.trim() ||
+      template?.name ||
+      subjectId.replace(/^sub_/, '').replace(/[-_]+/g, ' ').trim() ||
+      'Study Subject',
+    subjectKey: normalizedKey,
+    category: onboardingSubject?.category ?? 'competitive',
+    colorKey: template?.colorKey ?? 'sky',
+    iconKey: template?.iconKey ?? 'book-open',
+    isCustom: Boolean(onboardingSubject?.isCustom),
+    priority: onboardingSubject?.priority ?? 'medium',
+    difficulty: onboardingSubject?.difficulty ?? 'medium',
+    dailyTargetMinutes:
+      onboardingSubject?.dailyTargetMinutes ??
+      template?.dailyTargetMinutes ??
+      45,
+    examIds: Array.isArray(profile?.examinations)
+      ? profile.examinations.map((e) => e.id)
+      : [],
+    targetTopicCount: undefined,
+    isActive: true,
+    displayOrder: 0,
+    source: 'user',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  } as SubjectRecord;
+}
+
+async function ensureParentProfileRow(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string,
+): Promise<void> {
+  const profile = onboardingProfileStore.read();
+  const displayName =
+    profile?.displayName?.trim() || profile?.fullName?.trim() || 'Student';
+  const nowIso = new Date().toISOString();
+  await client
+    .from('profiles')
+    .upsert(
+      {
+        id: userId,
+        display_name: displayName,
+        updated_at: nowIso,
+      } as never,
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+}
+
+async function ensureParentSubjectRow(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string,
+  subjectId: string,
+  hintName?: string,
+): Promise<void> {
+  if (!subjectId) return;
+  await ensureParentProfileRow(client, userId);
+  const subjectRecord = buildFallbackSubjectRecord(userId, subjectId, hintName);
+  const row = mapSubjectToRow(userId, subjectRecord);
+  await client
+    .from('user_subjects')
+    .upsert(row as never, { onConflict: 'user_id,id' });
+}
 
 /**
  * Applies a single outbox operation to the authenticated user's Supabase tables.
@@ -56,17 +174,29 @@ export async function applySyncOperationToSupabase(
     switch (operation.entityType) {
       case 'profile': {
         if (operation.operationType === 'DELETE') return;
-        if ('educationDetails' in payload) {
+        if ('education' in payload || 'educationDetails' in payload) {
           const row = mapAcademicProfileToRow(userId, payload as never);
-          const { error } = await client
+          let { error } = await client
             .from('academic_profiles')
-            .upsert(row as never);
+            .upsert(row as never, { onConflict: 'user_id' });
+          if (error && isForeignKeyViolation(error)) {
+            await ensureParentProfileRow(client, userId);
+            ({ error } = await client
+              .from('academic_profiles')
+              .upsert(row as never, { onConflict: 'user_id' }));
+          }
           if (error) throw error;
         } else if ('interfaceLanguage' in payload) {
           const row = mapPreferenceToRow(userId, payload as never);
-          const { error } = await client
+          let { error } = await client
             .from('user_preferences')
-            .upsert(row as never);
+            .upsert(row as never, { onConflict: 'user_id' });
+          if (error && isForeignKeyViolation(error)) {
+            await ensureParentProfileRow(client, userId);
+            ({ error } = await client
+              .from('user_preferences')
+              .upsert(row as never, { onConflict: 'user_id' }));
+          }
           if (error) throw error;
         }
         return;
@@ -83,9 +213,15 @@ export async function applySyncOperationToSupabase(
           return;
         }
         const row = mapSubjectToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('user_subjects')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('user_subjects')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
@@ -101,9 +237,22 @@ export async function applySyncOperationToSupabase(
           return;
         }
         const row = mapTimetableBlockToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('timetable_blocks')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentSubjectRow(
+            client,
+            userId,
+            row.subject_id,
+            typeof (payload as { subjectName?: unknown }).subjectName === 'string'
+              ? ((payload as { subjectName: string }).subjectName)
+              : undefined,
+          );
+          ({ error } = await client
+            .from('timetable_blocks')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
@@ -119,9 +268,22 @@ export async function applySyncOperationToSupabase(
           return;
         }
         const row = mapStudySessionToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('study_sessions')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentSubjectRow(
+            client,
+            userId,
+            row.subject_id,
+            typeof (payload as { subjectName?: unknown }).subjectName === 'string'
+              ? ((payload as { subjectName: string }).subjectName)
+              : undefined,
+          );
+          ({ error } = await client
+            .from('study_sessions')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
@@ -137,28 +299,55 @@ export async function applySyncOperationToSupabase(
           return;
         }
         const row = mapGoalToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('study_goals')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('study_goals')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
 
       case 'mission': {
         const row = mapMissionToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('mission_instances')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('mission_instances')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
 
       case 'quiz_attempt': {
-        // Quiz attempts are immutable historical facts once completed
+        if (operation.operationType === 'DELETE') {
+          const { error } = await client
+            .from('quiz_attempts')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', operation.entityId);
+          if (error) throw error;
+          return;
+        }
+        // Always upsert on (user_id, id) WITHOUT ignoreDuplicates so in_progress -> completed transitions persist
         const row = mapQuizAttemptToRow(userId, payload as never);
-        const { error } = await client
+        let { error } = await client
           .from('quiz_attempts')
-          .upsert(row as never, { onConflict: 'user_id,id', ignoreDuplicates: true });
+          .upsert(row as never, { onConflict: 'user_id,id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('quiz_attempts')
+            .upsert(row as never, { onConflict: 'user_id,id' }));
+        }
         if (error) throw error;
         return;
       }
@@ -176,7 +365,7 @@ export async function applySyncOperationToSupabase(
         const row = mapMistakeEntryToRow(userId, payload as never);
         const { error } = await client
           .from('mistake_notebook_entries')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,question_id' });
         if (error) throw error;
         return;
       }
@@ -194,29 +383,66 @@ export async function applySyncOperationToSupabase(
         const row = mapSavedQuestionToRow(userId, payload as never);
         const { error } = await client
           .from('saved_questions')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,question_id' });
         if (error) throw error;
         return;
       }
 
       case 'revision_schedule': {
+        if (operation.operationType === 'DELETE') {
+          const { error } = await client
+            .from('revision_schedules')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', operation.entityId);
+          if (error) throw error;
+          return;
+        }
         const row = mapRevisionScheduleToRow(userId, payload as never);
         const { error } = await client
           .from('revision_schedules')
-          .upsert(row as never);
+          .upsert(row as never, { onConflict: 'user_id,question_id' });
         if (error) throw error;
         return;
       }
 
       case 'xp_transaction': {
-        // Strictly append-only idempotent insert by (user_id, event_id)
+        // Guard SQL CHECK (xp_delta > 0) and apply idempotent insert by (user_id, event_id)
         const row = mapXpTransactionToRow(userId, payload as never);
-        const { error } = await client
+        if (!Number.isFinite(row.xp_delta) || row.xp_delta <= 0) {
+          return;
+        }
+        let { error } = await client
           .from('xp_transactions')
           .upsert(row as never, {
             onConflict: 'user_id,event_id',
             ignoreDuplicates: true,
           });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('xp_transactions')
+            .upsert(row as never, {
+              onConflict: 'user_id,event_id',
+              ignoreDuplicates: true,
+            }));
+        }
+        if (error) throw error;
+        return;
+      }
+
+      case 'gamification_profile': {
+        if (operation.operationType === 'DELETE') return;
+        const row = mapGamificationProfileToRow(userId, payload as never);
+        let { error } = await client
+          .from('gamification_profiles')
+          .upsert(row as never, { onConflict: 'user_id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('gamification_profiles')
+            .upsert(row as never, { onConflict: 'user_id' }));
+        }
         if (error) throw error;
         return;
       }

@@ -35,7 +35,13 @@ import {
   calculateAcademicProfileCompletion,
   resolveStudentDisplayName,
 } from '@/services/profile/profileCompletion';
+import {
+  resolveAuthoritativeStudyTargets,
+  resolveEducationSummary,
+  resolveTargetExamSummary,
+} from '@/services/student/canonicalStudentService';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
@@ -58,8 +64,15 @@ export const StudentProfilePage: React.FC = () => {
   );
 
   const onboardingProfile = useOnboardingStore((s) => s.profile);
+  const onboardingStatus = useOnboardingStore((s) => s.status);
+  const loadOnboarding = useOnboardingStore((s) => s.load);
   const completedSteps = useOnboardingStore((s) => s.completedSteps);
-  const saveProfileDraft = useOnboardingStore((s) => s.saveProfileDraft);
+  const updateProfileDraft = useOnboardingStore((s) => s.updateProfileDraft);
+  const consistencyGoals = useConsistencyStore((s) => s.goals);
+  const loadConsistencyModule = useConsistencyStore(
+    (s) => s.loadConsistencyModule,
+  );
+  const consistencyStatus = useConsistencyStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
 
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
@@ -77,15 +90,43 @@ export const StudentProfilePage: React.FC = () => {
     fallback: t('gamification.profile.defaultScholarName'),
   });
 
-  const completionSummary = calculateAcademicProfileCompletion(
-    onboardingProfile,
-    completedSteps,
+  const canonicalExam = useMemo(
+    () =>
+      resolveTargetExamSummary(
+        onboardingProfile,
+        profile.academicFocus,
+        t('gamification.profile.notConfiguredYet'),
+      ),
+    [onboardingProfile, profile.academicFocus, t],
   );
+
+  const canonicalEducation = useMemo(
+    () => resolveEducationSummary(onboardingProfile),
+    [onboardingProfile],
+  );
+
+  const canonicalTargets = useMemo(
+    () =>
+      resolveAuthoritativeStudyTargets({
+        profile: onboardingProfile,
+        goals: consistencyGoals,
+      }),
+    [onboardingProfile, consistencyGoals],
+  );
+
+  const completionSummary = calculateAcademicProfileCompletion({
+    profile: onboardingProfile,
+    completedSteps,
+    subjects,
+    authUser,
+  });
 
   const [displayName, setDisplayName] = useState(resolvedInitialDisplayName);
   const [bioStatus, setBioStatus] = useState(profile.bioStatus);
   const [academicFocus, setAcademicFocus] = useState(
-    profile.academicFocus || onboardingProfile.examOrCourseName || '',
+    canonicalExam.hasSelectedExam
+      ? canonicalExam.allExamsLabel
+      : profile.academicFocus || '',
   );
   const [favoriteSubjectIds, setFavoriteSubjectIds] = useState<string[]>(
     profile.favoriteSubjectIds,
@@ -94,11 +135,25 @@ export const StudentProfilePage: React.FC = () => {
   const [isEditingOpen, setIsEditingOpen] = useState(true);
 
   useEffect(() => {
+    if (onboardingStatus === 'idle') {
+      void loadOnboarding();
+    }
     void hydrateAndSync();
     if (subjects.length === 0) {
       void loadSubjects();
     }
-  }, [hydrateAndSync, loadSubjects, subjects.length]);
+    if (consistencyStatus === 'idle') {
+      void loadConsistencyModule();
+    }
+  }, [
+    onboardingStatus,
+    loadOnboarding,
+    hydrateAndSync,
+    loadSubjects,
+    subjects.length,
+    consistencyStatus,
+    loadConsistencyModule,
+  ]);
 
   useEffect(() => {
     setDisplayName(
@@ -112,14 +167,17 @@ export const StudentProfilePage: React.FC = () => {
     );
     setBioStatus(profile.bioStatus);
     setAcademicFocus(
-      profile.academicFocus || onboardingProfile.examOrCourseName || '',
+      canonicalExam.hasSelectedExam
+        ? canonicalExam.allExamsLabel
+        : profile.academicFocus || '',
     );
     setFavoriteSubjectIds(profile.favoriteSubjectIds);
   }, [
     profile,
     onboardingProfile.displayName,
     onboardingProfile.fullName,
-    onboardingProfile.examOrCourseName,
+    canonicalExam.hasSelectedExam,
+    canonicalExam.allExamsLabel,
     authUser?.fullName,
     t,
   ]);
@@ -180,17 +238,17 @@ export const StudentProfilePage: React.FC = () => {
     e.preventDefault();
     const cleanedName =
       displayName.trim() || t('gamification.profile.defaultScholarName');
-    const cleanedFocus = academicFocus.trim() || 'General Mastery';
+    const cleanedFocus =
+      academicFocus.trim() || canonicalExam.allExamsLabel || 'General Mastery';
     await updatePersonalizationProfile({
       displayName: cleanedName,
       bioStatus: bioStatus.trim() || 'Consistent daily focus & revision.',
       academicFocus: cleanedFocus,
       favoriteSubjectIds,
     });
-    saveProfileDraft({
+    await updateProfileDraft({
       displayName: cleanedName,
-      examOrCourseName:
-        onboardingProfile.examOrCourseName || cleanedFocus,
+      fullName: onboardingProfile.fullName?.trim() || cleanedName,
     });
     setSavedBanner(true);
     setTimeout(() => setSavedBanner(false), 3000);
@@ -208,11 +266,11 @@ export const StudentProfilePage: React.FC = () => {
 
   // Resolve equipped profile banner theme class
   const bannerThemeClass =
-    profile.equippedThemeId === 'reward_theme_grandmaster_gold'
+    profile.equippedProfileThemeId === 'reward_theme_grandmaster_gold'
       ? 'from-amber-100 via-orange-50/90 to-yellow-100/90 border-amber-500/40 dark:from-amber-950/90 dark:via-slate-900 dark:to-yellow-950/80 dark:border-amber-500/40'
-      : profile.equippedThemeId === 'reward_theme_aurora_horizon'
+      : profile.equippedProfileThemeId === 'reward_theme_aurora_horizon'
         ? 'from-emerald-50 via-cyan-50/85 to-indigo-50/90 border-emerald-500/35 dark:from-emerald-950/85 dark:via-teal-950/80 dark:to-indigo-950/85 dark:border-emerald-500/40'
-        : profile.equippedThemeId === 'reward_theme_midnight_scholar'
+        : profile.equippedProfileThemeId === 'reward_theme_midnight_scholar'
           ? 'from-indigo-50 via-slate-50 to-violet-50/90 border-indigo-500/35 dark:from-slate-900 dark:via-indigo-950 dark:to-violet-950 dark:border-indigo-500/40'
           : 'from-sky-50 via-white to-indigo-50/85 border-slate-900/15 dark:from-sky-950/90 dark:via-slate-900 dark:to-indigo-950/85 dark:border-slate-700/80';
 
@@ -221,18 +279,14 @@ export const StudentProfilePage: React.FC = () => {
     levelSnapshot.nextLevelRequiredXp - levelSnapshot.currentLevelStartXp,
   );
 
-  const resolvedTargetExam =
-    onboardingProfile.examOrCourseName ||
-    profile.academicFocus ||
-    t('gamification.profile.notConfiguredYet');
+  const resolvedTargetExam = canonicalExam.primaryExamLabel;
 
-  const resolvedAcademicStream =
-    profile.academicFocus ||
-    onboardingProfile.educationLevel ||
-    t('gamification.profile.notConfiguredYet');
+  const resolvedAcademicStream = canonicalEducation.collegeName
+    ? `${canonicalEducation.stageLabel} · ${canonicalEducation.collegeName}`
+    : canonicalEducation.stageLabel;
 
-  const dailyStudyTargetMinutes =
-    onboardingProfile.dailyStudyTargetMinutes || 120;
+  const dailyStudyTargetMinutes = canonicalTargets.dailyTargetMinutes;
+  const weeklyStudyTargetMinutes = canonicalTargets.weeklyTargetMinutes;
 
   return (
     <PageContainer
@@ -449,7 +503,10 @@ export const StudentProfilePage: React.FC = () => {
                 <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
                   {t('gamification.profile.targetExamLabel')}
                 </div>
-                <div className="mt-1 truncate text-sm font-black text-foreground">
+                <div
+                  data-testid="student-profile-target-exam"
+                  className="mt-1 truncate text-sm font-black text-foreground"
+                >
                   {resolvedTargetExam}
                 </div>
               </div>
@@ -458,7 +515,10 @@ export const StudentProfilePage: React.FC = () => {
                 <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
                   {t('gamification.profile.academicStreamLabel')}
                 </div>
-                <div className="mt-1 truncate text-sm font-black text-foreground">
+                <div
+                  data-testid="student-profile-education-level"
+                  className="mt-1 truncate text-sm font-black text-foreground"
+                >
                   {resolvedAcademicStream}
                 </div>
               </div>
@@ -467,10 +527,16 @@ export const StudentProfilePage: React.FC = () => {
                 <div className="text-[11px] font-bold tracking-wider text-foreground-muted uppercase">
                   {t('gamification.profile.dailyTargetLabel')}
                 </div>
-                <div className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300">
+                <div
+                  data-testid="student-profile-daily-target"
+                  className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300"
+                >
                   {t('gamification.profile.dailyTargetMinutes', {
                     minutes: dailyStudyTargetMinutes,
                   })}
+                  <span className="ml-1.5 text-xs font-semibold text-foreground-soft">
+                    ({Math.round((weeklyStudyTargetMinutes / 60) * 10) / 10}h/wk)
+                  </span>
                 </div>
               </div>
 
@@ -672,8 +738,14 @@ export const StudentProfilePage: React.FC = () => {
                 {t('gamification.profile.focusHours')}
               </span>
             </div>
-            <div className="mt-1.5 text-xl font-black text-foreground">
-              {analyticsSummary?.totalFocusHours ?? 0}h
+            <div
+              data-testid="student-profile-study-time"
+              className="mt-1.5 text-xl font-black text-foreground"
+            >
+              {(analyticsSummary?.totalStudyMinutes ?? 0) > 0 &&
+              (analyticsSummary?.totalStudyMinutes ?? 0) < 60
+                ? `${analyticsSummary?.totalStudyMinutes ?? 0}m`
+                : `${analyticsSummary?.totalFocusHours ?? 0}h`}
             </div>
           </div>
 
@@ -684,7 +756,10 @@ export const StudentProfilePage: React.FC = () => {
                 {t('gamification.profile.currentStreakDays')}
               </span>
             </div>
-            <div className="mt-1.5 text-xl font-black text-foreground">
+            <div
+              data-testid="student-profile-streak-days"
+              className="mt-1.5 text-xl font-black text-foreground"
+            >
               {analyticsSummary?.currentStreakDays ?? 0}d
             </div>
           </div>

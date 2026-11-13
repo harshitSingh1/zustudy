@@ -9,12 +9,15 @@ import type {
   RevisionScheduleEntry,
   SavedQuestionEntry,
   StudentOnboardingProfile,
+  StudentPersonalizationProfile,
   SubjectRecord,
   TaxonomyExamRecord,
   TaxonomySubjectRecord,
   TaxonomyTopicRecord,
   TimetableSessionBlock,
   TopicRecord,
+  UnlockedAchievementRecord,
+  UnlockedRewardRecord,
   UserPreference,
   XpTransactionRecord,
 } from '@/types/domain';
@@ -60,7 +63,7 @@ export function mapAcademicProfileToRow(
     user_id: userId,
     onboarding_completed: profile.onboardingCompleted,
     completed_at: profile.onboardingCompletedAt ?? null,
-    education_stage: profile.education.type,
+    education_stage: profile.education.educationStage ?? profile.education.type,
     exam_goals: profile.examinations as unknown as Json,
     subjects: profile.subjects as unknown as Json,
     availability: profile.availability as unknown as Json,
@@ -75,37 +78,80 @@ export function mapAcademicProfileToRow(
 export function mapRowToAcademicProfile(
   row: Tables['academic_profiles']['Row'],
 ): StudentOnboardingProfile {
-  const payload = row.payload as unknown as StudentOnboardingProfile;
+  const payload = (row.payload ?? {}) as unknown as StudentOnboardingProfile;
+  const stage = (row.education_stage ||
+    payload.education?.educationStage) as StudentOnboardingProfile['education']['educationStage'];
   return {
     ...payload,
     userId: row.user_id,
     onboardingCompleted: row.onboarding_completed,
     onboardingCompletedAt:
       row.completed_at ?? payload.onboardingCompletedAt,
+    education: {
+      ...(payload.education ?? {
+        type: 'aspirant',
+        attendsCoaching: false,
+        coachingSchedule: [],
+      }),
+      educationStage: payload.education?.educationStage ?? stage,
+    },
     updatedAt: row.updated_at,
   };
+}
+
+function toSqlSubjectDifficulty(
+  difficulty: SubjectRecord['difficulty'] | string | undefined,
+): 'easy' | 'moderate' | 'hard' {
+  if (difficulty === 'easy' || difficulty === 'hard') return difficulty;
+  return 'moderate';
+}
+
+function fromSqlSubjectDifficulty(
+  difficulty: string | undefined,
+): SubjectRecord['difficulty'] {
+  if (difficulty === 'easy' || difficulty === 'hard') return difficulty;
+  return 'medium';
+}
+
+function toSqlSubjectPriority(
+  priority: SubjectRecord['priority'] | string | undefined,
+): 'low' | 'medium' | 'high' | 'critical' {
+  if (
+    priority === 'low' ||
+    priority === 'medium' ||
+    priority === 'high' ||
+    priority === 'critical'
+  ) {
+    return priority;
+  }
+  return 'medium';
 }
 
 export function mapSubjectToRow(
   userId: string,
   subject: SubjectRecord,
 ): Tables['user_subjects']['Insert'] {
+  const safeName = subject.name?.trim() || subject.subjectKey?.trim() || 'Subject';
+  const safeDailyTarget = Math.max(0, Math.round(Number(subject.dailyTargetMinutes ?? 0)));
   return {
     id: subject.id,
     user_id: userId,
-    name: subject.name,
+    name: safeName,
     code: subject.subjectKey ?? null,
-    color_key: subject.colorKey,
-    icon_key: subject.iconKey,
-    is_custom: Boolean(subject.isCustom),
+    color_key: subject.colorKey || 'cyan',
     exam_tag: subject.examIds?.[0] ?? null,
-    priority: subject.priority,
-    difficulty: subject.difficulty,
-    daily_target_minutes: subject.dailyTargetMinutes,
-    weekly_target_minutes: subject.dailyTargetMinutes * 7,
+    priority: toSqlSubjectPriority(subject.priority),
+    difficulty: toSqlSubjectDifficulty(subject.difficulty),
+    daily_target_minutes: safeDailyTarget,
+    weekly_target_minutes: safeDailyTarget * 7,
     is_archived: !subject.isActive,
     sort_order: subject.displayOrder ?? 0,
-    payload: subject as unknown as Json,
+    payload: {
+      ...subject,
+      userId,
+      name: safeName,
+      dailyTargetMinutes: safeDailyTarget,
+    } as unknown as Json,
     created_at: subject.createdAt,
     updated_at: subject.updatedAt,
   };
@@ -114,21 +160,23 @@ export function mapSubjectToRow(
 export function mapRowToSubject(
   row: Tables['user_subjects']['Row'],
 ): SubjectRecord {
-  const payload = row.payload as unknown as SubjectRecord;
+  const payload = (row.payload ?? {}) as unknown as Partial<SubjectRecord>;
   return {
     ...payload,
     id: row.id,
     userId: row.user_id,
     name: row.name,
+    subjectKey: payload.subjectKey ?? row.code ?? undefined,
     colorKey: row.color_key as SubjectRecord['colorKey'],
-    iconKey: row.icon_key ?? payload?.iconKey ?? 'book-open',
-    isCustom:
-      typeof row.is_custom === 'boolean'
-        ? row.is_custom
-        : Boolean(payload?.isCustom),
+    iconKey: payload?.iconKey ?? 'book-open',
+    isCustom: Boolean(payload?.isCustom),
     priority: row.priority as SubjectRecord['priority'],
-    difficulty: row.difficulty as SubjectRecord['difficulty'],
+    difficulty: payload?.difficulty ?? fromSqlSubjectDifficulty(row.difficulty),
     dailyTargetMinutes: row.daily_target_minutes,
+    examIds: payload.examIds ?? (row.exam_tag ? [row.exam_tag] : []),
+    syllabusWeightage: payload.syllabusWeightage ?? 'medium',
+    targetTopicCount: payload.targetTopicCount ?? 0,
+    completedTopicCount: payload.completedTopicCount ?? 0,
     isActive: !row.is_archived,
     displayOrder: row.sort_order,
     createdAt: row.created_at,
@@ -175,30 +223,34 @@ export function mapTimetableBlockToRow(
   userId: string,
   block: TimetableSessionBlock,
 ): Tables['timetable_blocks']['Insert'] {
+  const safeDuration = Math.max(1, Math.round(Number(block.plannedMinutes || 1)));
   return {
     id: block.id,
     user_id: userId,
     subject_id: block.subjectId,
     topic_id: block.topicId ?? null,
-    title: block.title ?? block.subjectName,
+    title: block.title?.trim() || block.subjectName?.trim() || 'Study Session',
     date_key: block.date,
     start_time: block.startTime,
     end_time: block.endTime,
-    duration_minutes: block.plannedMinutes,
+    duration_minutes: safeDuration,
     status: block.status,
     is_locked: Boolean(block.isLocked),
     recurrence_rule: (block.recurrence as unknown as Json) ?? null,
     exclusions: (block.excludedDates as unknown as Json) ?? [],
     overrides: (block.overrides as unknown as Json) ?? [],
-    payload: block as unknown as Json,
-    updated_at: new Date().toISOString(),
+    payload: {
+      ...block,
+      userId,
+    } as unknown as Json,
+    updated_at: block.updatedAt || new Date().toISOString(),
   };
 }
 
 export function mapRowToTimetableBlock(
   row: Tables['timetable_blocks']['Row'],
 ): TimetableSessionBlock {
-  const payload = row.payload as unknown as TimetableSessionBlock;
+  const payload = (row.payload ?? {}) as unknown as TimetableSessionBlock;
   return {
     ...payload,
     id: row.id,
@@ -211,6 +263,7 @@ export function mapRowToTimetableBlock(
     plannedMinutes: row.duration_minutes,
     status: row.status as TimetableSessionBlock['status'],
     isLocked: row.is_locked,
+    updatedAt: payload.updatedAt ?? row.updated_at,
   };
 }
 
@@ -218,42 +271,68 @@ export function mapStudySessionToRow(
   userId: string,
   session: RecordedStudySession,
 ): Tables['study_sessions']['Insert'] {
+  const safeActiveMs = Math.max(0, Math.round(Number(session.activeMs || 0)));
+  const safePausedMs =
+    typeof session.pausedMs === 'number' && Number.isFinite(session.pausedMs)
+      ? Math.max(0, Math.round(session.pausedMs))
+      : null;
+  const sqlSource: 'timer' | 'manual' =
+    session.recordingMethod === 'manual' ? 'manual' : 'timer';
+  const resolvedDuration = Math.max(1, Math.round(safeActiveMs / 60000));
+  const resolvedEndedAt =
+    session.endedAt || session.startedAt || new Date().toISOString();
+  const resolvedStartedAt = session.startedAt || resolvedEndedAt;
+
   return {
     id: session.id,
     user_id: userId,
     subject_id: session.subjectId,
     topic_id: session.topicId ?? null,
     timetable_block_id: session.timetableBlockId ?? null,
-    source: session.source,
+    source: sqlSource,
     mode: session.timerMode ?? null,
     date_key: session.localDate,
-    started_at: session.startedAt,
-    ended_at: session.endedAt,
-    duration_minutes: Math.max(1, Math.round(session.activeMs / 60000)),
-    active_ms: session.activeMs,
-    paused_ms: session.pausedMs ?? null,
+    started_at: resolvedStartedAt,
+    ended_at: resolvedEndedAt,
+    duration_minutes: resolvedDuration,
+    active_ms: safeActiveMs,
+    paused_ms: safePausedMs,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     notes: session.notes ?? null,
-    payload: session as unknown as Json,
+    payload: {
+      ...session,
+      userId,
+      recordingMethod: session.recordingMethod ?? sqlSource,
+      source: session.source ?? 'user',
+    } as unknown as Json,
+    updated_at: session.updatedAt ?? resolvedEndedAt,
   };
 }
 
 export function mapRowToStudySession(
   row: Tables['study_sessions']['Row'],
 ): RecordedStudySession {
-  const payload = row.payload as unknown as RecordedStudySession;
+  const payload = (row.payload ?? {}) as unknown as Partial<RecordedStudySession>;
+  const domainSource: RecordedStudySession['source'] =
+    payload.source === 'demo' ? 'demo' : 'user';
+  const recordingMethod: RecordedStudySession['recordingMethod'] =
+    payload.recordingMethod ?? (row.source === 'manual' ? 'manual' : 'timer');
   return {
-    ...payload,
+    ...(payload as RecordedStudySession),
     id: row.id,
+    userId: row.user_id,
     subjectId: row.subject_id,
     topicId: row.topic_id ?? undefined,
     timetableBlockId: row.timetable_block_id ?? undefined,
-    source: row.source as RecordedStudySession['source'],
+    source: domainSource,
+    recordingMethod,
     localDate: row.date_key,
     startedAt: row.started_at,
     endedAt: row.ended_at,
     activeMs: row.active_ms ?? row.duration_minutes * 60000,
+    pausedMs: row.paused_ms ?? payload.pausedMs ?? 0,
     notes: row.notes ?? undefined,
+    updatedAt: payload.updatedAt ?? row.updated_at,
   };
 }
 
@@ -331,31 +410,56 @@ export function mapRowToMission(
   };
 }
 
+function toSqlQuizStatus(
+  status: QuizAttemptRecord['status'] | string | undefined,
+): 'in_progress' | 'completed' | 'abandoned' {
+  if (status === 'in_progress') return 'in_progress';
+  if (status === 'abandoned') return 'abandoned';
+  return 'completed';
+}
+
 export function mapQuizAttemptToRow(
   userId: string,
   attempt: QuizAttemptRecord,
 ): Tables['quiz_attempts']['Insert'] {
+  const totalQuestions = Math.max(
+    1,
+    Array.isArray(attempt.questionIds) && attempt.questionIds.length > 0
+      ? attempt.questionIds.length
+      : attempt.questionSnapshots?.length || 1,
+  );
+  const rawAccuracy = Number(attempt.scoreSummary?.accuracyPercentage ?? 0);
+  const clampedAccuracy = Math.max(
+    0,
+    Math.min(100, Number.isFinite(rawAccuracy) ? rawAccuracy : 0),
+  );
+  const elapsedSeconds = Math.max(
+    0,
+    Math.round((attempt.scoreSummary?.totalTimeTakenMs ?? 0) / 1000),
+  );
+
   return {
     id: attempt.id,
     user_id: userId,
     mode: attempt.config.mode,
-    status: attempt.status,
+    status: toSqlQuizStatus(attempt.status),
     subject_id: attempt.config.subjectIds[0] ?? null,
     topic_id: attempt.config.topicId ?? null,
     exam_id: attempt.config.examId ?? null,
     started_at: attempt.startedAt,
     completed_at: attempt.submittedAt ?? null,
-    elapsed_seconds: Math.round(
-      (attempt.scoreSummary?.totalTimeTakenMs ?? 0) / 1000,
-    ),
-    total_questions: attempt.questionIds.length,
+    elapsed_seconds: elapsedSeconds,
+    total_questions: totalQuestions,
     score_obtained: attempt.scoreSummary?.netScore ?? 0,
     max_score: attempt.scoreSummary?.totalPossibleMarks ?? 0,
-    accuracy_percent: attempt.scoreSummary?.accuracyPercentage ?? 0,
+    accuracy_percent: clampedAccuracy,
     question_snapshots: attempt.questionSnapshots as unknown as Json,
     answers: attempt.itemStates as unknown as Json,
     result_summary: (attempt.scoreSummary as unknown as Json) ?? null,
-    payload: attempt as unknown as Json,
+    payload: {
+      ...attempt,
+      userId,
+    } as unknown as Json,
     created_at: attempt.startedAt,
   };
 }
@@ -363,13 +467,25 @@ export function mapQuizAttemptToRow(
 export function mapRowToQuizAttempt(
   row: Tables['quiz_attempts']['Row'],
 ): QuizAttemptRecord {
-  const payload = row.payload as unknown as QuizAttemptRecord;
+  const payload = (row.payload ?? {}) as unknown as Partial<QuizAttemptRecord>;
   return {
-    ...payload,
+    ...(payload as QuizAttemptRecord),
     id: row.id,
-    status: row.status as QuizAttemptRecord['status'],
+    status: (payload.status ?? row.status) as QuizAttemptRecord['status'],
     startedAt: row.started_at,
     submittedAt: row.completed_at ?? null,
+    questionSnapshots:
+      payload.questionSnapshots ??
+      (Array.isArray(row.question_snapshots)
+        ? (row.question_snapshots as unknown as QuizAttemptRecord['questionSnapshots'])
+        : []),
+    itemStates:
+      payload.itemStates ??
+      ((row.answers as unknown as QuizAttemptRecord['itemStates']) ?? {}),
+    scoreSummary:
+      payload.scoreSummary ??
+      ((row.result_summary as unknown as QuizAttemptRecord['scoreSummary']) ??
+        null),
   };
 }
 
@@ -448,16 +564,19 @@ export function mapRevisionScheduleToRow(
   userId: string,
   schedule: RevisionScheduleEntry,
 ): Tables['revision_schedules']['Insert'] {
+  const payloadOrigin = (schedule as { sourceType?: string }).sourceType;
+  const sqlSourceType: 'mistake' | 'saved' =
+    payloadOrigin === 'saved' ? 'saved' : 'mistake';
   return {
     id: schedule.id,
     user_id: userId,
     question_id: schedule.sourceQuestionId,
-    source_type: 'mistake_notebook',
-    stage: schedule.currentIntervalIndex,
-    interval_days: schedule.intervalDays,
+    source_type: sqlSourceType,
+    stage: Math.max(0, Math.round(Number(schedule.currentIntervalIndex || 0))),
+    interval_days: Math.max(0, Math.round(Number(schedule.intervalDays || 1))),
     due_date_key: schedule.dueDate,
     mastery_state: schedule.status,
-    review_history: schedule.reviewHistory as unknown as Json,
+    review_history: (schedule.reviewHistory ?? []) as unknown as Json,
     payload: schedule as unknown as Json,
     created_at: schedule.createdAt,
     updated_at: schedule.updatedAt,
@@ -509,6 +628,57 @@ export function mapRowToXpTransaction(
     description: row.reason,
     localDateKey: row.date_key,
     awardedAt: row.occurred_at,
+  };
+}
+
+export interface GamificationProfileBundle {
+  personalization: StudentPersonalizationProfile;
+  unlockedAchievements: UnlockedAchievementRecord[];
+  unlockedRewards: UnlockedRewardRecord[];
+  updatedAt?: string;
+}
+
+export function mapGamificationProfileToRow(
+  userId: string,
+  bundle: GamificationProfileBundle,
+): Tables['gamification_profiles']['Insert'] {
+  return {
+    user_id: userId,
+    unlocked_achievements: bundle.unlockedAchievements as unknown as Json,
+    unlocked_rewards: bundle.unlockedRewards as unknown as Json,
+    personalization: bundle.personalization as unknown as Json,
+    updated_at:
+      bundle.updatedAt ||
+      bundle.personalization?.updatedAt ||
+      new Date().toISOString(),
+  };
+}
+
+export function mapRowToGamificationProfile(
+  row: Tables['gamification_profiles']['Row'],
+): GamificationProfileBundle {
+  const personalization = (row.personalization ??
+    {}) as unknown as StudentPersonalizationProfile;
+  const unlockedAchievements = Array.isArray(row.unlocked_achievements)
+    ? (row.unlocked_achievements as unknown as UnlockedAchievementRecord[])
+    : [];
+  const unlockedRewards = Array.isArray(row.unlocked_rewards)
+    ? (row.unlocked_rewards as unknown as UnlockedRewardRecord[])
+    : [];
+  return {
+    personalization: {
+      ...personalization,
+      userId: row.user_id,
+    },
+    unlockedAchievements: unlockedAchievements.map((a) => ({
+      ...a,
+      userId: row.user_id,
+    })),
+    unlockedRewards: unlockedRewards.map((r) => ({
+      ...r,
+      userId: row.user_id,
+    })),
+    updatedAt: row.updated_at,
   };
 }
 

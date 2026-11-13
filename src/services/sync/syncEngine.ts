@@ -29,6 +29,7 @@ export interface ProcessOutboxResult {
 }
 
 const MAX_SYNC_RETRIES = 5;
+const SCHEMA_RETRY_RESET_KEY = 'zustudy.v1.sync.schema_fix_retry_reset_v2';
 
 function isPlaceholderUserId(userId: string | null | undefined): boolean {
   if (!userId) return true;
@@ -41,6 +42,8 @@ export class SyncEngine {
   private isProcessing = false;
   private activeAuthenticatedUserId: string | null = null;
   private sessionEpoch = 0;
+  private autoFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingFlushAfterCurrent = false;
 
   /**
    * Updates the active authenticated user context.
@@ -52,11 +55,78 @@ export class SyncEngine {
     if (this.activeAuthenticatedUserId !== normalized) {
       this.sessionEpoch += 1;
       this.activeAuthenticatedUserId = normalized;
+      if (this.autoFlushTimer) {
+        clearTimeout(this.autoFlushTimer);
+        this.autoFlushTimer = null;
+      }
     }
   }
 
   getActiveAuthenticatedUser(): string | null {
     return this.activeAuthenticatedUserId;
+  }
+
+  private scheduleAutoFlush(): void {
+    const config = readSupabaseConfig();
+    if (!config.isConfigured || !getSupabaseClient()) return;
+    if (isPlaceholderUserId(this.activeAuthenticatedUserId)) return;
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    if (!isOnline) return;
+
+    if (this.isProcessing) {
+      this.pendingFlushAfterCurrent = true;
+      return;
+    }
+
+    if (this.autoFlushTimer) {
+      clearTimeout(this.autoFlushTimer);
+    }
+
+    const scheduledEpoch = this.sessionEpoch;
+    this.autoFlushTimer = setTimeout(() => {
+      this.autoFlushTimer = null;
+      if (
+        this.sessionEpoch !== scheduledEpoch ||
+        isPlaceholderUserId(this.activeAuthenticatedUserId)
+      ) {
+        return;
+      }
+      void this.processOutbox();
+    }, 250);
+  }
+
+  private async ensureSchemaFixRetryReset(): Promise<SyncOperation[]> {
+    const outbox = await syncRepository.getOutbox();
+    if (outbox.length === 0) return outbox;
+
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const alreadyReset = window.localStorage.getItem(SCHEMA_RETRY_RESET_KEY);
+        if (!alreadyReset) {
+          let changed = false;
+          const resetOutbox = outbox.map((op) => {
+            if (op.status === 'failed' || op.retryCount > 0) {
+              changed = true;
+              return {
+                ...op,
+                status: 'pending' as const,
+                retryCount: 0,
+                lastError: undefined,
+              };
+            }
+            return op;
+          });
+          window.localStorage.setItem(SCHEMA_RETRY_RESET_KEY, new Date().toISOString());
+          if (changed) {
+            await syncRepository.saveOutbox(resetOutbox);
+            return resetOutbox;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+    return outbox;
   }
 
   async trackMutation(
@@ -90,6 +160,8 @@ export class SyncEngine {
       pendingOperationCount: outbox.length,
     });
 
+    this.scheduleAutoFlush();
+
     return op;
   }
 
@@ -119,7 +191,7 @@ export class SyncEngine {
     }
 
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    const outbox = await syncRepository.getOutbox();
+    const outbox = await this.ensureSchemaFixRetryReset();
     const checkpoint = await syncRepository.getCheckpoint();
 
     if (!isOnline) {
@@ -309,6 +381,10 @@ export class SyncEngine {
       };
     } finally {
       this.isProcessing = false;
+      if (this.pendingFlushAfterCurrent) {
+        this.pendingFlushAfterCurrent = false;
+        this.scheduleAutoFlush();
+      }
     }
   }
 

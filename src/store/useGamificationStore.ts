@@ -29,6 +29,7 @@ import {
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
+import { syncEngine } from '@/services/sync/syncEngine';
 import type {
   EvaluatedAchievementItem,
   EvaluatedRewardItem,
@@ -223,6 +224,37 @@ export const useGamificationStore = create<GamificationStoreState>()(
           syncRes.evaluatedRewards,
         );
 
+        try {
+          for (const tx of syncRes.newlyAddedTransactions) {
+            await syncEngine.trackMutation(
+              'xp_transaction',
+              tx.eventId,
+              'CREATE',
+              tx as unknown as Record<string, unknown>,
+            );
+          }
+          if (
+            syncRes.newlyUnlockedAchievements.length > 0 ||
+            syncRes.newlyUnlockedRewards.length > 0 ||
+            syncRes.unlockedAchievements.length !== existingUnlockedAchievements.length ||
+            syncRes.unlockedRewards.length !== existingUnlockedRewards.length
+          ) {
+            await syncEngine.trackMutation(
+              'gamification_profile',
+              sanitizedProfile.userId || DEMO_USER_ID,
+              'UPDATE',
+              {
+                personalization: sanitizedProfile,
+                unlockedAchievements: syncRes.unlockedAchievements,
+                unlockedRewards: syncRes.unlockedRewards,
+                updatedAt: new Date().toISOString(),
+              },
+            );
+          }
+        } catch {
+          // Non-fatal offline sync queue enqueue
+        }
+
         // Emit deduplicated notifications when enabled
         if (
           emitNotifications &&
@@ -343,7 +375,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async acknowledgeLevelUp() {
-      const { profile, levelSnapshot } = get();
+      const { profile, levelSnapshot, unlockedAchievements, unlockedRewards } = get();
       const updatedProfile: StudentPersonalizationProfile = {
         ...profile,
         acknowledgedLevelUpLevel: Math.max(
@@ -354,6 +386,21 @@ export const useGamificationStore = create<GamificationStoreState>()(
       };
       const saved =
         await gamificationRepository.savePersonalizationProfile(updatedProfile);
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
       set({
         profile: saved,
         pendingLevelUpCelebration: null,
@@ -361,7 +408,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async saveAvatarCustomization(avatar) {
-      const { evaluatedRewards, profile } = get();
+      const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
       if (!isAvatarItemUnlocked(avatar.frameId, evaluatedRewards)) {
         return {
           ok: false,
@@ -385,10 +432,26 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const updatedRewards = evaluateUnlockedRewards({
         totalXp: get().levelSnapshot.totalXp,
         currentLevel: get().levelSnapshot.currentLevel,
-        unlockedAchievements: get().unlockedAchievements,
-        existingUnlockedRewards: get().unlockedRewards,
+        unlockedAchievements,
+        existingUnlockedRewards: unlockedRewards,
         profile: saved,
       });
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
 
       set({
         profile: saved,
@@ -399,7 +462,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
 
     async resetAvatarToDefault() {
       const defaultAvatar = createDefaultAvatarConfig();
-      const { profile } = get();
+      const { profile, unlockedAchievements, unlockedRewards } = get();
       const nextProfile: StudentPersonalizationProfile = {
         ...profile,
         avatar: defaultAvatar,
@@ -410,10 +473,26 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const updatedRewards = evaluateUnlockedRewards({
         totalXp: get().levelSnapshot.totalXp,
         currentLevel: get().levelSnapshot.currentLevel,
-        unlockedAchievements: get().unlockedAchievements,
-        existingUnlockedRewards: get().unlockedRewards,
+        unlockedAchievements,
+        existingUnlockedRewards: unlockedRewards,
         profile: saved,
       });
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
 
       set({
         profile: saved,
@@ -423,7 +502,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async equipReward(rewardId) {
-      const { evaluatedRewards, profile } = get();
+      const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
       const target = evaluatedRewards.find(
         (r) => r.definition.id === rewardId,
       );
@@ -438,7 +517,10 @@ export const useGamificationStore = create<GamificationStoreState>()(
       }
 
       const def = target.definition;
-      let nextProfile: StudentPersonalizationProfile = { ...profile };
+      let nextProfile: StudentPersonalizationProfile = {
+        ...profile,
+        updatedAt: new Date().toISOString(),
+      };
 
       if (def.category === 'profile_title') {
         nextProfile.equippedTitleId = def.id;
@@ -470,10 +552,26 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const refreshedRewards = evaluateUnlockedRewards({
         totalXp: get().levelSnapshot.totalXp,
         currentLevel: get().levelSnapshot.currentLevel,
-        unlockedAchievements: get().unlockedAchievements,
-        existingUnlockedRewards: get().unlockedRewards,
+        unlockedAchievements,
+        existingUnlockedRewards: unlockedRewards,
         profile: saved,
       });
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
 
       set({
         profile: saved,
@@ -483,7 +581,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async unequipReward(rewardId) {
-      const { evaluatedRewards, profile } = get();
+      const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
       const target = evaluatedRewards.find(
         (r) => r.definition.id === rewardId,
       );
@@ -491,7 +589,10 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const def = target.definition;
       const defaults = createDefaultPersonalizationProfile(profile.displayName);
 
-      let nextProfile: StudentPersonalizationProfile = { ...profile };
+      let nextProfile: StudentPersonalizationProfile = {
+        ...profile,
+        updatedAt: new Date().toISOString(),
+      };
       if (
         def.category === 'profile_title' &&
         profile.equippedTitleId === def.id
@@ -525,10 +626,26 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const refreshedRewards = evaluateUnlockedRewards({
         totalXp: get().levelSnapshot.totalXp,
         currentLevel: get().levelSnapshot.currentLevel,
-        unlockedAchievements: get().unlockedAchievements,
-        existingUnlockedRewards: get().unlockedRewards,
+        unlockedAchievements,
+        existingUnlockedRewards: unlockedRewards,
         profile: saved,
       });
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
 
       set({
         profile: saved,
@@ -537,7 +654,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async equipStudyEnvironment(environmentId) {
-      const { evaluatedRewards, profile } = get();
+      const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
       if (!isEnvironmentUnlocked(environmentId, evaluatedRewards)) {
         return {
           ok: false,
@@ -555,10 +672,26 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const refreshedRewards = evaluateUnlockedRewards({
         totalXp: get().levelSnapshot.totalXp,
         currentLevel: get().levelSnapshot.currentLevel,
-        unlockedAchievements: get().unlockedAchievements,
-        existingUnlockedRewards: get().unlockedRewards,
+        unlockedAchievements,
+        existingUnlockedRewards: unlockedRewards,
         profile: saved,
       });
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
 
       set({
         profile: saved,
@@ -568,7 +701,13 @@ export const useGamificationStore = create<GamificationStoreState>()(
     },
 
     async toggleShowcaseAchievement(achievementId) {
-      const { evaluatedAchievements, evaluatedRewards, profile } = get();
+      const {
+        evaluatedAchievements,
+        evaluatedRewards,
+        profile,
+        unlockedAchievements,
+        unlockedRewards,
+      } = get();
       const targetAch = evaluatedAchievements.find(
         (a) => a.definition.id === achievementId,
       );
@@ -599,6 +738,23 @@ export const useGamificationStore = create<GamificationStoreState>()(
       };
       const saved =
         await gamificationRepository.savePersonalizationProfile(nextProfile);
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+
       set({ profile: saved });
     },
 
@@ -630,7 +786,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
           const existingOnboarding =
             await onboardingRepository.getProfile(DEMO_USER_ID);
           if (existingOnboarding) {
-            await onboardingRepository.saveProfile({
+            const updatedOnboarding = await onboardingRepository.saveProfile({
               ...existingOnboarding,
               displayName: trimmedName,
               fullName:
@@ -640,6 +796,16 @@ export const useGamificationStore = create<GamificationStoreState>()(
                   : trimmedName,
               updatedAt: new Date().toISOString(),
             });
+            try {
+              await syncEngine.trackMutation(
+                'profile',
+                updatedOnboarding.userId,
+                'UPDATE',
+                updatedOnboarding,
+              );
+            } catch {
+              // Non-fatal
+            }
           }
           const { useOnboardingStore } = await import(
             '@/store/useOnboardingStore'
@@ -673,12 +839,28 @@ export const useGamificationStore = create<GamificationStoreState>()(
         }
       }
 
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements: get().unlockedAchievements,
+            unlockedRewards: get().unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+
       set({ profile: saved });
       return saved;
     },
 
     async updateGamificationPreferences(patch) {
-      const { profile } = get();
+      const { profile, unlockedAchievements, unlockedRewards } = get();
       const nextPreferences: GamificationUserPreferences = {
         ...profile.preferences,
         ...patch,
@@ -690,6 +872,23 @@ export const useGamificationStore = create<GamificationStoreState>()(
       };
       const saved =
         await gamificationRepository.savePersonalizationProfile(nextProfile);
+
+      try {
+        await syncEngine.trackMutation(
+          'gamification_profile',
+          saved.userId || DEMO_USER_ID,
+          'UPDATE',
+          {
+            personalization: saved,
+            unlockedAchievements,
+            unlockedRewards,
+            updatedAt: saved.updatedAt,
+          },
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+
       set({
         profile: saved,
         pendingLevelUpCelebration: nextPreferences.celebrationsEnabled

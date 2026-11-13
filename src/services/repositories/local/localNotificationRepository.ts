@@ -42,6 +42,8 @@ export interface LocalNotificationRepositoryDeps {
 export function createLocalNotificationRepository(
   deps: LocalNotificationRepositoryDeps,
 ): NotificationRepository {
+  const MAX_INBOX_LIMIT = 20;
+
   return {
     async getNotifications(userId = DEMO_USER_ID): Promise<NotificationItem[]> {
       void userId;
@@ -54,9 +56,9 @@ export function createLocalNotificationRepository(
         seen.add(item.id);
         deduplicated.push(item);
       }
-      return deduplicated.sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
+      return deduplicated
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, MAX_INBOX_LIMIT);
     },
 
     async saveNotifications(
@@ -71,10 +73,14 @@ export function createLocalNotificationRepository(
         seen.add(item.id);
         deduplicated.push(item);
       }
-      const trimmed = deduplicated.slice(0, 100);
+      const sorted = deduplicated.sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      const trimmed = sorted.slice(0, MAX_INBOX_LIMIT);
       deps.notificationsStore.write(trimmed);
       return trimmed;
     },
+
 
     async getReminders(userId = DEMO_USER_ID): Promise<StudyReminderItem[]> {
       void userId;

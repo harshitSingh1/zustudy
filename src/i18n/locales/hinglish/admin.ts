@@ -7,6 +7,7 @@ export const hinglishAdmin = {
   'admin.tabs.import': 'Bulk Import',
   'admin.tabs.review': 'Review Queue',
   'admin.tabs.taxonomy': 'Subjects & Topics',
+  'admin.tabs.notifications': 'Notifications',
   'admin.tabs.users': 'Users & Activity',
   'admin.tabs.audit': 'Audit Logs',
   'admin.actions.addQuestion': 'Question Add Karein',
@@ -23,4 +24,15 @@ export const hinglishAdmin = {
   'admin.overview.quickActions': 'Quick Actions',
   'admin.overview.recentActivity': 'Recent Administrative & Platform Activity',
   'admin.users.searchPlaceholder': 'Name ya email se student search karein...',
+  'admin.notifications.title': 'Notification & Announcement Broadcast',
+  'admin.notifications.subtitle': 'High-priority alerts, syllabus changes, ya study reminders sabhi ya selected students ko broadcast karein.',
+  'admin.broadcast.composerTitle': 'Announcement Compose Karein',
+  'admin.broadcast.targetAudience': 'Target Audience',
+  'admin.broadcast.successTitle': 'Announcement Broadcast Deliver Ho Gaya',
+  'admin.broadcast.errorTitle': 'Broadcast Delivery Fail Ho Gayi',
+  'admin.broadcast.errors.titleRequired': 'Notification title zaroori hai.',
+  'admin.broadcast.errors.messageRequired': 'Notification message zaroori hai.',
+  'admin.broadcast.errors.selectOne': 'Please ek recipient student select karein.',
+  'admin.broadcast.errors.selectMultiple': 'Please kam se kam ek recipient select karein.',
 };
+

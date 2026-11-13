@@ -1,3 +1,4 @@
+import { DEMO_USER_ID } from '@/lib/constants/app';
 import type {
   GoalRepository,
   SaveGoalInput,
@@ -9,6 +10,14 @@ import type {
   GoalStatus,
 } from '@/types/domain';
 
+function belongsToTargetUser(recordUserId: string, requestedUserId: string): boolean {
+  if (recordUserId === requestedUserId) return true;
+  if (requestedUserId === DEMO_USER_ID && !recordUserId.startsWith('usr-student-')) {
+    return true;
+  }
+  return false;
+}
+
 function createGoalId(prefix = 'goal'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -19,14 +28,14 @@ export function createLocalGoalRepository(
   return {
     async getGoals(userId) {
       const all = goalsStore.read() ?? [];
-      return all.filter((g) => g.userId === userId);
+      return all.filter((g) => belongsToTargetUser(g.userId, userId));
     },
 
     async saveGoal(userId, input: SaveGoalInput) {
       const now = new Date().toISOString();
       const all = goalsStore.read() ?? [];
-      const userGoals = all.filter((g) => g.userId === userId);
-      const otherGoals = all.filter((g) => g.userId !== userId);
+      const userGoals = all.filter((g) => belongsToTargetUser(g.userId, userId));
+      const otherGoals = all.filter((g) => !belongsToTargetUser(g.userId, userId));
 
       const safeTarget = Math.max(1, Math.round(input.targetValue || 1));
 
@@ -127,7 +136,7 @@ export function createLocalGoalRepository(
     ) {
       const now = new Date().toISOString();
       const all = goalsStore.read() ?? [];
-      const idx = all.findIndex((g) => g.userId === userId && g.id === goalId);
+      const idx = all.findIndex((g) => belongsToTargetUser(g.userId, userId) && g.id === goalId);
       if (idx < 0) return null;
 
       const existing = all[idx];
@@ -163,14 +172,14 @@ export function createLocalGoalRepository(
     async deleteGoal(userId, goalId) {
       const all = goalsStore.read() ?? [];
       const next = all.filter(
-        (g) => !(g.userId === userId && g.id === goalId),
+        (g) => !(belongsToTargetUser(g.userId, userId) && g.id === goalId),
       );
       goalsStore.write(next);
     },
 
     async replaceAllGoals(userId, goals) {
       const all = goalsStore.read() ?? [];
-      const others = all.filter((g) => g.userId !== userId);
+      const others = all.filter((g) => !belongsToTargetUser(g.userId, userId));
       goalsStore.write([...others, ...goals]);
       return goals;
     },

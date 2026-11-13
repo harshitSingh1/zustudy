@@ -1,3 +1,4 @@
+import { DEMO_USER_ID } from '@/lib/constants/app';
 import { generateId } from '@/lib/utils/id';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { createDefaultFocusPreferences } from '@/services/focus/timerEngine';
@@ -251,7 +252,7 @@ export function createLocalFocusSessionRepository(
 
       const record: RecordedStudySession = {
         id: sessionId,
-        userId: profile?.userId ?? 'local-student',
+        userId: profile?.userId ?? DEMO_USER_ID,
         localDate,
         subjectId: input.subjectId,
         subjectName: input.subjectName || subjectMatch?.name || 'Study Session',

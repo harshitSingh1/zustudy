@@ -386,6 +386,34 @@ export async function executeLocalToCloudMigration(options?: {
             ownerUserId: userId,
           }),
       ),
+    () =>
+      uploadBatch(
+        'gamification_profile',
+        scan.gamificationBundle ? [scan.gamificationBundle] : [],
+        () => 'gamification_profile',
+        (bundle) =>
+          createSyncOperation({
+            entityType: 'gamification_profile',
+            entityId: userId,
+            operationType: 'UPDATE',
+            payload: {
+              ...bundle,
+              personalization: {
+                ...bundle.personalization,
+                userId,
+              },
+              unlockedAchievements: bundle.unlockedAchievements.map((a) => ({
+                ...a,
+                userId,
+              })),
+              unlockedRewards: bundle.unlockedRewards.map((r) => ({
+                ...r,
+                userId,
+              })),
+            } as unknown as Record<string, unknown>,
+            ownerUserId: userId,
+          }),
+      ),
   ];
 
   for (const runStep of orderedBatches) {

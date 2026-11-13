@@ -8,7 +8,9 @@ import {
   Target,
 } from 'lucide-react';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
+import { ContextualHelpButton } from '@/components/common/ContextualHelpButton';
 import { Badge } from '@/components/ui/badge';
+
 import { Button } from '@/components/ui/button';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import {
@@ -259,7 +261,13 @@ export function DashboardWelcomeBanner({
                 <Calendar aria-hidden="true" className="size-3.5 text-primary" />
                 {formattedDate}
               </span>
+              <ContextualHelpButton
+                titleKey="help.dashboard.title"
+                contentKey="help.dashboard.content"
+                relatedTourStepId="dashboard_overview"
+              />
             </div>
+
 
             <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
               <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl lg:text-3xl">

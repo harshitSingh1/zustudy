@@ -304,11 +304,25 @@ const gamificationProfileStore: VersionedStore<StudentPersonalizationProfile> =
   );
 
 export {
+  preferenceStore,
   onboardingProfileStore,
   recordedSessionsStore,
   goalsStore,
+  plannerPreferencesStore,
   quizAttemptsStore,
   questionBankStore,
+  subjectsStore,
+  timetableBlocksStore,
+  consistencyPreferencesStore,
+  comebackStateStore,
+  missionsStore as missionInstancesStore,
+  revisionNotebookStore as mistakeNotebookStore,
+  revisionSavedStore as savedQuestionsStore,
+  revisionSchedulesStore,
+  gamificationLedgerStore,
+  gamificationAchievementsStore,
+  gamificationRewardsStore,
+  gamificationProfileStore,
 };
 
 export const preferenceRepository: PreferenceRepository =

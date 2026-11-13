@@ -1,4 +1,5 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
 import type { PlannerRepository } from '@/services/repositories/interfaces/PlannerRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import {
@@ -17,10 +18,9 @@ export function buildDefaultPlannerPreferences(
   userId = DEMO_USER_ID,
   profile?: StudentOnboardingProfile,
 ): PlannerPreferences {
-  const dailyTarget =
-    profile?.goals?.dailyStudyMinutes && profile.goals.dailyStudyMinutes > 0
-      ? profile.goals.dailyStudyMinutes
-      : profile?.availability?.dailyAvailableMinutes || 240;
+  const dailyTarget = resolveAuthoritativeStudyTargets({
+    profile,
+  }).dailyTargetMinutes;
 
   const sessionDuration =
     profile?.preferences?.sessionDurationMinutes &&
@@ -123,7 +123,11 @@ export function createLocalPlannerRepository(
     profileArg?: StudentOnboardingProfile,
   ): PlannerPreferences {
     const stored = plannerPreferencesStore.read();
-    if (stored && stored.userId === userId) {
+    if (
+      stored &&
+      (stored.userId === userId ||
+        (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')))
+    ) {
       return stored;
     }
     const profile = profileArg ?? onboardingProfileStore.read() ?? undefined;

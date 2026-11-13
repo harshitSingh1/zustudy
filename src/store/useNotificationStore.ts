@@ -37,10 +37,12 @@ interface NotificationStoreState {
   syncNotificationsFromModules: () => Promise<void>;
 
   // Notification actions
+  addNotification: (item: NotificationItem) => Promise<void>;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
   clearAllNotifications: () => Promise<void>;
+
 
   // Reminder actions
   dismissReminder: (reminderId: string) => Promise<void>;
@@ -208,7 +210,19 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
     }
   },
 
+  addNotification: async (item: NotificationItem) => {
+    const existing = get().notifications;
+    const dedupKey = item.deduplicationKey || item.id;
+    const filtered = existing.filter((n) => (n.deduplicationKey || n.id) !== dedupKey);
+    const next = [item, ...filtered]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 20);
+    const saved = await notificationRepository.saveNotifications(next);
+    set({ notifications: saved });
+  },
+
   markAsRead: async (id: string) => {
+
     const next = get().notifications.map((n) =>
       n.id === id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n,
     );

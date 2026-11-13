@@ -14,7 +14,8 @@ export interface AdminAuditLogRecord {
     | 'bulk_import'
     | 'taxonomy_edit'
     | 'student_profile_update'
-    | 'admin_support_note';
+    | 'admin_support_note'
+    | 'notification_broadcast';
   targetType: 'question' | 'taxonomy' | 'student' | 'import_batch' | 'system';
   targetId: string;
   details: Record<string, unknown>;
@@ -35,7 +36,9 @@ const adminAuditLogRecordSchema = z.object({
     'taxonomy_edit',
     'student_profile_update',
     'admin_support_note',
+    'notification_broadcast',
   ]),
+
   targetType: z.enum(['question', 'taxonomy', 'student', 'import_batch', 'system']),
   targetId: z.string(),
   details: z.record(z.string(), z.unknown()),

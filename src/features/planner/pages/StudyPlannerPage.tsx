@@ -21,6 +21,8 @@ import {
   expandBlocksForDateRange,
   formatLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
+import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
+import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { type PlannerTabKey, usePlannerStore } from '@/store/usePlannerStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
@@ -245,15 +247,14 @@ export function StudyPlannerPage() {
     totalPeriodTargetMinutes - totalPlannedMinutes,
   );
 
-  const dailyTargetMinutes =
-    requestDraft.dailyStudyTargetMinutes ||
-    profile.goals?.dailyStudyMinutes ||
-    240;
-  const activeAvailableDaysInWeek = Math.max(
-    1,
-    profile.availability?.availableDays?.length || 7,
-  );
-  const weeklyTargetMinutes = dailyTargetMinutes * activeAvailableDaysInWeek;
+  const consistencyGoals = useConsistencyStore((s) => s.goals);
+  const authoritativeTargets = resolveAuthoritativeStudyTargets({
+    profile,
+    goals: consistencyGoals,
+    explicitDailyOverride: requestDraft.dailyStudyTargetMinutes || undefined,
+  });
+  const dailyTargetMinutes = authoritativeTargets.dailyTargetMinutes;
+  const weeklyTargetMinutes = authoritativeTargets.weeklyTargetMinutes;
 
   function handlePrimaryGenerateAction() {
     setActiveTab('generate');

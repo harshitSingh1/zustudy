@@ -91,6 +91,8 @@ export const ROUTES = {
   adminQuestionImport: '/app/admin/question-bank/import',
   adminQuestionReview: '/app/admin/question-bank/review',
   adminQuestionTaxonomy: '/app/admin/question-bank/taxonomy',
+  adminNotifications: '/app/admin/notifications',
 } as const;
+
 
 

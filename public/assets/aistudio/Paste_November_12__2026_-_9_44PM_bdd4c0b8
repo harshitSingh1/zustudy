@@ -1,0 +1,936 @@
+# ZUSTUDY — Critical Student Data Consistency & Profile Reconciliation
+## Single Source of Truth Across Profile, Academic Profile, Dashboard, Timetable, Progress, Achievements & Admin Center
+
+The application is currently displaying different and contradictory information for the same authenticated student across different pages.
+
+This is a critical data-integrity problem.
+
+Do not treat this as a visual redesign. Do not merely change labels or hardcode the expected values.
+
+**Audit, reconcile, and centralize the underlying data sources so every page displays the correct information belonging to the same authenticated student.**
+
+The final objective is:
+
+**One authenticated user → One canonical student profile → One academic profile → One study-preference record → One authoritative study-activity history → Consistent values everywhere.**
+
+Every page must consume the same authoritative repositories and calculation services.
+
+---
+
+# PART 1 — Inspect the actual inconsistencies
+
+Use the supplied screenshots and records as evidence.
+
+The following information belongs to the same student account.
+
+## 1. Target examination mismatch
+
+The student's Academic Profile onboarding selection and Dashboard correctly indicate:
+
+**IBPS SO · 2027**
+
+However, the Student Profile displays:
+
+**Target Exam / Course: Competitive & Academic Preparation**
+
+The Admin Center displays:
+- Target Exam: General Studies or blank.
+- Academic Stream: General Studies.
+- Email: `student@zustudy.internal`.
+
+This is incorrect.
+
+### Required result
+
+The actual selected target examination must be:
+
+**IBPS SO · 2027**
+
+Preserve the target examination's proper canonical ID and examination year.
+
+The generic label "Competitive & Academic Preparation" must not be substituted for the actual target examination.
+
+It may be retained only as a broad academic category if that field genuinely exists and is separately required.
+
+Do not confuse:
+- Examination category.
+- Target examination.
+- Academic stream.
+- Education level.
+- Examination year.
+
+These are separate fields.
+
+## 2. Education mismatch
+
+The student selected:
+
+**Education Level: Graduate**
+
+The Admin Center currently shows:
+
+**Education Level / Status: aspirant**
+
+This is incorrect.
+
+Display the actual saved education selection.
+
+The college/university name can be optional.
+
+If college information has not been entered, do not:
+- Invent a college name.
+- Replace Graduate with Aspirant.
+- Mark a complete profile incomplete solely because college name is missing.
+
+Keep education level and college/university as separate fields.
+
+## 3. Daily study target mismatch
+
+The Student Profile displays:
+
+**120 min / day**
+
+But:
+- Dashboard: 7h daily target.
+- Timetable: 7h daily goal.
+- Admin Center: 4h daily target.
+- Admin Center: 24h weekly target.
+
+These values cannot represent one shared daily study target.
+
+Inspect the existing persisted preferences and determine which value represents the student's latest explicitly saved daily target.
+
+The supplied Student Profile currently displays 120 minutes per day. If this is the actual saved preference, use 120 minutes as the shared daily target everywhere.
+
+Do not allow unrelated defaults or stale values to override an explicitly saved user preference.
+
+### Required behavior
+
+One authoritative daily-target value must supply:
+
+- Student Profile.
+- Academic Profile.
+- Dashboard.
+- Timetable.
+- Study Planner.
+- Progress.
+- Admin Center.
+
+If weekly target is a separate explicit user preference, retain it as a separate field. Otherwise derive it consistently using the existing planning rules.
+
+Do not silently create competing default goals.
+
+## 4. Study-time mismatch
+
+The student reports approximately 8 minutes of study.
+
+Other displayed values include:
+- Dashboard: 2 minutes today.
+- Timetable: 1 of 8 sessions completed.
+- Progress: 1h 17m over the past 12 months.
+- Admin Center: 0 minutes.
+
+These values require investigation.
+
+Do not automatically assume all values should be identical because they may refer to different time windows.
+
+However, for the same user, source, and date range, the totals must match.
+
+Create a single authoritative study-activity aggregation service.
+
+It must correctly calculate:
+- Today's actual focused study time.
+- Total study time across the requested date range.
+- Lifetime study time, when requested.
+- Subject-wise focused study time.
+- Timer-recorded time.
+- Valid manual study logs.
+- Completed session counts.
+
+Do not mix:
+- Planned timetable duration.
+- Actual focused time.
+- Break duration.
+- Paused time.
+- Practice quiz duration.
+- Unfinished timer sessions.
+
+Only valid recorded study counts toward actual study time.
+
+Investigate session recovery, duplicate events, milliseconds/seconds/minutes conversion, and overlapping timer/manual records.
+
+Never artificially increase or decrease totals to make pages match.
+
+## 5. Current streak mismatch
+
+The supplied Progress page displays:
+
+**Current Streak: 3 days**
+
+The Student Profile displays:
+
+**Current Streak: 0 days**
+
+The Admin Center displays:
+
+**Current Streak: 0 days**
+
+This must be corrected.
+
+Use one authoritative streak-calculation service.
+
+All three pages must use the same:
+- Qualification rule.
+- Local timezone.
+- Study-day calculation.
+- Historical activity records.
+- Current date handling.
+
+A completed planned session alone must not qualify as actual study.
+
+Use the existing authoritative qualifying-study rule and preserve legitimate historical streaks.
+
+Do not create multiple independent streak calculations.
+
+If the Progress value of 3 days is confirmed by the actual valid study history, the other pages must display the same value.
+
+---
+
+# PART 2 — Establish a canonical user identity
+
+## 6. Use Supabase Auth UID as the primary identity
+
+Inspect:
+- Supabase Auth user records.
+- Public user profiles.
+- Academic profiles.
+- Student preferences.
+- Avatar configurations.
+- Study activity records.
+- XP and achievement records.
+- Admin user-directory queries.
+
+Use the immutable authenticated Supabase user ID as the canonical identity.
+
+Every student-owned record must resolve through the correct Auth UID.
+
+Do not match users through:
+- Display names.
+- Email alone.
+- Database row order.
+- Arbitrary fallback IDs.
+- Subject names.
+- Similar profile attributes.
+
+### Identity requirements
+
+For the authenticated student:
+
+- Display name: Harshit.
+- Registered email: use the actual authenticated account email.
+- Profile identity: one canonical Auth UID.
+- Academic information: from the same user's persisted academic profile.
+- XP and progression: from the same user's authoritative progression records.
+
+The user's display name should come from the canonical saved profile, with a controlled Auth metadata fallback only when the profile name is missing.
+
+Email must come from the authenticated account or an appropriately authorized server-side identity source.
+
+Never display `student@zustudy.internal` as the actual user's email unless it is genuinely the verified email of that authenticated account.
+
+Do not substitute a generic test identity for a real registered student.
+
+If a legitimate profile field is unavailable, show it as missing rather than borrowing another user's information.
+
+---
+
+# PART 3 — Establish authoritative data sources
+
+## 7. Inspect and document the existing data model
+
+Before modifying anything, inspect the actual Supabase schema and existing application repositories.
+
+Identify the canonical source for each field:
+
+| Information | Authoritative source |
+|---|---|
+| Auth UID | Supabase Auth |
+| Email | Auth account identity |
+| Display name | Canonical user profile |
+| Target examination | Saved academic profile examination selections |
+| Examination year | Saved target examination record |
+| Education level | Academic profile |
+| College/university | Academic profile, optional |
+| Academic stream | Explicit saved academic field |
+| Favorite subjects | Canonical student subject assignments |
+| Daily study target | Single saved study-preference record |
+| Weekly study target | Explicit saved target or consistent derived value |
+| Study time | Authoritative study activity aggregation |
+| Current streak | Shared streak calculation service |
+| XP balance | Authoritative XP ledger/progression service |
+| Current level | Existing progression calculation |
+| Achievement count | Actual user achievement ownership records |
+| Quiz attempts | Actual saved question-attempt records |
+| Completed quizzes | Actual completed quiz records |
+| Profile completion | One shared profile-completion service |
+
+Use existing tables and repositories wherever possible.
+
+Do not create a new duplicate profile or preference system simply to make the pages agree.
+
+If equivalent tables already exist, identify which one is authoritative and remove conflicting read/write paths safely.
+
+## 8. Create a canonical student profile and preferences access layer
+
+Implement or consolidate shared repositories/selectors for:
+
+- `getStudentProfile(userId)`
+- `getAcademicProfile(userId)`
+- `getStudentPreferences(userId)`
+- `getStudentProgressSummary(userId, period)`
+- `getStudentStreak(userId)`
+- `getStudentGamificationSummary(userId)`
+- `getStudentProfileCompletion(userId)`
+
+These names are conceptual. Reuse the existing project naming conventions where appropriate.
+
+The important requirement is that all pages use the same underlying services.
+
+Do not independently reproduce these calculations in React components.
+
+Avoid creating seven versions of the same query for seven different pages.
+
+---
+
+# PART 4 — Reconcile Academic Profile correctly
+
+## 9. Repair target examination records
+
+Trace the onboarding save workflow.
+
+Verify that selecting IBPS SO actually persists:
+- Canonical examination ID.
+- Examination name.
+- Selected year: 2027.
+- Target/primary examination status.
+- Additional selected examinations, if any.
+
+Ensure the Profile, Dashboard, and Admin Center read the same saved examination selection.
+
+### Expected result
+
+Profile:
+
+**Target Exam: IBPS SO · 2027**
+
+Dashboard:
+
+**IBPS SO · 2027**
+
+Admin:
+
+**Target Examination: IBPS SO**
+
+**Target Year: 2027**
+
+If an examination mapping is missing, repair its relationship using the existing examination catalogue.
+
+Do not substitute General Studies or Competitive & Academic Preparation.
+
+Do not hardcode IBPS SO for all users. This must remain dynamic and account-specific.
+
+## 10. Repair education information
+
+The Academic Profile must persist and retrieve:
+- Education level.
+- Academic stream, where explicitly selected.
+- College/university, optional.
+- Graduation year, if applicable.
+
+Use the existing onboarding selections.
+
+### Expected result
+
+The Admin Center should show:
+
+**Education Level: Graduate**
+
+College/university:
+- Display the actual value when provided.
+- Otherwise display Not Provided or an appropriate optional-field indicator.
+
+Do not use "aspirant" as an education level unless it is the actual selected value in an independently supported field.
+
+Do not confuse examination preparation status with education qualification.
+
+## 11. Fix profile completion calculation
+
+Currently:
+- Student Profile: 100%.
+- Admin Center: 45–50%.
+
+This is unacceptable.
+
+Create one shared authoritative profile-completion calculation.
+
+Requirements:
+- Use the same required fields for both Profile and Admin.
+- Exclude optional fields from the required completion denominator.
+- Do not count optional college name as mandatory.
+- Do not count an absent avatar cosmetic as an incomplete academic profile.
+- Do not mark a required field complete merely because a default placeholder exists.
+- Recalculate completion after profile updates.
+- Persist or derive completion consistently.
+
+The Profile and Admin Center must show the same percentage and status for the same account at the same time.
+
+For example, if the student's required profile fields are complete, both must display:
+
+**Profile Complete · 100%**
+
+Do not invent different formulas for the frontend and backend.
+
+---
+
+# PART 5 — Unified daily study target
+
+## 12. One authoritative daily target
+
+The student's saved daily study target must be stored and read consistently.
+
+Inspect the onboarding and profile-edit workflows.
+
+The currently displayed Profile value is:
+
+**120 min / day**
+
+Verify its persisted value before reconciliation.
+
+If confirmed as the student's latest explicitly saved daily target, make it the shared value used by:
+- Profile.
+- Dashboard.
+- Timetable.
+- Study Planner.
+- Progress.
+- Admin Center.
+
+Remove conflicting fallback defaults that cause the same user to display 2h, 4h, and 7h across different pages.
+
+### Expected display
+
+Where a daily target is shown, the same student must see:
+
+**2h / day**
+
+or 120 min/day, depending on the component's display format.
+
+Different display formats are acceptable.
+
+Different underlying target values are not.
+
+### Timetable distinction
+
+The following values are separate concepts and must not be confused:
+
+- Daily study target: student-configured goal.
+- Planned duration: sum of scheduled timetable session durations.
+- Actual studied duration: verified completed study.
+
+It is valid for a student to have:
+- A 2-hour daily target.
+- 6 hours of scheduled sessions.
+- 8 minutes of verified study.
+
+However, the daily target must not randomly change between pages.
+
+Do not overwrite scheduled sessions when repairing target preferences.
+
+---
+
+# PART 6 — Unified study-time calculations
+
+## 13. Establish one activity aggregation service
+
+Inspect existing:
+- Focus Timer sessions.
+- Manual study logs.
+- Recovery sessions.
+- Resumed sessions.
+- Paused sessions.
+- Timetable completion records.
+- Subject activity records.
+
+Define one authoritative rule for actual study time.
+
+### Valid time requirements
+
+Count only:
+- Valid completed timer focus intervals.
+- Eligible saved manual study logs.
+- Other explicitly supported valid focused-study sources.
+
+Exclude:
+- Breaks.
+- Paused time.
+- Unfinished timer sessions.
+- Uncommitted manual logs.
+- Planned duration.
+- Quiz duration.
+- Duplicate recovery events.
+- Overlapping sessions counted twice.
+
+### Time-window requirements
+
+Use explicit date windows.
+
+The same metric must produce the same result when queried with the same:
+- Auth UID.
+- Activity sources.
+- Timezone.
+- Start date.
+- End date.
+- Inclusion rules.
+
+Provide standard periods:
+- Today.
+- This week.
+- This month.
+- Past 12 months.
+- Lifetime, when required.
+
+Use Asia/Kolkata unless the student has a separately saved timezone.
+
+Every aggregation must be timezone-aware.
+
+### Cross-page consistency
+
+When the Admin Center requests a student's past-12-month study time, it must match the Progress page's past-12-month study time under the same definitions.
+
+When the Profile requests lifetime study time, it must use the lifetime aggregate.
+
+When Dashboard requests today's time, it must use today's local date range.
+
+Do not confuse different periods and label them identically.
+
+### Fix the reported discrepancies
+
+Investigate why:
+- The student reports approximately 8 minutes.
+- Dashboard shows 2 minutes today.
+- Progress shows 1h 17m across 12 months.
+- Admin shows 0 minutes.
+
+Find which records produce each value.
+
+Identify duplicates, invalid durations, omitted sessions, and incorrect user filters.
+
+Do not arbitrarily force all of these values to 8 minutes.
+
+Preserve valid historical activity.
+
+If a historical record cannot be verified, flag it for review instead of fabricating a corrected duration.
+
+---
+
+# PART 7 — Unified streak calculation
+
+## 14. One authoritative streak engine
+
+All pages must use the existing shared streak calculation service or consolidate the existing implementations into one.
+
+Use:
+- Same qualifying study rule.
+- Same timezone.
+- Same daily boundaries.
+- Same valid study activity.
+- Same historical records.
+
+The following must agree:
+- Dashboard streak, if displayed.
+- Progress current streak.
+- Profile current streak.
+- Admin current streak.
+
+If the verified activity history supports a 3-day streak, all these pages must display 3 days.
+
+If it does not, correct all displays to the genuinely calculated value.
+
+Do not hardcode 3 days simply to match one screenshot.
+
+Preserve:
+- Longest streak.
+- Historical qualifying days.
+- Existing recovery rules, if still supported.
+- Past user achievements.
+
+Do not reset or rewrite legitimate historical streak data during this repair.
+
+---
+
+# PART 8 — Unified XP, rank, and achievement information
+
+## 15. Central progression values
+
+The Profile currently shows:
+- 808 XP.
+- Level 6.
+- Explorer rank.
+- 92 XP to next level.
+- 11/45 achievements.
+
+Other pages and Admin Center have shown different levels, XP totals, and achievement counts.
+
+Trace these values back to:
+- XP ledger.
+- Achievement unlock records.
+- Level progression rules.
+- Reward transaction records.
+
+Use one authoritative progression service.
+
+Requirements:
+- XP balance reconciles with the ledger.
+- Achievement rewards are awarded once.
+- Current level is derived consistently.
+- Rank is derived consistently.
+- XP to next level uses the existing progression thresholds.
+- Unlocked achievement count counts actual unique unlocked achievements.
+- Duplicate reward events do not inflate XP.
+- Frontend caches do not overwrite newer progression values.
+
+Every page must display the same current XP, level, rank, and achievement count for the same account, allowing for intentional presentation differences only.
+
+---
+
+# PART 9 — Admin Center detailed student profile redesign and repair
+
+## 16. Correct the student directory
+
+Ensure every student row uses the correct canonical user and academic profile.
+
+Display:
+- Correct display name.
+- Correct registered email.
+- Correct target examination.
+- Correct education level.
+- Correct profile completion.
+- Correct study time for a clearly labelled period.
+- Correct current streak.
+- Correct join date.
+
+Do not show `H` or a blank target exam when the profile contains the correct information.
+
+Do not substitute `student@zustudy.internal` for the registered account email.
+
+## 17. Correct detailed student profile view
+
+When an admin opens a student, show only that student's actual records.
+
+### Overview
+
+- Total study time, with the date window clearly specified.
+- Current streak.
+- Profile completion.
+- Quizzes attempted.
+- Current XP, level, and rank.
+
+### Academic Profile
+
+- Target examination: IBPS SO.
+- Target year: 2027.
+- Education level: Graduate.
+- College/university: optional actual value.
+- Academic stream: actual saved value.
+- Daily study target: canonical saved value.
+- Active subjects: actual canonical assignments.
+
+### Study Activity
+
+Show:
+- Genuine recorded focus activity.
+- Manual logs where supported.
+- Question attempts.
+- Completed quizzes.
+- Revision events.
+- Subject-wise study time.
+- Historical activity timeline.
+
+Keep planned timetable duration distinct from actual study.
+
+### Subject Study Distribution
+
+Calculate from the selected student's valid study records.
+
+Do not display "No subject session breakdown logged yet" when valid subject-linked study records actually exist.
+
+---
+
+# PART 10 — Cross-page data consistency
+
+## 18. Create one shared data contract
+
+Document a single metric/data contract used by the following pages:
+
+- Academic Profile.
+- Student Profile.
+- Dashboard.
+- Timetable.
+- Progress.
+- Achievements.
+- Subject Workspace.
+- Admin User Directory.
+- Admin Detailed Student Profile.
+
+Each displayed value must declare:
+- Its canonical data source.
+- The responsible repository/service.
+- The calculation definition.
+- The date range, if applicable.
+- Its timezone assumptions.
+
+Do not allow separate page components to invent their own interpretations of the same metric.
+
+### Expected cross-page consistency
+
+| Data | Pages that must agree |
+|---|---|
+| Display name and email | Profile, Admin |
+| Target examination and year | Academic Profile, Dashboard, Profile, Admin |
+| Education level | Academic Profile, Profile, Admin |
+| Daily study target | Profile, Dashboard, Timetable, Study Planner, Admin |
+| Past-12-month study time | Progress, Admin when using the same period |
+| Today's study time | Dashboard, Timetable when using the same local day |
+| Current streak | Profile, Progress, Dashboard if displayed, Admin |
+| XP total | Profile, Dashboard if displayed, Achievements, Admin |
+| Level and rank | Profile, Achievements, Admin |
+| Achievement count | Profile, Progress, Achievements, Admin |
+| Subject assignments | Academic Profile, Subjects, Profile, Admin |
+
+The values do not need identical display formatting.
+
+The underlying values and calculation rules must match.
+
+---
+
+# PART 11 — Data reconciliation and migration safety
+
+## 19. Audit before correcting existing records
+
+Do not overwrite user records blindly.
+
+Create a diagnostic comparison of:
+
+- Auth account.
+- Canonical profile.
+- Academic profile.
+- Student preferences.
+- Target examination selections.
+- Subject assignments.
+- Study activity.
+- Streak history.
+- XP ledger.
+- Achievement ownership.
+
+Identify:
+- Duplicate records.
+- Orphaned records.
+- Conflicting preferences.
+- Legacy fallback data.
+- Default values incorrectly replacing explicit user selections.
+- Invalid identity mappings.
+- Stale caches.
+- Incorrect relationships.
+
+### Reconciliation rules
+
+For the current student's data:
+
+1. Preserve the real authenticated account identity.
+2. Preserve the explicitly selected IBPS SO · 2027 examination record.
+3. Preserve the selected Graduate education level.
+4. Preserve the current college value if present; otherwise leave it optional.
+5. Verify the saved 120-minute daily target.
+6. Reconcile subject assignments with the canonical subject catalogue.
+7. Preserve all valid historical study sessions.
+8. Preserve legitimate streak history.
+9. Preserve XP and achievement history.
+10. Preserve question attempts, bookmarks, and revision events.
+
+If multiple conflicting values exist, use their source provenance and explicit user-update history to identify the correct record.
+
+Do not simply choose the numerically largest value, newest database row, or most convenient fallback.
+
+If a conflict cannot be resolved confidently, flag it instead of inventing a value.
+
+Never merge records from different Auth UIDs.
+
+Never delete valid historical study records as part of this repair.
+
+---
+
+# PART 12 — Loading, synchronization, and caching reliability
+
+## 20. Fix stale or partially loaded data
+
+Investigate:
+- Zustand hydration.
+- Supabase authentication timing.
+- React query/cache invalidation, if used.
+- Local-first synchronization.
+- Outbox processing.
+- Multi-tab synchronization.
+- Realtime events.
+- Profile-save behavior.
+- Dashboard and Admin query refreshes.
+
+Prevent these situations:
+
+- Profile shows new academic information while Admin continues to show old information indefinitely.
+- Dashboard reads a local fallback while Profile reads the database.
+- Admin reads incomplete data and incorrectly displays a profile as incomplete.
+- An old cached XP value overwrites a newer XP balance.
+- Different pages initialize unrelated default study targets.
+
+### Save behavior
+
+When a student saves an academic profile or preference update:
+
+1. Persist the canonical record.
+2. Confirm successful save.
+3. Update the shared local state.
+4. Invalidate or refresh dependent cached data.
+5. Recompute dependent summaries.
+6. Ensure subsequent page visits use the updated record.
+
+Do not show a saved success message before the backend confirms the save.
+
+---
+
+# PART 13 — Verification using the actual affected account
+
+## 21. Mandatory multi-page verification
+
+Use the same authenticated test account to inspect:
+
+1. Academic Profile.
+2. Student Profile.
+3. Dashboard.
+4. Timetable.
+5. Progress.
+6. Achievements.
+7. Admin User Directory.
+8. Admin Detailed Student Profile.
+
+Verify that the following match the actual persisted data:
+
+### Academic identity
+- Target exam: IBPS SO.
+- Exam year: 2027.
+- Education level: Graduate.
+- College name: optional.
+- Actual academic stream.
+- Correct favorite subjects.
+
+### Preferences
+- Daily target: verify the persisted 120-minute value and reconcile all conflicting values.
+- Weekly target: verify the explicit saved preference or consistent derived value.
+
+### Study activity
+- Today's study time.
+- Past-12-month study time.
+- Lifetime study time, where displayed.
+- Subject-wise duration.
+- Valid completed sessions.
+
+### Consistency
+- Current streak.
+- Longest streak.
+- Historical qualifying days.
+
+### Gamification
+- XP balance: verify against the authoritative ledger.
+- Current level.
+- Rank.
+- Unlocked achievement count.
+
+### Profile completion
+- Same percentage in Profile and Admin.
+- Same completion status.
+- Optional college does not incorrectly lower completion.
+
+Do not force the values to match by hardcoding screenshot numbers. They must be calculated from actual persisted records.
+
+## 22. Regression testing
+
+Test with several isolated user accounts, including:
+
+- A complete profile.
+- An incomplete profile.
+- A user without college information.
+- A user with no study activity.
+- A user with timer sessions.
+- A user with manual logs.
+- A user with existing achievements and XP.
+
+Verify that no user's data leaks into another user's profile or activity.
+
+Test timezone boundaries, multiple devices, refreshes, offline synchronization, and concurrent profile updates.
+
+Run:
+- TypeScript typecheck.
+- Lint.
+- Relevant unit tests.
+- Integration tests.
+- Production build.
+
+Report only tests actually executed.
+
+---
+
+# FINAL IMPLEMENTATION REPORT
+
+After completion, provide:
+
+1. Root causes of the conflicting data.
+2. The original data sources used by each page.
+3. Which sources were established as authoritative.
+4. Which repositories and calculations were consolidated.
+5. How IBPS SO · 2027 was reconciled.
+6. How Graduate education was restored.
+7. How the 120-minute daily target was reconciled.
+8. The verified study-time calculation and date windows.
+9. The verified current streak.
+10. XP and achievement consistency results.
+11. Profile completion formula.
+12. Data repairs and migrations performed.
+13. Existing records preserved or flagged.
+14. Cross-page verification results.
+15. Tests actually run and outstanding issues.
+
+Distinguish clearly between:
+- Code changes implemented.
+- Database migrations created.
+- Migrations actually applied.
+- Historical data repaired.
+- Live account data verified.
+- Tests executed successfully.
+
+Do not claim that a value is corrected everywhere if only one page has been updated.
+
+---
+
+# FINAL ACCEPTANCE CRITERION
+
+**Every page must tell the same truth about the same student.**
+
+A saved target exam cannot be IBPS SO on Dashboard and General Studies in Admin.
+
+A saved Graduate education level cannot become aspirant.
+
+A saved daily study target cannot randomly become 2h, 4h, or 7h.
+
+The same study records and date range cannot produce 8 minutes on one page and 0 minutes on another.
+
+The same streak history cannot produce three days in Progress and zero days in Profile.
+
+Create one reliable data foundation and make every part of ZUSTUDY use it.

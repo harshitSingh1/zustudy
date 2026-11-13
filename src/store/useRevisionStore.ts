@@ -20,6 +20,7 @@ import {
   snoozeRevisionSchedule,
 } from '@/services/revision/spacedRepetitionEngine';
 import { buildTimetableBlocksForRevisionSelection } from '@/services/revision/revisionInsightsEngine';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import type {
   EvaluationOutcomeStatus,
@@ -272,6 +273,20 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
         revisionRepository.saveSchedules(result.schedules),
         revisionRepository.saveSavedQuestions(result.saved),
       ]);
+      try {
+        for (const id of [...result.newlyCapturedEntryIds, ...result.updatedEntryIds]) {
+          const entry = result.entries.find((e) => e.id === id);
+          if (entry) {
+            await syncEngine.trackMutation('mistake', entry.id, 'UPDATE', entry as unknown as Record<string, unknown>);
+          }
+          const sched = result.schedules.find((s) => s.notebookEntryId === id);
+          if (sched) {
+            await syncEngine.trackMutation('revision_schedule', sched.id, 'UPDATE', sched as unknown as Record<string, unknown>);
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
       set({
         notebookEntries: result.entries,
         schedules: result.schedules,
@@ -333,6 +348,15 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       revisionRepository.saveSchedules(result.schedules),
       revisionRepository.saveSavedQuestions(result.saved),
     ]);
+    try {
+      await syncEngine.trackMutation('mistake', result.entry.id, 'UPDATE', result.entry as unknown as Record<string, unknown>);
+      const linkedSchedule = result.schedules.find((s) => s.sourceQuestionId === result.entry.sourceQuestionId);
+      if (linkedSchedule) {
+        await syncEngine.trackMutation('revision_schedule', linkedSchedule.id, 'UPDATE', linkedSchedule as unknown as Record<string, unknown>);
+      }
+    } catch {
+      // Non-fatal
+    }
 
     set({
       notebookEntries: result.entries,
@@ -479,6 +503,21 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       revisionRepository.saveSavedQuestions(result.saved),
       revisionRepository.saveNotebookEntries(result.entries),
     ]);
+    try {
+      if (result.isSaved) {
+        const savedItem = result.saved.find((s) => s.sourceQuestionId === params.snapshot.questionId);
+        if (savedItem) {
+          await syncEngine.trackMutation('saved_question', savedItem.id, 'CREATE', savedItem as unknown as Record<string, unknown>);
+        }
+      } else {
+        const deletedSaved = existingSaved.find((s) => s.sourceQuestionId === params.snapshot.questionId);
+        if (deletedSaved) {
+          await syncEngine.trackMutation('saved_question', deletedSaved.id, 'DELETE', null);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
 
     set({
       savedQuestions: result.saved,
@@ -603,6 +642,15 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       revisionRepository.saveSchedules(nextSchedules),
       revisionRepository.saveNotebookEntries(nextEntries),
     ]);
+    try {
+      await syncEngine.trackMutation('revision_schedule', updatedSchedule.id, 'UPDATE', updatedSchedule as unknown as Record<string, unknown>);
+      const updatedEntry = nextEntries.find((e) => e.sourceQuestionId === updatedSchedule.sourceQuestionId);
+      if (updatedEntry) {
+        await syncEngine.trackMutation('mistake', updatedEntry.id, 'UPDATE', updatedEntry as unknown as Record<string, unknown>);
+      }
+    } catch {
+      // Non-fatal
+    }
 
     set({
       schedules: nextSchedules,
@@ -715,6 +763,13 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
         ...existingBlocks,
         ...newBlocks,
       ]);
+      for (const blk of newBlocks) {
+        try {
+          await syncEngine.trackMutation('timetable', blk.id, 'CREATE', blk as unknown as Record<string, unknown>);
+        } catch {
+          // Non-fatal
+        }
+      }
     }
 
     return {

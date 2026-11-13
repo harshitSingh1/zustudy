@@ -209,12 +209,21 @@ export const useAdminStore = create<AdminState>((set, get) => ({
   },
 
   loadStudentDetail: async (studentId: string) => {
-    set({ isLoading: true, error: null });
+    const previous = get().selectedStudent;
+    set({
+      isLoading: true,
+      error: null,
+      selectedStudent: previous?.student.id === studentId ? previous : null,
+    });
     try {
       const detail = await fetchAdminStudentDetail(studentId);
       set({ isLoading: false, selectedStudent: detail });
     } catch (err: unknown) {
-      set({ isLoading: false, error: err instanceof Error ? err.message : 'Failed loading student detail' });
+      set({
+        isLoading: false,
+        selectedStudent: null,
+        error: err instanceof Error ? err.message : 'Failed loading student detail',
+      });
     }
   },
 

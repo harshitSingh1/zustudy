@@ -5,6 +5,7 @@ import {
   DEMO_USER_ID,
 } from '@/lib/constants/app';
 import { preferenceRepository } from '@/services/repositories';
+import { syncEngine } from '@/services/sync/syncEngine';
 import type { Language, ThemeMode } from '@/types/common';
 import type { UserPreference } from '@/types/domain';
 
@@ -45,6 +46,19 @@ export function createDefaultPreference(): UserPreference {
   };
 }
 
+async function trackPreferenceSave(saved: UserPreference): Promise<void> {
+  try {
+    await syncEngine.trackMutation(
+      'profile',
+      saved.userId,
+      'UPDATE',
+      saved as unknown as Record<string, unknown>,
+    );
+  } catch {
+    // Non-fatal offline sync queue enqueue
+  }
+}
+
 export const usePreferenceStore = create<PreferenceState>()((set, get) => {
   const initialPreference = createDefaultPreference();
   applyThemeToDocument(initialPreference.theme);
@@ -81,6 +95,7 @@ export const usePreferenceStore = create<PreferenceState>()((set, get) => {
       };
       const saved = await preferenceRepository.save(next);
       set({ preference: saved });
+      await trackPreferenceSave(saved);
     },
 
     async setTheme(theme) {
@@ -92,6 +107,7 @@ export const usePreferenceStore = create<PreferenceState>()((set, get) => {
       };
       const saved = await preferenceRepository.save(next);
       set({ preference: saved });
+      await trackPreferenceSave(saved);
     },
 
     async toggleTheme() {
@@ -108,6 +124,7 @@ export const usePreferenceStore = create<PreferenceState>()((set, get) => {
       };
       const saved = await preferenceRepository.save(next);
       set({ preference: saved });
+      await trackPreferenceSave(saved);
     },
 
     async setDataSaver(enabled) {
@@ -118,6 +135,7 @@ export const usePreferenceStore = create<PreferenceState>()((set, get) => {
       };
       const saved = await preferenceRepository.save(next);
       set({ preference: saved });
+      await trackPreferenceSave(saved);
     },
   };
 });

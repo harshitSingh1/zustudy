@@ -5,6 +5,7 @@ import {
   FileUp,
   FolderTree,
   History,
+  Megaphone,
   PlusCircle,
   ShieldCheck,
   Users,
@@ -57,6 +58,12 @@ export function AdminHeaderNav() {
       exact: false,
     },
     {
+      to: ROUTES.adminNotifications,
+      label: t('admin.tabs.notifications') || 'Notifications',
+      icon: Megaphone,
+      exact: false,
+    },
+    {
       to: ROUTES.adminUsers,
       label: t('admin.tabs.users') || 'Users & Activity',
       icon: Users,
@@ -69,6 +76,7 @@ export function AdminHeaderNav() {
       exact: false,
     },
   ];
+
 
   return (
     <div className="space-y-3.5">

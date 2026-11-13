@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Award,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -8,6 +10,7 @@ import {
   GraduationCap,
   Save,
   ShieldCheck,
+  Sparkles,
   Target,
   X,
 } from 'lucide-react';
@@ -22,6 +25,7 @@ export function AdminUserDetailPage() {
   const { userId } = useParams<{ userId: string }>();
   const selectedStudent = useAdminStore((s) => s.selectedStudent);
   const isLoading = useAdminStore((s) => s.isLoading);
+  const error = useAdminStore((s) => s.error);
   const loadStudentDetail = useAdminStore((s) => s.loadStudentDetail);
   const saveStudentAcademicProfile = useAdminStore((s) => s.saveStudentAcademicProfile);
 
@@ -44,11 +48,15 @@ export function AdminUserDetailPage() {
 
   function handleOpenEdit() {
     if (!selectedStudent) return;
-    setEditStream(selectedStudent.academicProfile.stream);
+    setEditStream(
+      selectedStudent.academicProfile.stream === 'Not specified'
+        ? ''
+        : selectedStudent.academicProfile.stream,
+    );
     setEditGraduationYear(
       selectedStudent.academicProfile.graduationYear
         ? String(selectedStudent.academicProfile.graduationYear)
-        : '2027',
+        : '',
     );
     setEditTargetHours(String(selectedStudent.academicProfile.studyHoursTarget));
     setEditReason('');
@@ -102,6 +110,44 @@ export function AdminUserDetailPage() {
     );
   }
 
+  if (error && !selectedStudent) {
+    return (
+      <div className="space-y-6 pb-12">
+        <AdminHeaderNav />
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-6 text-center space-y-3"
+        >
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="size-4" />
+            Unable to load student profile
+          </div>
+          <p className="text-xs text-rose-700/90 dark:text-rose-200">{error}</p>
+          <div className="flex items-center justify-center gap-3 pt-1">
+            {userId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadStudentDetail(userId)}
+                className="text-xs"
+              >
+                Retry
+              </Button>
+            )}
+            <Link
+              to={ROUTES.adminUsers}
+              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+            >
+              <ArrowLeft className="size-3.5" />
+              Back to Student Directory
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!selectedStudent) {
     return (
       <div className="space-y-6 pb-12">
@@ -142,13 +188,29 @@ export function AdminUserDetailPage() {
               {student.name.charAt(0).toUpperCase()}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold text-foreground sm:text-lg">
                   {student.name}
                 </h1>
-                <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                  Active Student
-                </span>
+                {student.isAdmin ? (
+                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                    System Administrator
+                  </span>
+                ) : student.profileCompletion < 100 ? (
+                  <span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    Incomplete Profile ({student.profileCompletion}%)
+                  </span>
+                ) : (
+                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Verified Student Account
+                  </span>
+                )}
+                {goalsAndProgress.equippedTitleName && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    <Sparkles className="size-3" />
+                    {goalsAndProgress.equippedTitleName}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-foreground-muted">
                 {student.email} · Registered on {new Date(student.joinedAt).toLocaleDateString()}
@@ -225,18 +287,24 @@ export function AdminUserDetailPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-border bg-surface p-4">
-              <span className="text-xs text-foreground-soft font-medium">Total Study Time</span>
+              <span className="text-xs text-foreground-soft font-medium">
+                Total Study Time ({goalsAndProgress.studyTimeWindowLabel || 'Past 12 Months'})
+              </span>
               <p className="mt-1 font-mono text-2xl font-bold text-foreground">
                 {formatDuration(goalsAndProgress.totalStudySeconds)}
               </p>
-              <p className="mt-0.5 text-[11px] text-foreground-muted">Verified sessions & timer</p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                Lifetime: {formatDuration(goalsAndProgress.lifetimeStudySeconds)}
+              </p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-4">
               <span className="text-xs text-foreground-soft font-medium">Current Streak</span>
               <p className="mt-1 font-mono text-2xl font-bold text-amber-500">
-                🔥 {student.currentStreak} Days
+                {student.currentStreak > 0 ? `🔥 ${student.currentStreak} Days` : '0 Days'}
               </p>
-              <p className="mt-0.5 text-[11px] text-foreground-muted">Daily consistent study</p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                Longest streak: {goalsAndProgress.longestStreak ?? student.currentStreak} Days
+              </p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-4">
               <span className="text-xs text-foreground-soft font-medium">Profile Completion</span>
@@ -246,29 +314,86 @@ export function AdminUserDetailPage() {
               <p className="mt-0.5 text-[11px] text-foreground-muted">Academic profile status</p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-4">
-              <span className="text-xs text-foreground-soft font-medium">Quizzes Attempted</span>
-              <p className="mt-1 font-mono text-2xl font-bold text-violet-500">
-                {goalsAndProgress.totalQuizzesAttempted}
+              <span className="text-xs text-foreground-soft font-medium">XP, Level & Achievements</span>
+              <p className="mt-1 font-mono text-xl font-bold text-violet-500">
+                Lv {goalsAndProgress.currentLevel} · {goalsAndProgress.totalXpEarned} XP
               </p>
-              <p className="mt-0.5 text-[11px] text-foreground-muted">Practice Arena tests</p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                {goalsAndProgress.rankName} · {goalsAndProgress.unlockedAchievementsCount}/
+                {goalsAndProgress.totalAchievementsCount} Achievements
+                {typeof goalsAndProgress.pinnedShowcaseBadgeCount === 'number' &&
+                typeof goalsAndProgress.maxShowcaseSlots === 'number'
+                  ? ` · ${goalsAndProgress.pinnedShowcaseBadgeCount}/${goalsAndProgress.maxShowcaseSlots} Pinned`
+                  : ''}
+              </p>
+              {typeof goalsAndProgress.xpIntoCurrentLevel === 'number' &&
+                typeof goalsAndProgress.nextLevelSpan === 'number' && (
+                  <p className="mt-0.5 font-mono text-[10px] text-foreground-muted">
+                    {goalsAndProgress.xpIntoCurrentLevel} / {goalsAndProgress.nextLevelSpan} XP (
+                    {goalsAndProgress.levelProgressPercentage ?? 0}%)
+                    {typeof goalsAndProgress.xpNeededForNextLevel === 'number' &&
+                    goalsAndProgress.xpNeededForNextLevel > 0
+                      ? ` · ${goalsAndProgress.xpNeededForNextLevel} XP remaining`
+                      : ''}
+                  </p>
+                )}
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-surface p-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-foreground-soft mb-3">
-              Target Examinations & Focus
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {academicProfile.targetExams.map((exam) => (
-                <span
-                  key={exam}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"
-                >
-                  <GraduationCap className="size-3.5" />
-                  {exam}
-                </span>
-              ))}
+          <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground-soft mb-2.5">
+                Target Examinations & Focus
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {academicProfile.targetExams.map((exam) => (
+                  <span
+                    key={exam}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"
+                  >
+                    <GraduationCap className="size-3.5" />
+                    {exam}
+                  </span>
+                ))}
+              </div>
             </div>
+            {academicProfile.studyMotto && (
+              <div className="border-t border-border/70 pt-2.5">
+                <span className="text-[11px] font-medium text-foreground-soft">Study Motto</span>
+                <p className="mt-0.5 text-xs italic text-foreground">
+                  &ldquo;{academicProfile.studyMotto}&rdquo;
+                </p>
+              </div>
+            )}
+            {goalsAndProgress.pinnedShowcaseBadges &&
+              goalsAndProgress.pinnedShowcaseBadges.length > 0 && (
+                <div className="border-t border-border/70 pt-2.5">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-medium text-foreground-soft">
+                      Pinned Achievement Showcase
+                    </span>
+                    <span className="font-mono text-[11px] text-foreground-muted">
+                      {goalsAndProgress.pinnedShowcaseBadgeCount ??
+                        goalsAndProgress.pinnedShowcaseBadges.length}
+                      /{goalsAndProgress.maxShowcaseSlots ?? 3}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {goalsAndProgress.pinnedShowcaseBadges.map((badge) => (
+                      <span
+                        key={badge.id}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/25 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-foreground"
+                      >
+                        <Award className="size-3 text-violet-500" />
+                        <span>{badge.name}</span>
+                        <span className="text-[10px] uppercase text-foreground-muted">
+                          ({badge.rarity})
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
           </div>
         </div>
       )}
@@ -289,37 +414,79 @@ export function AdminUserDetailPage() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
             <div className="space-y-1">
-              <span className="font-medium text-foreground-soft">Education Level / Status</span>
+              <span className="font-medium text-foreground-soft">Education Level</span>
               <p className="font-semibold text-foreground">{academicProfile.educationLevel}</p>
             </div>
             <div className="space-y-1">
-              <span className="font-medium text-foreground-soft">Academic Stream</span>
+              <span className="font-medium text-foreground-soft">Preparation Status</span>
+              <p className="font-semibold text-foreground">
+                {academicProfile.prepStatus || 'Full-time Exam Aspirant'}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <span className="font-medium text-foreground-soft">College / University (Optional)</span>
+              <p className="font-semibold text-foreground">
+                {academicProfile.collegeName || 'Not provided'}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <span className="font-medium text-foreground-soft">Academic Stream / Course</span>
               <p className="font-semibold text-foreground">{academicProfile.stream}</p>
             </div>
             <div className="space-y-1">
-              <span className="font-medium text-foreground-soft">Target Graduation / Exam Year</span>
+              <span className="font-medium text-foreground-soft">Target Exam Year</span>
               <p className="font-semibold text-foreground">{academicProfile.graduationYear || 'Not set'}</p>
             </div>
             <div className="space-y-1">
               <span className="font-medium text-foreground-soft">Daily Study Target</span>
-              <p className="font-semibold text-foreground">{academicProfile.studyHoursTarget} Hours / day</p>
+              <p className="font-semibold text-foreground">
+                {academicProfile.studyHoursTarget} Hours / day ({academicProfile.dailyTargetMinutes} min)
+              </p>
             </div>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-border">
-            <span className="text-xs font-medium text-foreground-soft">Active Subjects</span>
-            <div className="flex flex-wrap gap-1.5">
-              {academicProfile.selectedSubjectNames.map((sub) => (
-                <span
-                  key={sub}
-                  className="rounded-md bg-surface-hover px-2.5 py-1 text-xs text-foreground font-medium"
-                >
-                  {sub}
-                </span>
-              ))}
+          <div className="space-y-3 pt-2 border-t border-border">
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-foreground-soft">Active Subjects</span>
+              <div className="flex flex-wrap gap-1.5">
+                {academicProfile.selectedSubjectNames.map((sub) => (
+                  <span
+                    key={sub}
+                    className="rounded-md bg-surface-hover px-2.5 py-1 text-xs text-foreground font-medium"
+                  >
+                    {sub}
+                  </span>
+                ))}
+              </div>
             </div>
+
+            {academicProfile.favoriteSubjectNames &&
+              academicProfile.favoriteSubjectNames.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-border/70">
+                  <span className="text-xs font-medium text-foreground-soft">
+                    Favorite Subjects
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {academicProfile.favoriteSubjectNames.map((sub) => (
+                      <span
+                        key={sub}
+                        className="rounded-md border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs text-primary font-medium"
+                      >
+                        {sub}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {academicProfile.studyMotto && (
+              <div className="space-y-1 pt-2 border-t border-border/70">
+                <span className="text-xs font-medium text-foreground-soft">Study Motto</span>
+                <p className="text-xs font-medium text-foreground">{academicProfile.studyMotto}</p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -330,70 +497,82 @@ export function AdminUserDetailPage() {
           <h2 className="text-sm font-bold text-foreground mb-4">
             Chronological Study Activity Timeline
           </h2>
-          <div className="space-y-3">
-            {activityTimeline.map((item) => {
-              const isTimer = item.type === 'focus_session';
-              const isManual = item.type === 'manual_session';
-              const isQuiz = item.type === 'quiz_attempt';
-              return (
-                <div
-                  key={item.id}
-                  className="flex items-start gap-3 rounded-lg border border-border/80 bg-background/50 p-3 text-xs"
-                >
+          {activityTimeline.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-8 text-center">
+              <p className="text-xs font-semibold text-foreground">No Study Activity Logged Yet</p>
+              <p className="mt-1 text-[11px] text-foreground-muted">
+                This student account has not recorded any timer sessions, manual logs, or practice quiz attempts yet.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {activityTimeline.map((item) => {
+                const isTimer = item.type === 'focus_session';
+                const isManual = item.type === 'manual_session';
+                const isQuiz = item.type === 'quiz_attempt';
+                return (
                   <div
-                    className={`flex size-7 shrink-0 items-center justify-center rounded-md ${
-                      isTimer
-                        ? 'bg-emerald-500/10 text-emerald-500'
-                        : isManual
-                          ? 'bg-sky-500/10 text-sky-500'
-                          : isQuiz
-                            ? 'bg-violet-500/10 text-violet-500'
-                            : 'bg-primary/10 text-primary'
-                    }`}
+                    key={item.id}
+                    className="flex items-start gap-3 rounded-lg border border-border/80 bg-background/50 p-3 text-xs"
                   >
-                    {isTimer ? (
-                      <Clock className="size-3.5" />
-                    ) : isManual ? (
-                      <BookOpen className="size-3.5" />
-                    ) : isQuiz ? (
-                      <Target className="size-3.5" />
-                    ) : (
-                      <CheckCircle2 className="size-3.5" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                      <p className="font-semibold text-foreground truncate">{item.title}</p>
-                      <span className="text-[11px] text-foreground-muted shrink-0">
-                        {new Date(item.timestamp).toLocaleString()}
-                      </span>
+                    <div
+                      className={`flex size-7 shrink-0 items-center justify-center rounded-md ${
+                        isTimer
+                          ? 'bg-emerald-500/10 text-emerald-500'
+                          : isManual
+                            ? 'bg-sky-500/10 text-sky-500'
+                            : isQuiz
+                              ? 'bg-violet-500/10 text-violet-500'
+                              : 'bg-primary/10 text-primary'
+                      }`}
+                    >
+                      {isTimer ? (
+                        <Clock className="size-3.5" />
+                      ) : isManual ? (
+                        <BookOpen className="size-3.5" />
+                      ) : isQuiz ? (
+                        <Target className="size-3.5" />
+                      ) : (
+                        <CheckCircle2 className="size-3.5" />
+                      )}
                     </div>
-                    {item.scorePercent !== undefined && (
-                      <p className="text-[11px] font-mono font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        Practice Arena Score: {item.scorePercent}%
-                      </p>
-                    )}
-                    {item.durationSeconds && (
-                      <p className="text-[11px] font-mono text-foreground-soft mt-0.5">
-                        Duration: {formatDuration(item.durationSeconds)}
-                      </p>
-                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                        <p className="font-semibold text-foreground truncate">{item.title}</p>
+                        <span className="text-[11px] text-foreground-muted shrink-0">
+                          {new Date(item.timestamp).toLocaleString()}
+                        </span>
+                      </div>
+                      {item.scorePercent !== undefined && (
+                        <p className="text-[11px] font-mono font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          Practice Arena Score: {item.scorePercent}%
+                        </p>
+                      )}
+                      {item.durationSeconds && (
+                        <p className="text-[11px] font-mono text-foreground-soft mt-0.5">
+                          Duration: {formatDuration(item.durationSeconds)}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {/* Tab 4: Goals & Progress */}
       {activeTab === 'goals' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-border bg-surface p-4">
               <span className="text-xs text-foreground-soft font-medium">Daily Target</span>
               <p className="mt-1 font-mono text-xl font-bold text-foreground">
                 {goalsAndProgress.dailyTargetHours}h / day
+              </p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                {goalsAndProgress.dailyTargetMinutes} min daily goal
               </p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-4">
@@ -401,12 +580,33 @@ export function AdminUserDetailPage() {
               <p className="mt-1 font-mono text-xl font-bold text-foreground">
                 {goalsAndProgress.weeklyTargetHours}h / week
               </p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                {goalsAndProgress.weeklyTargetMinutes} min weekly goal
+              </p>
             </div>
             <div className="rounded-xl border border-border bg-surface p-4">
-              <span className="text-xs text-foreground-soft font-medium">Goals Completed</span>
+              <span className="text-xs text-foreground-soft font-medium">Goals & Quizzes</span>
               <p className="mt-1 font-mono text-xl font-bold text-emerald-500">
-                {goalsAndProgress.completedGoalsCount}
+                {goalsAndProgress.completedGoalsCount} Goals · {goalsAndProgress.totalQuizzesAttempted} Quizzes
               </p>
+            </div>
+            <div className="rounded-xl border border-border bg-surface p-4">
+              <span className="text-xs text-foreground-soft font-medium">XP & Badges</span>
+              <p className="mt-1 font-mono text-xl font-bold text-violet-500">
+                Lv {goalsAndProgress.currentLevel} · {goalsAndProgress.totalXpEarned} XP
+              </p>
+              <p className="mt-0.5 text-[11px] text-foreground-muted">
+                {goalsAndProgress.unlockedAchievementsCount}/{goalsAndProgress.totalAchievementsCount} unlocked
+                {typeof goalsAndProgress.pinnedShowcaseBadgeCount === 'number' &&
+                typeof goalsAndProgress.maxShowcaseSlots === 'number'
+                  ? ` · ${goalsAndProgress.pinnedShowcaseBadgeCount}/${goalsAndProgress.maxShowcaseSlots} Showcase`
+                  : ''}
+              </p>
+              {goalsAndProgress.equippedTitleName && (
+                <p className="mt-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  {goalsAndProgress.equippedTitleName}
+                </p>
+              )}
             </div>
           </div>
 

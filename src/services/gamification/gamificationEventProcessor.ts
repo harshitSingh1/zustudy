@@ -1,5 +1,9 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
+  normalizeAndSplitSessions,
+  sumSlicesMinutes,
+} from '@/services/analytics/studyTimeAggregator';
+import {
   evaluateAchievementsFromSources,
   type AchievementSourceContext,
 } from '@/services/gamification/achievementEngine';
@@ -390,14 +394,12 @@ export function synchronizeAndProcessGamificationState(
     }))
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
-  const focusMinutesTotal = input.sessions
-    .filter(
-      (s) =>
-        s.recordingMethod === 'timer' &&
-        s.status === 'completed' &&
-        s.activeMs >= 60_000,
-    )
-    .reduce((acc, s) => acc + Math.floor(s.activeMs / 60_000), 0);
+  const validSlices = normalizeAndSplitSessions(
+    input.sessions,
+    input.todayDateKey,
+  );
+  const totalStudyMinutes = sumSlicesMinutes(validSlices).totalActualMinutes;
+  const totalStudyHours = Number((totalStudyMinutes / 60).toFixed(1));
 
   const completedQuizzesTotal = input.quizAttempts.filter(
     (a) =>
@@ -430,6 +432,9 @@ export function synchronizeAndProcessGamificationState(
     (r) => r.isUnlocked,
   ).length;
 
+  const currentStreakDays = input.streakSummary?.currentStreakDays ?? 0;
+  const longestStreakDays = input.streakSummary?.longestStreakDays ?? 0;
+
   const analyticsSummary: GamificationAnalyticsSummary = {
     totalXp: finalTotalXp,
     currentLevel: levelSnapshot.currentLevel,
@@ -445,10 +450,16 @@ export function synchronizeAndProcessGamificationState(
         : 0,
     unlockedRewardsCount,
     totalRewardsCount: REWARD_CATALOGUE.length,
-    focusHoursTotal: Number((focusMinutesTotal / 60).toFixed(1)),
+    focusHoursTotal: totalStudyHours,
+    totalFocusHours: totalStudyHours,
+    totalStudyMinutes,
+    currentStreakDays,
+    longestStreakDays,
     completedQuizzesTotal,
+    completedQuizzesCount: completedQuizzesTotal,
     uniqueQuestionsAttemptedTotal: uniqueQuestionsSet.size,
     masteredRevisionQuestionsTotal,
+    masteredQuestionsCount: masteredRevisionQuestionsTotal,
   };
 
   // Sort ledger newest-first for UI display

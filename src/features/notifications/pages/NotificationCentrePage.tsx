@@ -235,7 +235,11 @@ export function NotificationCentrePage() {
                   <div className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="font-heading text-sm font-bold text-foreground">
-                        {t(notif.titleKey as TranslationKey, notif.params)}
+                        {notif.title ||
+                          (notif.titleKey
+                            ? t(notif.titleKey as TranslationKey, notif.params)
+                            : '') ||
+                          'Notification'}
                       </h4>
                       {!notif.isRead && (
                         <span className="size-2 rounded-full bg-primary" />
@@ -249,8 +253,12 @@ export function NotificationCentrePage() {
                     </div>
 
                     <p className="text-xs leading-relaxed text-foreground-soft">
-                      {t(notif.descriptionKey as TranslationKey, notif.params)}
+                      {notif.message ||
+                        (notif.descriptionKey
+                          ? t(notif.descriptionKey as TranslationKey, notif.params)
+                          : '')}
                     </p>
+
 
                     {notif.actionUrl && (
                       <div className="mt-2 flex items-center gap-2">

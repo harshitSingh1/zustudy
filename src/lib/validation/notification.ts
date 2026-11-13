@@ -23,10 +23,15 @@ export const notificationItemSchema: z.ZodType<NotificationItem> = z.object({
     'community',
     'system_account',
     'daily_digest',
+    'admin_broadcast',
+    'announcement',
   ]),
-  titleKey: z.string(),
-  descriptionKey: z.string(),
-  params: z.record(z.string(), z.union([z.string(), z.number()])),
+  titleKey: z.string().optional(),
+  descriptionKey: z.string().optional(),
+  title: z.string().optional(),
+  message: z.string().optional(),
+  senderAdminEmail: z.string().optional(),
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   createdAt: z.string(),
   readAt: z.string().nullable(),
   isRead: z.boolean(),
@@ -41,6 +46,7 @@ export const notificationItemSchema: z.ZodType<NotificationItem> = z.object({
 
 export const notificationItemListSchema: z.ZodType<NotificationItem[]> =
   z.array(notificationItemSchema);
+
 
 export const studyReminderItemSchema: z.ZodType<StudyReminderItem> = z.object({
   id: z.string().min(1),

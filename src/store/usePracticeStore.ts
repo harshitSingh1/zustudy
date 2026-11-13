@@ -32,6 +32,7 @@ import {
   questionTaxonomyRepository,
   quizAttemptRepository,
 } from '@/services/repositories';
+import { syncEngine } from '@/services/sync/syncEngine';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
@@ -355,6 +356,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     });
 
     const saved = await quizAttemptRepository.saveAttempt(attempt);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'CREATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     const nextAttempts = [
       saved,
       ...attempts.filter((a) => a.id !== saved.id),
@@ -650,6 +661,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       elapsedOnCurrentQuestionMs,
     });
     const saved = await quizAttemptRepository.saveAttempt(submitted);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'UPDATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     await useRevisionStore.getState().processFinalizedAttempt(saved);
     const { useConsistencyStore } = await import('@/store/useConsistencyStore');
     await useConsistencyStore.getState().refreshConsistencyModule(true);
@@ -675,12 +696,29 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
   },
 
   abandonAttempt: async (attemptId) => {
-    await quizAttemptRepository.abandonAttempt(attemptId);
+    const abandoned = await quizAttemptRepository.abandonAttempt(attemptId);
+    if (abandoned) {
+      try {
+        await syncEngine.trackMutation(
+          'quiz_attempt',
+          abandoned.id,
+          'UPDATE',
+          abandoned as unknown as Record<string, unknown>,
+        );
+      } catch {
+        // Non-fatal offline sync queue enqueue
+      }
+    }
     await get().loadPracticeArena();
   },
 
   deleteAttempt: async (attemptId) => {
     await quizAttemptRepository.deleteAttempt(attemptId);
+    try {
+      await syncEngine.trackMutation('quiz_attempt', attemptId, 'DELETE', null);
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     await get().loadPracticeArena();
   },
 
@@ -710,6 +748,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     });
 
     const saved = await quizAttemptRepository.saveAttempt(retryAttempt);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'CREATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal offline sync queue enqueue
+    }
     const nextAttempts = [saved, ...attempts];
     const derived = recomputeDerivedState(questions, taxonomy, nextAttempts);
 

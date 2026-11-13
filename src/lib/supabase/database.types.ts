@@ -111,8 +111,6 @@ export interface Database {
           name: string;
           code: string | null;
           color_key: string;
-          icon_key?: string;
-          is_custom?: boolean;
           exam_tag: string | null;
           priority: string;
           difficulty: string;
@@ -130,8 +128,6 @@ export interface Database {
           name: string;
           code?: string | null;
           color_key: string;
-          icon_key?: string;
-          is_custom?: boolean;
           exam_tag?: string | null;
           priority: string;
           difficulty: string;
@@ -147,8 +143,6 @@ export interface Database {
           name?: string;
           code?: string | null;
           color_key?: string;
-          icon_key?: string;
-          is_custom?: boolean;
           exam_tag?: string | null;
           priority?: string;
           difficulty?: string;

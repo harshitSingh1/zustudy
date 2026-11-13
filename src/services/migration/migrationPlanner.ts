@@ -12,7 +12,8 @@ export type MigrationStepKey =
   | 'mistakes'
   | 'saved_questions'
   | 'revision_schedules'
-  | 'xp_transactions';
+  | 'xp_transactions'
+  | 'gamification_profile';
 
 export interface MigrationBatchStep {
   stepKey: MigrationStepKey;
@@ -234,6 +235,14 @@ export function buildMigrationPlanPreview(
       readyCount: scan.xpTransactions.validRecords.length,
       duplicateCount: scan.xpTransactions.duplicateIds.length,
       invalidCount: scan.xpTransactions.invalidCount,
+    },
+    {
+      stepKey: 'gamification_profile',
+      label: 'Achievements, Badges & Showcase Personalization',
+      orderIndex: 13,
+      readyCount: scan.gamificationBundle ? 1 : 0,
+      duplicateCount: 0,
+      invalidCount: 0,
     },
   ];
 
