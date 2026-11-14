@@ -329,12 +329,14 @@ export interface StudentPersonalizationProfile {
   userId: Id;
   displayName: string;
   bioStatus: string;
-  academicFocus: string;
+  academicFocus?: string;
   favoriteSubjectIds: string[];
   equippedTitleId: string;
-  equippedProfileThemeId: string;
+  equippedProfileThemeId?: string;
+  equippedThemePackId?: string;
   equippedEnvironmentId: VirtualStudyEnvironmentId;
   showcaseAchievementIds: string[];
+  avatarId?: string;
   avatar: StudentAvatarConfig;
   preferences: GamificationUserPreferences;
   acknowledgedLevelUpLevel: number;
@@ -375,4 +377,5 @@ export interface GamificationAnalyticsSummary {
   uniqueQuestionsAttemptedTotal: number;
   masteredRevisionQuestionsTotal: number;
   masteredQuestionsCount: number;
+  masteredTopicsCount?: number;
 }

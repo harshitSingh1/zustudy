@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "expected_topic_count": 62,
   "expected_question_count": 3100,
-  "question_count": 350,
+  "question_count": 3100,
   "topics": [
     {
       "subject_id": "tax_subj_mathematics",
@@ -29,7 +29,7 @@
       "topic_code": "QA-ARI-003",
       "topic_name": "LCM and HCF",
       "file": "quantitative-aptitude/QA-ARI-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -38,7 +38,7 @@
       "topic_code": "QA-ARI-004",
       "topic_name": "Fractions and Decimals",
       "file": "quantitative-aptitude/QA-ARI-004.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -47,7 +47,7 @@
       "topic_code": "QA-ARI-005",
       "topic_name": "Percentage",
       "file": "quantitative-aptitude/QA-ARI-005.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -56,7 +56,7 @@
       "topic_code": "QA-ARI-006",
       "topic_name": "Ratio and Proportion",
       "file": "quantitative-aptitude/QA-ARI-006.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -65,7 +65,7 @@
       "topic_code": "QA-ARI-007",
       "topic_name": "Average",
       "file": "quantitative-aptitude/QA-ARI-007.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -74,7 +74,7 @@
       "topic_code": "QA-ARI-008",
       "topic_name": "Profit and Loss",
       "file": "quantitative-aptitude/QA-ARI-008.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -83,7 +83,7 @@
       "topic_code": "QA-ARI-009",
       "topic_name": "Simple and Compound Interest",
       "file": "quantitative-aptitude/QA-ARI-009.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -92,7 +92,7 @@
       "topic_code": "QA-ARI-010",
       "topic_name": "Time and Work",
       "file": "quantitative-aptitude/QA-ARI-010.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -101,7 +101,7 @@
       "topic_code": "QA-ARI-011",
       "topic_name": "Pipes and Cisterns",
       "file": "quantitative-aptitude/QA-ARI-011.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -110,7 +110,7 @@
       "topic_code": "QA-ARI-012",
       "topic_name": "Time, Speed and Distance",
       "file": "quantitative-aptitude/QA-ARI-012.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -119,7 +119,7 @@
       "topic_code": "QA-ARI-013",
       "topic_name": "Boats and Streams",
       "file": "quantitative-aptitude/QA-ARI-013.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -128,7 +128,7 @@
       "topic_code": "QA-ARI-014",
       "topic_name": "Mixture and Alligation",
       "file": "quantitative-aptitude/QA-ARI-014.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -137,7 +137,7 @@
       "topic_code": "QA-ARI-015",
       "topic_name": "Partnership",
       "file": "quantitative-aptitude/QA-ARI-015.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -146,7 +146,7 @@
       "topic_code": "QA-ARI-016",
       "topic_name": "Problems on Ages",
       "file": "quantitative-aptitude/QA-ARI-016.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -155,7 +155,7 @@
       "topic_code": "QA-ALG-001",
       "topic_name": "Algebraic Identities",
       "file": "quantitative-aptitude/QA-ALG-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -164,7 +164,7 @@
       "topic_code": "QA-ALG-002",
       "topic_name": "Linear Equations",
       "file": "quantitative-aptitude/QA-ALG-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -173,7 +173,7 @@
       "topic_code": "QA-ALG-003",
       "topic_name": "Quadratic Equations",
       "file": "quantitative-aptitude/QA-ALG-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -182,7 +182,7 @@
       "topic_code": "QA-ALG-004",
       "topic_name": "Polynomials",
       "file": "quantitative-aptitude/QA-ALG-004.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -191,7 +191,7 @@
       "topic_code": "QA-GEO-001",
       "topic_name": "Lines and Angles",
       "file": "quantitative-aptitude/QA-GEO-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -200,7 +200,7 @@
       "topic_code": "QA-GEO-002",
       "topic_name": "Triangles",
       "file": "quantitative-aptitude/QA-GEO-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -209,7 +209,7 @@
       "topic_code": "QA-GEO-003",
       "topic_name": "Circles",
       "file": "quantitative-aptitude/QA-GEO-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -218,7 +218,7 @@
       "topic_code": "QA-GEO-004",
       "topic_name": "Quadrilaterals",
       "file": "quantitative-aptitude/QA-GEO-004.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -227,7 +227,7 @@
       "topic_code": "QA-GEO-005",
       "topic_name": "2D Mensuration",
       "file": "quantitative-aptitude/QA-GEO-005.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -236,7 +236,7 @@
       "topic_code": "QA-GEO-006",
       "topic_name": "3D Mensuration",
       "file": "quantitative-aptitude/QA-GEO-006.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -245,7 +245,7 @@
       "topic_code": "QA-TRI-001",
       "topic_name": "Trigonometric Ratios",
       "file": "quantitative-aptitude/QA-TRI-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -254,7 +254,7 @@
       "topic_code": "QA-TRI-002",
       "topic_name": "Trigonometric Identities",
       "file": "quantitative-aptitude/QA-TRI-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -263,7 +263,7 @@
       "topic_code": "QA-TRI-003",
       "topic_name": "Heights and Distances",
       "file": "quantitative-aptitude/QA-TRI-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_mathematics",
@@ -272,7 +272,7 @@
       "topic_code": "QA-DI-001",
       "topic_name": "Tables, Bar Graphs, Line Charts & Pie Charts",
       "file": "quantitative-aptitude/QA-DI-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -281,7 +281,7 @@
       "topic_code": "VR-VER-001",
       "topic_name": "Analogy & Classification",
       "file": "verbal-reasoning/VR-VER-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -290,7 +290,7 @@
       "topic_code": "VR-VER-002",
       "topic_name": "Coding-Decoding",
       "file": "verbal-reasoning/VR-VER-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -299,7 +299,7 @@
       "topic_code": "VR-VER-003",
       "topic_name": "Number & Alphanumeric Series",
       "file": "verbal-reasoning/VR-VER-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -308,7 +308,7 @@
       "topic_code": "VR-VER-004",
       "topic_name": "Order, Ranking & Position Test",
       "file": "verbal-reasoning/VR-VER-004.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -317,7 +317,7 @@
       "topic_code": "VR-VER-005",
       "topic_name": "Logical Venn Diagrams & Set Relations",
       "file": "verbal-reasoning/VR-VER-005.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -326,7 +326,7 @@
       "topic_code": "VR-LOG-001",
       "topic_name": "Blood Relations & Direction Sense",
       "file": "verbal-reasoning/VR-LOG-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -335,7 +335,7 @@
       "topic_code": "VR-LOG-002",
       "topic_name": "Syllogism & Statement Conclusion",
       "file": "verbal-reasoning/VR-LOG-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -344,7 +344,7 @@
       "topic_code": "VR-LOG-003",
       "topic_name": "Coded & Mathematical Inequalities",
       "file": "verbal-reasoning/VR-LOG-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -353,7 +353,7 @@
       "topic_code": "VR-LOG-004",
       "topic_name": "Statement, Assumptions & Course of Action",
       "file": "verbal-reasoning/VR-LOG-004.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_reasoning",
@@ -362,7 +362,7 @@
       "topic_code": "VR-PUZ-001",
       "topic_name": "Seating Arrangement & Puzzles",
       "file": "verbal-reasoning/VR-PUZ-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_english",
@@ -371,7 +371,7 @@
       "topic_code": "EN-GRM-001",
       "topic_name": "Grammar & Error Detection",
       "file": "english/EN-GRM-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_english",
@@ -380,7 +380,7 @@
       "topic_code": "EN-GRM-002",
       "topic_name": "Subject-Verb Agreement Rules",
       "file": "english/EN-GRM-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_english",
@@ -389,7 +389,7 @@
       "topic_code": "EN-GRM-003",
       "topic_name": "Active-Passive Voice & Direct-Indirect Speech",
       "file": "english/EN-GRM-003.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_english",
@@ -407,7 +407,7 @@
       "topic_code": "EN-VOC-002",
       "topic_name": "Idioms, Phrasal Verbs & Fixed Prepositions",
       "file": "english/EN-VOC-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_english",
@@ -416,7 +416,7 @@
       "topic_code": "EN-REA-001",
       "topic_name": "Reading Comprehension & Sentence Improvement",
       "file": "english/EN-REA-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -425,7 +425,7 @@
       "topic_code": "GA-POL-001",
       "topic_name": "Indian Polity & Constitution",
       "file": "general-awareness/GA-POL-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -434,7 +434,7 @@
       "topic_code": "GA-HGE-001",
       "topic_name": "Indian History & Geography",
       "file": "general-awareness/GA-HGE-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -443,7 +443,7 @@
       "topic_code": "GA-ECO-001",
       "topic_name": "Indian Economy & Financial Awareness",
       "file": "general-awareness/GA-ECO-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -452,7 +452,7 @@
       "topic_code": "GA-HIS-001",
       "topic_name": "Ancient & Medieval Indian History",
       "file": "general-awareness/GA-HIS-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -461,7 +461,7 @@
       "topic_code": "GA-GEO-001",
       "topic_name": "Indian Physical Geography & River Systems",
       "file": "general-awareness/GA-GEO-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_general_awareness",
@@ -470,7 +470,7 @@
       "topic_code": "GA-STA-001",
       "topic_name": "Static GK, National Parks & Indian Heritage",
       "file": "general-awareness/GA-STA-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_professional_knowledge",
@@ -497,7 +497,7 @@
       "topic_code": "SM-CAL-001",
       "topic_name": "Approximation, Squares, Cubes & Percentage Splits",
       "file": "speed-maths/SM-CAL-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_speed_maths",
@@ -506,7 +506,7 @@
       "topic_code": "SM-CAL-002",
       "topic_name": "Fraction-to-Percentage Rapid Splits",
       "file": "speed-maths/SM-CAL-002.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_speed_maths",
@@ -515,7 +515,7 @@
       "topic_code": "SM-SER-001",
       "topic_name": "Missing/Wrong Number Series & Quadratic Inequality",
       "file": "speed-maths/SM-SER-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_speed_maths",
@@ -524,7 +524,7 @@
       "topic_code": "SM-ROOT-001",
       "topic_name": "Squares, Cubes & Roots Speed Tricks",
       "file": "speed-maths/SM-ROOT-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_computer",
@@ -542,7 +542,7 @@
       "topic_code": "CK-NET-001",
       "topic_name": "Networking, Internet & Cybersecurity",
       "file": "computer-knowledge/CK-NET-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_computer",
@@ -551,7 +551,7 @@
       "topic_code": "CK-OFF-001",
       "topic_name": "MS Office Suite & Productivity Shortcuts",
       "file": "computer-knowledge/CK-OFF-001.json",
-      "question_count": 0
+      "question_count": 50
     },
     {
       "subject_id": "tax_subj_computer",
@@ -562,5 +562,6 @@
       "file": "computer-knowledge/CK-EMG-001.json",
       "question_count": 50
     }
-  ]
+  ],
+  "generated_at": "2026-11-13T14:46:35.109Z"
 }

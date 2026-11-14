@@ -112,6 +112,7 @@ interface SubjectStoreState {
 
   loadSubjects: (referenceDate?: Date) => Promise<void>;
   saveSubject: (input: SubjectUpsertInput, referenceDate?: Date) => Promise<SubjectRecord>;
+  activateCuratedSubject: (optionIdOrKey: string, referenceDate?: Date) => Promise<SubjectRecord>;
   deleteSubject: (subjectId: string, referenceDate?: Date) => Promise<void>;
   getSubjectDeletionImpact: (subjectId: string) => Promise<SubjectDeletionImpact>;
   migrateLegacySubjects: (
@@ -240,6 +241,34 @@ export const useSubjectStore = create<SubjectStoreState>()((set) => ({
         'subject',
         saved.id,
         isUpdate ? 'UPDATE' : 'CREATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Non-fatal local sync outbox tracking
+    }
+    const subjectsWithMetrics = await subjectRepository.getSubjectsWithMetrics(
+      DEMO_USER_ID,
+      referenceDate,
+    );
+    set({ subjectsWithMetrics, status: 'ready', error: null });
+    await syncOnboardingAndDashboardInMemory(subjectsWithMetrics, referenceDate);
+    return saved;
+  },
+
+  async activateCuratedSubject(optionIdOrKey, referenceDate = new Date()) {
+    const examIds = useOnboardingStore
+      .getState()
+      .profile.examinations.map((e) => e.id);
+    const saved = await subjectRepository.activateCuratedSubject(
+      optionIdOrKey,
+      DEMO_USER_ID,
+      examIds,
+    );
+    try {
+      await syncEngine.trackMutation(
+        'subject',
+        saved.id,
+        'CREATE',
         saved as unknown as Record<string, unknown>,
       );
     } catch {

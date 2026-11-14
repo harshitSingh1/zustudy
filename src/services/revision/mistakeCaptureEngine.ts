@@ -82,6 +82,9 @@ export interface CaptureMistakesFromAttemptParams {
   studentSubjects?: SubjectRecord[];
   taxonomySubjects?: TaxonomySubjectRecord[];
   todayDateKey?: string;
+  allowInProgressEvaluated?: boolean;
+  makeNewMistakesDueToday?: boolean;
+  targetQuestionIds?: readonly string[];
 }
 
 export interface CaptureMistakesFromAttemptResult {
@@ -103,11 +106,14 @@ export function captureMistakesFromFinalizedAttempt(
     preferences,
     studentSubjects = [],
     taxonomySubjects = [],
+    allowInProgressEvaluated = false,
+    makeNewMistakesDueToday = false,
+    targetQuestionIds,
   } = params;
 
   const isFinalized =
     attempt.status === 'completed' || attempt.status === 'expired';
-  if (!isFinalized || !preferences.autoCaptureMistakes) {
+  if ((!isFinalized && !allowInProgressEvaluated) || !preferences.autoCaptureMistakes) {
     return {
       entries: existingEntries,
       schedules: existingSchedules,
@@ -133,9 +139,21 @@ export function captureMistakesFromFinalizedAttempt(
     attempt.submittedAt || attempt.updatedAt || new Date().toISOString();
   const todayDateKey =
     params.todayDateKey ?? getLocalDateKeyFromIso(occurredAtIso);
+  const targetIdSet =
+    targetQuestionIds && targetQuestionIds.length > 0
+      ? new Set(targetQuestionIds)
+      : null;
 
   for (const snapshot of attempt.questionSnapshots) {
+    if (targetIdSet && !targetIdSet.has(snapshot.questionId)) {
+      continue;
+    }
+
     const itemState = attempt.itemStates[snapshot.questionId];
+    if (!isFinalized && allowInProgressEvaluated && !itemState?.immediateChecked) {
+      continue;
+    }
+
     const evaluation =
       itemState?.evaluation ??
       evaluateQuestionResponse(snapshot, itemState?.response ?? null);
@@ -210,14 +228,21 @@ export function captureMistakesFromFinalizedAttempt(
 
       const existingSchedule = scheduleByQuestionId.get(snapshot.questionId);
       if (existingSchedule) {
+        const resetSchedule = resetScheduleOnRepeatedMistake(
+          existingSchedule,
+          occurredAtIso,
+          preferences.intervalSequenceDays,
+          todayDateKey,
+        );
         scheduleByQuestionId.set(
           snapshot.questionId,
-          resetScheduleOnRepeatedMistake(
-            existingSchedule,
-            occurredAtIso,
-            preferences.intervalSequenceDays,
-            todayDateKey,
-          ),
+          makeNewMistakesDueToday
+            ? {
+                ...resetSchedule,
+                dueDate: todayDateKey,
+                status: 'due',
+              }
+            : resetSchedule,
         );
       } else {
         const newSchedule = computeInitialRevisionSchedule({
@@ -228,7 +253,16 @@ export function captureMistakesFromFinalizedAttempt(
           intervalSequenceDays: preferences.intervalSequenceDays,
           todayDateKey,
         });
-        scheduleByQuestionId.set(snapshot.questionId, newSchedule);
+        scheduleByQuestionId.set(
+          snapshot.questionId,
+          makeNewMistakesDueToday
+            ? {
+                ...newSchedule,
+                dueDate: todayDateKey,
+                status: 'due',
+              }
+            : newSchedule,
+        );
       }
     } else {
       const entryId = buildNotebookEntryId(snapshot.questionId);
@@ -262,7 +296,7 @@ export function captureMistakesFromFinalizedAttempt(
         updatedAt: occurredAtIso,
         archivedAt: null,
       };
-      const newSchedule = computeInitialRevisionSchedule({
+      const baseSchedule = computeInitialRevisionSchedule({
         scheduleId,
         notebookEntryId: entryId,
         sourceQuestionId: snapshot.questionId,
@@ -270,6 +304,13 @@ export function captureMistakesFromFinalizedAttempt(
         intervalSequenceDays: preferences.intervalSequenceDays,
         todayDateKey,
       });
+      const newSchedule = makeNewMistakesDueToday
+        ? {
+            ...baseSchedule,
+            dueDate: todayDateKey,
+            status: 'due' as const,
+          }
+        : baseSchedule;
 
       entryByQuestionId.set(snapshot.questionId, newEntry);
       scheduleByQuestionId.set(snapshot.questionId, newSchedule);

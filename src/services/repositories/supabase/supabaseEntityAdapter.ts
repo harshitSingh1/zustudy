@@ -13,6 +13,7 @@ import {
 } from '@/services/repositories';
 import {
   mapAcademicProfileToRow,
+  mapDailyStoryToRow,
   mapGamificationProfileToRow,
   mapGoalToRow,
   mapMissionToRow,
@@ -26,6 +27,7 @@ import {
   mapTimetableBlockToRow,
   mapXpTransactionToRow,
 } from '@/services/repositories/supabase/mappers';
+import { resolveCanonicalTargetSubject } from '@/services/subjects/subjectDeduplicator';
 import type { SubjectRecord } from '@/types/domain';
 import type { SyncOperation } from '@/types/sync';
 
@@ -51,7 +53,9 @@ function buildFallbackSubjectRecord(
   hintName?: string,
 ): SubjectRecord {
   const localSubjects = subjectsStore.read() ?? [];
-  const existingLocal = localSubjects.find((s) => s.id === subjectId);
+  const existingLocal =
+    localSubjects.find((s) => s.id === subjectId) ??
+    resolveCanonicalTargetSubject(subjectId, localSubjects);
   if (existingLocal) {
     return { ...existingLocal, userId };
   }
@@ -442,6 +446,30 @@ export async function applySyncOperationToSupabase(
           ({ error } = await client
             .from('gamification_profiles')
             .upsert(row as never, { onConflict: 'user_id' }));
+        }
+        if (error) throw error;
+        return;
+      }
+
+      case 'daily_subject_story': {
+        if (operation.operationType === 'DELETE') {
+          const { error } = await client
+            .from('daily_subject_stories')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', operation.entityId);
+          if (error) throw error;
+          return;
+        }
+        const row = mapDailyStoryToRow(userId, payload as never);
+        let { error } = await client
+          .from('daily_subject_stories')
+          .upsert(row as never, { onConflict: 'user_id,date_key,canonical_subject_key' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('daily_subject_stories')
+            .upsert(row as never, { onConflict: 'user_id,date_key,canonical_subject_key' }));
         }
         if (error) throw error;
         return;

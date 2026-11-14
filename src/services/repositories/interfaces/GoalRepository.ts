@@ -19,7 +19,7 @@ export interface SaveGoalInput {
   subjectColorKey?: SubjectColorKey;
   timerOnly?: boolean;
   status?: GoalStatus;
-  startDate: string;
+  startDate?: string;
   endDate?: string;
   isPrimaryOnboardingGoal?: boolean;
   changeNote?: string;

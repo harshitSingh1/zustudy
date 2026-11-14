@@ -55,6 +55,14 @@ interface RevisionState {
     newlyCapturedEntryIds: string[];
     updatedEntryIds: string[];
   }>;
+  processEvaluatedQuestionInAttempt: (
+    attempt: QuizAttemptRecord,
+    questionId?: string,
+    todayDateKey?: string,
+  ) => Promise<{
+    newlyCapturedEntryIds: string[];
+    updatedEntryIds: string[];
+  }>;
   syncAllHistoricalAttempts: (todayDateKey?: string) => Promise<void>;
   manuallyAddQuestionToNotebook: (params: {
     snapshot: QuizQuestionSnapshot;
@@ -159,9 +167,13 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       let mutated = false;
 
       if (preferences.autoCaptureMistakes && attempts.length > 0) {
-        const finalizedChronological = [...attempts]
+        const chronologicalAttempts = [...attempts]
           .filter(
-            (a) => a.status === 'completed' || a.status === 'expired',
+            (a) =>
+              a.status === 'completed' ||
+              a.status === 'expired' ||
+              a.status === 'in_progress' ||
+              a.status === 'paused',
           )
           .sort((a, b) =>
             (a.submittedAt || a.updatedAt).localeCompare(
@@ -169,7 +181,7 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
             ),
           );
 
-        for (const attempt of finalizedChronological) {
+        for (const attempt of chronologicalAttempts) {
           const result = captureMistakesFromFinalizedAttempt({
             attempt,
             existingEntries: nextEntries,
@@ -178,6 +190,8 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
             preferences,
             studentSubjects,
             taxonomySubjects: taxonomySnapshot.subjects,
+            allowInProgressEvaluated: true,
+            makeNewMistakesDueToday: true,
           });
           if (
             result.newlyCapturedEntryIds.length > 0 ||
@@ -260,7 +274,78 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
       preferences,
       studentSubjects,
       taxonomySubjects: taxonomySnapshot.subjects,
-      todayDateKey,
+      todayDateKey: todayDateKey ?? getLocalDateKeyFromIso(new Date()),
+      makeNewMistakesDueToday: true,
+    });
+
+    if (
+      result.newlyCapturedEntryIds.length > 0 ||
+      result.updatedEntryIds.length > 0 ||
+      result.entries !== existingEntries
+    ) {
+      await Promise.all([
+        revisionRepository.saveNotebookEntries(result.entries),
+        revisionRepository.saveSchedules(result.schedules),
+        revisionRepository.saveSavedQuestions(result.saved),
+      ]);
+      try {
+        for (const id of [...result.newlyCapturedEntryIds, ...result.updatedEntryIds]) {
+          const entry = result.entries.find((e) => e.id === id);
+          if (entry) {
+            await syncEngine.trackMutation('mistake', entry.id, 'UPDATE', entry as unknown as Record<string, unknown>);
+          }
+          const sched = result.schedules.find((s) => s.notebookEntryId === id);
+          if (sched) {
+            await syncEngine.trackMutation('revision_schedule', sched.id, 'UPDATE', sched as unknown as Record<string, unknown>);
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
+      set({
+        notebookEntries: result.entries,
+        schedules: result.schedules,
+        savedQuestions: result.saved,
+        preferences,
+        isHydrated: true,
+      });
+    }
+
+    return {
+      newlyCapturedEntryIds: result.newlyCapturedEntryIds,
+      updatedEntryIds: result.updatedEntryIds,
+    };
+  },
+
+  processEvaluatedQuestionInAttempt: async (attempt, questionId, todayDateKey) => {
+    const [
+      existingEntries,
+      existingSchedules,
+      existingSaved,
+      preferences,
+      studentSubjects,
+      taxonomySnapshot,
+    ] = await Promise.all([
+      revisionRepository.getNotebookEntries(),
+      revisionRepository.getSchedules(),
+      revisionRepository.getSavedQuestions(),
+      revisionRepository.getPreferences(),
+      subjectRepository.getSubjects('local-student'),
+      questionTaxonomyRepository.getSnapshot(),
+    ]);
+
+    const result = captureMistakesFromFinalizedAttempt({
+      attempt,
+      existingEntries,
+      existingSchedules,
+      existingSaved,
+      preferences,
+      studentSubjects,
+      taxonomySubjects: taxonomySnapshot.subjects,
+      todayDateKey: todayDateKey ?? getLocalDateKeyFromIso(new Date()),
+      allowInProgressEvaluated: true,
+      makeNewMistakesDueToday: true,
+      targetQuestionIds: questionId ? [questionId] : undefined,
     });
 
     if (

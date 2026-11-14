@@ -23,6 +23,7 @@ export interface RawImportQuestionRow {
   questionText?: string;
   questionEn?: string;
   questionHi?: string;
+  statementHi?: string;
   language?: string;
   subject?: string;
   topic?: string;

@@ -1128,7 +1128,7 @@
       "option_d_en": "19",
       "option_d_hi": "19",
       "correct_option": "C",
-      "explanation_en": "a²+b²=(a−b)²+2ab=9+20=29.",
+      "explanation_en": "A²+b²=(a−b)²+2ab=9+20=29.",
       "explanation_hi": "a²+b²=(a−b)²+2ab=9+20=29 है।",
       "status": "published"
     },
@@ -1153,7 +1153,7 @@
       "option_d_en": "10",
       "option_d_hi": "10",
       "correct_option": "C",
-      "explanation_en": "xy=4 and x²+y²=20. Hence (x²+y²)/(xy)=20/4=5.",
+      "explanation_en": "Xy=4 and x²+y²=20. Hence (x²+y²)/(xy)=20/4=5.",
       "explanation_hi": "xy=4 और x²+y²=20 हैं। अतः (x²+y²)/(xy)=20/4=5 है।",
       "status": "published"
     },

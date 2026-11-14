@@ -108,8 +108,11 @@ export function MistakeNotebookPage() {
   );
 
   const availableTopics = useMemo(() => {
-    if (filters.subjectId === 'all') return taxonomy.topics;
-    return taxonomy.topics.filter((t) => t.subjectId === filters.subjectId);
+    const list =
+      filters.subjectId === 'all'
+        ? taxonomy.topics
+        : taxonomy.topics.filter((t) => t.subjectId === filters.subjectId);
+    return Array.from(new Map(list.map((t) => [t.id, t])).values());
   }, [taxonomy.topics, filters.subjectId]);
 
   const handleSaveNote = async (sourceQuestionId: string, currentNote: string) => {

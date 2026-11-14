@@ -58,7 +58,31 @@ export function handleAccountIdentityTransition(
   }
 
   if (nextUser) {
-    void ensureUserRemoteReconciled(nextUser).catch(() => null);
+    void ensureUserRemoteReconciled(nextUser)
+      .then(async (res) => {
+        if (!res) return;
+        const [
+          { useTimetableStore },
+          { useSubjectStore },
+          { useOnboardingStore },
+          { useGamificationStore },
+          { useRevisionStore },
+        ] = await Promise.all([
+          import('@/store/useTimetableStore'),
+          import('@/store/useSubjectStore'),
+          import('@/store/useOnboardingStore'),
+          import('@/store/useGamificationStore'),
+          import('@/store/useRevisionStore'),
+        ]);
+        await Promise.allSettled([
+          useOnboardingStore.getState().load(),
+          useSubjectStore.getState().loadSubjects(),
+          useTimetableStore.getState().loadTimetable(),
+          useRevisionStore.getState().refresh(),
+          useGamificationStore.getState().hydrateAndSync({ emitNotifications: false }),
+        ]);
+      })
+      .catch(() => null);
   }
 }
 

@@ -162,9 +162,15 @@ export async function fetchGlobalTaxonomyFromSupabase(): Promise<QuestionTaxonom
     if (topicsRes.error) throw translateSupabaseError(topicsRes.error);
 
     return {
-      exams: (examsRes.data ?? []).map(mapRowToTaxonomyExam),
-      subjects: (subjectsRes.data ?? []).map(mapRowToTaxonomySubject),
-      topics: (topicsRes.data ?? []).map(mapRowToTaxonomyTopic),
+      exams: Array.from(
+        new Map((examsRes.data ?? []).map(mapRowToTaxonomyExam).map((e) => [e.id, e])).values(),
+      ),
+      subjects: Array.from(
+        new Map((subjectsRes.data ?? []).map(mapRowToTaxonomySubject).map((s) => [s.id, s])).values(),
+      ),
+      topics: Array.from(
+        new Map((topicsRes.data ?? []).map(mapRowToTaxonomyTopic).map((t) => [t.id, t])).values(),
+      ),
     };
   } catch (err) {
     throw translateSupabaseError(err);

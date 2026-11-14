@@ -16,6 +16,7 @@ import {
   REWARD_CATALOGUE,
 } from '@/services/gamification/rewardEngine';
 import {
+  buildDailyStoryXpTransaction,
   buildFocusSessionXpTransaction,
   buildGoalAchievedXpTransaction,
   buildManualStudyLogXpTransaction,
@@ -28,6 +29,7 @@ import {
   computeTotalXpFromLedger,
   DEFAULT_XP_RULES,
 } from '@/services/gamification/xpEngine';
+import { countMasteredCanonicalTopics } from '@/services/subjects/topicProgressCalculator';
 import type {
   ComebackModeState,
   EvaluatedAchievementItem,
@@ -133,7 +135,11 @@ export function synchronizeAndProcessGamificationState(
     (a.submittedAt || a.updatedAt).localeCompare(b.submittedAt || b.updatedAt),
   );
   for (const attempt of sortedQuizzes) {
-    appendTx(buildPracticeQuizXpTransaction(attempt, ledger, rules));
+    if (attempt.config?.tag === 'daily_subject_story') {
+      appendTx(buildDailyStoryXpTransaction(attempt, ledger));
+    } else {
+      appendTx(buildPracticeQuizXpTransaction(attempt, ledger, rules));
+    }
   }
 
   // 3. Process persisted revision review events and mastery milestones
@@ -422,6 +428,10 @@ export function synchronizeAndProcessGamificationState(
   const masteredRevisionQuestionsTotal = input.revisionSchedules.filter(
     (s) => s.status === 'mastered',
   ).length;
+  const masteredTopicsCount = countMasteredCanonicalTopics(
+    input.quizAttempts,
+    input.topics,
+  );
 
   const unlockedAchievementsCount = evaluatedAchievements.filter(
     (a) => a.isUnlocked,
@@ -460,6 +470,7 @@ export function synchronizeAndProcessGamificationState(
     uniqueQuestionsAttemptedTotal: uniqueQuestionsSet.size,
     masteredRevisionQuestionsTotal,
     masteredQuestionsCount: masteredRevisionQuestionsTotal,
+    masteredTopicsCount,
   };
 
   // Sort ledger newest-first for UI display

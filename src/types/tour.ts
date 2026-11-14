@@ -2,6 +2,7 @@ import type { TranslationKey } from '@/i18n';
 
 export type TourStepId =
   | 'welcome'
+  | 'dashboard_overview'
   | 'profile'
   | 'timetable'
   | 'planner'

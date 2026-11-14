@@ -368,8 +368,8 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
       startDate: refDate,
     });
     expect(createdGoal.history).toHaveLength(1);
-    expect(createdGoal.history[0].action).toBe('created');
-    expect(createdGoal.history[0].newTargetValue).toBe(90);
+    expect(createdGoal.history?.[0]?.action).toBe('created');
+    expect(createdGoal.history?.[0]?.newTargetValue).toBe(90);
 
     const updatedGoal = await goalRepository.saveGoal(DEMO_USER_ID, {
       id: createdGoal.id,
@@ -381,10 +381,10 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
       changeNote: 'Stepping up for finals',
     });
     expect(updatedGoal.history).toHaveLength(2);
-    expect(updatedGoal.history[1].action).toBe('updated');
-    expect(updatedGoal.history[1].previousTargetValue).toBe(90);
-    expect(updatedGoal.history[1].newTargetValue).toBe(120);
-    expect(updatedGoal.history[1].note).toBe('Stepping up for finals');
+    expect(updatedGoal.history?.[1]?.action).toBe('updated');
+    expect(updatedGoal.history?.[1]?.previousTargetValue).toBe(90);
+    expect(updatedGoal.history?.[1]?.newTargetValue).toBe(120);
+    expect(updatedGoal.history?.[1]?.note).toBe('Stepping up for finals');
 
     // 2. Create timerOnly study_sessions goal and topic_completion goal
     const sessionsGoal = await goalRepository.saveGoal(DEMO_USER_ID, {

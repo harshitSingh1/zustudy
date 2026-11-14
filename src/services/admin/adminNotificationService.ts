@@ -190,12 +190,13 @@ export async function sendAdminBroadcast(
         const supabase = getSupabaseClient();
         if (supabase) {
           try {
-            const { data: record } = await supabase
+            const { data: rawRecord } = await supabase
               .from('notification_records')
               .select('notifications')
               .eq('user_id', recipient.id)
               .maybeSingle();
 
+            const record = rawRecord as { notifications?: NotificationItem[] } | null;
             const existingRemote: NotificationItem[] = Array.isArray(record?.notifications)
               ? record.notifications
               : [];
@@ -207,13 +208,18 @@ export async function sendAdminBroadcast(
               .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
               .slice(0, 20);
 
-            await supabase
-              .from('notification_records')
-              .upsert({
-                user_id: recipient.id,
-                notifications: deduplicated,
-                updated_at: now,
-              });
+            const notifTable = supabase.from('notification_records') as unknown as {
+              upsert: (payload: {
+                user_id: string;
+                notifications: NotificationItem[];
+                updated_at: string;
+              }) => Promise<{ error: unknown }>;
+            };
+            await notifTable.upsert({
+              user_id: recipient.id,
+              notifications: deduplicated,
+              updated_at: now,
+            });
           } catch (syncErr) {
             console.warn('[AdminBroadcast] Remote sync error for user:', recipient.id, syncErr);
           }

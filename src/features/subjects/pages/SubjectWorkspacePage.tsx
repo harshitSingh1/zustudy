@@ -31,7 +31,11 @@ import {
   resolveSubjectVisualTheme,
   SubjectHeroIllustration,
 } from '@/features/subjects/components/SubjectHeroVisual';
-import { CORE_SUBJECT_TEMPLATES } from '@/features/onboarding/constants/onboardingCatalog';
+import {
+  CORE_SUBJECT_TEMPLATES,
+  resolveCanonicalBuiltInSubject,
+  stripUserPrefixedSubjectId,
+} from '@/features/onboarding/constants/onboardingCatalog';
 import { useTranslation } from '@/hooks/useTranslation';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { ROUTES } from '@/lib/constants/routes';
@@ -47,6 +51,11 @@ import {
   STARTER_TAXONOMY_TOPICS,
 } from '@/services/questionBank/starterTaxonomy';
 import { questionRepository } from '@/services/repositories';
+import {
+  computeCanonicalTopicAttemptStats,
+  deriveTopicStatusFromAttemptCount,
+  REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
+} from '@/services/subjects/topicProgressCalculator';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
@@ -58,6 +67,7 @@ import type {
   QuizAttemptRecord,
   SubjectRecord,
   SubjectWithMetrics,
+  TopicRecord,
   TopicStatus,
 } from '@/types/domain';
 import type {
@@ -267,19 +277,20 @@ export function SubjectWorkspacePage() {
 
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
   const practiceQuestions = usePracticeStore((s) => s.questions);
+  const publishedIndex = usePracticeStore((s) => s.publishedIndex);
   const practiceAttempts = usePracticeStore((s) => s.attempts);
   const loadRevisionEngine = useRevisionStore((s) => s.refresh);
   const topicMasteryList = useMemo(() => {
-    const results = new Map<string, { topicId: string; attemptedCount: number; correctCount: number }>();
-    for (const attempt of practiceAttempts) for (const snapshot of attempt.questionSnapshots) {
-      const item = attempt.itemStates[snapshot.questionId];
-      if (!item?.evaluation?.isAttempted) continue;
-      const current = results.get(snapshot.topicId) ?? { topicId: snapshot.topicId, attemptedCount: 0, correctCount: 0 };
-      current.attemptedCount++;
-      if (item.evaluation.isCorrect) current.correctCount++;
-      results.set(snapshot.topicId, current);
-    }
-    return [...results.values()].map((r) => ({ ...r, level: r.correctCount / r.attemptedCount >= 0.75 ? 'mastered' : r.correctCount / r.attemptedCount < 0.5 ? 'needs_work' : 'practised' }));
+    const canonicalStats = computeCanonicalTopicAttemptStats(practiceAttempts);
+    return Array.from(canonicalStats.values()).map((stat) => ({
+      topicId: stat.taxonomyTopicId,
+      attemptedCount: stat.attemptedCount,
+      correctCount: stat.correctCount,
+      totalQuestions: stat.totalQuestions,
+      status: stat.status,
+      masteryState: stat.masteryState,
+      level: stat.level,
+    }));
   }, [practiceAttempts]);
 
   const initialTabParam = searchParams.get('tab');
@@ -327,24 +338,45 @@ export function SubjectWorkspacePage() {
   }, [loadSubjects, loadPracticeArena, qbIsHydrated, loadQuestionBank]);
 
   const decodedSubjectId = subjectId ? decodeURIComponent(subjectId).trim() : '';
+  const decodedStripped = stripUserPrefixedSubjectId(decodedSubjectId);
   const decodedLower = decodedSubjectId.toLowerCase();
+  const decodedStrippedLower = decodedStripped.toLowerCase();
 
   // 1. Comprehensive search across loaded subjectsWithMetrics
   const loadedItem = useMemo(() => {
     if (!decodedSubjectId || subjectsWithMetrics.length === 0) return null;
 
     const exactMatch = subjectsWithMetrics.find(
-      (item) => item.subject.id === decodedSubjectId,
+      (item) =>
+        item.subject.id === decodedSubjectId ||
+        item.subject.id === decodedStripped,
     );
     if (exactMatch) return exactMatch;
 
     const caseIdMatch = subjectsWithMetrics.find(
-      (item) => item.subject.id.toLowerCase() === decodedLower,
+      (item) =>
+        item.subject.id.toLowerCase() === decodedLower ||
+        item.subject.id.toLowerCase() === decodedStrippedLower,
     );
     if (caseIdMatch) return caseIdMatch;
 
+    const canonicalInput = resolveCanonicalBuiltInSubject(decodedStripped);
+    if (canonicalInput) {
+      const canonicalMatch = subjectsWithMetrics.find(
+        (item) =>
+          item.subject.subjectKey === canonicalInput.subjectKey ||
+          resolveCanonicalBuiltInSubject(
+            item.subject.name,
+            item.subject.subjectKey ?? item.subject.id,
+          )?.subjectKey === canonicalInput.subjectKey,
+      );
+      if (canonicalMatch) return canonicalMatch;
+    }
+
     const keyMatch = subjectsWithMetrics.find(
-      (item) => item.subject.subjectKey?.toLowerCase() === decodedLower,
+      (item) =>
+        item.subject.subjectKey?.toLowerCase() === decodedLower ||
+        item.subject.subjectKey?.toLowerCase() === decodedStrippedLower,
     );
     if (keyMatch) return keyMatch;
 
@@ -495,10 +527,10 @@ export function SubjectWorkspacePage() {
   const currentItem = loadedItem || fallbackItem;
 
   useEffect(() => {
-    if (fallbackItem && !loadedItem) {
+    if (status === 'ready' && fallbackItem && !loadedItem) {
       void saveSubject(fallbackItem.subject);
     }
-  }, [fallbackItem, loadedItem, saveSubject]);
+  }, [status, fallbackItem, loadedItem, saveSubject]);
 
   const resolvedTaxonomySubjectId = useMemo(() => {
     if (!currentItem) return null;
@@ -554,58 +586,65 @@ export function SubjectWorkspacePage() {
           )
         : rawTaxonomyTopics;
 
-    const studentTopicByNormalizedName = new Map(
-      studentTopics.map((st) => {
-        const cleanName = st.name.includes(':')
-          ? st.name.split(':').slice(1).join(':').trim().toLowerCase()
-          : st.name.trim().toLowerCase();
-        return [cleanName, st];
-      }),
-    );
+    const studentTopicsByNormalizedName = new Map<string, TopicRecord[]>();
+    const normalizeCleanName = (rawName: string) =>
+      rawName.includes(':')
+        ? rawName.split(':').slice(1).join(':').trim().toLowerCase()
+        : rawName.trim().toLowerCase();
+
+    for (const st of studentTopics) {
+      const cleanName = normalizeCleanName(st.name);
+      const list = studentTopicsByNormalizedName.get(cleanName) ?? [];
+      list.push(st);
+      studentTopicsByNormalizedName.set(cleanName, list);
+    }
 
     const masteryByTopicId = new Map(
       (topicMasteryList ?? []).map((tm) => [tm.topicId, tm]),
     );
 
     const unified: UnifiedStudioTopic[] = [];
+    const seenStudioTopicIds = new Set<string>();
     const matchedStudentTopicIds = new Set<string>();
 
     for (const taxTopic of sourceTaxonomyTopics) {
+      if (seenStudioTopicIds.has(taxTopic.id)) continue;
+      seenStudioTopicIds.add(taxTopic.id);
+
       const normalizedTaxName = taxTopic.name.trim().toLowerCase();
+      const matchingByName = studentTopicsByNormalizedName.get(normalizedTaxName) ?? [];
+      const matchingByIdOrCode = studentTopics.filter(
+        (st) =>
+          st.id === taxTopic.id ||
+          (taxTopic.topicCode &&
+            st.topicCode?.toUpperCase() === taxTopic.topicCode.toUpperCase()),
+      );
+      const allMatches = [...matchingByIdOrCode, ...matchingByName];
       const matchedStudentTopic =
-        studentTopicByNormalizedName.get(normalizedTaxName) ??
-        studentTopics.find(
-          (st) => st.name.trim().toLowerCase() === normalizedTaxName,
-        ) ??
+        matchingByIdOrCode.find((st) => st.id === taxTopic.id) ??
+        matchingByIdOrCode[0] ??
+        matchingByName[0] ??
         null;
 
-      if (matchedStudentTopic) {
-        matchedStudentTopicIds.add(matchedStudentTopic.id);
+      for (const m of allMatches) {
+        matchedStudentTopicIds.add(m.id);
       }
 
       const tm = masteryByTopicId.get(taxTopic.id);
-      const qCount = publishedPracticeQuestions.filter(
+      const indexEntry = publishedIndex.find((entry) => entry.topic_id === taxTopic.id);
+      const localCount = publishedPracticeQuestions.filter(
         (q) => q.topicId === taxTopic.id || q.subtopicId === taxTopic.id,
       ).length;
+      const qCount = Math.max(
+        REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
+        indexEntry?.questions.length ?? 0,
+        localCount,
+      );
 
-      let status: TopicStatus = matchedStudentTopic?.status ?? 'not_started';
-      let masteryState: TopicMasteryBadgeState = 'not_started';
-
-      if (status === 'completed' || tm?.level === 'mastered') {
-        status = 'completed';
-        masteryState = 'mastered';
-      } else if (
-        status === 'needs_revision' ||
-        tm?.level === 'needs_work'
-      ) {
-        status = 'needs_revision';
-        masteryState = 'needs_revision';
-      } else if (tm && tm.attemptedCount > 0) {
-        status = 'in_progress';
-        masteryState = 'practised';
-      } else if (status === 'in_progress') {
-        masteryState = 'learning';
-      }
+      const attemptedCount = tm?.attemptedCount ?? 0;
+      const derived = deriveTopicStatusFromAttemptCount(attemptedCount, qCount);
+      const status: TopicStatus = derived.status;
+      const masteryState: TopicMasteryBadgeState = derived.masteryState;
 
       unified.push({
         id: taxTopic.id,
@@ -625,9 +664,11 @@ export function SubjectWorkspacePage() {
       });
     }
 
-    // Also include custom/student-saved topics (excluding deprecated historical or image-reasoning topics)
+    // Also include custom/student-saved topics (excluding deprecated historical, image-reasoning, or already-included IDs)
     for (const st of studentTopics) {
-      if (matchedStudentTopicIds.has(st.id)) continue;
+      if (matchedStudentTopicIds.has(st.id) || seenStudioTopicIds.has(st.id)) {
+        continue;
+      }
       if (st.isDeprecatedHistorical || isDisallowedImageReasoningText(st.name)) {
         continue;
       }
@@ -637,6 +678,8 @@ export function SubjectWorkspacePage() {
       ) {
         continue;
       }
+      seenStudioTopicIds.add(st.id);
+
       let chapterName = st.chapterName || 'Core Syllabus';
       let cleanTopicName = st.name;
       if (st.name.includes(':')) {
@@ -682,6 +725,7 @@ export function SubjectWorkspacePage() {
     onboardingExams,
     topicMasteryList,
     publishedPracticeQuestions,
+    publishedIndex,
   ]);
 
   // Ensure a topic is always selected by default when topics exist
@@ -715,16 +759,20 @@ export function SubjectWorkspacePage() {
 
   const practiceTopicId = selectedTopic?.taxonomyTopicId ?? '';
   useEffect(() => {
-    if (activeTab !== 'practice' || !practiceTopicId) return;
+    if (!practiceTopicId) return;
     let cancelled = false;
-    setTopicBankState({ topicId: practiceTopicId, questions: [], loading: true, error: null });
+    setTopicBankState((prev) =>
+      prev.topicId === practiceTopicId && prev.questions.length > 0
+        ? prev
+        : { topicId: practiceTopicId, questions: [], loading: true, error: null },
+    );
     questionRepository.getPublishedForPractice(qbTaxonomy, { topicId: practiceTopicId }).then((questions) => {
       if (!cancelled) setTopicBankState({ topicId: practiceTopicId, questions, loading: false, error: null });
     }).catch((error) => {
       if (!cancelled) setTopicBankState({ topicId: practiceTopicId, questions: [], loading: false, error: String(error) });
     });
     return () => { cancelled = true; };
-  }, [activeTab, practiceTopicId, qbTaxonomy, topicBankRetry]);
+  }, [practiceTopicId, qbTaxonomy, topicBankRetry]);
 
   useEffect(() => {
     // Restore the immutable session snapshots and saved cursor after leaving the workspace.
@@ -1019,20 +1067,35 @@ export function SubjectWorkspacePage() {
       setAnswerSubmitted(true);
       setLastAnswerCorrect(isCorrect);
       setSessionStats({ attempted: nextAttempted, correct: nextCorrect, incorrect: nextIncorrect });
+      if (!isCorrect) {
+        void loadRevisionEngine();
+      }
     } catch (error) {
       setTopicBankState((s) => ({ ...s, error: String(error) }));
       return;
     } finally { submitLock.current = false; }
 
-    // Update topic status automatically based on real MCQ practice performance
-    const accuracy = (nextCorrect / nextAttempted) * 100;
-    if (accuracy >= 75) {
-      await handleUpdateSelectedTopicStatus('completed');
-    } else if (accuracy < 50) {
-      await handleUpdateSelectedTopicStatus('needs_revision');
-    } else {
-      await handleUpdateSelectedTopicStatus('in_progress');
-    }
+    // Update topic status strictly from distinct attempted question count (50/50 = completed, 1..49/50 = in_progress)
+    const latestStats = computeCanonicalTopicAttemptStats(
+      usePracticeStore.getState().attempts,
+    );
+    const topicStat = selectedTopic?.taxonomyTopicId
+      ? latestStats.get(selectedTopic.taxonomyTopicId)
+      : undefined;
+    const totalRequired = Math.max(
+      REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
+      topicPracticeQuestions.length,
+    );
+    const distinctAttempted = topicStat
+      ? topicStat.attemptedCount
+      : nextAttempted;
+    const nextTopicStatus: TopicStatus =
+      distinctAttempted >= totalRequired
+        ? 'completed'
+        : distinctAttempted > 0
+          ? 'in_progress'
+          : 'not_started';
+    await handleUpdateSelectedTopicStatus(nextTopicStatus);
   }
 
   async function handleNextMcqQuestion() {
@@ -1691,8 +1754,8 @@ export function SubjectWorkspacePage() {
                   <Target className="size-4 shrink-0" />
                   <span>
                     {interfaceLanguage === 'hi'
-                      ? `अभ्यास (${topicPracticeQuestions.length})`
-                      : `Practice (${topicPracticeQuestions.length})`}
+                      ? `अभ्यास (${topicPracticeQuestions.length || selectedTopic?.questionCount || 0})`
+                      : `Practice (${topicPracticeQuestions.length || selectedTopic?.questionCount || 0})`}
                   </span>
                 </button>
               </div>

@@ -464,11 +464,11 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     const savedSession = await focusSessionRepository.saveFocusSession({
       subjectId: customSubjectId,
       subjectName: 'Descriptive Writing',
-      mode: 'pomodoro',
+      timerMode: 'pomodoro',
       startedAt: '2026-11-09T09:00:00.000Z',
       endedAt: '2026-11-09T09:25:00.000Z',
       localDate: getTodayDateKey(),
-      plannedMs: 25 * 60_000,
+      plannedMinutes: 25,
       activeMs: 25 * 60_000,
       pausedMs: 0,
       pauseCount: 0,

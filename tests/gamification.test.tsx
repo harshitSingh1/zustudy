@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -378,12 +377,21 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
           timetableBlocks: Array.from({ length: 55 }, (_, i) => ({
             id: `blk-${i}`,
             userId: 'user-demo-student',
-            subjectId: 'subj-math',
+            date: '2026-05-01',
             dayOfWeek: 1 as const,
+            subjectId: 'subj-math',
+            subjectName: 'Mathematics',
+            iconKey: 'calculator',
+            colorKey: 'sky' as const,
+            title: 'Math Study',
             startTime: '09:00',
             endTime: '10:00',
+            plannedMinutes: 60,
             durationMinutes: 60,
             sessionType: 'study' as const,
+            priority: 'high' as const,
+            status: 'planned' as const,
+            source: 'user' as const,
             isActive: true,
             createdAt: '2026-05-01T00:00:00.000Z',
             updatedAt: '2026-05-01T00:00:00.000Z',

@@ -453,7 +453,7 @@ export function generateDailyMissionsForDate(params: {
 
   // 5. Revision Quest (if the student has due revision items today and < 4 missions)
   const dueRevisionCount = revisionSchedules.filter(
-    (s) => s.status !== 'mastered' && s.nextReviewDate <= referenceDateKey,
+    (s) => s.status !== 'mastered' && (s.nextReviewDate ?? s.dueDate) <= referenceDateKey,
   ).length;
 
   if (dueRevisionCount > 0 && missions.length < 4) {

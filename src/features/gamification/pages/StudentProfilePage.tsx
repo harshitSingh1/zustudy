@@ -40,6 +40,13 @@ import {
   resolveEducationSummary,
   resolveTargetExamSummary,
 } from '@/services/student/canonicalStudentService';
+import {
+  CORE_SUBJECT_TEMPLATES,
+  SUBJECT_COLORS,
+  normalizeFavoriteSubjectIdsToAvailableOptions,
+  resolveCanonicalBuiltInSubject,
+  resolveFavoriteSubjectOptionMatch,
+} from '@/features/onboarding/constants/onboardingCatalog';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
@@ -121,6 +128,67 @@ export const StudentProfilePage: React.FC = () => {
     authUser,
   });
 
+  const availableSubjectOptions = useMemo(() => {
+    const activeSubjects = subjects.filter((s) => s.isActive);
+    const seenSubjectKeys = new Set<string>();
+    const seenNames = new Set<string>();
+    const options: Array<{
+      id: string;
+      subjectKey: string;
+      name: string;
+      iconKey: string;
+      colorKey: string;
+      isCustom: boolean;
+    }> = [];
+
+    for (const subj of activeSubjects) {
+      const canonical = resolveCanonicalBuiltInSubject(
+        subj.name,
+        subj.subjectKey ?? subj.id,
+      );
+      const effectiveKey = (
+        canonical?.subjectKey ??
+        subj.subjectKey ??
+        subj.id
+      ).toLowerCase();
+      const effectiveName = subj.name.trim().toLowerCase();
+      if (seenSubjectKeys.has(effectiveKey) || seenNames.has(effectiveName)) {
+        continue;
+      }
+      seenSubjectKeys.add(effectiveKey);
+      seenNames.add(effectiveName);
+      options.push({
+        id: subj.id,
+        subjectKey: canonical?.subjectKey ?? subj.subjectKey ?? subj.id,
+        name: subj.name,
+        iconKey: subj.iconKey || 'book-open',
+        colorKey: subj.colorKey || 'sky',
+        isCustom: Boolean(subj.isCustom),
+      });
+    }
+
+    for (const tpl of CORE_SUBJECT_TEMPLATES) {
+      if (
+        seenSubjectKeys.has(tpl.subjectKey.toLowerCase()) ||
+        seenNames.has(tpl.name.trim().toLowerCase())
+      ) {
+        continue;
+      }
+      seenSubjectKeys.add(tpl.subjectKey.toLowerCase());
+      seenNames.add(tpl.name.trim().toLowerCase());
+      options.push({
+        id: tpl.id,
+        subjectKey: tpl.subjectKey,
+        name: tpl.name,
+        iconKey: tpl.iconKey,
+        colorKey: tpl.colorKey,
+        isCustom: false,
+      });
+    }
+
+    return options;
+  }, [subjects]);
+
   const [displayName, setDisplayName] = useState(resolvedInitialDisplayName);
   const [bioStatus, setBioStatus] = useState(profile.bioStatus);
   const [academicFocus, setAcademicFocus] = useState(
@@ -128,10 +196,15 @@ export const StudentProfilePage: React.FC = () => {
       ? canonicalExam.allExamsLabel
       : profile.academicFocus || '',
   );
-  const [favoriteSubjectIds, setFavoriteSubjectIds] = useState<string[]>(
-    profile.favoriteSubjectIds,
+  const [favoriteSubjectIds, setFavoriteSubjectIds] = useState<string[]>(() =>
+    normalizeFavoriteSubjectIdsToAvailableOptions(
+      profile.favoriteSubjectIds,
+      availableSubjectOptions,
+      5,
+    ),
   );
   const [savedBanner, setSavedBanner] = useState(false);
+  const [limitFeedback, setLimitFeedback] = useState(false);
   const [isEditingOpen, setIsEditingOpen] = useState(true);
 
   useEffect(() => {
@@ -171,9 +244,17 @@ export const StudentProfilePage: React.FC = () => {
         ? canonicalExam.allExamsLabel
         : profile.academicFocus || '',
     );
-    setFavoriteSubjectIds(profile.favoriteSubjectIds);
+    setFavoriteSubjectIds(
+      normalizeFavoriteSubjectIdsToAvailableOptions(
+        profile.favoriteSubjectIds,
+        availableSubjectOptions,
+        5,
+      ),
+    );
+    setLimitFeedback(false);
   }, [
     profile,
+    availableSubjectOptions,
     onboardingProfile.displayName,
     onboardingProfile.fullName,
     canonicalExam.hasSelectedExam,
@@ -216,22 +297,46 @@ export const StudentProfilePage: React.FC = () => {
   );
 
   const favoriteSubjectsResolved = useMemo(() => {
-    const activeSubjects = subjects.filter((s) => s.isActive);
-    if (favoriteSubjectIds.length > 0) {
-      const matched = activeSubjects.filter((s) =>
-        favoriteSubjectIds.includes(s.id),
+    const resolved: typeof availableSubjectOptions = [];
+    const seen = new Set<string>();
+    for (const rawId of profile.favoriteSubjectIds) {
+      const matched = resolveFavoriteSubjectOptionMatch(
+        rawId,
+        availableSubjectOptions,
       );
-      if (matched.length > 0) return matched;
+      if (matched && !seen.has(matched.id)) {
+        seen.add(matched.id);
+        resolved.push(matched);
+      }
+      if (resolved.length >= 5) break;
     }
-    return activeSubjects.slice(0, 4);
-  }, [subjects, favoriteSubjectIds]);
+    return resolved;
+  }, [availableSubjectOptions, profile.favoriteSubjectIds]);
 
   const toggleFavoriteSubject = (subjectId: string) => {
-    setFavoriteSubjectIds((prev) =>
-      prev.includes(subjectId)
-        ? prev.filter((id) => id !== subjectId)
-        : [...prev, subjectId].slice(0, 5),
-    );
+    setFavoriteSubjectIds((prev) => {
+      const targetOption = availableSubjectOptions.find((o) => o.id === subjectId);
+      const isAlreadySelected = prev.some((id) => {
+        if (id === subjectId) return true;
+        if (!targetOption) return false;
+        const matched = resolveFavoriteSubjectOptionMatch(id, [targetOption]);
+        return matched !== null;
+      });
+      if (isAlreadySelected) {
+        setLimitFeedback(false);
+        return prev.filter((id) => {
+          if (id === subjectId) return false;
+          if (!targetOption) return true;
+          return resolveFavoriteSubjectOptionMatch(id, [targetOption]) === null;
+        });
+      }
+      if (prev.length >= 5) {
+        setLimitFeedback(true);
+        return prev;
+      }
+      setLimitFeedback(false);
+      return [...prev, subjectId];
+    });
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -240,16 +345,23 @@ export const StudentProfilePage: React.FC = () => {
       displayName.trim() || t('gamification.profile.defaultScholarName');
     const cleanedFocus =
       academicFocus.trim() || canonicalExam.allExamsLabel || 'General Mastery';
+    const normalizedFavorites = normalizeFavoriteSubjectIdsToAvailableOptions(
+      favoriteSubjectIds,
+      availableSubjectOptions,
+      5,
+    );
     await updatePersonalizationProfile({
       displayName: cleanedName,
       bioStatus: bioStatus.trim() || 'Consistent daily focus & revision.',
       academicFocus: cleanedFocus,
-      favoriteSubjectIds,
+      favoriteSubjectIds: normalizedFavorites,
     });
     await updateProfileDraft({
       displayName: cleanedName,
       fullName: onboardingProfile.fullName?.trim() || cleanedName,
     });
+    setFavoriteSubjectIds(normalizedFavorites);
+    setLimitFeedback(false);
     setSavedBanner(true);
     setTimeout(() => setSavedBanner(false), 3000);
   };
@@ -560,19 +672,27 @@ export const StudentProfilePage: React.FC = () => {
                   {t('gamification.profile.notConfiguredYet')}
                 </p>
               ) : (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {favoriteSubjectsResolved.map((subj) => (
-                    <span
-                      key={subj.id}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-bold text-foreground"
-                    >
+                <div
+                  data-testid="student-profile-favorite-subjects-summary"
+                  className="mt-2 flex flex-wrap gap-2"
+                >
+                  {favoriteSubjectsResolved.map((subj) => {
+                    const colorHex =
+                      SUBJECT_COLORS.find((c) => c.key === subj.colorKey)?.hex ??
+                      '#0ea5e9';
+                    return (
                       <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: subj.colorHex }}
-                      />
-                      {subj.name}
-                    </span>
-                  ))}
+                        key={subj.id}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-bold text-foreground"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: colorHex }}
+                        />
+                        {subj.name}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -719,15 +839,18 @@ export const StudentProfilePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+          <div
+            data-testid="student-milestone-mastered-topics"
+            className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5"
+          >
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span className="truncate">
-                {t('gamification.profile.masteredQuestions')}
+                {t('gamification.profile.masteredTopics')}
               </span>
             </div>
             <div className="mt-1.5 text-xl font-black text-foreground">
-              {analyticsSummary?.masteredQuestionsCount ?? 0}
+              {analyticsSummary?.masteredTopicsCount ?? 0}
             </div>
           </div>
 
@@ -834,33 +957,70 @@ export const StudentProfilePage: React.FC = () => {
               />
             </div>
 
-            {subjects.length > 0 && (
-              <div>
-                <span className="block text-xs font-bold text-foreground-soft">
-                  {t('gamification.profile.favoriteSubjects')} (Max 5)
-                </span>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {subjects
-                    .filter((s) => s.isActive)
-                    .map((subj) => {
-                      const isSelected = favoriteSubjectIds.includes(subj.id);
-                      return (
-                        <button
-                          key={subj.id}
-                          type="button"
-                          onClick={() => toggleFavoriteSubject(subj.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                            isSelected
-                              ? 'border-sky-600 bg-sky-600 text-white'
-                              : 'border-border bg-surface-elevated text-foreground-soft hover:text-foreground'
-                          }`}
-                        >
-                          <BookOpen className="h-3.5 w-3.5" />
-                          {subj.name}
-                        </button>
-                      );
-                    })}
+            {availableSubjectOptions.length > 0 && (
+              <div data-testid="student-profile-favorite-subjects-editor">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="block text-xs font-bold text-foreground-soft">
+                    {t('gamification.profile.favoriteSubjects')} (Max 5)
+                  </span>
+                  <span
+                    data-testid="favorite-subjects-count-badge"
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      favoriteSubjectIds.length >= 5
+                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        : 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                    }`}
+                  >
+                    {favoriteSubjectIds.length} / 5{' '}
+                    {isHi ? 'चयनित' : 'selected'}
+                  </span>
                 </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {availableSubjectOptions.map((subj) => {
+                    const isSelected = favoriteSubjectIds.some((id) => {
+                      if (id === subj.id) return true;
+                      return (
+                        resolveFavoriteSubjectOptionMatch(id, [subj]) !== null
+                      );
+                    });
+                    const isLimitBlocked =
+                      !isSelected && favoriteSubjectIds.length >= 5;
+                    return (
+                      <button
+                        key={subj.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        data-testid={`favorite-subject-option-${subj.subjectKey || subj.id}`}
+                        onClick={() => toggleFavoriteSubject(subj.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          isSelected
+                            ? 'border-sky-600 bg-sky-600 text-white shadow-xs'
+                            : isLimitBlocked
+                              ? 'border-border/70 bg-surface-elevated/60 text-foreground-muted opacity-75 hover:opacity-100'
+                              : 'border-border bg-surface-elevated text-foreground-soft hover:border-sky-400 hover:text-foreground'
+                        }`}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span>{subj.name}</span>
+                        {isSelected && <Check className="h-3 w-3" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(favoriteSubjectIds.length >= 5 || limitFeedback) && (
+                  <p
+                    data-testid="favorite-subjects-limit-indicator"
+                    className={`mt-1.5 text-[11px] font-semibold ${
+                      limitFeedback
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-foreground-muted'
+                    }`}
+                  >
+                    {isHi
+                      ? 'अधिकतम 5 पसंदीदा विषय चुने जा सकते हैं। किसी नए विषय को जोड़ने के लिए पहले एक को हटाएँ।'
+                      : 'Maximum 5 favorite subjects selected. Deselect any selected subject to replace it.'}
+                  </p>
+                )}
               </div>
             )}
 

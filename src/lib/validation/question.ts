@@ -3,6 +3,10 @@ import {
   subjectCategorySchema,
   subjectColorSchema,
 } from '@/lib/validation/subjects';
+import type {
+  TaxonomySubjectRecord,
+  TaxonomyTopicRecord,
+} from '@/types/questionTaxonomy';
 
 export const competitiveExamCategorySchema = z.enum([
   'ssc',
@@ -110,8 +114,12 @@ export const taxonomyExamRecordSchema = z.object({
   updatedAt: z.string().min(10),
 });
 
-export const taxonomySubjectListSchema = z.array(taxonomySubjectRecordSchema);
-export const taxonomyTopicListSchema = z.array(taxonomyTopicRecordSchema);
+export const taxonomySubjectListSchema = z.array(
+  taxonomySubjectRecordSchema,
+) as unknown as z.ZodType<TaxonomySubjectRecord[]>;
+export const taxonomyTopicListSchema = z.array(
+  taxonomyTopicRecordSchema,
+) as unknown as z.ZodType<TaxonomyTopicRecord[]>;
 export const taxonomyExamListSchema = z.array(taxonomyExamRecordSchema);
 
 export const questionOptionSchema = z.object({

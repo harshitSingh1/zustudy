@@ -33,6 +33,7 @@ import {
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
+import type { StudentSubject } from '@/types/onboarding';
 import type {
   ExamCategoryKey,
   ExamPreparationStage,

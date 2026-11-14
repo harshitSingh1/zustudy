@@ -698,7 +698,8 @@ export function sanitizePersonalizationEquipment(
 ): StudentPersonalizationProfile {
   const defaults = createDefaultPersonalizationProfile(profile.displayName);
 
-  const isRewardUnlocked = (rewardId: string) => {
+  const isRewardUnlocked = (rewardId: string | undefined) => {
+    if (!rewardId) return false;
     const item = evaluatedRewards.find((r) => r.definition.id === rewardId);
     return item ? item.isUnlocked : false;
   };
@@ -707,9 +708,10 @@ export function sanitizePersonalizationEquipment(
     ? profile.equippedTitleId
     : defaults.equippedTitleId;
 
-  const equippedProfileThemeId = isRewardUnlocked(profile.equippedProfileThemeId)
-    ? profile.equippedProfileThemeId
-    : defaults.equippedProfileThemeId;
+  const equippedProfileThemeId =
+    profile.equippedProfileThemeId && isRewardUnlocked(profile.equippedProfileThemeId)
+      ? profile.equippedProfileThemeId
+      : defaults.equippedProfileThemeId;
 
   const equippedEnvironmentId = isEnvironmentUnlocked(
     profile.equippedEnvironmentId,

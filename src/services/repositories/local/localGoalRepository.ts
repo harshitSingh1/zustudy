@@ -82,7 +82,7 @@ export function createLocalGoalRepository(
             endDate: input.endDate,
             isPrimaryOnboardingGoal:
               input.isPrimaryOnboardingGoal ?? existing.isPrimaryOnboardingGoal,
-            history: [...existing.history, historyEntry],
+            history: [...(existing.history ?? []), historyEntry],
             updatedAt: now,
           };
 
@@ -107,7 +107,7 @@ export function createLocalGoalRepository(
         subjectColorKey: input.subjectColorKey,
         timerOnly: input.timerOnly,
         status: input.status ?? 'active',
-        startDate: input.startDate,
+        startDate: input.startDate || now.slice(0, 10),
         endDate: input.endDate,
         isPrimaryOnboardingGoal: input.isPrimaryOnboardingGoal,
         history: [
@@ -150,7 +150,7 @@ export function createLocalGoalRepository(
         ...existing,
         status,
         history: [
-          ...existing.history,
+          ...(existing.history ?? []),
           {
             id: createGoalId('hist'),
             timestamp: now,

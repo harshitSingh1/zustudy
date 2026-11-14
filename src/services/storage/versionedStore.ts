@@ -43,7 +43,25 @@ export function createVersionedStore<T>(
       }
 
       const parsed = schema.safeParse(envelope.data);
-      return parsed.success ? parsed.data : null;
+      if (parsed.success) {
+        return parsed.data;
+      }
+
+      const maybeElementSchema = (
+        schema as unknown as { element?: z.ZodTypeAny }
+      ).element;
+      if (Array.isArray(envelope.data) && maybeElementSchema) {
+        const validItems: unknown[] = [];
+        for (const item of envelope.data) {
+          const itemParsed = maybeElementSchema.safeParse(item);
+          if (itemParsed.success) {
+            validItems.push(itemParsed.data);
+          }
+        }
+        return validItems as unknown as T;
+      }
+
+      return null;
     },
 
     write(value) {

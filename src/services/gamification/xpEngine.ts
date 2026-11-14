@@ -200,6 +200,7 @@ export function buildPracticeQuizXpTransaction(
 ): XpTransactionRecord | null {
   if (
     !attempt ||
+    attempt.config?.tag === 'daily_subject_story' ||
     (attempt.status !== 'completed' && attempt.status !== 'expired')
   ) {
     return null;
@@ -268,6 +269,63 @@ export function buildPracticeQuizXpTransaction(
       accuracyPercentage: Math.round(summary.accuracyPercentage),
       attemptedCount: summary.attemptedCount,
       isProvisional: summary.isProvisionalScore,
+    },
+  };
+}
+
+export function buildDailyStoryXpTransaction(
+  attempt: QuizAttemptRecord,
+  existingLedger: XpTransactionRecord[],
+): XpTransactionRecord | null {
+  if (
+    !attempt ||
+    attempt.config?.tag !== 'daily_subject_story' ||
+    (attempt.status !== 'completed' && attempt.status !== 'expired')
+  ) {
+    return null;
+  }
+  const summary = attempt.scoreSummary;
+  if (!summary || summary.attemptedCount < 1) {
+    return null;
+  }
+
+  const awardedIso =
+    attempt.submittedAt || attempt.updatedAt || new Date().toISOString();
+  const idMatch = /^daily_story_(\d{4}-\d{2}-\d{2})_(.+)$/.exec(attempt.id);
+  const localDateKey = idMatch?.[1] ?? awardedIso.slice(0, 10);
+  const canonicalSubjectKey =
+    idMatch?.[2] ??
+    (attempt.config.subtopicId && attempt.config.subtopicId !== 'all'
+      ? attempt.config.subtopicId
+      : attempt.config.subjectIds[0] || 'subject');
+
+  const eventId = `daily_story:${localDateKey}:${canonicalSubjectKey}`;
+  if (existingLedger.some((tx) => tx.eventId === eventId)) {
+    return null;
+  }
+
+  const baseXp = 10;
+  const bonusXp = summary.correctCount > 0 ? 5 : 0;
+
+  return {
+    id: `xptx-daily-story-${localDateKey}-${canonicalSubjectKey}`,
+    userId: attempt.userId || DEMO_USER_ID,
+    eventId,
+    eventType: 'practice_quiz_completed',
+    category: 'practice',
+    sourceEntityId: attempt.id,
+    description: `Answered Daily Subject Story QOTD (${attempt.config.title})`,
+    descriptionHi: `दैनिक विषय स्टोरी प्रश्न हल किया (${attempt.config.title})`,
+    baseXp,
+    bonusXp,
+    totalXp: baseXp + bonusXp,
+    localDateKey,
+    awardedAt: awardedIso,
+    metadata: {
+      quizTitle: attempt.config.title,
+      canonicalSubjectKey,
+      isCorrect: summary.correctCount > 0,
+      source: 'daily_subject_story',
     },
   };
 }

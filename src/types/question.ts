@@ -70,7 +70,7 @@ export interface BilingualQuestionJsonRecord {
   };
   correct_option: StandardMcqOptionLetter;
   explanation: BilingualTextPair;
-  status: 'draft' | 'published' | 'pending_review' | 'approved';
+  status: QuestionStatus;
 }
 
 export type StructuredQuestionAnswer =

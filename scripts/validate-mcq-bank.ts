@@ -86,8 +86,26 @@ export async function validateBank() {
 }
 
 export async function run() {
-  const { errors, report } = await validateBank();
+  const { errors, report, files } = await validateBank();
+  try {
+    const ledger = JSON.parse(await readFile(resolve(bankRoot, 'publication.json'), 'utf8'));
+    let publishedVisible = 0;
+    for (const bank of files) {
+      for (const q of bank.questions) {
+        const entry = ledger.questions?.[q.question_id];
+        if (q.status === 'published' && entry?.state === 'validated') {
+          publishedVisible++;
+        }
+      }
+    }
+    if (publishedVisible !== mcqTopics.length * 50) {
+      errors.push(`Publication set has ${publishedVisible}/${mcqTopics.length * 50} student-visible questions.`);
+    }
+  } catch (err) {
+    errors.push(`Publication ledger check failed: ${String(err)}`);
+  }
   console.log(JSON.stringify(report, null, 2));
   if (errors.length) { console.error(errors.join('\n')); throw new Error(`MCQ bank validation failed: ${errors.length} errors.`); }
   console.log('All mandatory structural and duplicate checks passed. Content still requires editorial review.');
 }
+

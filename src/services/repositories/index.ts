@@ -78,6 +78,7 @@ import {
   unlockedRewardRecordListSchema,
   xpTransactionRecordListSchema,
 } from '@/lib/validation/gamification';
+import { dailySubjectStoryRecordListSchema } from '@/lib/validation/dailyStory';
 import type {
   ActiveFocusTimerRecord,
   ComebackModeState,
@@ -108,6 +109,7 @@ import type {
   UnlockedRewardRecord,
   UserPreference,
   XpTransactionRecord,
+  DailySubjectStoryRecord,
 } from '@/types/domain';
 
 const preferenceStore: VersionedStore<UserPreference> = createVersionedStore(
@@ -305,6 +307,13 @@ const gamificationProfileStore: VersionedStore<StudentPersonalizationProfile> =
     studentPersonalizationProfileSchema,
   );
 
+const dailySubjectStoriesStore: VersionedStore<DailySubjectStoryRecord[]> =
+  createVersionedStore(
+    'subjects.dailyStories',
+    1,
+    dailySubjectStoryRecordListSchema,
+  );
+
 export {
   preferenceStore,
   onboardingProfileStore,
@@ -325,6 +334,7 @@ export {
   gamificationAchievementsStore,
   gamificationRewardsStore,
   gamificationProfileStore,
+  dailySubjectStoriesStore,
 };
 
 export const preferenceRepository: PreferenceRepository =
@@ -356,6 +366,7 @@ export const subjectRepository: SubjectRepository = createLocalSubjectRepository
     revisionNotebookStore,
     revisionSavedStore,
     focusActiveTimerStore,
+    gamificationProfileStore,
   },
 );
 

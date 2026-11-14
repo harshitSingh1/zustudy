@@ -433,18 +433,15 @@ export function computeCanonicalStudyMetrics(params: {
     referenceDateKey,
     referenceDateKey,
   );
-  const todayStudyMinutes = sumSlicesMinutes(todaySlices);
-  const todayTimerMinutes = sumSlicesMinutes(
-    todaySlices.filter((s) => s.recordingMethod === 'timer'),
-  );
-  const todayManualMinutes = sumSlicesMinutes(
-    todaySlices.filter((s) => s.recordingMethod === 'manual'),
-  );
+  const todayAgg = sumSlicesMinutes(todaySlices);
+  const todayStudyMinutes = todayAgg.totalActualMinutes;
+  const todayTimerMinutes = todayAgg.timerMinutes;
+  const todayManualMinutes = todayAgg.manualMinutes;
 
   const { weekStartDate, weekEndDate } = getIsoWeekBounds(referenceDateKey);
   const thisWeekStudyMinutes = sumSlicesMinutes(
     filterSlicesForDateRange(allValidSlices, weekStartDate, weekEndDate),
-  );
+  ).totalActualMinutes;
 
   const monthBounds = getMonthBounds(referenceDateKey);
   const thisMonthStudyMinutes = sumSlicesMinutes(
@@ -453,7 +450,7 @@ export function computeCanonicalStudyMetrics(params: {
       monthBounds.startDate,
       monthBounds.endDate,
     ),
-  );
+  ).totalActualMinutes;
 
   const twelveMonthSummary = buildTwelveMonthActivitySummary({
     allValidSlices,
@@ -465,7 +462,7 @@ export function computeCanonicalStudyMetrics(params: {
     profile: params.profile,
   });
 
-  const lifetimeStudyMinutes = sumSlicesMinutes(allValidSlices);
+  const lifetimeStudyMinutes = sumSlicesMinutes(allValidSlices).totalActualMinutes;
   const activeDatesSet = new Set(allValidSlices.map((s) => s.localDate));
 
   const completedSessionsCount = userSessions.filter(
@@ -489,7 +486,7 @@ export function computeCanonicalStudyMetrics(params: {
     todayManualMinutes,
     thisWeekStudyMinutes,
     thisMonthStudyMinutes,
-    past12MonthsMinutes: twelveMonthSummary.totalMinutes,
+    past12MonthsMinutes: twelveMonthSummary.totalStudyMinutes,
     lifetimeStudyMinutes,
     completedSessionsCount,
     activeDaysCount: activeDatesSet.size,
@@ -616,6 +613,8 @@ export function synchronizeStudyTargetsInStores(
       unit: 'minutes',
       startDate: refDateKey,
       status: 'active',
+      history: [],
+      source: 'user',
       createdAt: nowIso,
       updatedAt: nowIso,
     });
@@ -635,6 +634,8 @@ export function synchronizeStudyTargetsInStores(
       unit: 'minutes',
       startDate: refDateKey,
       status: 'active',
+      history: [],
+      source: 'user',
       createdAt: nowIso,
       updatedAt: nowIso,
     });

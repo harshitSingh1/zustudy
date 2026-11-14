@@ -184,8 +184,27 @@ function recomputeDerivedState(
         topic.byDifficulty = breakdown(topicItems);
       }
     }
+    for (const exam of exams) {
+      const examItems = summaries.filter((q) => q.examIds.includes(exam.examId));
+      exam.publishedQuestionCount = examItems.length;
+      const examSubjectIds = [...new Set(examItems.map((q) => q.subjectId))];
+      exam.availableSubjectIds = examSubjectIds;
+      exam.availableSubjects = examSubjectIds
+        .map((sid) => {
+          const subj = taxonomy.subjects.find((s) => s.id === sid);
+          if (!subj) return null;
+          return {
+            subjectId: sid,
+            name: subj.name,
+            nameHi: subj.nameHi,
+            questionCount: examItems.filter((q) => q.subjectId === sid).length,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+    }
     overview.totalPublishedQuestions = summaries.length;
     overview.availableSubjectsCount = subjects.filter((s) => s.publishedQuestionCount > 0).length;
+    overview.availableExamsCount = exams.filter((e) => e.publishedQuestionCount > 0).length;
   }
   return {
     overview,
@@ -364,9 +383,13 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       questionRepository.getAll(),
       quizAttemptRepository.getAll(),
     ]);
+    const activeIndex =
+      get().publishedIndex.length > 0
+        ? get().publishedIndex
+        : ((await questionRepository.getPublishedIndex?.().catch(() => [])) ?? []);
     const topicQuestions: QuestionRecord[] = [];
     const topicIds = cfg.topicId && cfg.topicId !== 'all' ? [cfg.topicId] :
-      [...new Set(filterQuestionSummaries(publishedQuestionSummaries(storedQuestions, taxonomy, get().publishedIndex), cfg).map((q) => q.topicId))];
+      [...new Set(filterQuestionSummaries(publishedQuestionSummaries(storedQuestions, taxonomy, activeIndex), cfg).map((q) => q.topicId))];
     for (const topicId of topicIds) {
       topicQuestions.push(...await questionRepository.getPublishedForPractice(taxonomy, { topicId }));
       if (topicQuestions.length >= cfg.requestedQuestionCount && cfg.subjectIds.length <= 1) break;
@@ -374,7 +397,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     const bankTopics = new Set(topicQuestions.filter((q) => q.tags.includes('mcq-bank')).map((q) => q.topicId));
     const bankIds = new Set(topicQuestions.map((q) => q.id));
     const questions = [...new Map([...storedQuestions.filter((q) => !bankTopics.has(q.topicId) || bankIds.has(q.id)), ...topicQuestions].map((q) => [q.id, q])).values()];
-    const derived = recomputeDerivedState(questions, taxonomy, attempts, get().publishedIndex);
+    const derived = recomputeDerivedState(questions, taxonomy, attempts, activeIndex);
 
     // Validate duration for timed quizzes
     if (
@@ -528,14 +551,38 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     try {
       await syncEngine.trackMutation('quiz_attempt', saved.id, 'UPDATE', saved as unknown as Record<string, unknown>);
     } catch { /* Keep saved feedback available offline. */ }
+
+    const itemStatus = saved.itemStates[questionId]?.evaluation?.status;
+    if (itemStatus === 'incorrect') {
+      await useRevisionStore
+        .getState()
+        .processEvaluatedQuestionInAttempt(saved, questionId);
+    }
+
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
+    const derived = recomputeDerivedState(
+      get().questions,
+      get().taxonomy,
+      nextAttempts,
+      get().publishedIndex,
+    );
     set({
       attempts: nextAttempts,
+      ...derived,
       activeAttempt:
         get().activeAttempt?.id === saved.id ? saved : get().activeAttempt,
     });
+
+    void import('@/store/useSubjectStore').then(({ useSubjectStore }) => {
+      if (useSubjectStore.getState().status !== 'idle') {
+        return useSubjectStore.getState().loadSubjects();
+      }
+      return undefined;
+    });
+    void useGamificationStore.getState().hydrateAndSync({ emitNotifications: true });
+
     return saved;
   },
 
@@ -724,6 +771,12 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     const { useConsistencyStore } = await import('@/store/useConsistencyStore');
     await useConsistencyStore.getState().refreshConsistencyModule(true);
     void useGamificationStore.getState().hydrateAndSync({ emitNotifications: true });
+    void import('@/store/useSubjectStore').then(({ useSubjectStore }) => {
+      if (useSubjectStore.getState().status !== 'idle') {
+        return useSubjectStore.getState().loadSubjects();
+      }
+      return undefined;
+    });
 
     const { questions, taxonomy } = get();
     const allAttempts = await quizAttemptRepository.getAll();

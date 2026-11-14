@@ -20,6 +20,7 @@ export type SyncEntityType =
   | 'revision_schedule'
   | 'xp_transaction'
   | 'gamification_profile'
+  | 'daily_subject_story'
   | 'notification_preference'
   | 'tour_state';
 

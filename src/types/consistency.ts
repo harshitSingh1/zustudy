@@ -37,6 +37,7 @@ export interface GoalRecord {
   description?: string;
   frequency: GoalFrequency;
   targetValue: number; // minutes for time goals, count for session/topic goals
+  unit?: string;
   subjectId?: Id;
   subjectName?: string;
   subjectColorKey?: SubjectColorKey;
@@ -45,8 +46,8 @@ export interface GoalRecord {
   startDate: string; // YYYY-MM-DD
   endDate?: string; // YYYY-MM-DD optional
   isPrimaryOnboardingGoal?: boolean;
-  history: GoalHistoryEntry[];
-  source: DataSource;
+  history?: GoalHistoryEntry[];
+  source?: DataSource;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }

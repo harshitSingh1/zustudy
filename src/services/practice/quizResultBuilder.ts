@@ -350,14 +350,24 @@ export function computePracticeDiscoveryAndOverview(params: {
     }
   }
 
-  // Build Subject Discovery & Topic Hierarchy
-  const activeSubjects = taxonomy.subjects
-    .filter((s) => s.isActive && !s.isArchived)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
+  // Build Subject Discovery & Topic Hierarchy (deduplicated by ID for safety)
+  const activeSubjects = Array.from(
+    new Map(
+      taxonomy.subjects
+        .filter((s) => s.isActive && !s.isArchived)
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((s) => [s.id, s]),
+    ).values(),
+  );
 
-  const activeTopics = taxonomy.topics
-    .filter((t) => t.isActive && !t.isArchived)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const activeTopics = Array.from(
+    new Map(
+      taxonomy.topics
+        .filter((t) => t.isActive && !t.isArchived)
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((t) => [t.id, t]),
+    ).values(),
+  );
 
   const subjects: PracticeSubjectDiscoveryItem[] = activeSubjects.map(
     (subj) => {

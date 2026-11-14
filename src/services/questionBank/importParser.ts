@@ -904,7 +904,12 @@ export function resolveRawImportRow(params: {
     }
 
     // 11. Validate required examination mapping (exam_codes)
-    const examCodes = (raw.examCodes ?? []).map((c) => c.trim()).filter(Boolean);
+    const rawExamCodesList = Array.isArray(raw.examCodes)
+      ? raw.examCodes
+      : typeof raw.examCodes === 'string'
+        ? raw.examCodes.split(/[|,;]+/)
+        : [];
+    const examCodes = rawExamCodesList.map((c: string) => c.trim()).filter(Boolean);
     if (raw.missingExamCodes || examCodes.length === 0) {
       errors.push(
         'Validation Rule 11: exam_codes is required and must include at least one valid competitive examination code.',

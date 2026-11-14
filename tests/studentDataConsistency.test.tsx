@@ -103,10 +103,10 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
       selectedStudent: null,
       students: [],
     });
-    useOnboardingStore.setState({ status: 'idle', profile: null, error: null });
+    useOnboardingStore.setState({ status: 'idle', error: null });
     useDashboardStore.setState({ status: 'idle', snapshot: null, error: null });
     useProgressStore.setState({ status: 'idle', snapshot: null, twelveMonthSummary: null });
-    usePlannerStore.setState({ status: 'idle', preferences: null });
+    usePlannerStore.setState({ status: 'idle' });
     useConsistencyStore.setState({ status: 'idle', goals: [], streakSummary: null });
     useGamificationStore.setState({
       status: 'idle',
@@ -232,10 +232,19 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
 
     plannerPreferencesStore.write({
       userId: AUTH_USER_ID,
+      horizonPreset: 'next_7_days',
       defaultDailyTargetMinutes: 120,
-      preferredStudyDays: [1, 2, 3, 4, 5, 6, 7],
-      defaultSessionMinutes: 45,
-      autoScheduleBreaks: true,
+      preferredSessionDurationMinutes: 45,
+      breakDurationMinutes: 10,
+      minimumGapMinutes: 10,
+      maxConsecutiveStudyMinutes: 90,
+      preferredPeriods: ['morning', 'evening'],
+      maxSubjectsPerDay: 3,
+      revisionFrequency: 'balanced',
+      includeNeedsRevisionTopics: true,
+      autoRefreshGeneratedInPreview: true,
+      protectManualSessions: true,
+      excludedSubjectIds: [],
       updatedAt: new Date().toISOString(),
     });
 
@@ -396,7 +405,6 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
       title: 'Daily Study Time Goal',
       frequency: 'daily',
       targetValue: 180,
-      unit: 'minutes',
     });
 
     expect(onboardingProfileStore.read()?.goals?.dailyStudyMinutes).toBe(180);
@@ -425,8 +433,17 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
     ]);
 
     const roundTrip = mapRowToAcademicProfile({
-      ...row,
-      created_at: profile.createdAt,
+      user_id: row.user_id,
+      onboarding_completed: Boolean(row.onboarding_completed),
+      completed_at: row.completed_at ?? null,
+      education_stage: row.education_stage,
+      exam_goals: row.exam_goals ?? null,
+      subjects: row.subjects ?? null,
+      availability: row.availability ?? null,
+      fixed_commitments: row.fixed_commitments ?? null,
+      preferences: row.preferences ?? null,
+      personal_motivation: row.personal_motivation ?? null,
+      payload: row.payload,
       updated_at: profile.updatedAt,
     });
     expect(roundTrip.education.educationStage).toBe('graduate');
@@ -446,8 +463,10 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
         entityType: 'profile',
         entityId: AUTH_USER_ID,
         operationType: 'UPDATE',
+        localVersion: 1,
+        idempotencyKey: 'idem-sync-op-1',
         payload: profile as unknown as Record<string, unknown>,
-        createdAt: new Date().toISOString(),
+        timestamp: new Date().toISOString(),
         retryCount: 0,
         status: 'pending',
       },
@@ -546,7 +565,7 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
     // Gamification level snapshot matches ledger
     const ledger = gamificationLedgerStore.read() ?? [];
     const expectedSnapshot = computeLevelProgressionSnapshot(
-      ledger.reduce((sum, tx) => sum + tx.xpAmount, 0),
+      ledger.reduce((sum, tx) => sum + tx.totalXp, 0),
     );
     const authDetail = await fetchAdminStudentDetail(AUTH_USER_ID);
     expect(authDetail?.goalsAndProgress.currentLevel).toBe(expectedSnapshot.currentLevel);
@@ -1231,8 +1250,8 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
       // Test gamification_profile mapper + sync adapter
       const mappedRow = mapGamificationProfileToRow(REMOTE_UID, {
         personalization: tableData.gamification_profiles[0] as never,
-        unlockedAchievements: [{ achievementId: 'ach_1', userId: REMOTE_UID, unlockedAt: nowIso }],
-        unlockedRewards: [{ rewardId: 'reward_showcase_slot_6', userId: REMOTE_UID, unlockedAt: nowIso }],
+        unlockedAchievements: [{ achievementId: 'ach_1', userId: REMOTE_UID, unlockedAt: nowIso, xpAwarded: 25 }],
+        unlockedRewards: [{ rewardId: 'reward_showcase_slot_6', userId: REMOTE_UID, unlockedAt: nowIso, unlockReason: 'XP threshold' }],
       });
       const roundTrippedGam = mapRowToGamificationProfile(mappedRow as never);
       expect(roundTrippedGam.unlockedAchievements).toHaveLength(1);
@@ -1249,12 +1268,14 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
           entityType: 'gamification_profile',
           entityId: REMOTE_UID,
           operationType: 'UPDATE',
+          localVersion: 1,
+          idempotencyKey: 'idem-sync-gam-1',
           payload: {
             personalization: { displayName: 'Harshit', bioStatus: 'Keep going' },
-            unlockedAchievements: [{ achievementId: 'ach_1', userId: REMOTE_UID, unlockedAt: nowIso }],
+            unlockedAchievements: [{ achievementId: 'ach_1', userId: REMOTE_UID, unlockedAt: nowIso, xpAwarded: 25 }],
             unlockedRewards: [],
           },
-          createdAt: nowIso,
+          timestamp: nowIso,
           retryCount: 0,
           status: 'pending',
         },
@@ -1293,7 +1314,18 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
     expect('is_custom' in subjectRow).toBe(false);
 
     const roundTrippedSub = mapRowToSubject({
-      ...subjectRow,
+      id: subjectRow.id,
+      user_id: subjectRow.user_id,
+      name: subjectRow.name,
+      code: subjectRow.code ?? null,
+      color_key: subjectRow.color_key ?? 'amber',
+      exam_tag: subjectRow.exam_tag ?? null,
+      priority: subjectRow.priority ?? 'medium',
+      difficulty: subjectRow.difficulty ?? 'moderate',
+      daily_target_minutes: subjectRow.daily_target_minutes ?? 30,
+      weekly_target_minutes: subjectRow.weekly_target_minutes ?? 210,
+      sort_order: subjectRow.sort_order ?? 3,
+      payload: subjectRow.payload,
       is_archived: false,
       created_at: nowIso,
       updated_at: nowIso,
@@ -1418,8 +1450,10 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
           entityType: 'quiz_attempt',
           entityId: expiredQuiz.id,
           operationType: 'UPDATE',
+          localVersion: 1,
+          idempotencyKey: 'idem-op-quiz-1',
           payload: expiredQuiz as unknown as Record<string, unknown>,
-          createdAt: nowIso,
+          timestamp: nowIso,
           retryCount: 0,
           status: 'pending',
         },
@@ -1608,7 +1642,6 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
       title: 'Daily Study Time Goal',
       frequency: 'daily',
       targetValue: 300,
-      unit: 'minutes',
     });
 
     await useGamificationStore.getState().updatePersonalizationProfile({

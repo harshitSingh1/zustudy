@@ -726,42 +726,49 @@ export const SUBJECT_COLORS: readonly {
   labelKey: TranslationKey;
   swatchClass: string;
   badgeClass: string;
+  hex: string;
 }[] = [
   {
     key: 'sky',
     labelKey: 'onboarding.color.sky',
     swatchClass: 'bg-primary',
     badgeClass: 'bg-primary/15 text-primary border-primary/30',
+    hex: '#0ea5e9',
   },
   {
     key: 'mint',
     labelKey: 'onboarding.color.mint',
     swatchClass: 'bg-success',
     badgeClass: 'bg-success/15 text-success border-success/30',
+    hex: '#10b981',
   },
   {
     key: 'amber',
     labelKey: 'onboarding.color.amber',
     swatchClass: 'bg-warning',
     badgeClass: 'bg-warning/15 text-warning border-warning/30',
+    hex: '#f59e0b',
   },
   {
     key: 'pink',
     labelKey: 'onboarding.color.pink',
     swatchClass: 'bg-accent-pink',
     badgeClass: 'bg-accent-pink/15 text-accent-pink border-accent-pink/30',
+    hex: '#ec4899',
   },
   {
     key: 'violet',
     labelKey: 'onboarding.color.violet',
     swatchClass: 'bg-secondary',
     badgeClass: 'bg-secondary/15 text-secondary border-secondary/30',
+    hex: '#8b5cf6',
   },
   {
     key: 'rose',
     labelKey: 'onboarding.color.rose',
     swatchClass: 'bg-danger',
     badgeClass: 'bg-danger/15 text-danger border-danger/30',
+    hex: '#f43f5e',
   },
 ] as const;
 
@@ -1209,40 +1216,62 @@ export const CURATED_ALL_SUBJECT_OPTIONS: readonly CuratedSubjectOption[] = [
 const LEGACY_SUBJECT_ALIAS_TO_CORE_KEY: Readonly<Record<string, string>> = {
   // Quantitative Aptitude
   'quantitative aptitude': 'quantitative_aptitude',
+  'mathematics & quantitative aptitude': 'quantitative_aptitude',
   quant: 'quantitative_aptitude',
   sub_quant: 'quantitative_aptitude',
+  'sub-quant': 'quantitative_aptitude',
+  subj_quant: 'quantitative_aptitude',
+  'subj-quant': 'quantitative_aptitude',
+  'subj-quantitative-aptitude': 'quantitative_aptitude',
+  tax_subj_mathematics: 'quantitative_aptitude',
 
   // Verbal Reasoning
   'verbal reasoning': 'verbal_reasoning',
   'logical reasoning': 'verbal_reasoning',
+  'logical & analytical reasoning': 'verbal_reasoning',
   'reasoning ability': 'verbal_reasoning',
   'general intelligence and reasoning': 'verbal_reasoning',
   'reasoning & military aptitude': 'verbal_reasoning',
   reasoning: 'verbal_reasoning',
   reasoning_ability: 'verbal_reasoning',
   sub_reasoning: 'verbal_reasoning',
+  'sub-reasoning': 'verbal_reasoning',
+  sub_verbal: 'verbal_reasoning',
+  'sub-verbal': 'verbal_reasoning',
   sub_reasoning_ability: 'verbal_reasoning',
   sub_verbal_reasoning: 'verbal_reasoning',
+  'sub-verbal-reasoning': 'verbal_reasoning',
+  'subj-verbal-reasoning': 'verbal_reasoning',
+  'subj-reasoning': 'verbal_reasoning',
+  tax_subj_reasoning: 'verbal_reasoning',
 
   // Speed Maths
   'speed maths': 'speed_maths',
   speed_maths: 'speed_maths',
+  sub_speed: 'speed_maths',
+  'sub-speed': 'speed_maths',
   sub_speed_maths: 'speed_maths',
+  'sub-speed-maths': 'speed_maths',
+  'subj-speed-maths': 'speed_maths',
+  tax_subj_speed_maths: 'speed_maths',
 
   // General Awareness
   'general awareness': 'general_awareness',
+  'general awareness & gk': 'general_awareness',
   'general intelligence': 'general_awareness',
   'general awareness / banking awareness': 'general_awareness',
-  'banking awareness': 'general_awareness',
   'general knowledge': 'general_awareness',
   'general ability & gk': 'general_awareness',
   'general awareness & social studies': 'general_awareness',
   general_awareness: 'general_awareness',
-  banking_awareness: 'general_awareness',
   gk: 'general_awareness',
+  sub_ga: 'general_awareness',
+  'sub-ga': 'general_awareness',
   sub_general_awareness: 'general_awareness',
-  sub_banking_awareness: 'general_awareness',
+  'sub-general-awareness': 'general_awareness',
+  'subj-general-awareness': 'general_awareness',
   sub_gk: 'general_awareness',
+  tax_subj_general_awareness: 'general_awareness',
 
   // Computer Knowledge
   'computer knowledge': 'computer_knowledge',
@@ -1250,26 +1279,38 @@ const LEGACY_SUBJECT_ALIAS_TO_CORE_KEY: Readonly<Record<string, string>> = {
   computer: 'computer_knowledge',
   computer_knowledge: 'computer_knowledge',
   sub_computer: 'computer_knowledge',
+  'sub-computer': 'computer_knowledge',
   sub_computer_knowledge: 'computer_knowledge',
+  'sub-computer-knowledge': 'computer_knowledge',
+  'subj-computer-knowledge': 'computer_knowledge',
+  tax_subj_computer: 'computer_knowledge',
 
   // Professional Knowledge
   'professional knowledge': 'professional_knowledge',
   professional_knowledge: 'professional_knowledge',
+  sub_pk: 'professional_knowledge',
+  'sub-pk': 'professional_knowledge',
   sub_professional_knowledge: 'professional_knowledge',
+  'sub-professional-knowledge': 'professional_knowledge',
+  'subj-professional-knowledge': 'professional_knowledge',
+  tax_subj_professional_knowledge: 'professional_knowledge',
 
   // English
   english: 'english',
   'english language': 'english',
+  'english language & comprehension': 'english',
   'english comprehension': 'english',
   'language i & ii (english / hindi)': 'english',
   sub_english: 'english',
+  'sub-english': 'english',
+  'subj-english': 'english',
+  tax_subj_english: 'english',
 };
 
 const DEPRECATED_LEGACY_SUBJECT_NAMES: ReadonlySet<string> = new Set([
   'general intelligence',
   'general intelligence and reasoning',
   'general awareness / banking awareness',
-  'banking awareness',
   'logical reasoning',
   'reasoning ability',
   'reasoning & military aptitude',
@@ -1283,17 +1324,191 @@ const DEPRECATED_LEGACY_SUBJECT_NAMES: ReadonlySet<string> = new Set([
   'general awareness & social studies',
 ]);
 
+export function stripUserPrefixedSubjectId(rawId: string): string {
+  const trimmed = rawId.trim();
+  const colonIdx = trimmed.lastIndexOf(':');
+  if (colonIdx > 0 && colonIdx < trimmed.length - 1) {
+    const suffix = trimmed.slice(colonIdx + 1).trim();
+    if (suffix.startsWith('sub_') || suffix.startsWith('sub-') || suffix.startsWith('subj')) {
+      return suffix;
+    }
+  }
+  return trimmed;
+}
+
 export function resolveCanonicalBuiltInSubject(
   nameOrKey: string | null | undefined,
+  fallbackKey?: string | null | undefined,
 ): ExamSuggestedSubjectTemplate | null {
-  if (!nameOrKey) return null;
-  const normalized = nameOrKey.trim().toLowerCase();
-  const targetCoreKey = LEGACY_SUBJECT_ALIAS_TO_CORE_KEY[normalized];
-  if (!targetCoreKey) return null;
-  return (
-    CORE_SUBJECT_TEMPLATES.find((tpl) => tpl.subjectKey === targetCoreKey) ??
-    null
+  const candidates = [nameOrKey, fallbackKey]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .flatMap((v) => {
+      const stripped = stripUserPrefixedSubjectId(v);
+      return stripped !== v.trim() ? [v, stripped] : [v];
+    });
+  for (const candidate of candidates) {
+    const normalized = candidate.trim().toLowerCase();
+    const underscoreNormalized = normalized.replace(/-/g, '_');
+    const targetCoreKey =
+      LEGACY_SUBJECT_ALIAS_TO_CORE_KEY[normalized] ??
+      LEGACY_SUBJECT_ALIAS_TO_CORE_KEY[underscoreNormalized];
+    if (targetCoreKey) {
+      const match = CORE_SUBJECT_TEMPLATES.find((tpl) => tpl.subjectKey === targetCoreKey);
+      if (match) return match;
+    }
+    const direct = CORE_SUBJECT_TEMPLATES.find(
+      (tpl) =>
+        tpl.subjectKey.toLowerCase() === normalized ||
+        tpl.subjectKey.toLowerCase() === underscoreNormalized ||
+        tpl.id.toLowerCase() === normalized ||
+        tpl.id.toLowerCase() === underscoreNormalized ||
+        tpl.name.toLowerCase() === normalized,
+    );
+    if (direct) return direct;
+  }
+  return null;
+}
+
+export function resolveCuratedAdditionalSubject(
+  nameOrKey: string | null | undefined,
+  fallbackKey?: string | null | undefined,
+): CuratedSubjectOption | null {
+  const candidates = [nameOrKey, fallbackKey]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .flatMap((v) => {
+      const stripped = stripUserPrefixedSubjectId(v);
+      return stripped !== v.trim() ? [v, stripped] : [v];
+    });
+  for (const candidate of candidates) {
+    const normalized = candidate.trim().toLowerCase();
+    const underscoreNormalized = normalized.replace(/-/g, '_');
+    const match = CURATED_ADDITIONAL_SUBJECTS.find(
+      (opt) =>
+        opt.id.toLowerCase() === normalized ||
+        opt.id.toLowerCase() === underscoreNormalized ||
+        opt.subjectKey.toLowerCase() === normalized ||
+        opt.subjectKey.toLowerCase() === underscoreNormalized ||
+        opt.name.trim().toLowerCase() === normalized,
+    );
+    if (match) return match;
+  }
+  return null;
+}
+
+export interface CanonicalSubjectIdentityResult {
+  identityKey: string;
+  kind: 'core' | 'curated' | 'custom';
+  coreTemplate: ExamSuggestedSubjectTemplate | null;
+  curatedOption: CuratedSubjectOption | null;
+}
+
+export function resolveCanonicalSubjectIdentity(subject: {
+  id?: string | null;
+  subjectKey?: string | null;
+  name?: string | null;
+  isCustom?: boolean;
+}): CanonicalSubjectIdentityResult {
+  const core = !subject.isCustom
+    ? resolveCanonicalBuiltInSubject(subject.name, subject.subjectKey) ??
+      resolveCanonicalBuiltInSubject(subject.id)
+    : null;
+  if (core) {
+    return {
+      identityKey: `core:${core.subjectKey}`,
+      kind: 'core',
+      coreTemplate: core,
+      curatedOption: null,
+    };
+  }
+
+  const curated = !subject.isCustom
+    ? resolveCuratedAdditionalSubject(subject.id, subject.subjectKey) ??
+      resolveCuratedAdditionalSubject(subject.name)
+    : null;
+  if (curated) {
+    return {
+      identityKey: `curated:${curated.subjectKey}`,
+      kind: 'curated',
+      coreTemplate: null,
+      curatedOption: curated,
+    };
+  }
+
+  // Fallback: even if flagged isCustom, check if its name/key matches a canonical core subject name exactly
+  const exactCoreByName = resolveCanonicalBuiltInSubject(subject.name);
+  if (exactCoreByName && subject.name?.trim().toLowerCase() === exactCoreByName.name.toLowerCase()) {
+    return {
+      identityKey: `core:${exactCoreByName.subjectKey}`,
+      kind: 'core',
+      coreTemplate: exactCoreByName,
+      curatedOption: null,
+    };
+  }
+
+  const normName = (subject.name ?? subject.subjectKey ?? subject.id ?? '')
+    .trim()
+    .toLowerCase();
+  return {
+    identityKey: `custom:${normName}`,
+    kind: 'custom',
+    coreTemplate: null,
+    curatedOption: null,
+  };
+}
+
+export function resolveFavoriteSubjectOptionMatch<
+  T extends { id: string; subjectKey?: string; name: string },
+>(rawFavoriteIdOrName: string, options: readonly T[]): T | null {
+  const clean = (rawFavoriteIdOrName ?? '').trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  const under = lower.replace(/-/g, '_');
+
+  const direct = options.find(
+    (o) =>
+      o.id.toLowerCase() === lower ||
+      o.id.toLowerCase().replace(/-/g, '_') === under ||
+      (o.subjectKey ?? '').toLowerCase() === lower ||
+      (o.subjectKey ?? '').toLowerCase().replace(/-/g, '_') === under ||
+      o.name.trim().toLowerCase() === lower,
   );
+  if (direct) return direct;
+
+  const canonical = resolveCanonicalBuiltInSubject(clean);
+  if (canonical) {
+    const byCanonical = options.find((o) => {
+      const optCanonical = resolveCanonicalBuiltInSubject(o.name, o.subjectKey ?? o.id);
+      return optCanonical?.subjectKey === canonical.subjectKey;
+    });
+    if (byCanonical) return byCanonical;
+  }
+
+  return null;
+}
+
+export function normalizeFavoriteSubjectIdsToAvailableOptions<
+  T extends { id: string; subjectKey?: string; name: string },
+>(
+  rawFavoriteIds: readonly string[] | null | undefined,
+  options: readonly T[],
+  maxSelections = 5,
+): string[] {
+  if (!Array.isArray(rawFavoriteIds) || rawFavoriteIds.length === 0) {
+    return [];
+  }
+  const resolvedIds: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawId of rawFavoriteIds) {
+    const matched = resolveFavoriteSubjectOptionMatch(rawId, options);
+    const effectiveId = matched ? matched.id : rawId.trim();
+    if (!effectiveId || seen.has(effectiveId)) continue;
+    seen.add(effectiveId);
+    resolvedIds.push(effectiveId);
+    if (resolvedIds.length >= maxSelections) break;
+  }
+
+  return resolvedIds;
 }
 
 export function isDeprecatedLegacySubjectName(
@@ -1791,6 +2006,23 @@ export function mergeSuggestedSubjectsForExams(
 
   // Merge existing canonical subject preferences (priority, dailyTargetMinutes) without creating duplicate or custom student subjects
   for (const sub of existingSubjects) {
+    const curated = resolveCuratedAdditionalSubject(sub.id, sub.subjectKey) ??
+      resolveCuratedAdditionalSubject(sub.name);
+    if (curated) {
+      const key = curated.name.toLowerCase();
+      if (!byNormalizedName.has(key)) {
+        byNormalizedName.set(key, {
+          ...sub,
+          id: sub.id || curated.id,
+          subjectKey: curated.subjectKey,
+          name: curated.name,
+          examIds: sub.examIds ?? [],
+          isCustom: false,
+        });
+      }
+      continue;
+    }
+
     const canonical =
       resolveCanonicalBuiltInSubject(sub.name) ??
       resolveCanonicalBuiltInSubject(sub.subjectKey);
@@ -1814,23 +2046,6 @@ export function mergeSuggestedSubjectsForExams(
           ),
           examIds: mergedExams.length > 0 ? mergedExams : current.examIds,
         });
-      }
-    } else {
-      // Preserve any curated additional subjects the student opted to add
-      const curated = CURATED_ADDITIONAL_SUBJECTS.find(
-        (c) =>
-          c.subjectKey === sub.subjectKey ||
-          c.name.toLowerCase() === sub.name.trim().toLowerCase(),
-      );
-      if (curated) {
-        const key = curated.name.toLowerCase();
-        if (!byNormalizedName.has(key)) {
-          byNormalizedName.set(key, {
-            ...sub,
-            examIds: sub.examIds ?? [],
-            isCustom: false,
-          });
-        }
       }
     }
   }

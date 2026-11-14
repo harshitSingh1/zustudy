@@ -42,6 +42,7 @@ export interface MistakeAttemptOccurrence {
 
 export interface MistakeNotebookEntry {
   id: Id;
+  userId?: Id;
   sourceQuestionId: Id;
   questionSnapshot: QuizQuestionSnapshot;
   sourceAttemptId: Id | null;
@@ -72,6 +73,7 @@ export interface MistakeNotebookEntry {
 
 export interface SavedQuestionEntry {
   id: Id;
+  userId?: Id;
   sourceQuestionId: Id;
   questionSnapshot: QuizQuestionSnapshot;
   sourceAttemptId: Id | null;
@@ -116,6 +118,7 @@ export interface RevisionScheduleEntry {
   currentIntervalIndex: number;
   intervalDays: number;
   dueDate: string;
+  nextReviewDate?: string;
   snoozedUntilDate: string | null;
   lastReviewedAt: IsoDateTime | null;
   reviewCount: number;

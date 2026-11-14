@@ -43,6 +43,7 @@ export interface ExamSelection {
   targetYear?: number;
   expectedMonth?: number;
   preparationStage?: ExamPreparationStage;
+  isPrimary?: boolean;
 }
 
 export type SubjectCategoryKey =
@@ -132,9 +133,12 @@ export interface StudentEducationDetails {
   type: EducationType;
   educationStage?: EducationStageKey;
   institutionName?: string;
+  collegeName?: string;
   course?: string;
+  degree?: string;
   branch?: string;
   semester?: string;
+  graduationYear?: number;
   academicSubjects: string[];
   className?: string;
   board?: string;
@@ -165,6 +169,7 @@ export interface StudentGoalsDetails {
   weeklyStudyMinutes: number;
   primaryGoal: PrimaryGoalKey;
   customGoalNote?: string;
+  personalMotivation?: string;
   challenges: StudyChallengeKey[];
 }
 

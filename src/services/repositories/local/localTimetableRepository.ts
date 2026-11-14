@@ -1,6 +1,9 @@
+import { resolveCanonicalBuiltInSubject } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { timetableSessionBlockSchema } from '@/lib/validation/timetable';
 import type { TimetableRepository } from '@/services/repositories/interfaces/TimetableRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import {
   applyScopedSessionDelete,
   applyScopedSessionUpdate,
@@ -93,14 +96,175 @@ export function computeTimetablePeriodSummary(
   };
 }
 
+function recoverPendingOutboxTimetableBlocks(
+  existingBlocks: TimetableSessionBlock[],
+): TimetableSessionBlock[] {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return existingBlocks;
+  }
+  try {
+    const rawOutbox = window.localStorage.getItem('zustudy.v1.sync.outbox');
+    if (!rawOutbox) return existingBlocks;
+    const parsedOutbox = JSON.parse(rawOutbox) as unknown;
+    if (!Array.isArray(parsedOutbox) || parsedOutbox.length === 0) {
+      return existingBlocks;
+    }
+
+    const deletedIds = new Set<string>();
+    const recoveredMap = new Map<string, TimetableSessionBlock>();
+
+    for (const item of parsedOutbox) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as {
+        entityType?: string;
+        operation?: string;
+        entityId?: string;
+        payload?: unknown;
+      };
+      if (entry.entityType !== 'timetable' || typeof entry.entityId !== 'string') {
+        continue;
+      }
+      if (entry.operation === 'DELETE') {
+        deletedIds.add(entry.entityId);
+        recoveredMap.delete(entry.entityId);
+        continue;
+      }
+      if (
+        (entry.operation === 'CREATE' || entry.operation === 'UPDATE') &&
+        entry.payload &&
+        typeof entry.payload === 'object'
+      ) {
+        const parsedBlock = timetableSessionBlockSchema.safeParse(entry.payload);
+        if (parsedBlock.success) {
+          deletedIds.delete(parsedBlock.data.id);
+          recoveredMap.set(parsedBlock.data.id, parsedBlock.data);
+        }
+      }
+    }
+
+    if (recoveredMap.size === 0) {
+      return existingBlocks;
+    }
+
+    const existingIds = new Set(existingBlocks.map((b) => b.id));
+    const missingBlocks: TimetableSessionBlock[] = [];
+    for (const [id, block] of recoveredMap.entries()) {
+      if (!existingIds.has(id) && !deletedIds.has(id)) {
+        missingBlocks.push(block);
+      }
+    }
+
+    if (missingBlocks.length === 0) {
+      return existingBlocks;
+    }
+    return [...existingBlocks, ...missingBlocks];
+  } catch {
+    return existingBlocks;
+  }
+}
+
 export function createLocalTimetableRepository(
   timetableBlocksStore: VersionedStore<TimetableSessionBlock[]>,
   subjectsStore: VersionedStore<SubjectRecord[]>,
   topicsStore: VersionedStore<TopicRecord[]>,
 ): TimetableRepository {
+  function readUserSubjects(userId: string): SubjectRecord[] {
+    const allSubjects = subjectsStore.read() ?? [];
+    return allSubjects.filter((s) => recordBelongsToLocalUser(s.userId, userId));
+  }
+
+  function reconcileBlockSubjectReference(
+    block: TimetableSessionBlock,
+    userSubjects: SubjectRecord[],
+  ): TimetableSessionBlock {
+    const directMatch = userSubjects.find((s) => s.id === block.subjectId);
+    if (directMatch) {
+      if (
+        block.subjectName !== directMatch.name ||
+        !block.iconKey ||
+        !block.colorKey
+      ) {
+        return {
+          ...block,
+          subjectName: directMatch.name,
+          iconKey: block.iconKey || directMatch.iconKey,
+          colorKey: block.colorKey || directMatch.colorKey,
+        };
+      }
+      return block;
+    }
+
+    const canonicalMatch =
+      resolveCanonicalBuiltInSubject(block.subjectId) ??
+      resolveCanonicalBuiltInSubject(block.subjectName);
+    if (canonicalMatch) {
+      const targetSubject = userSubjects.find(
+        (s) =>
+          s.subjectKey === canonicalMatch.subjectKey ||
+          s.name.trim().toLowerCase() === canonicalMatch.name.toLowerCase(),
+      );
+      if (targetSubject) {
+        return {
+          ...block,
+          subjectId: targetSubject.id,
+          subjectName: targetSubject.name,
+          iconKey: targetSubject.iconKey || block.iconKey,
+          colorKey: targetSubject.colorKey || block.colorKey,
+        };
+      }
+      return {
+        ...block,
+        subjectId: canonicalMatch.id,
+        subjectName: block.subjectName || canonicalMatch.name,
+        iconKey: block.iconKey || canonicalMatch.iconKey,
+        colorKey: block.colorKey || canonicalMatch.colorKey,
+      };
+    }
+
+    const byName = userSubjects.find(
+      (s) => s.name.trim().toLowerCase() === block.subjectName.trim().toLowerCase(),
+    );
+    if (byName) {
+      return {
+        ...block,
+        subjectId: byName.id,
+        subjectName: byName.name,
+        iconKey: byName.iconKey || block.iconKey,
+        colorKey: byName.colorKey || block.colorKey,
+      };
+    }
+
+    return block;
+  }
+
   function readUserBlocks(userId: string): TimetableSessionBlock[] {
-    const all = timetableBlocksStore.read() ?? [];
-    return all.filter((b) => b.userId === userId);
+    const stored = timetableBlocksStore.read() ?? [];
+    const withRecovered = recoverPendingOutboxTimetableBlocks(stored);
+    if (withRecovered.length !== stored.length) {
+      timetableBlocksStore.write(withRecovered);
+    }
+
+    const matching = withRecovered.filter((b) =>
+      recordBelongsToLocalUser(b.userId, userId),
+    );
+    const userSubjects = readUserSubjects(userId);
+
+    const dedupedById = new Map<string, TimetableSessionBlock>();
+    for (const rawBlock of matching) {
+      const reconciled = reconcileBlockSubjectReference(rawBlock, userSubjects);
+      const existing = dedupedById.get(reconciled.id);
+      if (!existing) {
+        dedupedById.set(reconciled.id, reconciled);
+        continue;
+      }
+      const existingTime = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+      const candidateTime = reconciled.updatedAt ? Date.parse(reconciled.updatedAt) : 0;
+      if (candidateTime >= existingTime) {
+        dedupedById.set(reconciled.id, reconciled);
+      }
+    }
+
+    return Array.from(dedupedById.values());
   }
 
   function writeUserBlocks(
@@ -108,9 +272,14 @@ export function createLocalTimetableRepository(
     userBlocks: TimetableSessionBlock[],
   ): TimetableSessionBlock[] {
     const all = timetableBlocksStore.read() ?? [];
-    const others = all.filter((b) => b.userId !== userId);
-    timetableBlocksStore.write([...others, ...userBlocks]);
-    return userBlocks;
+    const others = all.filter((b) => !recordBelongsToLocalUser(b.userId, userId));
+    const dedupedMap = new Map<string, TimetableSessionBlock>();
+    for (const block of userBlocks) {
+      dedupedMap.set(block.id, block);
+    }
+    const dedupedUserBlocks = Array.from(dedupedMap.values());
+    timetableBlocksStore.write([...others, ...dedupedUserBlocks]);
+    return dedupedUserBlocks;
   }
 
   return {
@@ -142,7 +311,7 @@ export function createLocalTimetableRepository(
 
     async createSession(input: TimetableSessionUpsertInput, userId = DEMO_USER_ID) {
       const userBlocks = readUserBlocks(userId);
-      const allSubjects = (subjectsStore.read() ?? []).filter((s) => s.userId === userId);
+      const allSubjects = readUserSubjects(userId);
       const matchedSubject = allSubjects.find((s) => s.id === input.subjectId);
 
       const allTopics = topicsStore.read() ?? [];

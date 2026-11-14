@@ -109,6 +109,7 @@ export function getMonthBounds(monthOrDateKey: string): {
   previousMonthKey: string;
   previousStartDate: string;
   previousEndDate: string;
+  nextMonthKey: string;
 } {
   let anchor: Date;
   if (isValidMonthKey(monthOrDateKey)) {
@@ -126,6 +127,7 @@ export function getMonthBounds(monthOrDateKey: string): {
   const prevAnchor = subMonths(mStart, 1);
   const prevStart = startOfMonth(prevAnchor);
   const prevEnd = endOfMonth(prevAnchor);
+  const nextAnchor = addMonths(mStart, 1);
 
   return {
     monthKey: format(mStart, 'yyyy-MM'),
@@ -134,6 +136,7 @@ export function getMonthBounds(monthOrDateKey: string): {
     previousMonthKey: format(prevStart, 'yyyy-MM'),
     previousStartDate: formatLocalDateKey(prevStart),
     previousEndDate: formatLocalDateKey(prevEnd),
+    nextMonthKey: format(startOfMonth(nextAnchor), 'yyyy-MM'),
   };
 }
 

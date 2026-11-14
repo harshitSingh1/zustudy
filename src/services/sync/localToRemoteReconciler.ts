@@ -9,7 +9,9 @@ import {
   ensureAuthenticatedProfile,
   type AuthenticatedUserSummary,
 } from '@/services/auth/authService';
+import { createDefaultPersonalizationProfile } from '@/services/gamification/rewardEngine';
 import {
+  dailySubjectStoriesStore,
   gamificationAchievementsStore,
   gamificationLedgerStore,
   gamificationProfileStore,
@@ -28,6 +30,7 @@ import {
 } from '@/services/repositories';
 import {
   mapAcademicProfileToRow,
+  mapDailyStoryToRow,
   mapGamificationProfileToRow,
   mapGoalToRow,
   mapMissionToRow,
@@ -42,9 +45,14 @@ import {
   mapXpTransactionToRow,
   type GamificationProfileBundle,
 } from '@/services/repositories/supabase/mappers';
+import {
+  reconcileSubjectCollection,
+  resolveCanonicalTargetSubject,
+} from '@/services/subjects/subjectDeduplicator';
 import { pullAndReconcileRemoteStudentData } from '@/services/sync/remotePullService';
 import { syncEngine } from '@/services/sync/syncEngine';
 import type {
+  DailySubjectStoryRecord,
   GoalRecord,
   MissionInstance,
   MistakeNotebookEntry,
@@ -79,6 +87,7 @@ export interface ReconciliationSummary {
     revisionSchedules: number;
     xpTransactions: number;
     gamificationProfile: number;
+    dailyStories?: number;
   };
   errors: string[];
 }
@@ -246,6 +255,7 @@ export async function reconcileLocalStudentDataToSupabase(
     remoteSchedulesRes,
     remoteXpRes,
     remoteGamRes,
+    remoteDailyStoriesRes,
   ] = await Promise.all([
     client
       .from('academic_profiles')
@@ -259,7 +269,7 @@ export async function reconcileLocalStudentDataToSupabase(
       .maybeSingle(),
     client
       .from('user_subjects')
-      .select('id, updated_at')
+      .select('id, name, code, is_archived, updated_at')
       .eq('user_id', userId),
     client
       .from('timetable_blocks')
@@ -302,6 +312,12 @@ export async function reconcileLocalStudentDataToSupabase(
       .select('*')
       .eq('user_id', userId)
       .maybeSingle(),
+    Promise.resolve(
+      client
+        .from('daily_subject_stories')
+        ?.select?.('id, updated_at')
+        ?.eq?.('user_id', userId) ?? { data: [] },
+    ).catch(() => ({ data: [] })),
   ]);
 
   const recordStepError = (label: string, err: unknown) => {
@@ -399,57 +415,113 @@ export async function reconcileLocalStudentDataToSupabase(
     }
   }
 
-  // 3. Collect Sessions, Timetable, & Subjects (ensuring ALL referenced subjects exist first)
+  // 3. Collect Sessions, Timetable, & Subjects (reconciling canonical identities first)
   const rawSubjects = (subjectsStore.read() ?? []).filter((s) =>
     isLegacyOrActiveOwner(s.userId, userId),
   );
-  const rawBlocks = (timetableBlocksStore.read() ?? []).filter((b) =>
-    isLegacyOrActiveOwner((b as { userId?: string }).userId, userId),
-  );
-  const rawSessions = (recordedSessionsStore.read() ?? []).filter(
-    (s) => s.source === 'user' && isLegacyOrActiveOwner(s.userId, userId),
-  );
+  const dedupedSubjectsResult = reconcileSubjectCollection(rawSubjects, userId, {
+    preserveMissingActiveState: true,
+  });
+  const mergedSubjectIds = dedupedSubjectsResult.mergedSubjectIds;
+  if (dedupedSubjectsResult.changed) {
+    const foreignSubjects = (subjectsStore.read() ?? []).filter(
+      (s) => !isLegacyOrActiveOwner(s.userId, userId),
+    );
+    subjectsStore.write([...foreignSubjects, ...dedupedSubjectsResult.subjects]);
+  }
+
+  const rawBlocks = (timetableBlocksStore.read() ?? [])
+    .filter((b) => isLegacyOrActiveOwner((b as { userId?: string }).userId, userId))
+    .map((b) => {
+      const target = resolveCanonicalTargetSubject(
+        b.subjectId,
+        dedupedSubjectsResult.subjects,
+        mergedSubjectIds,
+      );
+      return target && target.id !== b.subjectId
+        ? { ...b, subjectId: target.id, subjectName: target.name }
+        : b;
+    });
+  const rawSessions = (recordedSessionsStore.read() ?? [])
+    .filter((s) => s.source === 'user' && isLegacyOrActiveOwner(s.userId, userId))
+    .map((s) => {
+      const target = resolveCanonicalTargetSubject(
+        s.subjectId,
+        dedupedSubjectsResult.subjects,
+        mergedSubjectIds,
+      );
+      return target && target.id !== s.subjectId
+        ? { ...s, subjectId: target.id, subjectName: target.name }
+        : s;
+    });
 
   const remoteSubjectMap = new Map<string, number>();
+  const remoteDuplicatePairs: Array<{ oldId: string; targetId: string }> = [];
   for (const r of (remoteSubjectsRes.data ?? []) as Array<{
     id: string;
+    name?: string | null;
+    code?: string | null;
     updated_at?: string;
   }>) {
     remoteSubjectMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+    const canonicalMatch =
+      resolveCanonicalTargetSubject(r.id, dedupedSubjectsResult.subjects, mergedSubjectIds) ??
+      (r.name
+        ? dedupedSubjectsResult.subjects.find(
+            (s) => s.name.trim().toLowerCase() === r.name!.trim().toLowerCase(),
+          )
+        : undefined);
+    if (canonicalMatch && canonicalMatch.id !== r.id) {
+      remoteDuplicatePairs.push({ oldId: r.id, targetId: canonicalMatch.id });
+    }
   }
 
   const subjectsById = new Map<string, SubjectRecord>();
-  for (const s of rawSubjects) {
+  for (const s of dedupedSubjectsResult.subjects) {
     if (s.id && s.name?.trim()) {
       subjectsById.set(s.id, { ...s, userId });
     }
   }
   for (const s of rawSessions) {
     if (s.subjectId && !subjectsById.has(s.subjectId)) {
-      subjectsById.set(
+      const target = resolveCanonicalTargetSubject(
         s.subjectId,
-        synthesizeSubjectForMissingReference(
-          userId,
-          s.subjectId,
-          localProfile,
-          rawSessions,
-          rawBlocks,
-        ),
+        Array.from(subjectsById.values()),
+        mergedSubjectIds,
       );
+      if (!target) {
+        subjectsById.set(
+          s.subjectId,
+          synthesizeSubjectForMissingReference(
+            userId,
+            s.subjectId,
+            localProfile,
+            rawSessions,
+            rawBlocks,
+          ),
+        );
+      }
     }
   }
   for (const b of rawBlocks) {
     if (b.subjectId && !subjectsById.has(b.subjectId)) {
-      subjectsById.set(
+      const target = resolveCanonicalTargetSubject(
         b.subjectId,
-        synthesizeSubjectForMissingReference(
-          userId,
-          b.subjectId,
-          localProfile,
-          rawSessions,
-          rawBlocks,
-        ),
+        Array.from(subjectsById.values()),
+        mergedSubjectIds,
       );
+      if (!target) {
+        subjectsById.set(
+          b.subjectId,
+          synthesizeSubjectForMissingReference(
+            userId,
+            b.subjectId,
+            localProfile,
+            rawSessions,
+            rawBlocks,
+          ),
+        );
+      }
     }
   }
 
@@ -823,22 +895,43 @@ export async function reconcileLocalStudentDataToSupabase(
       }
     }
 
+    const fallbackDisplayName =
+      localGamProfile?.displayName?.trim() ||
+      remoteP.displayName?.trim() ||
+      localProfile?.displayName?.trim() ||
+      authUser.fullName ||
+      'Student';
+    const defaultPersonalization = createDefaultPersonalizationProfile(fallbackDisplayName);
     const mergedPersonalization: StudentPersonalizationProfile = {
+      ...defaultPersonalization,
+      ...remoteP,
+      ...(localGamProfile ?? {}),
       userId,
-      displayName:
-        localGamProfile?.displayName?.trim() ||
-        remoteP.displayName?.trim() ||
-        localProfile?.displayName?.trim() ||
-        authUser.fullName ||
-        'Student',
+      displayName: fallbackDisplayName,
       bioStatus:
         localGamProfile?.bioStatus?.trim() || remoteP.bioStatus?.trim() || '',
       avatarId:
         localGamProfile?.avatarId ?? remoteP.avatarId ?? 'avatar_scholar',
+      avatar:
+        localGamProfile?.avatar ??
+        remoteP.avatar ??
+        defaultPersonalization.avatar,
+      preferences:
+        localGamProfile?.preferences ??
+        remoteP.preferences ??
+        defaultPersonalization.preferences,
+      equippedEnvironmentId:
+        localGamProfile?.equippedEnvironmentId ??
+        remoteP.equippedEnvironmentId ??
+        defaultPersonalization.equippedEnvironmentId,
+      acknowledgedLevelUpLevel:
+        localGamProfile?.acknowledgedLevelUpLevel ??
+        remoteP.acknowledgedLevelUpLevel ??
+        defaultPersonalization.acknowledgedLevelUpLevel,
       equippedThemePackId:
         localGamProfile?.equippedThemePackId ?? remoteP.equippedThemePackId,
       equippedTitleId:
-        localGamProfile?.equippedTitleId ?? remoteP.equippedTitleId,
+        localGamProfile?.equippedTitleId ?? remoteP.equippedTitleId ?? '',
       favoriteSubjectIds:
         localGamProfile?.favoriteSubjectIds?.length
           ? localGamProfile.favoriteSubjectIds
@@ -891,6 +984,77 @@ export async function reconcileLocalStudentDataToSupabase(
       } catch (err) {
         recordStepError('gamification_profiles', err);
       }
+    }
+  }
+
+  // 14. Daily Subject Stories
+  const rawDailyStories: DailySubjectStoryRecord[] = (
+    dailySubjectStoriesStore.read() ?? []
+  ).filter((s) => isLegacyOrActiveOwner(s.userId, userId));
+  const remoteStoryMap = new Map<string, number>();
+  for (const r of (remoteDailyStoriesRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteStoryMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const storiesToUpload = rawDailyStories.filter((story) => {
+    if (!story.id || !story.questionId) return false;
+    const remoteTime = remoteStoryMap.get(story.id);
+    if (remoteTime === undefined) return true;
+    const localTime = story.updatedAt ? Date.parse(story.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (storiesToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('daily_subject_stories')
+        .upsert(
+          storiesToUpload.map((story) =>
+            mapDailyStoryToRow(userId, { ...story, userId }),
+          ) as never,
+          { onConflict: 'user_id,date_key,canonical_subject_key' },
+        );
+      if (error) recordStepError('daily_subject_stories', error);
+      else {
+        summary.uploadedCounts.dailyStories =
+          (summary.uploadedCounts.dailyStories ?? 0) + storiesToUpload.length;
+      }
+    } catch (err) {
+      recordStepError('daily_subject_stories', err);
+    }
+  }
+
+  // 15. Clean up retired/duplicate remote user_subjects rows after repointing child FKs
+  for (const pair of remoteDuplicatePairs) {
+    try {
+      const childTables = [
+        'user_subject_topics',
+        'timetable_blocks',
+        'study_sessions',
+        'study_goals',
+        'quiz_attempts',
+        'mistake_notebook_entries',
+        'saved_questions',
+      ] as const;
+      for (const tbl of childTables) {
+        await Promise.resolve(
+          client
+            .from(tbl)
+            ?.update?.({ subject_id: pair.targetId } as never)
+            ?.eq?.('user_id', userId)
+            ?.eq?.('subject_id', pair.oldId),
+        ).catch(() => null);
+      }
+      await Promise.resolve(
+        client
+          .from('user_subjects')
+          ?.delete?.()
+          ?.eq?.('user_id', userId)
+          ?.eq?.('id', pair.oldId),
+      ).catch(() => null);
+    } catch {
+      // Non-fatal cleanup
     }
   }
 

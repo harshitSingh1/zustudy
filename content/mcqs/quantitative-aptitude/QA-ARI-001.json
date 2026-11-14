@@ -1003,7 +1003,7 @@
       "option_d_en": "999",
       "option_d_hi": "999",
       "correct_option": "B",
-      "explanation_en": "floor(999/17)=58, and 58×17=986; the next multiple is four digits.",
+      "explanation_en": "Floor(999/17)=58, and 58×17=986; the next multiple is four digits.",
       "explanation_hi": "floor(999/17)=58 और 58×17=986 है; अगला गुणज चार-अंकीय होगा।",
       "status": "published"
     },
@@ -1028,7 +1028,7 @@
       "option_d_en": "119",
       "option_d_hi": "119",
       "correct_option": "A",
-      "explanation_en": "n+1 must be divisible by 3,4,5. Their least common multiple is 60, so n=59.",
+      "explanation_en": "N+1 must be divisible by 3,4,5. Their least common multiple is 60, so n=59.",
       "explanation_hi": "n+1 को 3,4,5 से विभाजित होना चाहिए। इनका लघुत्तम समापवर्त्य 60 है, इसलिए n=59 है।",
       "status": "published"
     },

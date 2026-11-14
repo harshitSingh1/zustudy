@@ -84,7 +84,7 @@ export const timetableOccurrenceOverrideSchema = z.object({
   updatedAt: z.string().min(1).optional(),
 });
 
-export const timetableSessionBlockSchema = z.object({
+const rawTimetableSessionBlockSchema = z.object({
   id: z.string().min(1),
   userId: z.string().min(1),
   date: z.string().regex(localDatePattern),
@@ -126,5 +126,114 @@ export const timetableSessionBlockSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
+
+function normalizeTimeString(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (timeOfDayPattern.test(trimmed)) return trimmed;
+  const withSeconds = /^([01]\d|2[0-3]):([0-5]\d):[0-5]\d$/.exec(trimmed);
+  if (withSeconds) {
+    return `${withSeconds[1]}:${withSeconds[2]}`;
+  }
+  return fallback;
+}
+
+function normalizeRawTimetableBlock(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw;
+  }
+  const obj = { ...(raw as Record<string, unknown>) };
+
+  // Strip null values from optional properties so .optional() never fails on JSONB nulls
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null) {
+      delete obj[k];
+    }
+  }
+
+  const startTime = normalizeTimeString(obj.startTime, '09:00');
+  const endTime = normalizeTimeString(obj.endTime, '10:00');
+  obj.startTime = startTime;
+  obj.endTime = endTime;
+
+  const rawPlanned = Number(obj.plannedMinutes);
+  obj.plannedMinutes = Number.isFinite(rawPlanned)
+    ? Math.max(5, Math.min(1440, Math.round(rawPlanned)))
+    : 60;
+
+  if (obj.status === 'cancelled') {
+    obj.status = 'skipped';
+  } else if (obj.status === 'rescheduled' || !obj.status) {
+    obj.status = 'planned';
+  }
+
+  if (typeof obj.userId !== 'string' || !obj.userId.trim()) {
+    obj.userId = 'demo-student';
+  }
+
+  const rawSubjectId =
+    typeof obj.subjectId === 'string' && obj.subjectId.trim()
+      ? obj.subjectId.trim()
+      : 'sub_quant';
+  obj.subjectId = rawSubjectId;
+
+  if (typeof obj.subjectName !== 'string' || !obj.subjectName.trim()) {
+    obj.subjectName =
+      typeof obj.title === 'string' && obj.title.trim()
+        ? obj.title.trim().slice(0, 80)
+        : 'Study Session';
+  } else {
+    obj.subjectName = obj.subjectName.trim().slice(0, 80);
+  }
+
+  if (typeof obj.iconKey !== 'string' || !obj.iconKey.trim()) {
+    obj.iconKey = 'book-open';
+  }
+
+  const validColors = new Set(['sky', 'mint', 'amber', 'pink', 'violet', 'rose']);
+  if (typeof obj.colorKey !== 'string' || !validColors.has(obj.colorKey)) {
+    obj.colorKey = 'sky';
+  }
+
+  if (Array.isArray(obj.overrides) || typeof obj.overrides !== 'object') {
+    delete obj.overrides;
+  }
+
+  if (obj.excludedDates && !Array.isArray(obj.excludedDates)) {
+    delete obj.excludedDates;
+  }
+
+  if (obj.recurrence && typeof obj.recurrence === 'object' && !Array.isArray(obj.recurrence)) {
+    const rec = { ...(obj.recurrence as Record<string, unknown>) };
+    for (const [rk, rv] of Object.entries(rec)) {
+      if (rv === null) delete rec[rk];
+    }
+    if (typeof rec.interval !== 'number' || !Number.isFinite(rec.interval) || rec.interval < 1) {
+      rec.interval = 1;
+    }
+    obj.recurrence = rec;
+  } else {
+    delete obj.recurrence;
+  }
+
+  if (obj.source !== 'demo' && obj.source !== 'user') {
+    obj.source = 'user';
+  }
+
+  const nowIso = new Date().toISOString();
+  if (typeof obj.updatedAt !== 'string' || !obj.updatedAt.trim()) {
+    obj.updatedAt = typeof obj.createdAt === 'string' && obj.createdAt.trim() ? obj.createdAt : nowIso;
+  }
+  if (typeof obj.createdAt !== 'string' || !obj.createdAt.trim()) {
+    obj.createdAt = obj.updatedAt;
+  }
+
+  return obj;
+}
+
+export const timetableSessionBlockSchema = z.preprocess(
+  normalizeRawTimetableBlock,
+  rawTimetableSessionBlockSchema,
+);
 
 export const timetableSessionBlockListSchema = z.array(timetableSessionBlockSchema);

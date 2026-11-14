@@ -20,6 +20,7 @@ import type {
   UnlockedRewardRecord,
   UserPreference,
   XpTransactionRecord,
+  DailySubjectStoryRecord,
 } from '@/types/domain';
 
 type Tables = Database['public']['Tables'];
@@ -166,7 +167,8 @@ export function mapRowToSubject(
     id: row.id,
     userId: row.user_id,
     name: row.name,
-    subjectKey: payload.subjectKey ?? row.code ?? undefined,
+    subjectKey: payload.subjectKey ?? row.code ?? row.id,
+    category: payload.category ?? 'competitive',
     colorKey: row.color_key as SubjectRecord['colorKey'],
     iconKey: payload?.iconKey ?? 'book-open',
     isCustom: Boolean(payload?.isCustom),
@@ -179,6 +181,7 @@ export function mapRowToSubject(
     completedTopicCount: payload.completedTopicCount ?? 0,
     isActive: !row.is_archived,
     displayOrder: row.sort_order,
+    source: payload.source ?? 'user',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -223,7 +226,9 @@ export function mapTimetableBlockToRow(
   userId: string,
   block: TimetableSessionBlock,
 ): Tables['timetable_blocks']['Insert'] {
-  const safeDuration = Math.max(1, Math.round(Number(block.plannedMinutes || 1)));
+  const safeDuration = Math.max(5, Math.round(Number(block.plannedMinutes || 30)));
+  const sqlStatus =
+    block.status === 'skipped' ? 'cancelled' : block.status || 'planned';
   return {
     id: block.id,
     user_id: userId,
@@ -234,11 +239,11 @@ export function mapTimetableBlockToRow(
     start_time: block.startTime,
     end_time: block.endTime,
     duration_minutes: safeDuration,
-    status: block.status,
+    status: sqlStatus,
     is_locked: Boolean(block.isLocked),
     recurrence_rule: (block.recurrence as unknown as Json) ?? null,
     exclusions: (block.excludedDates as unknown as Json) ?? [],
-    overrides: (block.overrides as unknown as Json) ?? [],
+    overrides: (block.overrides as unknown as Json) ?? {},
     payload: {
       ...block,
       userId,
@@ -250,20 +255,73 @@ export function mapTimetableBlockToRow(
 export function mapRowToTimetableBlock(
   row: Tables['timetable_blocks']['Row'],
 ): TimetableSessionBlock {
-  const payload = (row.payload ?? {}) as unknown as TimetableSessionBlock;
+  const payload = (row.payload ?? {}) as unknown as Partial<TimetableSessionBlock>;
+  const rawStatus = payload.status ?? row.status;
+  const normalizedStatus: TimetableSessionBlock['status'] =
+    rawStatus === 'planned' ||
+    rawStatus === 'in_progress' ||
+    rawStatus === 'completed' ||
+    rawStatus === 'missed' ||
+    rawStatus === 'skipped'
+      ? rawStatus
+      : rawStatus === 'cancelled'
+        ? 'skipped'
+        : 'planned';
+
+  const rawRecurrence =
+    payload.recurrence ??
+    (row.recurrence_rule &&
+    typeof row.recurrence_rule === 'object' &&
+    !Array.isArray(row.recurrence_rule)
+      ? (row.recurrence_rule as unknown as TimetableSessionBlock['recurrence'])
+      : undefined);
+
+  const rawExcludedDates = Array.isArray(payload.excludedDates)
+    ? payload.excludedDates
+    : Array.isArray(row.exclusions)
+      ? (row.exclusions as unknown as string[])
+      : undefined;
+
+  const rawOverrides =
+    payload.overrides &&
+    typeof payload.overrides === 'object' &&
+    !Array.isArray(payload.overrides)
+      ? payload.overrides
+      : row.overrides &&
+          typeof row.overrides === 'object' &&
+          !Array.isArray(row.overrides)
+        ? (row.overrides as unknown as TimetableSessionBlock['overrides'])
+        : undefined;
+
+  const nowIso = new Date().toISOString();
+  const updatedAt = payload.updatedAt ?? row.updated_at ?? nowIso;
+  const createdAt = payload.createdAt ?? row.created_at ?? updatedAt;
+
   return {
-    ...payload,
+    ...(payload as TimetableSessionBlock),
     id: row.id,
-    subjectId: row.subject_id,
-    topicId: row.topic_id ?? undefined,
-    title: row.title,
+    userId: row.user_id || payload.userId || 'demo-student',
+    subjectId: row.subject_id || payload.subjectId || 'sub_quant',
+    subjectName:
+      payload.subjectName?.trim() ||
+      row.title?.trim() ||
+      'Study Session',
+    iconKey: payload.iconKey?.trim() || 'book-open',
+    colorKey: payload.colorKey ?? 'sky',
+    topicId: row.topic_id ?? payload.topicId ?? undefined,
+    title: row.title || payload.title || payload.subjectName || 'Study Session',
     date: row.date_key,
-    startTime: row.start_time,
-    endTime: row.end_time,
-    plannedMinutes: row.duration_minutes,
-    status: row.status as TimetableSessionBlock['status'],
-    isLocked: row.is_locked,
-    updatedAt: payload.updatedAt ?? row.updated_at,
+    startTime: (row.start_time || payload.startTime || '09:00').slice(0, 5),
+    endTime: (row.end_time || payload.endTime || '10:00').slice(0, 5),
+    plannedMinutes: Math.max(5, Number(row.duration_minutes || payload.plannedMinutes || 60)),
+    status: normalizedStatus,
+    recurrence: rawRecurrence ?? undefined,
+    excludedDates: rawExcludedDates,
+    overrides: rawOverrides,
+    isLocked: Boolean(row.is_locked ?? payload.isLocked),
+    source: payload.source === 'demo' ? 'demo' : 'user',
+    createdAt,
+    updatedAt,
   };
 }
 
@@ -832,3 +890,56 @@ export function mapRowToTaxonomyTopic(
     updatedAt: row.updated_at,
   };
 }
+
+export function mapDailyStoryToRow(
+  userId: string,
+  story: DailySubjectStoryRecord,
+): Tables['daily_subject_stories']['Insert'] {
+  return {
+    id: story.id,
+    user_id: userId,
+    date_key: story.dateKey,
+    subject_id: story.subjectId,
+    canonical_subject_key: story.canonicalSubjectKey,
+    question_id: story.questionId,
+    topic_id: story.topicId,
+    topic_code: story.topicCode,
+    selected_option_id: story.selectedOptionId ?? null,
+    correct_option_id: story.correctOptionId ?? null,
+    is_correct: story.isCorrect ?? null,
+    xp_awarded: Math.max(0, Math.round(Number(story.xpAwarded ?? 0))),
+    assigned_at: story.assignedAt,
+    answered_at: story.answeredAt ?? null,
+    quiz_attempt_id: story.quizAttemptId ?? null,
+    payload: {
+      ...story,
+      userId,
+    } as unknown as Json,
+    updated_at: story.updatedAt,
+  };
+}
+
+export function mapRowToDailyStory(
+  row: Tables['daily_subject_stories']['Row'],
+): DailySubjectStoryRecord {
+  const payload = (row.payload ?? {}) as unknown as Partial<DailySubjectStoryRecord>;
+  return {
+    id: row.id || payload.id || `${row.date_key}__${row.canonical_subject_key}`,
+    userId: row.user_id,
+    dateKey: row.date_key,
+    subjectId: row.subject_id,
+    canonicalSubjectKey: row.canonical_subject_key,
+    questionId: row.question_id,
+    topicId: row.topic_id,
+    topicCode: row.topic_code,
+    selectedOptionId: row.selected_option_id ?? null,
+    correctOptionId: row.correct_option_id ?? null,
+    isCorrect: row.is_correct ?? null,
+    xpAwarded: Number(row.xp_awarded ?? 0),
+    assignedAt: row.assigned_at,
+    answeredAt: row.answered_at ?? null,
+    quizAttemptId: row.quiz_attempt_id ?? null,
+    updatedAt: row.updated_at,
+  };
+}
+

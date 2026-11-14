@@ -57,6 +57,7 @@ describe('ZUSTUDY — Subject Redirection to Specific Subject Workspace', () => 
                   {
                     subject: {
                       id: quantSubject.id,
+                      subjectKey: quantSubject.subjectKey,
                       name: quantSubject.name,
                       category: quantSubject.category,
                       iconKey: quantSubject.iconKey,

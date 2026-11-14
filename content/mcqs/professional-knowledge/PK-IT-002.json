@@ -195,7 +195,7 @@
       "option_d_en": "mkdir",
       "option_d_hi": "mkdir",
       "correct_option": "C",
-      "explanation_en": "pwd prints the working directory; the other commands create directories, remove entries, or change permissions.",
+      "explanation_en": "Pwd prints the working directory; the other commands create directories, remove entries, or change permissions.",
       "explanation_hi": "pwd कार्य निर्देशिका दिखाता है; बाकी कमांड निर्देशिका बनाते, प्रविष्टियाँ हटाते या अनुमतियाँ बदलते हैं।",
       "status": "published"
     },

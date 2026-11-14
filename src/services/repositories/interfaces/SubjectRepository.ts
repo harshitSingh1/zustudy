@@ -37,6 +37,12 @@ export interface SubjectRepository {
     defaultDailyTargetMinutes?: number,
   ): Promise<SubjectRecord[]>;
 
+  activateCuratedSubject(
+    optionIdOrKey: string,
+    userId?: string,
+    examIds?: string[],
+  ): Promise<SubjectRecord>;
+
   getSubjectsWithMetrics(
     userId: string,
     referenceDate?: Date,

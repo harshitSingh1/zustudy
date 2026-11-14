@@ -22,8 +22,9 @@ const ENTITY_DEPENDENCY_PRIORITY: Record<SyncEntityType, number> = {
   revision_schedule: 10,
   xp_transaction: 11,
   gamification_profile: 12,
-  notification_preference: 13,
-  tour_state: 14,
+  daily_subject_story: 13,
+  notification_preference: 14,
+  tour_state: 15,
 };
 
 /**

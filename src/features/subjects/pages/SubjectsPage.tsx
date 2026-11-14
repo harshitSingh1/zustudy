@@ -44,6 +44,7 @@ export function SubjectsPage() {
   const viewMode = useSubjectStore((s) => s.viewMode);
 
   const loadSubjects = useSubjectStore((s) => s.loadSubjects);
+  const migrateLegacySubjects = useSubjectStore((s) => s.migrateLegacySubjects);
   const setSearchQuery = useSubjectStore((s) => s.setSearchQuery);
   const setCategoryFilter = useSubjectStore((s) => s.setCategoryFilter);
   const setStatusFilter = useSubjectStore((s) => s.setStatusFilter);
@@ -55,8 +56,12 @@ export function SubjectsPage() {
   const [editingSubject, setEditingSubject] = useState<SubjectRecord | null>(null);
 
   useEffect(() => {
-    void loadSubjects();
-  }, [loadSubjects]);
+    void loadSubjects().then(async () => {
+      if (useSubjectStore.getState().subjectsWithMetrics.length === 0) {
+        await migrateLegacySubjects({ ensureAllCoreSubjects: true });
+      }
+    });
+  }, [loadSubjects, migrateLegacySubjects]);
 
   const filteredSubjects = filterAndSortSubjects(subjectsWithMetrics, {
     searchQuery,

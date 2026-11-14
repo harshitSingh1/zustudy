@@ -373,6 +373,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261107000006_security_and_rls_audit_fixes.sql',
         '20261109000001_secure_admin_center_and_user_roles.sql',
         '20261113000001_mcq_bank_admin_import.sql',
+        '20261113000002_subject_deduplication_and_daily_stories.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -392,8 +393,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 38 tables; the MCQ extension reuses existing question tables.
-      expect(createdTables.size).toBe(38);
+      // Exact 39 tables (including daily_subject_stories).
+      expect(createdTables.size).toBe(39);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -401,6 +402,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'community_moderation_actions',
         'community_profiles',
         'community_reports',
+        'daily_subject_stories',
         'friend_requests',
         'friendships',
         'gamification_profiles',

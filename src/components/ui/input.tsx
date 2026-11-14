@@ -4,16 +4,26 @@ import { cn } from '@/lib/utils/cn';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean;
+  label?: ReactNode;
 }
 
-export function Input({ invalid, className, ...rest }: InputProps) {
-  return (
+export function Input({ invalid, label, className, ...rest }: InputProps) {
+  const inputElement = (
     <input
       aria-invalid={invalid || undefined}
       className={cn(fieldClassName, 'h-11 px-3.5 sm:h-10', className)}
       {...rest}
     />
   );
+  if (label !== undefined && label !== null) {
+    return (
+      <label className="flex flex-col gap-1.5 text-xs font-semibold text-foreground-soft">
+        <span>{label}</span>
+        {inputElement}
+      </label>
+    );
+  }
+  return inputElement;
 }
 
 export interface InputGroupProps extends InputProps {

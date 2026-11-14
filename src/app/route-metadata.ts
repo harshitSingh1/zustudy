@@ -51,7 +51,7 @@ export const routeMetadata: RouteMeta[] = [
   { path: ROUTES.gamificationBadges, titleKey: 'gamification.badges.title', descriptionKey: 'gamification.badges.subtitle', breadcrumbKey: 'nav.achievements' },
   { path: ROUTES.gamificationRewards, titleKey: 'gamification.rewards.title', descriptionKey: 'gamification.rewards.subtitle', breadcrumbKey: 'nav.achievements' },
   { path: ROUTES.gamificationAvatar, titleKey: 'gamification.avatar.title', descriptionKey: 'gamification.avatar.subtitle', breadcrumbKey: 'nav.achievements' },
-  { path: ROUTES.gamificationEnvironments, titleKey: 'gamification.environments.title', descriptionKey: 'gamification.environments.subtitle', breadcrumbKey: 'nav.achievements' },
+  { path: ROUTES.gamificationEnvironments, titleKey: 'gamification.nav.environments', descriptionKey: 'gamification.hub.subtitle', breadcrumbKey: 'nav.achievements' },
   { path: ROUTES.achievements, titleKey: 'gamification.hub.title', descriptionKey: 'gamification.hub.subtitle', breadcrumbKey: 'nav.achievements' },
   { path: ROUTES.profile, titleKey: 'gamification.profile.title', descriptionKey: 'gamification.profile.subtitle', breadcrumbKey: 'nav.profile' },
   { path: ROUTES.settings, titleKey: 'gamification.settings.title', descriptionKey: 'gamification.settings.subtitle', breadcrumbKey: 'nav.settings' },

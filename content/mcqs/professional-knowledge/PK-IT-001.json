@@ -1035,7 +1035,7 @@
       "option_d_en": "A cycle T1→T2→T1, so it is not conflict-serializable",
       "option_d_hi": "चक्र T1→T2→T1; इसलिए कॉन्फ्लिक्ट-सीरियलाइज़ेबल नहीं",
       "correct_option": "D",
-      "explanation_en": "r1 before w2 yields T1→T2, while r2 before w1 yields T2→T1; the cycle prevents conflict serializability.",
+      "explanation_en": "R1 before w2 yields T1→T2, while r2 before w1 yields T2→T1; the cycle prevents conflict serializability.",
       "explanation_hi": "w2 से पहले r1 से T1→T2 और w1 से पहले r2 से T2→T1 मिलता है; चक्र कॉन्फ्लिक्ट सीरियलाइज़ेबिलिटी रोकता है।",
       "status": "published"
     },

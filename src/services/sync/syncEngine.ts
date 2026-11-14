@@ -133,7 +133,7 @@ export class SyncEngine {
     entityType: SyncEntityType,
     entityId: string,
     operationType: SyncOperationType,
-    payload?: Record<string, unknown> | null,
+    payload?: Record<string, unknown> | object | null,
     localVersion = 1,
     ownerUserId?: string | null,
   ): Promise<SyncOperation> {
@@ -144,7 +144,7 @@ export class SyncEngine {
       entityType,
       entityId,
       operationType,
-      payload,
+      payload: (payload as Record<string, unknown> | null | undefined) ?? null,
       localVersion,
       ownerUserId: isPlaceholderUserId(effectiveOwner) ? null : effectiveOwner,
     });

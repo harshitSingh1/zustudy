@@ -47,7 +47,9 @@ import { ensureUserRemoteReconciled } from '@/services/sync/localToRemoteReconci
 import { useAuthStore } from '@/store/useAuthStore';
 import type {
   EducationStageKey,
+  ExamSelection,
   GoalRecord,
+  StudentSubject,
   NormalizedStudySlice,
   PlannerPreferences,
   QuizAttemptRecord,
@@ -379,27 +381,36 @@ function reconstructOnboardingProfileFromRow(params: {
   );
 
   const examGoals = Array.isArray(ap?.exam_goals) ? ap.exam_goals : [];
-  const examinations =
+  const examinations: ExamSelection[] =
     Array.isArray(payload.examinations) && payload.examinations.length > 0
       ? payload.examinations
       : examGoals
           .filter((e) => e && typeof e.name === 'string' && e.name.trim().length > 0)
           .map((e, index) => ({
             id: e.id || `exam-${index + 1}`,
+            examKey: (e.id || e.name || `exam_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
             name: e.name!.trim(),
+            category: 'other' as const,
             targetYear: typeof e.targetYear === 'number' ? e.targetYear : undefined,
           }));
 
   const rowSubjects = Array.isArray(ap?.subjects) ? ap.subjects : [];
-  const subjects =
+  const subjects: StudentSubject[] =
     Array.isArray(payload.subjects) && payload.subjects.length > 0
       ? payload.subjects
       : rowSubjects
           .filter((s) => s && typeof s.name === 'string' && s.name.trim().length > 0)
           .map((s, index) => ({
             id: s.id || `sub-${index + 1}`,
-            subjectKey: s.subjectKey,
+            subjectKey: s.subjectKey || s.id || `sub_${index + 1}`,
             name: s.name!.trim(),
+            category: 'competitive' as const,
+            iconKey: 'book-open',
+            colorKey: 'sky' as const,
+            priority: 'medium' as const,
+            difficulty: 'medium' as const,
+            examIds: [],
+            isCustom: false,
           }));
 
   const resolvedName =
@@ -476,9 +487,14 @@ function reconstructOnboardingProfileFromRow(params: {
       : resolvedDailyGoalMinutes * Math.max(1, mergedAvailableDays.length);
 
   return {
+    id: payload.id || `onb-${userId}`,
     userId,
-    displayName: resolvedName || undefined,
+    source: payload.source || 'user',
+    displayName: resolvedName,
     fullName: resolvedName,
+    avatarKey: payload.avatarKey || 'initials',
+    preferredLanguage: payload.preferredLanguage || 'en',
+    timezone: payload.timezone || 'Asia/Kolkata',
     examinations,
     exploringExaminations: Boolean(payload.exploringExaminations),
     education: {
@@ -500,6 +516,7 @@ function reconstructOnboardingProfileFromRow(params: {
       degree: rawEdu.degree,
       branch: rawEdu.branch,
       semester: rawEdu.semester,
+      academicSubjects: Array.isArray(rawEdu.academicSubjects) ? rawEdu.academicSubjects : [],
       institutionName: sanitizedCollege ?? undefined,
       collegeName: sanitizedCollege ?? undefined,
       attendsCoaching: Boolean(rawEdu.attendsCoaching),
@@ -1899,8 +1916,18 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
         )
       : [];
 
+    interface RemoteQuizAttemptRow {
+      id: string;
+      user_id: string;
+      subject_id?: string | null;
+      status: string;
+      started_at: string;
+      completed_at: string | null;
+      payload?: Partial<QuizAttemptRecord> | null;
+    }
+
     const studentQuizzes: QuizAttemptRecord[] = Array.isArray(quizzesRes.data)
-      ? quizzesRes.data.map((row) => ({
+      ? (quizzesRes.data as RemoteQuizAttemptRow[]).map((row) => ({
           id: row.id,
           userId: row.user_id,
           config: row.payload?.config || {
@@ -1948,8 +1975,23 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
         }))
       : [];
 
+    interface RemoteStudyGoalRow {
+      id: string;
+      user_id: string;
+      type?: GoalRecord['type'];
+      title: string;
+      frequency?: GoalRecord['frequency'];
+      target_value?: number;
+      unit?: string;
+      status: GoalRecord['status'];
+      start_date?: string;
+      created_at: string;
+      updated_at: string;
+      payload?: { unit?: string } | null;
+    }
+
     const studentGoals: GoalRecord[] = Array.isArray(goalsRes.data)
-      ? goalsRes.data.map((row) => ({
+      ? (goalsRes.data as RemoteStudyGoalRow[]).map((row) => ({
           id: row.id,
           userId: row.user_id,
           type: row.type || 'daily_study_time',
@@ -1959,6 +2001,8 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
           unit: row.payload?.unit || row.unit || 'minutes',
           status: row.status,
           startDate: row.start_date || new Date().toISOString().slice(0, 10),
+          history: [],
+          source: 'user',
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         }))
@@ -2513,14 +2557,25 @@ export async function updateStudentAcademicProfile(
         await client.from('academic_profiles').update(updatePayload).eq('user_id', studentId);
 
         if (nextDailyMinutes) {
-          await supabase
+          const studyGoalsClient = supabase as unknown as {
+            from: (table: 'study_goals') => {
+              update: (values: { target_value: number; updated_at: string }) => {
+                eq: (col1: string, val1: string) => {
+                  eq: (col2: string, val2: string) => {
+                    eq: (col3: string, val3: string) => Promise<{ error: unknown }>;
+                  };
+                };
+              };
+            };
+          };
+          await studyGoalsClient
             .from('study_goals')
             .update({ target_value: nextDailyMinutes, updated_at: new Date().toISOString() })
             .eq('user_id', studentId)
             .eq('type', 'daily_study_time')
             .eq('status', 'active');
 
-          await supabase
+          await studyGoalsClient
             .from('study_goals')
             .update({
               target_value: nextDailyMinutes * availableDays,
@@ -2564,11 +2619,15 @@ export async function updateStudentAcademicProfile(
   if (isLocalOnboardingOwner) {
     const currentOnboarding = onboardingProfileStore.read();
     if (currentOnboarding) {
-      const updatedExaminations =
+      const updatedExaminations: ExamSelection[] =
         updates.targetExams && updates.targetExams.length > 0
           ? updates.targetExams.map((name, idx) => ({
               id: currentOnboarding.examinations?.[idx]?.id || `exam-admin-${idx + 1}`,
+              examKey:
+                currentOnboarding.examinations?.[idx]?.examKey ||
+                name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
               name,
+              category: currentOnboarding.examinations?.[idx]?.category || 'other',
               targetYear:
                 updates.graduationYear ?? currentOnboarding.examinations?.[idx]?.targetYear,
             }))

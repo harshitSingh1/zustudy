@@ -1,7 +1,9 @@
 import {
   CORE_SUBJECT_TEMPLATES,
+  CURATED_ALL_SUBJECT_OPTIONS,
   isDeprecatedLegacySubjectName,
   resolveCanonicalBuiltInSubject,
+  resolveCanonicalSubjectIdentity,
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
@@ -13,6 +15,9 @@ import type { SubjectRepository } from '@/services/repositories/interfaces/Subje
 import { formatLocalDateKey } from '@/services/repositories/local/localDashboardRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { reconcileAndValidateStudySession } from '@/services/analytics/studyTimeAggregator';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import { reconcileSubjectCollection } from '@/services/subjects/subjectDeduplicator';
+import { buildCanonicalTopicsForSubject } from '@/services/subjects/topicProgressCalculator';
 import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
 import type {
   ActiveFocusTimerRecord,
@@ -22,10 +27,10 @@ import type {
   RecordedStudySession,
   SavedQuestionEntry,
   StudentOnboardingProfile,
+  StudentPersonalizationProfile,
   StudentSubject,
   SubjectDeletionImpact,
   SubjectMigrationResult,
-  SubjectPriority,
   SubjectRecord,
   SubjectUpsertInput,
   SubjectWithMetrics,
@@ -52,12 +57,6 @@ function slugifySubjectKey(name: string): string {
       .replace(/^_+|_+$/g, '') || 'custom_subject'
   );
 }
-
-const PRIORITY_RANK: Record<SubjectPriority, number> = {
-  low: 1,
-  medium: 2,
-  high: 3,
-};
 
 /**
  * Calculates topic completion metrics strictly from actual topic status records.
@@ -155,7 +154,7 @@ export function studentSubjectToSubjectRecord(
     examIds: subject.examIds ?? existing?.examIds ?? [],
     targetCompletionDate: subject.targetCompletionDate ?? existing?.targetCompletionDate,
     isActive: subject.isActive ?? existing?.isActive ?? true,
-    isCustom: subject.isCustom,
+    isCustom: Boolean(subject.isCustom),
     displayOrder: existing?.displayOrder ?? displayOrder,
     source: existing?.source ?? 'user',
     createdAt: existing?.createdAt ?? now,
@@ -169,6 +168,7 @@ export interface LocalSubjectDependentStores {
   revisionNotebookStore?: VersionedStore<MistakeNotebookEntry[]>;
   revisionSavedStore?: VersionedStore<SavedQuestionEntry[]>;
   focusActiveTimerStore?: VersionedStore<ActiveFocusTimerRecord | null>;
+  gamificationProfileStore?: VersionedStore<StudentPersonalizationProfile>;
 }
 
 export function createLocalSubjectRepository(
@@ -181,7 +181,10 @@ export function createLocalSubjectRepository(
 ): SubjectRepository {
   function syncSubjectsToOnboardingProfile(userId: string, userSubjects: SubjectRecord[]): void {
     const existingProfile = onboardingProfileStore.read();
-    if (!existingProfile || existingProfile.userId !== userId) {
+    if (
+      !existingProfile ||
+      !recordBelongsToLocalUser(existingProfile.userId, userId, existingProfile.userId)
+    ) {
       return;
     }
     const mappedSubjects: StudentSubject[] = [...userSubjects]
@@ -205,12 +208,13 @@ export function createLocalSubjectRepository(
   ): void {
     if (mergedIdToTargetRecord.size === 0) return;
     const now = new Date().toISOString();
+    const profileUserId = onboardingProfileStore.read()?.userId;
 
     // 1. Timetable blocks (including occurrence overrides)
     const allBlocks = timetableBlocksStore.read() ?? [];
     let blocksChanged = false;
     const updatedBlocks = allBlocks.map((block) => {
-      if (block.userId !== userId) return block;
+      if (!recordBelongsToLocalUser(block.userId, userId, profileUserId)) return block;
       const target = mergedIdToTargetRecord.get(block.subjectId);
       let nextBlock = block;
       if (target) {
@@ -255,7 +259,7 @@ export function createLocalSubjectRepository(
     const allSessions = recordedSessionsStore.read() ?? [];
     let sessionsChanged = false;
     const updatedSessions = allSessions.map((session) => {
-      if (session.userId !== userId) return session;
+      if (!recordBelongsToLocalUser(session.userId, userId, profileUserId)) return session;
       const target = mergedIdToTargetRecord.get(session.subjectId);
       if (!target) return session;
       sessionsChanged = true;
@@ -269,11 +273,11 @@ export function createLocalSubjectRepository(
       recordedSessionsStore.write(updatedSessions);
     }
 
-    // 3. Topics
+    // 3. Topics (repoint subjectId AND merge duplicate topic rows under the same subject)
     const allTopics = topicsStore.read() ?? [];
     let topicsChanged = false;
-    const updatedTopics = allTopics.map((topic) => {
-      if (topic.userId !== userId) return topic;
+    const updatedTopicsRaw = allTopics.map((topic) => {
+      if (!recordBelongsToLocalUser(topic.userId, userId, profileUserId)) return topic;
       const target = mergedIdToTargetRecord.get(topic.subjectId);
       if (!target || target.id === topic.subjectId) return topic;
       topicsChanged = true;
@@ -283,8 +287,37 @@ export function createLocalSubjectRepository(
         updatedAt: now,
       };
     });
+    const topicDedupeMap = new Map<string, TopicRecord>();
+    const preservedForeignTopics: TopicRecord[] = [];
+    const STATUS_RANK: Record<TopicStatus, number> = {
+      not_started: 0,
+      in_progress: 1,
+      needs_revision: 2,
+      completed: 3,
+    };
+    for (const topic of updatedTopicsRaw) {
+      if (!recordBelongsToLocalUser(topic.userId, userId, profileUserId)) {
+        preservedForeignTopics.push(topic);
+        continue;
+      }
+      const dedupeKey = `${topic.subjectId}::${(topic.topicCode || topic.name).trim().toLowerCase()}`;
+      const existing = topicDedupeMap.get(dedupeKey);
+      if (!existing) {
+        topicDedupeMap.set(dedupeKey, topic);
+        continue;
+      }
+      topicsChanged = true;
+      const keepIncomingStatus = STATUS_RANK[topic.status] > STATUS_RANK[existing.status];
+      topicDedupeMap.set(dedupeKey, {
+        ...existing,
+        status: keepIncomingStatus ? topic.status : existing.status,
+        completedAt: existing.completedAt ?? topic.completedAt,
+        notes: existing.notes?.trim() ? existing.notes : topic.notes,
+        updatedAt: topic.updatedAt > existing.updatedAt ? topic.updatedAt : existing.updatedAt,
+      });
+    }
     if (topicsChanged) {
-      topicsStore.write(updatedTopics);
+      topicsStore.write([...preservedForeignTopics, ...Array.from(topicDedupeMap.values())]);
     }
 
     // 4. Study Goals
@@ -292,7 +325,9 @@ export function createLocalSubjectRepository(
       const allGoals = dependentStores.goalsStore.read() ?? [];
       let goalsChanged = false;
       const updatedGoals = allGoals.map((goal) => {
-        if (goal.userId !== userId || !goal.subjectId) return goal;
+        if (!recordBelongsToLocalUser(goal.userId, userId, profileUserId) || !goal.subjectId) {
+          return goal;
+        }
         const target = mergedIdToTargetRecord.get(goal.subjectId);
         if (!target) return goal;
         goalsChanged = true;
@@ -312,7 +347,7 @@ export function createLocalSubjectRepository(
       const allAttempts = dependentStores.quizAttemptsStore.read() ?? [];
       let attemptsChanged = false;
       const updatedAttempts = allAttempts.map((attempt) => {
-        if (attempt.userId !== userId) return attempt;
+        if (!recordBelongsToLocalUser(attempt.userId, userId, profileUserId)) return attempt;
         const origIds = attempt.config?.subjectIds ?? [];
         const mappedIds = Array.from(
           new Set(
@@ -394,192 +429,79 @@ export function createLocalSubjectRepository(
         }
       }
     }
-  }
 
-  /**
-   * Consolidates legacy duplicate built-in subjects into the 7 canonical core subjects,
-   * preserves all user-created custom subjects (`isCustom: true`), updates all dependent
-   * foreign keys (sessions, timetable blocks, topics, goals, attempts), and optionally
-   * ensures all 7 core built-in subjects exist for the user.
-   */
-  function migrateUserSubjectsInternal(
-    userId: string,
-    rawSubjects: SubjectRecord[],
-    options?: { ensureAllCoreSubjects?: boolean },
-  ): SubjectMigrationResult {
-    const now = new Date().toISOString();
-    const mergedSubjectIds: Record<string, string> = {};
-    const mergedIdToTargetRecord = new Map<string, SubjectRecord>();
-    let migratedCount = 0;
-
-    const canonicalBySubjectKey = new Map<string, SubjectRecord>();
-    const preservedNonCanonical: SubjectRecord[] = [];
-    const seenNormalizedNames = new Set<string>();
-
-    for (const sub of rawSubjects) {
-      // Always preserve custom subjects explicitly created by the user
-      const matchedCanonical = !sub.isCustom
-        ? resolveCanonicalBuiltInSubject(sub.name) ??
-          resolveCanonicalBuiltInSubject(sub.subjectKey)
-        : null;
-
-      if (matchedCanonical) {
-        const existingCanonical = canonicalBySubjectKey.get(
-          matchedCanonical.subjectKey,
-        );
-        const wasLegacyAlias =
-          sub.name.trim().toLowerCase() !== matchedCanonical.name.toLowerCase() ||
-          sub.subjectKey !== matchedCanonical.subjectKey;
-
-        if (!existingCanonical) {
-          const canonicalRecord: SubjectRecord = {
-            ...sub,
-            id: sub.id, // Retain the user's primary existing ID when first encountered
-            subjectKey: matchedCanonical.subjectKey,
-            name: matchedCanonical.name,
-            description: matchedCanonical.description,
-            iconKey: matchedCanonical.iconKey,
-            colorKey: matchedCanonical.colorKey,
-            isCustom: false,
-            isActive: true,
-            updatedAt: wasLegacyAlias ? now : sub.updatedAt,
-          };
-          canonicalBySubjectKey.set(matchedCanonical.subjectKey, canonicalRecord);
-          seenNormalizedNames.add(matchedCanonical.name.toLowerCase());
-          if (wasLegacyAlias) {
-            migratedCount += 1;
-            mergedSubjectIds[sub.id] = canonicalRecord.id;
-            mergedIdToTargetRecord.set(sub.id, canonicalRecord);
-          }
-        } else {
-          // Merge duplicate legacy subject into the existing canonical record
-          migratedCount += 1;
-          const higherPriority =
-            PRIORITY_RANK[sub.priority] > PRIORITY_RANK[existingCanonical.priority]
-              ? sub.priority
-              : existingCanonical.priority;
-          const mergedExams = Array.from(
-            new Set([...existingCanonical.examIds, ...(sub.examIds ?? [])]),
-          );
-          const updatedCanonical: SubjectRecord = {
-            ...existingCanonical,
-            priority: higherPriority,
-            dailyTargetMinutes: Math.max(
-              existingCanonical.dailyTargetMinutes,
-              sub.dailyTargetMinutes,
-            ),
-            examIds: mergedExams,
-            createdAt:
-              sub.createdAt < existingCanonical.createdAt
-                ? sub.createdAt
-                : existingCanonical.createdAt,
-            updatedAt: now,
-          };
-          canonicalBySubjectKey.set(matchedCanonical.subjectKey, updatedCanonical);
-          mergedSubjectIds[sub.id] = updatedCanonical.id;
-          mergedIdToTargetRecord.set(sub.id, updatedCanonical);
+    // 8. Favorite Subject IDs in Personalization Profile
+    if (dependentStores?.gamificationProfileStore) {
+      const gamProfile = dependentStores.gamificationProfileStore.read();
+      if (
+        gamProfile &&
+        recordBelongsToLocalUser(gamProfile.userId, userId, profileUserId) &&
+        Array.isArray(gamProfile.favoriteSubjectIds) &&
+        gamProfile.favoriteSubjectIds.length > 0
+      ) {
+        let favChanged = false;
+        const mappedFavs: string[] = [];
+        for (const favId of gamProfile.favoriteSubjectIds) {
+          const target = mergedIdToTargetRecord.get(favId);
+          const nextId = target ? target.id : favId;
+          if (target && target.id !== favId) favChanged = true;
+          if (!mappedFavs.includes(nextId)) mappedFavs.push(nextId);
         }
-        continue;
-      }
-
-      // Non-canonical subject (e.g., user-created custom subject or academic subject)
-      const normName = sub.name.trim().toLowerCase();
-      if (!normName) continue;
-      if (seenNormalizedNames.has(normName)) {
-        // Deduplicate exact case-insensitive duplicate records for the same user
-        const existingMatch =
-          Array.from(canonicalBySubjectKey.values()).find(
-            (c) => c.name.trim().toLowerCase() === normName,
-          ) ??
-          preservedNonCanonical.find(
-            (p) => p.name.trim().toLowerCase() === normName,
-          );
-        if (existingMatch && existingMatch.id !== sub.id) {
-          migratedCount += 1;
-          mergedSubjectIds[sub.id] = existingMatch.id;
-          mergedIdToTargetRecord.set(sub.id, existingMatch);
-        }
-        continue;
-      }
-
-      seenNormalizedNames.add(normName);
-      preservedNonCanonical.push(sub);
-    }
-
-    // If requested, ensure all 7 core built-in subjects exist
-    if (options?.ensureAllCoreSubjects) {
-      for (const tpl of CORE_SUBJECT_TEMPLATES) {
-        if (!canonicalBySubjectKey.has(tpl.subjectKey)) {
-          const normTplName = tpl.name.toLowerCase();
-          const customCollision = preservedNonCanonical.find(
-            (p) => p.name.trim().toLowerCase() === normTplName,
-          );
-          if (customCollision) {
-            continue;
-          }
-          canonicalBySubjectKey.set(tpl.subjectKey, {
-            id: tpl.id,
-            userId,
-            subjectKey: tpl.subjectKey,
-            name: tpl.name,
-            description: tpl.description,
-            category: 'competitive',
-            iconKey: tpl.iconKey,
-            colorKey: tpl.colorKey,
-            priority: tpl.priority,
-            difficulty: tpl.difficulty,
-            dailyTargetMinutes: tpl.dailyTargetMinutes,
-            examIds: [],
-            isActive: true,
-            isCustom: false,
-            displayOrder: 0,
-            source: 'user',
-            createdAt: now,
+        if (favChanged || mappedFavs.length !== gamProfile.favoriteSubjectIds.length) {
+          dependentStores.gamificationProfileStore.write({
+            ...gamProfile,
+            favoriteSubjectIds: mappedFavs,
             updatedAt: now,
           });
         }
       }
     }
+  }
 
-    // Assemble ordered subject list: canonical core subjects in CORE_SUBJECT_TEMPLATES order,
-    // followed by preserved custom/academic subjects in their original order
-    const orderedCanonical: SubjectRecord[] = [];
-    for (const tpl of CORE_SUBJECT_TEMPLATES) {
-      const found = canonicalBySubjectKey.get(tpl.subjectKey);
-      if (found) {
-        orderedCanonical.push(found);
-      }
-    }
+  /**
+   * Consolidates duplicate / legacy built-in subjects into single canonical records,
+   * preserves curated and user-created custom subjects, updates all dependent
+   * foreign keys, and optionally ensures all 7 core built-in subjects exist.
+   */
+  function migrateUserSubjectsInternal(
+    userId: string,
+    rawSubjects: SubjectRecord[],
+    options?: { ensureAllCoreSubjects?: boolean },
+  ): SubjectMigrationResult & { changed: boolean; retiredIds: string[] } {
+    const dedup = reconcileSubjectCollection(rawSubjects, userId, {
+      ensureAllCoreSubjects: options?.ensureAllCoreSubjects,
+      preserveMissingActiveState: false,
+    });
 
-    const combined = [...orderedCanonical, ...preservedNonCanonical].map(
-      (item, idx) => ({
-        ...item,
-        displayOrder: idx,
-      }),
-    );
-
-    if (mergedIdToTargetRecord.size > 0) {
-      repointDependentSubjectReferences(userId, mergedIdToTargetRecord);
+    if (dedup.mergedTargetByOldId.size > 0) {
+      repointDependentSubjectReferences(userId, dedup.mergedTargetByOldId);
     }
 
     return {
-      migratedCount,
-      mergedSubjectIds,
-      subjects: combined,
+      migratedCount: dedup.retiredIds.length + (dedup.changed ? 1 : 0),
+      mergedSubjectIds: dedup.mergedSubjectIds,
+      subjects: dedup.subjects,
+      changed: dedup.changed,
+      retiredIds: dedup.retiredIds,
     };
   }
 
   function ensureHydratedFromOnboarding(userId: string): SubjectRecord[] {
     const allSubjects = subjectsStore.read() ?? [];
-    let userSubjects = allSubjects
-      .filter((s) => s.userId === userId)
-      .sort((a, b) => a.displayOrder - b.displayOrder);
     const onboardingProfile = onboardingProfileStore.read();
+    const rawUserSubjects = allSubjects
+      .filter((s) =>
+        recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      )
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+
+    let userSubjects = rawUserSubjects;
+    let initialOnboardingHydrated = false;
 
     if (
       userSubjects.length === 0 &&
       onboardingProfile &&
-      onboardingProfile.userId === userId &&
+      recordBelongsToLocalUser(onboardingProfile.userId, userId, onboardingProfile.userId) &&
       onboardingProfile.subjects.length > 0
     ) {
       const dailyTarget =
@@ -594,24 +516,78 @@ export function createLocalSubjectRepository(
       userSubjects = onboardingProfile.subjects.map((sub, idx) =>
         studentSubjectToSubjectRecord(sub, userId, idx, defaultTarget),
       );
-      const otherUsers = allSubjects.filter((s) => s.userId !== userId);
-      subjectsStore.write([...otherUsers, ...userSubjects]);
+      initialOnboardingHydrated = true;
     }
 
-    // Automatically consolidate deprecated legacy built-in subjects if present
+    // Detect legacy built-ins, missing core subjects, OR ANY duplicates (by id, canonical identity, or name)
     const hasDeprecatedBuiltIn = userSubjects.some(
       (s) => !s.isCustom && isDeprecatedLegacySubjectName(s.name),
     );
-    if (hasDeprecatedBuiltIn) {
-      const migration = migrateUserSubjectsInternal(userId, userSubjects, {
-        ensureAllCoreSubjects: true,
-      });
-      const otherUsers = (subjectsStore.read() ?? []).filter(
-        (s) => s.userId !== userId,
+    const nonCustomSubjects = userSubjects.filter((s) => !s.isCustom);
+    const allNonCustomAreCanonicalCore =
+      nonCustomSubjects.length > 0 &&
+      nonCustomSubjects.every((s) =>
+        Boolean(
+          resolveCanonicalBuiltInSubject(s.name, s.subjectKey) ??
+            resolveCanonicalBuiltInSubject(s.id),
+        ),
       );
-      subjectsStore.write([...otherUsers, ...migration.subjects]);
-      syncSubjectsToOnboardingProfile(userId, migration.subjects);
+    const presentCanonicalKeys = new Set(
+      nonCustomSubjects
+        .map(
+          (s) =>
+            resolveCanonicalBuiltInSubject(s.name, s.subjectKey)?.subjectKey ??
+            resolveCanonicalBuiltInSubject(s.id)?.subjectKey,
+        )
+        .filter((key): key is string => Boolean(key)),
+    );
+    const isMissingCanonicalCoreSubjects =
+      allNonCustomAreCanonicalCore &&
+      CORE_SUBJECT_TEMPLATES.some((tpl) => !presentCanonicalKeys.has(tpl.subjectKey));
+
+    // Check if there are duplicate IDs, canonical keys, or normalized names
+    const identitySeen = new Set<string>();
+    const idSeen = new Set<string>();
+    let hasDuplicatesOrPrefixedIds = false;
+    for (const s of userSubjects) {
+      if (idSeen.has(s.id) || s.id.includes(':')) {
+        hasDuplicatesOrPrefixedIds = true;
+        break;
+      }
+      idSeen.add(s.id);
+      const ident = resolveCanonicalSubjectIdentity(s).identityKey;
+      if (identitySeen.has(ident)) {
+        hasDuplicatesOrPrefixedIds = true;
+        break;
+      }
+      identitySeen.add(ident);
+    }
+
+    if (
+      hasDeprecatedBuiltIn ||
+      isMissingCanonicalCoreSubjects ||
+      hasDuplicatesOrPrefixedIds
+    ) {
+      const migration = migrateUserSubjectsInternal(userId, userSubjects, {
+        ensureAllCoreSubjects: hasDeprecatedBuiltIn || isMissingCanonicalCoreSubjects,
+      });
+      if (migration.changed || initialOnboardingHydrated) {
+        const otherUsers = (subjectsStore.read() ?? []).filter(
+          (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+        );
+        subjectsStore.write([...otherUsers, ...migration.subjects]);
+        if (migration.retiredIds.length > 0 || hasDeprecatedBuiltIn) {
+          syncSubjectsToOnboardingProfile(userId, migration.subjects);
+        }
+      }
       return migration.subjects;
+    }
+
+    if (initialOnboardingHydrated) {
+      const otherUsers = allSubjects.filter(
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
+      subjectsStore.write([...otherUsers, ...userSubjects]);
     }
 
     return userSubjects;
@@ -700,11 +676,44 @@ export function createLocalSubjectRepository(
       reconciled.push(topic);
     }
 
-    if (changed) {
-      topicsStore.write(reconciled);
+    const dedupedReconciled: TopicRecord[] = [];
+    const seenTopicIdInStore = new Set<string>();
+    const seenSubjectTopicKey = new Map<string, number>();
+
+    for (const topic of reconciled) {
+      if (seenTopicIdInStore.has(topic.id)) {
+        changed = true;
+        continue;
+      }
+      const cleanKeyName = (topic.name.includes(':')
+        ? topic.name.split(':').slice(1).join(':').trim()
+        : topic.name.trim()
+      ).toLowerCase();
+      const subjectKey = `${topic.subjectId}::${(topic.topicCode || cleanKeyName).toUpperCase()}`;
+      const existingIdx = seenSubjectTopicKey.get(subjectKey);
+      if (existingIdx !== undefined) {
+        changed = true;
+        const existing = dedupedReconciled[existingIdx];
+        // Keep whichever has the canonical starter id or richer status
+        if (starterById.has(topic.id) && !starterById.has(existing.id)) {
+          dedupedReconciled[existingIdx] = {
+            ...topic,
+            notes: topic.notes?.trim() ? topic.notes : existing.notes,
+          };
+          seenTopicIdInStore.add(topic.id);
+        }
+        continue;
+      }
+      seenTopicIdInStore.add(topic.id);
+      seenSubjectTopicKey.set(subjectKey, dedupedReconciled.length);
+      dedupedReconciled.push(topic);
     }
 
-    return reconciled.filter((t) => !t.isDeprecatedHistorical);
+    if (changed) {
+      topicsStore.write(dedupedReconciled);
+    }
+
+    return dedupedReconciled.filter((t) => !t.isDeprecatedHistorical);
   }
 
   function buildSubjectMetrics(
@@ -713,10 +722,15 @@ export function createLocalSubjectRepository(
     allBlocks: TimetableSessionBlock[],
     allSessions: RecordedStudySession[],
     todayKey: string,
+    quizAttempts: QuizAttemptRecord[] = [],
+    userId: string = DEMO_USER_ID,
   ): SubjectWithMetrics {
-    const subjectTopics = allTopics
-      .filter((t) => t.subjectId === subject.id && !t.isDeprecatedHistorical)
-      .sort((a, b) => a.order - b.order);
+    const subjectTopics = buildCanonicalTopicsForSubject({
+      subject,
+      storedTopics: allTopics,
+      quizAttempts,
+      userId,
+    });
 
     const topicProgress = computeTopicProgressSummary(subjectTopics);
 
@@ -817,13 +831,18 @@ export function createLocalSubjectRepository(
       subjectId,
       userId = DEMO_USER_ID,
     ): Promise<SubjectDeletionImpact> {
+      const onboardingProfile = onboardingProfileStore.read();
       const subjects = ensureHydratedFromOnboarding(userId);
       const subject = subjects.find((s) => s.id === subjectId);
       const allBlocks = (timetableBlocksStore.read() ?? []).filter(
-        (b) => b.userId === userId && b.subjectId === subjectId,
+        (b) =>
+          recordBelongsToLocalUser(b.userId, userId, onboardingProfile?.userId) &&
+          b.subjectId === subjectId,
       );
       const allSessions = (recordedSessionsStore.read() ?? []).filter(
-        (s) => s.userId === userId && s.subjectId === subjectId,
+        (s) =>
+          recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId) &&
+          s.subjectId === subjectId,
       );
       const allTopics = readAndReconcileTopics().filter(
         (t) => t.subjectId === subjectId,
@@ -843,6 +862,7 @@ export function createLocalSubjectRepository(
       userId = DEMO_USER_ID,
       options?: { ensureAllCoreSubjects?: boolean },
     ): Promise<SubjectMigrationResult> {
+      const onboardingProfile = onboardingProfileStore.read();
       const currentSubjects = ensureHydratedFromOnboarding(userId);
       const effectiveOptions = {
         ensureAllCoreSubjects:
@@ -854,7 +874,7 @@ export function createLocalSubjectRepository(
         effectiveOptions,
       );
       const otherUsers = (subjectsStore.read() ?? []).filter(
-        (s) => s.userId !== userId,
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
       );
       subjectsStore.write([...otherUsers, ...result.subjects]);
       syncSubjectsToOnboardingProfile(userId, result.subjects);
@@ -862,9 +882,12 @@ export function createLocalSubjectRepository(
     },
 
     async saveSubject(input: SubjectUpsertInput, userId = DEMO_USER_ID) {
+      const onboardingProfile = onboardingProfileStore.read();
       const existingUserSubjects = ensureHydratedFromOnboarding(userId);
       const allSubjects = subjectsStore.read() ?? [];
-      const otherUsers = allSubjects.filter((s) => s.userId !== userId);
+      const otherUsers = allSubjects.filter(
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
 
       const trimmedName = input.name.trim();
       if (!trimmedName) {
@@ -885,6 +908,25 @@ export function createLocalSubjectRepository(
       const existing = input.id
         ? existingUserSubjects.find((s) => s.id === input.id)
         : undefined;
+
+      // Guard against canonical core/curated identity collisions when creating a new subject
+      if (!existing) {
+        const incomingIdentity = resolveCanonicalSubjectIdentity({
+          id: input.id,
+          name: trimmedName,
+          isCustom: input.isCustom,
+        });
+        if (incomingIdentity.kind !== 'custom') {
+          const identityMatch = existingUserSubjects.find(
+            (s) =>
+              s.id !== input.id &&
+              resolveCanonicalSubjectIdentity(s).identityKey === incomingIdentity.identityKey,
+          );
+          if (identityMatch) {
+            throw new Error('DUPLICATE_SUBJECT_NAME');
+          }
+        }
+      }
 
       const nextDisplayOrder =
         existing !== undefined
@@ -909,7 +951,7 @@ export function createLocalSubjectRepository(
         colorKey: input.colorKey,
         priority: input.priority,
         difficulty: input.difficulty,
-        dailyTargetMinutes: input.dailyTargetMinutes,
+        dailyTargetMinutes: input.dailyTargetMinutes ?? existing?.dailyTargetMinutes ?? 45,
         examIds: input.examIds ?? existing?.examIds ?? [],
         targetCompletionDate: cleanTargetDate,
         isActive: input.isActive ?? existing?.isActive ?? true,
@@ -971,9 +1013,12 @@ export function createLocalSubjectRepository(
     },
 
     async deleteSubject(subjectId, userId = DEMO_USER_ID) {
+      const onboardingProfile = onboardingProfileStore.read();
       const existingUserSubjects = ensureHydratedFromOnboarding(userId);
       const allSubjects = subjectsStore.read() ?? [];
-      const otherUsers = allSubjects.filter((s) => s.userId !== userId);
+      const otherUsers = allSubjects.filter(
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
       const nextUserSubjects = existingUserSubjects
         .filter((s) => s.id !== subjectId)
         .map((s, idx) => ({ ...s, displayOrder: idx }));
@@ -1158,18 +1203,31 @@ export function createLocalSubjectRepository(
       onboardingSubjects,
       defaultDailyTargetMinutes = 60,
     ) {
+      const onboardingProfile = onboardingProfileStore.read();
       const allSubjects = subjectsStore.read() ?? [];
-      const existingUserSubjects = allSubjects.filter((s) => s.userId === userId);
-      const otherUsers = allSubjects.filter((s) => s.userId !== userId);
+      const existingUserSubjects = allSubjects.filter((s) =>
+        recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
+      const otherUsers = allSubjects.filter(
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
 
       const existingById = new Map(existingUserSubjects.map((s) => [s.id, s]));
       const existingByName = new Map(
         existingUserSubjects.map((s) => [s.name.trim().toLowerCase(), s]),
       );
+      const existingByIdentity = new Map(
+        existingUserSubjects.map((s) => [
+          resolveCanonicalSubjectIdentity(s).identityKey,
+          s,
+        ]),
+      );
 
       const syncedRaw: SubjectRecord[] = onboardingSubjects.map((sub, index) => {
+        const identKey = resolveCanonicalSubjectIdentity(sub).identityKey;
         const match =
           existingById.get(sub.id) ??
+          existingByIdentity.get(identKey) ??
           existingByName.get(sub.name.trim().toLowerCase());
         return studentSubjectToSubjectRecord(
           match ? { ...sub, id: match.id } : sub,
@@ -1183,25 +1241,130 @@ export function createLocalSubjectRepository(
       const hasDeprecated = syncedRaw.some(
         (s) => !s.isCustom && isDeprecatedLegacySubjectName(s.name),
       );
-      const finalSynced = hasDeprecated
-        ? migrateUserSubjectsInternal(userId, syncedRaw, {
-            ensureAllCoreSubjects: true,
-          }).subjects
-        : syncedRaw;
+      const deduped = migrateUserSubjectsInternal(userId, syncedRaw, {
+        ensureAllCoreSubjects: hasDeprecated,
+      }).subjects;
 
-      subjectsStore.write([...otherUsers, ...finalSynced]);
-      return finalSynced;
+      subjectsStore.write([...otherUsers, ...deduped]);
+      return deduped;
+    },
+
+    async activateCuratedSubject(
+      optionIdOrKey,
+      userId = DEMO_USER_ID,
+      examIds = [],
+    ) {
+      const norm = optionIdOrKey.trim().toLowerCase();
+      const opt = CURATED_ALL_SUBJECT_OPTIONS.find(
+        (o) =>
+          o.id.toLowerCase() === norm ||
+          o.subjectKey.toLowerCase() === norm ||
+          o.name.trim().toLowerCase() === norm,
+      );
+      if (!opt) {
+        throw new Error('SUBJECT_NOT_IN_CATALOGUE');
+      }
+
+      const onboardingProfile = onboardingProfileStore.read();
+      const existingUserSubjects = ensureHydratedFromOnboarding(userId);
+      const allSubjects = subjectsStore.read() ?? [];
+      const otherUsers = allSubjects.filter(
+        (s) => !recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
+
+      const targetIdentity = resolveCanonicalSubjectIdentity({
+        id: opt.id,
+        subjectKey: opt.subjectKey,
+        name: opt.name,
+        isCustom: false,
+      }).identityKey;
+
+      const existing = existingUserSubjects.find(
+        (s) =>
+          s.id === opt.id ||
+          resolveCanonicalSubjectIdentity(s).identityKey === targetIdentity ||
+          s.name.trim().toLowerCase() === opt.name.trim().toLowerCase(),
+      );
+
+      const now = new Date().toISOString();
+      if (existing) {
+        if (existing.isActive) {
+          return existing;
+        }
+        const reactivated: SubjectRecord = {
+          ...existing,
+          isActive: true,
+          isCustom: false,
+          subjectKey: opt.subjectKey,
+          name: opt.name,
+          updatedAt: now,
+        };
+        const nextUserSubjects = existingUserSubjects.map((s) =>
+          s.id === existing.id ? reactivated : s,
+        );
+        subjectsStore.write([...otherUsers, ...nextUserSubjects]);
+        syncSubjectsToOnboardingProfile(userId, nextUserSubjects);
+        return reactivated;
+      }
+
+      const nextDisplayOrder =
+        existingUserSubjects.length > 0
+          ? Math.max(...existingUserSubjects.map((s) => s.displayOrder)) + 1
+          : 0;
+
+      const created: SubjectRecord = {
+        id: opt.id,
+        userId,
+        subjectKey: opt.subjectKey,
+        name: opt.name,
+        description: opt.description,
+        category: 'competitive',
+        iconKey: opt.iconKey,
+        colorKey: opt.colorKey,
+        priority: opt.priority,
+        difficulty: opt.difficulty,
+        dailyTargetMinutes: opt.dailyTargetMinutes,
+        examIds:
+          examIds.length > 0
+            ? examIds
+            : onboardingProfile?.examinations?.map((e) => e.id) ?? [],
+        isActive: true,
+        isCustom: false,
+        displayOrder: nextDisplayOrder,
+        source: 'user',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const nextUserSubjects = [...existingUserSubjects, created];
+      subjectsStore.write([...otherUsers, ...nextUserSubjects]);
+      syncSubjectsToOnboardingProfile(userId, nextUserSubjects);
+      return created;
     },
 
     async getSubjectsWithMetrics(userId = DEMO_USER_ID, referenceDate = new Date()) {
+      const onboardingProfile = onboardingProfileStore.read();
       const userSubjects = ensureHydratedFromOnboarding(userId);
-      const allTopics = topicsStore.read() ?? [];
-      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) => b.userId === userId);
-      const allSessions = (recordedSessionsStore.read() ?? []).filter((s) => s.userId === userId);
+      const allTopics = readAndReconcileTopics();
+      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) =>
+        recordBelongsToLocalUser(b.userId, userId, onboardingProfile?.userId),
+      );
+      const allSessions = (recordedSessionsStore.read() ?? []).filter((s) =>
+        recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
+      const quizAttempts = dependentStores?.quizAttemptsStore?.read() ?? [];
       const todayKey = formatLocalDateKey(referenceDate);
 
       return userSubjects.map((subject) =>
-        buildSubjectMetrics(subject, allTopics, allBlocks, allSessions, todayKey),
+        buildSubjectMetrics(
+          subject,
+          allTopics,
+          allBlocks,
+          allSessions,
+          todayKey,
+          quizAttempts,
+          userId,
+        ),
       );
     },
 
@@ -1210,18 +1373,32 @@ export function createLocalSubjectRepository(
       userId = DEMO_USER_ID,
       referenceDate = new Date(),
     ) {
+      const onboardingProfile = onboardingProfileStore.read();
       const userSubjects = ensureHydratedFromOnboarding(userId);
       const subject = userSubjects.find((s) => s.id === subjectId);
       if (!subject) {
         return null;
       }
 
-      const allTopics = topicsStore.read() ?? [];
-      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) => b.userId === userId);
-      const allSessions = (recordedSessionsStore.read() ?? []).filter((s) => s.userId === userId);
+      const allTopics = readAndReconcileTopics();
+      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) =>
+        recordBelongsToLocalUser(b.userId, userId, onboardingProfile?.userId),
+      );
+      const allSessions = (recordedSessionsStore.read() ?? []).filter((s) =>
+        recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
+      );
+      const quizAttempts = dependentStores?.quizAttemptsStore?.read() ?? [];
       const todayKey = formatLocalDateKey(referenceDate);
 
-      return buildSubjectMetrics(subject, allTopics, allBlocks, allSessions, todayKey);
+      return buildSubjectMetrics(
+        subject,
+        allTopics,
+        allBlocks,
+        allSessions,
+        todayKey,
+        quizAttempts,
+        userId,
+      );
     },
   };
 }

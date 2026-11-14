@@ -828,6 +828,57 @@ export interface Database {
         };
         Update: never;
       };
+      daily_subject_stories: {
+        Row: {
+          id: string;
+          user_id: string;
+          date_key: string;
+          subject_id: string;
+          canonical_subject_key: string;
+          question_id: string;
+          topic_id: string;
+          topic_code: string;
+          selected_option_id: string | null;
+          correct_option_id: string | null;
+          is_correct: boolean | null;
+          xp_awarded: number;
+          assigned_at: string;
+          answered_at: string | null;
+          quiz_attempt_id: string | null;
+          payload: Json;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          user_id: string;
+          date_key: string;
+          subject_id: string;
+          canonical_subject_key: string;
+          question_id: string;
+          topic_id: string;
+          topic_code: string;
+          selected_option_id?: string | null;
+          correct_option_id?: string | null;
+          is_correct?: boolean | null;
+          xp_awarded?: number;
+          assigned_at?: string;
+          answered_at?: string | null;
+          quiz_attempt_id?: string | null;
+          payload?: Json;
+          updated_at?: string;
+        };
+        Update: {
+          subject_id?: string;
+          selected_option_id?: string | null;
+          correct_option_id?: string | null;
+          is_correct?: boolean | null;
+          xp_awarded?: number;
+          answered_at?: string | null;
+          quiz_attempt_id?: string | null;
+          payload?: Json;
+          updated_at?: string;
+        };
+      };
     };
     Functions: {
       is_admin: {

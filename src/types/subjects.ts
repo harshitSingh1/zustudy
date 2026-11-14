@@ -22,11 +22,15 @@ export interface SubjectRecord {
   category: SubjectCategoryKey;
   iconKey: string;
   colorKey: SubjectColorKey;
+  colorHex?: string;
   priority: SubjectPriority;
   difficulty: SubjectDifficulty;
   dailyTargetMinutes: number;
   examIds: Id[];
   targetCompletionDate?: string; // YYYY-MM-DD
+  syllabusWeightage?: number | string;
+  targetTopicCount?: number;
+  completedTopicCount?: number;
   isActive: boolean;
   isCustom: boolean;
   displayOrder: number;
@@ -90,6 +94,7 @@ export interface SubjectWithMetrics {
 
 export interface SubjectUpsertInput {
   id?: Id;
+  subjectKey?: string;
   name: string;
   description?: string;
   category: SubjectCategoryKey;
@@ -97,7 +102,7 @@ export interface SubjectUpsertInput {
   colorKey: SubjectColorKey;
   priority: SubjectPriority;
   difficulty: SubjectDifficulty;
-  dailyTargetMinutes: number;
+  dailyTargetMinutes?: number;
   examIds?: Id[];
   targetCompletionDate?: string;
   isActive?: boolean;

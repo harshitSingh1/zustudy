@@ -278,9 +278,8 @@ export function isStandardFourOptionMcq(question: QuestionRecord): boolean {
   if (!hasAllText) {
     return false;
   }
-  return question.options.some(
-    (opt) => opt.id === question.answer.correctOptionId,
-  );
+  const correctOptionId = question.answer.correctOptionId;
+  return question.options.some((opt) => opt.id === correctOptionId);
 }
 
 /**

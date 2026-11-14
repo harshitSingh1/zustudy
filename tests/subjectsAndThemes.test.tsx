@@ -90,7 +90,7 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
   });
 
   describe('2. Subject Stories & Story Viewer', () => {
-    it('renders subject stories with unstarted 0% state and opens story viewer with next/previous navigation', async () => {
+    it('renders subject stories with circular add button and opens Daily MCQ Story Viewer with next/previous navigation and honest no-bank state', async () => {
       await subjectRepository.saveSubject({
         name: 'Physical Chemistry',
         category: 'competitive',
@@ -122,20 +122,24 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
 
       expect(screen.getByText('Physical Chemistry')).toBeInTheDocument();
       expect(screen.getByText('Organic Chemistry')).toBeInTheDocument();
+      expect(screen.getByTestId('subject-story-add-button')).toBeInTheDocument();
 
       // Click first story to open story viewer
       fireEvent.click(screen.getByTestId(`subject-story-item-${metrics[0].subject.id}`));
 
       const viewer = await screen.findByTestId('subject-story-viewer');
       expect(viewer).toBeInTheDocument();
-      expect(screen.getByText('90m')).toBeInTheDocument();
+      expect(screen.getByText(/Physical Chemistry \(Hard\)/i)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('daily-story-no-bank')).toBeInTheDocument();
+      });
 
       // Navigate to next story
       const nextBtn = screen.getByLabelText('Next subject story');
       fireEvent.click(nextBtn);
 
       await waitFor(() => {
-        expect(screen.getByText('60m')).toBeInTheDocument();
+        expect(screen.getByText(/Organic Chemistry \(Medium\)/i)).toBeInTheDocument();
       });
 
       // Navigate back to previous story
@@ -143,7 +147,7 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
       fireEvent.click(prevBtn);
 
       await waitFor(() => {
-        expect(screen.getByText('90m')).toBeInTheDocument();
+        expect(screen.getByText(/Physical Chemistry \(Hard\)/i)).toBeInTheDocument();
       });
     });
   });
