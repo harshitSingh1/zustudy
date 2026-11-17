@@ -189,7 +189,7 @@ export function AdminOverviewPage() {
                   </span>
                   {log.reason && (
                     <span className="text-foreground-muted truncate">
-                      — Reason: &quot;{log.reason}&quot;
+                      · Reason: &quot;{log.reason}&quot;
                     </span>
                   )}
                 </div>

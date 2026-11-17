@@ -43,8 +43,8 @@ export function LandingPage() {
       <LandingHeader />
       <main id="main-content">
         <HeroSection />
-        <FeaturesSection />
         <HowItWorksSection />
+        <FeaturesSection />
         <FaqSection />
         <LandingCtaSection />
       </main>

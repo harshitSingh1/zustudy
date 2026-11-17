@@ -141,7 +141,7 @@ export function pickNextTopicFromQueue(
     queue.sessionsAllocatedCount % revisionCadence === 0;
 
   if (queue.entries.length === 0) {
-    // Subject has no incomplete topics (or no topics defined) — schedule general subject study/revision
+    // Subject has no incomplete topics (or no topics defined) - schedule general subject study/revision
     return {
       topicId: undefined,
       topicTitle: undefined,

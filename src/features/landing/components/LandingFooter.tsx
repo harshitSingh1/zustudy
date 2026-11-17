@@ -51,7 +51,7 @@ export function LandingFooter() {
 
   return (
     <footer className="border-t border-border bg-surface/50 text-sm text-foreground-soft">
-      <div className="mx-auto max-w-6xl px-4 py-14 md:px-6 md:py-16">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 md:py-16">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
           {/* Column 1: Brand */}
           <div className="space-y-4">

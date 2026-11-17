@@ -145,7 +145,7 @@ export const enSubjects = {
   'subjects.workspace.editSubject': 'Edit Subject',
   'subjects.workspace.startFocus': 'Start Focus Session',
   'subjects.workspace.addTopic': 'Add Topic',
-  'subjects.workspace.openTimetable': 'Open Timetable',
+  'subjects.workspace.openTimetable': 'Open Progress',
   'subjects.workspace.viewProgress': 'View Progress',
   'subjects.workspace.updateDailyTarget': 'Update Daily Target',
   'subjects.workspace.dailyTargetSavedToast': 'Daily study target updated.',
@@ -263,7 +263,7 @@ export const enSubjects = {
   'subjects.workspace.revision.reviewNowCta': 'Review Now',
 
   'subjects.workspace.comingUp.title': 'Coming Up',
-  'subjects.workspace.comingUp.viewTimetable': 'View Timetable',
+  'subjects.workspace.comingUp.viewTimetable': 'View Progress',
   'subjects.workspace.comingUp.emptyText': 'No upcoming sessions scheduled for this subject.',
   'subjects.workspace.comingUp.scheduleSessionCta': 'Schedule a Session',
   'subjects.workspace.comingUp.todayLabel': 'Today',

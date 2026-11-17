@@ -20,43 +20,44 @@ export const hinglishLanding: Record<keyof typeof enLanding, string> = {
   'landing.language.hinglish': 'Hinglish',
 
   // Hero Section
-  'landing.hero.eyebrow': 'Aapka personal study companion',
-  'landing.hero.titleStart': 'Aapki study life,',
-  'landing.hero.titleHighlight': 'ab ek hi jagah.',
+  'landing.hero.eyebrow': 'Irade se roz ki raftaar tak',
+  'landing.hero.titleStart': 'Har study hour ko',
+  'landing.hero.titleHighlight': 'meaningful banayein.',
   'landing.hero.body':
-    'Apna schedule banayein, har focused hour track karein, zaroori subjects practice karein aur ek simple study companion mein apni progress badhte dekhein.',
-  'landing.hero.primaryCta': 'Mera Study Plan Banayein',
-  'landing.hero.secondaryCta': 'Dekhein Yeh Kaise Kaam Karta Hai',
-  'landing.hero.benefit1': 'Smart planning karein.',
-  'landing.hero.benefit2': 'Apna time track karein.',
-  'landing.hero.benefit3': 'Roz behtar banein.',
-  'landing.hero.universeAria': 'ZUSTUDY learning universe ka animated 3D illustration jisme ek chamakti hui khuli kitab, study tools aur orbital paths hain',
+    'Apne subjects, study sessions aur daily progress ko ek aisi rhythm mein layein jo sach mein kaam kare.',
+  'landing.hero.primaryCta': 'Build My Study Plan',
+  'landing.hero.secondaryCta': 'Explore the Experience',
+  'landing.hero.benefit1': 'Structured daily plan',
+  'landing.hero.benefit2': 'Distraction-free focus',
+  'landing.hero.benefit3': 'Connected practice & revision',
+  'landing.hero.universeAria':
+    'ZUSTUDY connected workspace ka interactive product preview jisme daily study schedule, active focus timer, topic practice question aur weekly consistency strip dikhaya gaya hai',
 
   // Legacy preview keys retained for dictionary compatibility
-  'landing.preview.label': 'Product preview · Sample data',
-  'landing.preview.greeting': 'Good morning, Aarav',
-  'landing.preview.subtitle': 'Aaj ka momentum banaye rakhein.',
-  'landing.preview.dailyGoal': 'Daily goal',
-  'landing.preview.dailyGoalValue': '4h mein se 2h 45m',
-  'landing.preview.focusLabel': 'Focused study time',
-  'landing.preview.storiesTitle': 'Subject stories',
+  'landing.preview.label': 'Illustrative product preview',
+  'landing.preview.greeting': 'Aaj ka study workspace',
+  'landing.preview.subtitle': 'Plan · Focus · Practise · Progress',
+  'landing.preview.dailyGoal': 'Planned blocks',
+  'landing.preview.dailyGoalValue': '3 sessions · 2h 30m',
+  'landing.preview.focusLabel': 'Active focus session',
+  'landing.preview.storiesTitle': 'Topic practice',
   'landing.preview.planTitle': 'Aaj ka study plan',
-  'landing.preview.statusDone': 'Ho gaya',
-  'landing.preview.statusNext': 'Agla',
-  'landing.preview.statusPlanned': 'Planned',
-  'landing.preview.motivation': 'Ek session ek baar mein. Aap progress kar rahe hain.',
-  'landing.preview.xpChip': '+120 XP',
-  'landing.preview.streakChip': '7-day streak',
-  'landing.subject.quant': 'Quant',
-  'landing.subject.reasoning': 'Reasoning',
-  'landing.subject.english': 'English',
-  'landing.subject.gk': 'GK / GS',
-  'landing.subject.speed': 'Speed Maths',
-  'landing.strip.planning': 'Smart Study Planning',
-  'landing.strip.tracking': 'Subject-Wise Tracking',
-  'landing.strip.practice': 'Practice Arena',
-  'landing.strip.analytics': 'Progress Analytics',
-  'landing.strip.motivation': 'Gamified Motivation',
+  'landing.preview.statusDone': 'Completed',
+  'landing.preview.statusNext': 'In focus',
+  'landing.preview.statusPlanned': 'Upcoming',
+  'landing.preview.motivation': 'Poore kiye gaye sessions seedhe aapke weekly consistency log mein judte hain.',
+  'landing.preview.xpChip': 'Practice verified',
+  'landing.preview.streakChip': 'Weekly rhythm',
+  'landing.subject.quant': 'Quantitative Aptitude',
+  'landing.subject.reasoning': 'Logical Reasoning',
+  'landing.subject.english': 'English Language',
+  'landing.subject.gk': 'General Awareness',
+  'landing.subject.speed': 'Speed Math Sprint',
+  'landing.strip.planning': 'Study Planner',
+  'landing.strip.tracking': 'Subject Workspace',
+  'landing.strip.practice': 'Practice & Revision',
+  'landing.strip.analytics': 'Visible Progress',
+  'landing.strip.motivation': 'IQ Arena & League',
 
   // Problem Section
   'landing.problem.title': 'Mehnat se padhna mushkil hai. Consistent rehna usse bhi mushkil.',
@@ -70,80 +71,80 @@ export const hinglishLanding: Record<keyof typeof enLanding, string> = {
   'landing.problem.card3.body': 'Aap ghanto padhte hain par saaf pata nahi chalta ki asli time kahan gaya.',
 
   // Features Section (#features)
-  'landing.features.eyebrow': 'Real study routines ke liye bana',
-  'landing.features.title': 'Plan karne, focus karne, practice karne aur aage badhne ka har tool.',
+  'landing.features.eyebrow': 'Ek connected study environment',
+  'landing.features.title': 'Jaise aapka study day chalta hai, bilkul waise hi design kiya gaya.',
   'landing.features.subtitle':
-    'ZUSTUDY aapke timetable, focus sessions, syllabus tracker, question practice aur revision workflow ko ek shant study space mein jodta hai.',
+    'Jo aap plan karte hain, jo padhte hain, jo practice karte hain aur jaise aage badhte hain, sab ek hi connected experience ka hissa hai.',
 
-  'landing.features.planner.tag': '01 · Schedule & Syllabus',
-  'landing.features.planner.title': 'Smart Study Planner & Timetable',
+  'landing.features.planner.tag': '01 · Study Planner & Timetable',
+  'landing.features.planner.title': 'Janein aaj kis subject ko aapka dhyan chahiye.',
   'landing.features.planner.desc':
-    'Apni real routine ke hisaab se daily aur weekly study schedules banayein. Subjects aur syllabus topics organize karein, available study hours allocate karein, missed sessions recover karein aur planned vs actual study sessions dekhein.',
-  'landing.features.planner.bullet1': 'Conflict detection ke sath daily, weekly aur monthly timetable views',
-  'landing.features.planner.bullet2': 'Aapki availability ke hisaab se subject aur topic-level time allocation',
-  'landing.features.planner.bullet3': 'Chhoote hue sessions ko conflict-free slots mein reschedule karne ki suvidha',
+    'Clear session durations aur realistic daily goals ke sath apne subjects ko poore din mein set karein. Jab ek block poora hota hai, aapka schedule saaf taur par update ho jata hai.',
+  'landing.features.planner.bullet1': 'Aapke available study hours ke hisaab se daily aur weekly schedules',
+  'landing.features.planner.bullet2': 'Core exam subjects aur syllabus topics mein balanced time allocation',
+  'landing.features.planner.bullet3': 'Completed aur upcoming states ke sath conflict-free session planning',
 
-  'landing.features.focus.tag': '02 · Deep Concentration',
-  'landing.features.focus.title': 'Multi-Mode Focus Timer',
+  'landing.features.focus.tag': '03 · Focus Mode',
+  'landing.features.focus.title': 'Apना flow payein. Usi mein bane rahein.',
   'landing.features.focus.desc':
-    'Focused study sessions ko poori accuracy se track karein. Pomodoro cycles, countdown blocks ya stopwatch sessions mein se chunein aur har study hour ka sahi record rakhein.',
-  'landing.features.focus.bullet1': 'Aapke subjects se linked Pomodoro, countdown aur stopwatch modes',
-  'landing.features.focus.bullet2': 'Timer-recorded, manual aur planned study time ke beech saaf antar',
-  'landing.features.focus.bullet3': 'Poori session history aur distraction-free study workspace',
+    'Apne active subject se jude shant, distraction-free timer mein kadam rakhein. Pomodoro cycles, fixed countdown ya open stopwatch chunein, har minute imaandari se record hota hai.',
+  'landing.features.focus.bullet1': 'Aapke active subject se linked Pomodoro, countdown aur stopwatch modes',
+  'landing.features.focus.bullet2': 'Timer-recorded sessions aur planned blocks ke beech saaf antar',
+  'landing.features.focus.bullet3': 'Scheduled timetable block se seedhe deep focus mein instant transition',
 
-  'landing.features.analytics.tag': '03 · Honest Insights',
-  'landing.features.analytics.title': 'Progress Analytics',
+  'landing.features.analytics.tag': '05 · Progress & Consistency',
+  'landing.features.analytics.title': 'Aapki mehnat kabhi gayab nahi honi chahiye.',
   'landing.features.analytics.desc':
-    'Clear visual reports se apne study patterns samjhein. Planned aur completed study time compare karein, subject-wise syllabus progress track karein aur daily consistency monitor karein.',
+    'Har focused session aur poora kiya gaya practice set aapki consistency ka saaf record banata hai. Apना study calendar, subject-level completion aur personal milestones ek shant view mein dekhein.',
 
-  'landing.features.goals.tag': '04 · Habit Building',
-  'landing.features.goals.title': 'Goals, Missions & Streaks',
+  'landing.features.goals.tag': '02 · Subject Workspace',
+  'landing.features.goals.title': 'Sirf chapter kholne se aage badhein.',
   'landing.features.goals.desc':
-    'Realistic daily aur weekly study goals set karein, daily missions poore karein, supportive Comeback Mode ke sath study streaks maintain karein aur verified padhai se XP aur achievements earn karein.',
+    'Har subject ka apna structured workspace hai. Concise concept notes padhein, zaroori tricks aur formulas dekhein, aur bina context khoye turant questions practice karein.',
 
-  'landing.features.practice.tag': '05 · Active Recall',
-  'landing.features.practice.title': 'Practice Arena',
+  'landing.features.practice.tag': '04 · Practice, Revision & IQ Arena',
+  'landing.features.practice.title': 'Har attempt aapko aage badhata hai.',
   'landing.features.practice.desc':
-    'Quick practice, topic drills aur timed quizzes jaise available quiz modes mein questions practice karein. Step-by-step explanations dekhein aur weak areas pehchanein.',
+    'Topic practice se seedhe Mistake Notebook mein jayein, Speed Math Sprint aur Word Hunt ke sath IQ Arena mein apni speed badhayein, ya 1v1 League challenges mein apni recall test karein.',
 
-  'landing.features.revision.tag': '06 · Long-Term Retention',
-  'landing.features.revision.title': 'Smart Revision & Mistake Notebook',
+  'landing.features.revision.tag': '06 · Revision Centre',
+  'landing.features.revision.title': 'Galtiyon ko pakki yaad mein badlein.',
   'landing.features.revision.desc':
-    'Zaroori questions bookmark karein, quiz ki galtiyon ko Mistake Notebook mein record karein, weak topics review karein aur spaced-repetition revision sessions organize karein.',
+    'Practice aur knockout matches ke galat questions automatically capture hote hain taaki aap weak topics dobara solve kar sakein aur sahi jawab dene par unhein clear kar sakein.',
 
-  'landing.features.community.tag': '07 · Peer Accountability',
-  'landing.features.community.title': 'Student Community & Focus Rooms',
+  'landing.features.community.tag': '07 · Study Rooms',
+  'landing.features.community.title': 'Focused peers ke sath milkar padhein.',
   'landing.features.community.desc':
-    'Doosre students se judein, study circles banayein ya join karein, collaborative focus rooms mein hissa lein aur shared study goals par sath kaam karein.',
+    'Apne daily plan par kaam karte hue shared accountability ke liye shant study rooms aur subject circles join karein.',
 
-  'landing.features.offline.tag': '08 · Anywhere Access',
-  'landing.features.offline.title': 'Installable PWA & Cross-Device Readiness',
+  'landing.features.offline.tag': '08 · Works Everywhere',
+  'landing.features.offline.title': 'Desktop, tablet aur phone par hamesha taiyar.',
   'landing.features.offline.desc':
-    'ZUSTUDY ko desktop ya mobile par PWA ke roop mein install karein. Core study tools browser mein offline kaam karte hain, aur configured cloud backend available hone par data sync hota hai.',
+    'Kisi bhi device par ZUSTUDY ko web app ke roop mein install karein. Core planning, focus aur practice tools har jagah fast aur accessible rehte hain.',
 
-  // How It Works Section (#how-it-works)
-  'landing.how.eyebrow': 'ZUSTUDY kaise kaam karta hai',
-  'landing.how.title': 'Bikhri hui taiyari se structured progress tak ke 5 aasan steps.',
+  // How It Works Section (#how-it-works) - 4-Stage Rhythm
+  'landing.how.eyebrow': 'Rhythm ke sath ek study day',
+  'landing.how.title': 'Thoda sa structure poore din ko badal deta hai.',
   'landing.how.subtitle':
-    'Competitive exam preparation, college lectures ya self-paced learning ke sath fit hone wala step-by-step workflow.',
+    'Jo zaroori hai usse shuru karein. Use apna poora dhyan dein. Aage badhte rahein.',
 
-  'landing.how.step1.title': 'Apni Student Profile Banayein',
+  'landing.how.step1.title': 'Plan',
   'landing.how.step1.body':
-    'Sign up ya log in karein, apna education type aur target exams select karein, subjects aur topics jodein aur apni daily study availability set karein.',
-  'landing.how.step2.title': 'Apna Study Plan Taiyar Karein',
+    'Apne subjects aur available hours set karein. Aapka din ek uljhi hui list ke bajay clear, manageable study blocks mein ban jata hai.',
+  'landing.how.step2.title': 'Focus',
   'landing.how.step2.body':
-    'Daily aur weekly study goals set karein, subjects ko priority dein, apna timetable banayein ya optimize karein aur zaroori topics ko time allocate karein.',
-  'landing.how.step3.title': 'Focus Karein Aur Padhein',
+    'Scheduled block select karein aur Focus Mode mein jayein. Ek calm timer aapka dhyan ek waqt par ek hi subject par rakhta hai.',
+  'landing.how.step3.title': 'Practise',
   'landing.how.step3.body':
-    'Pomodoro, countdown ya stopwatch mode mein focus session shuru karein, scheduled timetable blocks poore karein ya zaroorat padne par manual sessions record karein.',
-  'landing.how.step4.title': 'Practice Aur Revise Karein',
+    'Concepts aur shortcuts padhne ke turant baad topic questions, Mistake Notebook revision ya IQ Arena ke ek round mein jayein.',
+  'landing.how.step4.title': 'Progress',
   'landing.how.step4.body':
-    'Practice Arena mein available questions solve karein, explanations dekhein, zaroori questions save karein aur spaced repetition se galtiyon ka revision karein.',
-  'landing.how.step5.title': 'Apni Growth Track Karein',
+    'Completed sessions, solved topics aur daily consistency ko apni mehnat ke ek saaf record mein badalte dekhein.',
+  'landing.how.step5.title': 'Stay Consistent',
   'landing.how.step5.body':
-    'Daily aur weekly analytics review karein, apni consistency streak monitor karein, goals aur missions poore karein aur apni study habits ko aur mazboot banayein.',
-  'landing.how.ctaButton': 'Apna Study Plan Banana Shuru Karein',
-  'landing.how.ctaSubtext': 'Shuru karne ke liye bilkul free · Aapke subjects aur schedule ke mutabiq',
+    'Apni weekly rhythm dekhein aur agle din ka plan poori clarity ke sath set karein.',
+  'landing.how.ctaButton': 'Build My Study Plan',
+  'landing.how.ctaSubtext': 'Aapke subjects, target exams aur daily schedule ke mutabiq',
 
   // Legacy study/practice/audience/language keys
   'landing.study.badge': 'ZUSTUDY ka dil',
@@ -156,7 +157,7 @@ export const hinglishLanding: Record<keyof typeof enLanding, string> = {
   'landing.study.feature4': 'Study timer aur focus mode',
   'landing.study.sessionTime': 'Agla session · 7:00 – 8:00 AM',
   'landing.study.startSession': 'Session shuru karein',
-  'landing.study.previewOnly': 'Sirf preview. Real sessions app ke andar record hote hain.',
+  'landing.study.previewOnly': 'Illustrative product preview. Aapke personal sessions aapke account mein record hote hain.',
   'landing.practice.badge': 'Aapka learning playground',
   'landing.practice.title': 'Daily practice ko challenge banayein.',
   'landing.practice.body':
@@ -184,44 +185,44 @@ export const hinglishLanding: Record<keyof typeof enLanding, string> = {
   'landing.faq.eyebrow': 'Aam sawal',
   'landing.faq.title': 'Aksar pooche jane wale sawal',
   'landing.faq.subtitle':
-    'ZUSTUDY kaise kaam karta hai, aaj kaun se features available hain aur aapka study data kaise handle hota hai, iske saaf jawab.',
+    'ZUSTUDY kaise kaam karta hai, workspace mein kya shamil hai aur aapke study records kaise save hote hain, iske saaf jawab.',
   'landing.faq.q1': 'ZUSTUDY kya hai?',
   'landing.faq.a1':
-    'ZUSTUDY ek personal study companion hai jo students ko apna study schedule organize karne, focused time track karne, daily aur weekly goals manage karne, questions practice karne aur academic progress monitor karne mein madad karta hai.',
-  'landing.faq.q2': 'ZUSTUDY kaun use kar sakta hai?',
+    'ZUSTUDY ek connected study workspace hai jahan students apna daily timetable plan karte hain, subject concepts aur tricks seekhte hain, focused study sessions track karte hain, questions practice karte hain, galtiyon ka revision karte hain aur apni consistency dekhte hain.',
+  'landing.faq.q2': 'ZUSTUDY kin students ke liye bana hai?',
   'landing.faq.a2':
-    'ZUSTUDY competitive exams (jaise SSC, Banking, Railways, UPSC, Defence aur State PSC) ki taiyari karne wale aspirants ke sath-sath school, college aur self-study karne wale students ke liye banaya gaya hai.',
+    'ZUSTUDY competitive examinations (jaise SSC, Banking, Railways, UPSC, Defence aur State PSC) ki taiyari karne wale aspirants ke sath-sath college aur self-paced learners ke liye banaya gaya hai.',
   'landing.faq.q3': 'Kya ZUSTUDY use karna free hai?',
   'landing.faq.a3':
-    'Haan. ZUSTUDY mein abhi available sabhi study planning, focus timer, analytics, practice, revision aur community features use karne ke liye free hain. Agar future mein koi optional paid plan aata hai toh uski jankari pehle se saaf taur par di jayegi.',
-  'landing.faq.q4': 'Kya main apna khud ka study timetable bana sakta hoon?',
+    'Haan. ZUSTUDY mein abhi available sabhi study planning, subject workspaces, focus timer modes, practice sets, Revision Centre, IQ Arena games aur progress tracking features bilkul free hain.',
+  'landing.faq.q4': 'Study Planner kaise kaam karta hai?',
   'landing.faq.a4':
-    'Haan. Aap daily, weekly aur monthly timetables bana sakte hain, subjects aur topics ko time slots de sakte hain, repeating sessions set kar sakte hain aur smart planner se study blocks generate ya recover kar sakte hain.',
-  'landing.faq.q5': 'Kya ZUSTUDY mera study time track karta hai?',
+    'Aap apne subjects aur daily available hours chunte hain, aur ZUSTUDY aapke week ke liye conflict-free study sessions arrange karne mein madad karta hai. Aap kisi bhi session ko kabhi bhi edit ya delete kar sakte hain.',
+  'landing.faq.q5': 'Focus Mode mera study time kaise track karta hai?',
   'landing.faq.a5':
-    'Haan. Aap Focus Timer (Pomodoro, countdown aur stopwatch modes) se real-time study sessions track kar sakte hain ya poore kiye gaye sessions manually log kar sakte hain. Honest reporting ke liye timer time, manual logs aur planned duration bilkul alag rakhe jate hain.',
-  'landing.faq.q6': 'Kya main apne phone par ZUSTUDY use kar sakta hoon?',
+    'Focus Mode seedhe aapke subjects se judta hai aur Pomodoro, countdown aur stopwatch timers deta hai. Honest reporting ke liye timer-recorded sessions, manual logs aur planned durations alag rakhe jate hain.',
+  'landing.faq.q6': 'Jab practice mein koi question galat hota hai toh kya hota hai?',
   'landing.faq.a6':
-    'Haan. ZUSTUDY ek responsive web app hai jo mobile phones, tablets, laptops aur desktops par kaam karta hai. Aap supported browsers se ise apni home screen par PWA ke roop mein bhi install kar sakte hain.',
-  'landing.faq.q7': 'Kya main ZUSTUDY par questions practice kar sakta hoon?',
+    'Practice ya 1v1 League matches mein galat hue questions aapke Revision Centre ke Mistake Notebook mein jud jate hain. Jab aap kisi question ko dobara sahi solve kar lete hain toh woh active queue se hat jata hai, ya aap important questions ko hamesha ke liye save kar sakte hain.',
+  'landing.faq.q7': 'IQ Arena mein kya shamil hai?',
   'landing.faq.a7':
-    'Haan. Practice Arena mein available published question bank ke sath aap topic-wise practice, quick practice aur timed quizzes solve kar sakte hain, aur Question Bank Studio mein apne custom questions bhi add ya import kar sakte hain.',
-  'landing.faq.q8': 'Kya main apni progress track kar sakta hoon?',
+    'IQ Arena mein char fast cognitive games hain: Speed Math Sprint (10 main math topics ke sath 2-Minute Time Attack aur Endless Survival), Pattern Forge, Grid Recall, aur English va Hindi mein Word Hunt.',
+  'landing.faq.q8': 'Kya main ZUSTUDY ko Hindi ya Hinglish mein use kar sakta hoon?',
   'landing.faq.a8':
-    'Haan. Progress Analytics page par aapke total study hours, daily average, planned vs actual timetable adherence, subject-wise distribution, study streaks aur quiz accuracy trends dikhaye jate hain.',
-  'landing.faq.q9': 'Kya main ZUSTUDY ko offline use kar sakta hoon?',
+    'Haan. Aap top navigation bar se kabhi bhi English, Hindi aur Hinglish ke beech interface switch kar sakte hain.',
+  'landing.faq.q9': 'Kya ZUSTUDY mobile phones aur offline mode mein kaam karta hai?',
   'landing.faq.a9':
-    'Haan. Ek baar load hone ya PWA install karne ke baad, timetable, focus timer aur local study logs jaise core tools browser mein offline kaam karte hain. Account sign-in, email verification aur cloud sync ke liye internet connection zaroori hai.',
-  'landing.faq.q10': 'Main account kaise banaun?',
+    'Haan. ZUSTUDY phones, tablets aur desktops par responsive hai aur ise Progressive Web App (PWA) ke roop mein install kiya ja sakta hai. Core local study tools browser mein offline bhi kaam karte hain.',
+  'landing.faq.q10': 'Main apna study plan kaise shuru karun?',
   'landing.faq.a10':
-    'Signup page kholne ke liye "Shuru karein" ya "Mera Study Plan Banayein" par click karein. Apna naam, email address aur password enter karein, fir setup poora karne ke liye apne email par aaye 6-digit verification code (OTP) ko verify karein.',
+    'Build My Study Plan par click karke apna account banayein, apna exam ya academic profile chunein, apne subjects pick karein aur kuch hi minutes mein apna pehla daily schedule generate karein.',
 
   // Final CTA Section
-  'landing.cta.title': 'Aapka agla adhyay behtar plan se shuru hota hai.',
+  'landing.cta.title': 'Agle study session ko meaningful banayein.',
   'landing.cta.body':
-    'Andaza lagana band karein ki time kahan gaya. Ek aisi routine shuru karein jo har focused session ke sath aapko aage badhaye.',
-  'landing.cta.primary': 'Apni Study Journey Shuru Karein',
-  'landing.cta.secondary': 'Features Dekhein',
+    'Apne subjects se shuruat karein. Ek aisi rhythm banayein jo aapke liye kaam kare.',
+  'landing.cta.primary': 'Build My Study Plan',
+  'landing.cta.secondary': 'Explore the Experience',
 
   // Footer
   'landing.footer.description':

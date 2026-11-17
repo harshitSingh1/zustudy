@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { subjectRepository } from '@/services/repositories';
 import { subjectRecordToStudentSubject } from '@/services/repositories/local/localSubjectRepository';
-import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
+import { PROVISIONAL_SUBJECT_TARGET_MINUTES } from '@/services/student/availabilityGoalCalculator';
 import { syncEngine } from '@/services/sync/syncEngine';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
@@ -196,18 +196,10 @@ export const useSubjectStore = create<SubjectStoreState>()((set) => ({
       const profileSubjects = useOnboardingStore.getState().profile.subjects;
 
       if (currentSubjects.length === 0 && profileSubjects.length > 0) {
-        const profile = useOnboardingStore.getState().profile;
-        const dailyTarget = resolveAuthoritativeStudyTargets({
-          profile,
-        }).dailyTargetMinutes;
-        const defaultTarget = Math.max(
-          30,
-          Math.round(dailyTarget / Math.max(1, profileSubjects.length)),
-        );
         const syncedSubjects = await subjectRepository.syncFromOnboardingSubjects(
           DEMO_USER_ID,
           profileSubjects,
-          defaultTarget,
+          PROVISIONAL_SUBJECT_TARGET_MINUTES,
         );
         for (const subj of syncedSubjects) {
           try {

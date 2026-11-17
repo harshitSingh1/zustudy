@@ -52,7 +52,30 @@ WITH expected_tables(table_name) AS (
     ('community_reports'),
     ('community_moderation_actions'),
     -- Migration 007 (1 table)
-    ('admin_audit_logs')
+    ('admin_audit_logs'),
+    -- Migration 009 (1 table)
+    ('daily_subject_stories'),
+    -- Migration 010 (8 tables)
+    ('league_profiles'),
+    ('virtual_opponents'),
+    ('matchmaking_queue'),
+    ('league_matches'),
+    ('league_match_answers'),
+    ('league_rating_history'),
+    ('league_seasons'),
+    ('league_participations'),
+    -- Migration 011 (11 tables)
+    ('league_question_banks'),
+    ('league_upload_batches'),
+    ('league_scheduled_batches'),
+    ('league_questions'),
+    ('league_question_translations'),
+    ('league_question_options'),
+    ('league_season_questions'),
+    ('league_match_participants'),
+    ('league_opponent_response_events'),
+    ('league_match_results'),
+    ('league_season_leaderboard')
 )
 SELECT
   e.table_name,
@@ -95,7 +118,14 @@ WITH expected_functions(routine_name) AS (
     ('handle_accepted_friend_request'),
     ('is_admin'),
     ('get_my_admin_role'),
-    ('handle_new_user_admin_check')
+    ('handle_new_user_admin_check'),
+    ('calculate_league_tier'),
+    ('enqueue_knockout_matchmaking'),
+    ('assign_knockout_match'),
+    ('get_knockout_match_questions_safe'),
+    ('submit_knockout_answer'),
+    ('finalize_knockout_match'),
+    ('activate_due_scheduled_league_content')
 )
 SELECT
   ef.routine_name,

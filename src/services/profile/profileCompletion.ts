@@ -205,7 +205,7 @@ function hasSavedAvailability(
 
   // Also count if the user customized availability away from the untouched factory default
   const isDefaultAvailability =
-    avail.dailyAvailableMinutes === 240 &&
+    (avail.dailyAvailableMinutes === 210 || avail.dailyAvailableMinutes === 240) &&
     avail.availableDays.length === 7 &&
     avail.wakeUpTime === '06:30' &&
     avail.sleepTime === '23:00' &&
@@ -249,8 +249,8 @@ function hasSavedPreferencesAndGoals(
     prefs.learningStyles.length === 2 &&
     prefs.learningStyles.includes('practice_questions') &&
     prefs.learningStyles.includes('books_notes') &&
-    goals.dailyStudyMinutes === 240 &&
-    goals.weeklyStudyMinutes === 1440 &&
+    (goals.dailyStudyMinutes === 210 || goals.dailyStudyMinutes === 240) &&
+    (goals.weeklyStudyMinutes === 1470 || goals.weeklyStudyMinutes === 1440) &&
     goals.primaryGoal === 'crack_exam' &&
     !goals.customGoalNote?.trim() &&
     goals.challenges.length === 0;
@@ -367,7 +367,7 @@ export function calculateAcademicProfileCompletion(
     );
   const examPoints = hasExams ? 20 : 0;
 
-  // 3. Education Details (15 pts) — conditional on education.type
+  // 3. Education Details (15 pts) - conditional on education.type
   let educationComplete = false;
   if (!isUnsavedDraft && profile) {
     if (eduType === 'college' || eduType === 'school') {

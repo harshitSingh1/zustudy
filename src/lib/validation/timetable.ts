@@ -81,6 +81,8 @@ export const timetableOccurrenceOverrideSchema = z.object({
   recoveredFromDate: z.string().regex(localDatePattern).optional(),
   recoveryResolvedBySessionId: z.string().max(120).optional(),
   recoveryDismissed: z.boolean().optional(),
+  manualCompletionCreditMinutes: z.number().int().min(0).max(1440).optional(),
+  completedAt: z.string().min(1).optional(),
   updatedAt: z.string().min(1).optional(),
 });
 
@@ -121,6 +123,8 @@ const rawTimetableSessionBlockSchema = z.object({
   recoveredFromDate: z.string().regex(localDatePattern).optional(),
   recoveryResolvedBySessionId: z.string().max(120).optional(),
   recoveryDismissed: z.boolean().optional(),
+  manualCompletionCreditMinutes: z.number().int().min(0).max(1440).optional(),
+  completedAt: z.string().min(1).optional(),
   timezone: z.string().max(80).optional(),
   source: z.enum(['demo', 'user']),
   createdAt: z.string().min(1),

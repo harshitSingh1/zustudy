@@ -9,6 +9,7 @@ import type {
   SubjectPriority,
 } from '@/types/onboarding';
 import type { TopicProgressSummary } from '@/types/subjects';
+import type { StudyActivitySource } from '@/types/studyTracking';
 import type { TimetableSessionStatus, TimetableSessionType } from '@/types/timetable';
 
 export type AnalyticsPeriodPreset =
@@ -64,6 +65,7 @@ export interface NormalizedStudySlice {
   sessionType: TimetableSessionType;
   timerMode?: FocusTimerMode;
   recordingMethod: StudyRecordingMethod;
+  activitySource?: StudyActivitySource;
   status: 'completed' | 'interrupted';
   activeMs: number; // Strictly focused study ms attributed to this date
   pausedMs: number;
@@ -79,7 +81,10 @@ export interface PeriodKpiSummary {
   totalActualMinutes: number;
   totalActualMs: number;
   timerMinutes: number;
+  engagementMinutes?: number;
   manualMinutes: number;
+  manualCompletionCreditMinutes?: number;
+  measuredStudyMinutes?: number;
   totalBreakMinutes: number;
   totalPausedMinutes: number;
   dailyAverageMinutes: number; // Divided by elapsedCalendarDays

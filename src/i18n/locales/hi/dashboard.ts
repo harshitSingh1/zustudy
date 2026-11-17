@@ -21,7 +21,7 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.welcome.resumeCta': 'प्रोफ़ाइल सेटअप जारी रखें',
 
   'dashboard.hero.eyebrow': 'आज का पढ़ाई लक्ष्य',
-  'dashboard.hero.startStudyingCta': 'पढ़ाई शुरू करें',
+  'dashboard.hero.startStudyingCta': 'फ़ोकस मोड',
   'dashboard.hero.completedPercent': '{percent}% पूरा हुआ',
   'dashboard.hero.remainingLabel': 'दैनिक लक्ष्य पूरा करने के लिए {remaining} शेष',
 
@@ -67,7 +67,7 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
 
   'dashboard.timetable.title': 'आज की अध्ययन योजना',
   'dashboard.timetable.subtitle': 'कालानुक्रमिक क्रम में आज के निर्धारित अध्ययन सेशन।',
-  'dashboard.timetable.viewFull': 'पूरा टाइमटेबल',
+  'dashboard.timetable.viewFull': 'पूरी प्रगति',
   'dashboard.timetable.status.planned': 'निर्धारित',
   'dashboard.timetable.status.in_progress': 'जारी',
   'dashboard.timetable.status.completed': 'पूरा हुआ',
@@ -84,7 +84,7 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.subjects.title': 'आपके विषय',
   'dashboard.subjects.subtitle':
     'अपने परीक्षा विषयों की दैनिक प्रगति ट्रैक करें और किसी भी विषय की पढ़ाई शुरू करें।',
-  'dashboard.subjects.manageAll': 'सभी विषय देखें',
+  'dashboard.subjects.manageAll': 'विषय अभ्यास करें',
   'dashboard.subjects.dailyTarget': 'दैनिक लक्ष्य',
   'dashboard.subjects.recordedToday': 'आज दर्ज समय',
   'dashboard.subjects.openWorkspace': 'विषय पढ़ें',
@@ -104,14 +104,14 @@ export const hiDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.quickActions.subtitle': 'सीधे अपने अध्ययन टूल्स और वर्कस्पेस पर जाएँ।',
   'dashboard.quickActions.startFocus.title': 'फ़ोकस सेशन शुरू करें',
   'dashboard.quickActions.startFocus.desc': 'बिना रुकावट स्टडी टाइमर शुरू करें',
-  'dashboard.quickActions.viewTimetable.title': 'टाइमटेबल देखें',
+  'dashboard.quickActions.viewTimetable.title': 'प्रगति देखें',
   'dashboard.quickActions.viewTimetable.desc': 'दैनिक और साप्ताहिक स्टडी ब्लॉक देखें',
   'dashboard.quickActions.manageSubjects.title': 'विषय प्रबंधित करें',
   'dashboard.quickActions.manageSubjects.desc': 'सिलेबस टॉपिक और प्राथमिकता व्यवस्थित करें',
   'dashboard.quickActions.openPractice.title': 'प्रैक्टिस एरेना खोलें',
   'dashboard.quickActions.openPractice.desc': 'टॉपिक-वार प्रश्न और क्विज़ हल करें',
-  'dashboard.quickActions.viewProgress.title': 'प्रगति देखें',
-  'dashboard.quickActions.viewProgress.desc': 'विषय घंटे और सटीकता ट्रेंड देखें',
+  'dashboard.quickActions.viewProgress.title': 'IQ एरीना खोलें',
+  'dashboard.quickActions.viewProgress.desc': 'ब्रेन गेम्स और संज्ञानात्मक अभ्यास देखें',
   'dashboard.quickActions.reviewGoals.title': 'आज के लक्ष्य देखें',
   'dashboard.quickActions.reviewGoals.desc': 'दैनिक लक्ष्य और प्रेरणा की समीक्षा करें',
 

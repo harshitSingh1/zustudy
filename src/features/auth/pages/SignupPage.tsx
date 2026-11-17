@@ -225,7 +225,7 @@ export function SignupPage() {
           </FormMessage>
         </div>
 
-        {/* Terms Acceptance — Controlled boolean integration with Radix Checkbox */}
+        {/* Terms Acceptance - Controlled boolean integration with Radix Checkbox */}
         <div className="space-y-1.5">
           <div className="flex items-start gap-2.5">
             <Checkbox

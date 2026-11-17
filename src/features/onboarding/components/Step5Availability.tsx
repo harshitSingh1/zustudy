@@ -11,6 +11,11 @@ import {
   DAILY_DURATION_PRESETS,
   WEEKDAYS,
 } from '@/features/onboarding/constants/onboardingCatalog';
+import {
+  computeCanonicalWeeklyGoalMinutes,
+  matchAvailabilityPresetKey,
+  resolveAvailabilityMinutesRange,
+} from '@/services/student/availabilityGoalCalculator';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import type { StudentAvailabilityDetails } from '@/types/onboarding';
 
@@ -29,37 +34,56 @@ export function Step5Availability() {
   const advanceStep = useOnboardingStore((s) => s.advanceStep);
   const goBackStep = useOnboardingStore((s) => s.goBackStep);
 
-  const isEditingCompleted = useOnboardingStore((s) => s.isEditingCompleted);
   const availability = profile.availability;
 
-  const isPresetDuration = DAILY_DURATION_PRESETS.some(
-    (p) => p.minutes === availability.dailyAvailableMinutes,
-  );
+  const matchedPresetKey = matchAvailabilityPresetKey(availability);
+  const isPresetDuration =
+    matchedPresetKey !== 'custom' &&
+    DAILY_DURATION_PRESETS.some((p) => p.id === matchedPresetKey);
   const [showCustomDuration, setShowCustomDuration] = useState(!isPresetDuration);
   const [stepError, setStepError] = useState<string | null>(null);
 
-  const shouldMirrorIntoGoals =
-    (!profile.onboardingCompleted && !isEditingCompleted) ||
-    profile.goals.dailyStudyMinutes <= 0 ||
-    profile.goals.dailyStudyMinutes === availability.dailyAvailableMinutes;
-
-  async function updateDailyMinutes(minutes: number) {
+  async function selectPresetRange(presetId: string) {
     setStepError(null);
-    const daysCount = Math.max(1, availability.availableDays.length);
+    const resolved = resolveAvailabilityMinutesRange(presetId);
+    const weekly = computeCanonicalWeeklyGoalMinutes(
+      resolved.canonicalDailyGoalMinutes,
+      availability.availableDays,
+    );
     await updateProfileDraft({
       availability: {
         ...availability,
-        dailyAvailableMinutes: minutes,
+        dailyAvailableMinMinutes: resolved.minMinutes,
+        dailyAvailableMaxMinutes: resolved.maxMinutes,
+        dailyAvailableMinutes: resolved.canonicalDailyGoalMinutes,
       },
-      ...(shouldMirrorIntoGoals
-        ? {
-            goals: {
-              ...profile.goals,
-              dailyStudyMinutes: minutes,
-              weeklyStudyMinutes: minutes * daysCount,
-            },
-          }
-        : {}),
+      goals: {
+        ...profile.goals,
+        dailyStudyMinutes: resolved.canonicalDailyGoalMinutes,
+        weeklyStudyMinutes: weekly,
+      },
+    });
+  }
+
+  async function updateDailyMinutes(minutes: number) {
+    setStepError(null);
+    const resolved = resolveAvailabilityMinutesRange({ exactMinutes: minutes });
+    const weekly = computeCanonicalWeeklyGoalMinutes(
+      resolved.canonicalDailyGoalMinutes,
+      availability.availableDays,
+    );
+    await updateProfileDraft({
+      availability: {
+        ...availability,
+        dailyAvailableMinMinutes: resolved.minMinutes,
+        dailyAvailableMaxMinutes: resolved.maxMinutes,
+        dailyAvailableMinutes: resolved.canonicalDailyGoalMinutes,
+      },
+      goals: {
+        ...profile.goals,
+        dailyStudyMinutes: resolved.canonicalDailyGoalMinutes,
+        weeklyStudyMinutes: weekly,
+      },
     });
   }
 
@@ -69,18 +93,18 @@ export function Step5Availability() {
       ...availability,
       ...patch,
     };
-    const daysCount = Math.max(1, nextAvail.availableDays.length);
+    const resolved = resolveAvailabilityMinutesRange(nextAvail);
+    const weekly = computeCanonicalWeeklyGoalMinutes(
+      resolved.canonicalDailyGoalMinutes,
+      nextAvail.availableDays,
+    );
     await updateProfileDraft({
       availability: nextAvail,
-      ...(shouldMirrorIntoGoals
-        ? {
-            goals: {
-              ...profile.goals,
-              dailyStudyMinutes: nextAvail.dailyAvailableMinutes,
-              weeklyStudyMinutes: nextAvail.dailyAvailableMinutes * daysCount,
-            },
-          }
-        : {}),
+      goals: {
+        ...profile.goals,
+        dailyStudyMinutes: resolved.canonicalDailyGoalMinutes,
+        weeklyStudyMinutes: weekly,
+      },
     });
   }
 
@@ -129,8 +153,7 @@ export function Step5Availability() {
       >
         {DAILY_DURATION_PRESETS.map((preset, index) => {
           const selected =
-            !showCustomDuration &&
-            availability.dailyAvailableMinutes === preset.minutes;
+            !showCustomDuration && matchedPresetKey === preset.id;
           const toneClass = CARD_TONE_CLASSES[index % CARD_TONE_CLASSES.length];
 
           return (
@@ -142,7 +165,7 @@ export function Step5Availability() {
               data-testid={`daily-hours-card-${preset.id}`}
               onClick={() => {
                 setShowCustomDuration(false);
-                void updateDailyMinutes(preset.minutes);
+                void selectPresetRange(preset.id);
               }}
               className={cn(
                 'flex flex-col justify-between gap-4 rounded-2xl border p-5 text-left transition-all',
@@ -265,7 +288,7 @@ export function Step5Availability() {
               type="number"
               min={30}
               max={960}
-              step={15}
+              step={1}
               value={availability.dailyAvailableMinutes}
               onChange={(e) =>
                 void updateDailyMinutes(Number(e.target.value) || 60)

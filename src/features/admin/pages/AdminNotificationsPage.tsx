@@ -753,7 +753,7 @@ export function AdminNotificationsPage() {
                             {camp.actionUrl}
                           </span>
                         ) : (
-                          <span className="text-[10px]">—</span>
+                          <span className="text-[10px]">-</span>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-[11px] text-foreground-muted">

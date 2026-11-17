@@ -153,6 +153,8 @@ export interface StudentAvailabilityDetails {
   sleepTime?: string; // HH:mm
   preferredPeriods: StudyPeriodKey[];
   dailyAvailableMinutes: number;
+  dailyAvailableMinMinutes?: number;
+  dailyAvailableMaxMinutes?: number;
   availableDays: number[]; // 1..7
   fixedCommitments: Commitment[];
 }

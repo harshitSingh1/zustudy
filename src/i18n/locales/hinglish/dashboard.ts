@@ -21,7 +21,7 @@ export const hinglishDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.welcome.resumeCta': 'Profile setup resume karein',
 
   'dashboard.hero.eyebrow': "TODAY'S STUDY GOAL",
-  'dashboard.hero.startStudyingCta': 'Start Studying',
+  'dashboard.hero.startStudyingCta': 'Focus Mode',
   'dashboard.hero.completedPercent': '{percent}% completed',
   'dashboard.hero.remainingLabel': 'Daily target pura karne ke liye {remaining} baaki',
 
@@ -68,7 +68,7 @@ export const hinglishDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.timetable.title': "Today's Study Plan",
   'dashboard.timetable.subtitle':
     'Chronological order mein aaj ke scheduled study sessions.',
-  'dashboard.timetable.viewFull': 'Full Timetable',
+  'dashboard.timetable.viewFull': 'Full Progress',
   'dashboard.timetable.status.planned': 'Planned',
   'dashboard.timetable.status.in_progress': 'In Progress',
   'dashboard.timetable.status.completed': 'Completed',
@@ -85,7 +85,7 @@ export const hinglishDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.subjects.title': 'Your Subjects',
   'dashboard.subjects.subtitle':
     'Apne exam subjects ki daily progress track karein aur kisi bhi subject ki padhai shuru karein.',
-  'dashboard.subjects.manageAll': 'View all subjects',
+  'dashboard.subjects.manageAll': 'Practice Subjects',
   'dashboard.subjects.dailyTarget': 'Daily Target',
   'dashboard.subjects.recordedToday': 'Aaj recorded',
   'dashboard.subjects.openWorkspace': 'Study Subject',
@@ -105,14 +105,14 @@ export const hinglishDashboard: Record<keyof typeof enDashboard, string> = {
   'dashboard.quickActions.subtitle': 'Direct apne study tools aur workspaces par jayein.',
   'dashboard.quickActions.startFocus.title': 'Focus Session shuru karein',
   'dashboard.quickActions.startFocus.desc': 'Distraction-free study timer launch karein',
-  'dashboard.quickActions.viewTimetable.title': 'Timetable dekhein',
+  'dashboard.quickActions.viewTimetable.title': 'Progress dekhein',
   'dashboard.quickActions.viewTimetable.desc': 'Daily aur weekly study blocks dekhein',
   'dashboard.quickActions.manageSubjects.title': 'Subjects manage karein',
   'dashboard.quickActions.manageSubjects.desc': 'Syllabus topics aur priorities organize karein',
   'dashboard.quickActions.openPractice.title': 'Practice Arena kholein',
   'dashboard.quickActions.openPractice.desc': 'Topic-wise questions aur quizzes solve karein',
-  'dashboard.quickActions.viewProgress.title': 'Progress dekhein',
-  'dashboard.quickActions.viewProgress.desc': 'Subject hours aur accuracy trends analyze karein',
+  'dashboard.quickActions.viewProgress.title': 'IQ Arena kholein',
+  'dashboard.quickActions.viewProgress.desc': 'Brain games aur cognitive challenges explore karein',
   'dashboard.quickActions.reviewGoals.title': "Aaj ke Goals review karein",
   'dashboard.quickActions.reviewGoals.desc': 'Daily targets aur study motivation check karein',
 

@@ -92,6 +92,7 @@ export const hinglishPractice: Record<keyof typeof enPractice, string> = {
   'practice.discovery.emptySubjectDesc':
     'Is subject ya topic ke liye abhi practice content available nahi hai. Neeche diya koi doosra subject try karein.',
   'practice.discovery.backToArena': 'Wapas Practice Arena',
+  'practice.discovery.backToSubject': 'Subject par wapas',
   'practice.discovery.openWorkspace': 'Subject Workspace Kholein',
   'practice.discovery.subtopicsLabel': 'Subtopics',
   'practice.discovery.practiceTopicCta': 'Topic Practice Karein',

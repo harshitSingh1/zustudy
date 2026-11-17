@@ -18,8 +18,10 @@ import {
   parseLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
 import { syncEngine } from '@/services/sync/syncEngine';
+import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { useProgressStore } from '@/store/useProgressStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import type {
   ExpandedTimetableOccurrence,
@@ -86,6 +88,20 @@ async function syncDependentStores() {
   }
   if (useSubjectStore.getState().status !== 'idle') {
     await useSubjectStore.getState().loadSubjects();
+  }
+  if (useProgressStore.getState().status !== 'idle') {
+    await useProgressStore.getState().refreshAnalytics();
+  }
+  if (useConsistencyStore.getState().status !== 'idle') {
+    await useConsistencyStore.getState().refreshConsistencyModule(false);
+  }
+  try {
+    const { usePlannerStore } = await import('@/store/usePlannerStore');
+    if (usePlannerStore.getState().status !== 'idle') {
+      await usePlannerStore.getState().loadPlanner();
+    }
+  } catch {
+    // Non-fatal
   }
 }
 

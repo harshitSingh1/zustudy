@@ -19,7 +19,7 @@ export const enDashboard = {
   'dashboard.welcome.resumeCta': 'Resume Profile Setup',
 
   'dashboard.hero.eyebrow': "TODAY'S STUDY GOAL",
-  'dashboard.hero.startStudyingCta': 'Start Studying',
+  'dashboard.hero.startStudyingCta': 'Focus Mode',
   'dashboard.hero.completedPercent': '{percent}% completed',
   'dashboard.hero.remainingLabel': '{remaining} left to reach your daily target',
 
@@ -66,7 +66,7 @@ export const enDashboard = {
   'dashboard.timetable.title': "Today's Study Plan",
   'dashboard.timetable.subtitle':
     'Your scheduled study sessions for today in chronological order.',
-  'dashboard.timetable.viewFull': 'Full Timetable',
+  'dashboard.timetable.viewFull': 'Full Progress',
   'dashboard.timetable.status.planned': 'Planned',
   'dashboard.timetable.status.in_progress': 'In Progress',
   'dashboard.timetable.status.completed': 'Completed',
@@ -83,7 +83,7 @@ export const enDashboard = {
   'dashboard.subjects.title': 'Your Subjects',
   'dashboard.subjects.subtitle':
     'Track your daily progress across your exam subjects and jump straight into any topic.',
-  'dashboard.subjects.manageAll': 'View all subjects',
+  'dashboard.subjects.manageAll': 'Practice Subjects',
   'dashboard.subjects.dailyTarget': 'Daily Target',
   'dashboard.subjects.recordedToday': 'Recorded Today',
   'dashboard.subjects.openWorkspace': 'Study Subject',
@@ -103,14 +103,14 @@ export const enDashboard = {
   'dashboard.quickActions.subtitle': 'Jump straight into your study tools and workspaces.',
   'dashboard.quickActions.startFocus.title': 'Start Focus Session',
   'dashboard.quickActions.startFocus.desc': 'Launch the distraction-free study timer',
-  'dashboard.quickActions.viewTimetable.title': 'View Timetable',
-  'dashboard.quickActions.viewTimetable.desc': 'Inspect your daily and weekly study blocks',
+  'dashboard.quickActions.viewTimetable.title': 'View Progress',
+  'dashboard.quickActions.viewTimetable.desc': 'Inspect your daily study activity and schedule',
   'dashboard.quickActions.manageSubjects.title': 'Manage Subjects',
   'dashboard.quickActions.manageSubjects.desc': 'Organize syllabus topics and priorities',
   'dashboard.quickActions.openPractice.title': 'Open Practice Arena',
   'dashboard.quickActions.openPractice.desc': 'Solve topic-wise questions and quizzes',
-  'dashboard.quickActions.viewProgress.title': 'View Progress',
-  'dashboard.quickActions.viewProgress.desc': 'Analyze subject hours and accuracy trends',
+  'dashboard.quickActions.viewProgress.title': 'Open IQ Arena',
+  'dashboard.quickActions.viewProgress.desc': 'Explore brain games and cognitive challenges',
   'dashboard.quickActions.reviewGoals.title': "Review Today's Goals",
   'dashboard.quickActions.reviewGoals.desc': 'Check daily targets and study motivation',
 

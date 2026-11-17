@@ -8,7 +8,7 @@ import { ROUTES } from '@/lib/constants/routes';
 export function AuthLayout() {
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-[45fr_55fr]">
-      {/* Left brand panel — hidden on mobile */}
+      {/* Left brand panel - hidden on mobile */}
       <div className="hidden lg:block lg:sticky lg:top-0 lg:h-dvh">
         <AuthBrandPanel />
       </div>

@@ -4,6 +4,7 @@ import type { AuthenticatedUserSummary } from '@/services/auth/authService';
 import {
   mapRowToAcademicProfile,
   mapRowToDailyStory,
+  mapRowToDailySubjectTarget,
   mapRowToGamificationProfile,
   mapRowToGoal,
   mapRowToMistakeEntry,
@@ -11,6 +12,7 @@ import {
   mapRowToQuizAttempt,
   mapRowToRevisionSchedule,
   mapRowToSavedQuestion,
+  mapRowToStudyActivityRecord,
   mapRowToStudySession,
   mapRowToSubject,
   mapRowToTimetableBlock,
@@ -18,6 +20,7 @@ import {
 } from '@/services/repositories/supabase/mappers';
 import {
   dailySubjectStoriesStore,
+  dailySubjectTargetsStore,
   gamificationAchievementsStore,
   gamificationLedgerStore,
   gamificationProfileStore,
@@ -30,6 +33,7 @@ import {
   recordedSessionsStore,
   revisionSchedulesStore,
   savedQuestionsStore,
+  studyActivityRecordsStore,
   subjectsStore,
   timetableBlocksStore,
 } from '@/services/repositories';
@@ -37,7 +41,9 @@ import { reconcileSubjectCollection } from '@/services/subjects/subjectDeduplica
 import type { Database } from '@/lib/supabase/database.types';
 import type {
   DailySubjectStoryRecord,
+  DailySubjectTarget,
   StudentOnboardingProfile,
+  StudyActivityRecord,
   UnlockedAchievementRecord,
   UnlockedRewardRecord,
   XpTransactionRecord,
@@ -56,6 +62,8 @@ type MistakeNotebookRow = Database['public']['Tables']['mistake_notebook_entries
 type SavedQuestionRow = Database['public']['Tables']['saved_questions']['Row'];
 type RevisionScheduleRow = Database['public']['Tables']['revision_schedules']['Row'];
 type DailySubjectStoryRow = Database['public']['Tables']['daily_subject_stories']['Row'];
+type DailySubjectTargetRow = Database['public']['Tables']['daily_subject_targets']['Row'];
+type StudyActivityRecordRow = Database['public']['Tables']['study_activity_records']['Row'];
 
 function mergeByUpdatedAtOrId<T extends { id: string; updatedAt?: string }>(
   localItems: T[],
@@ -156,6 +164,8 @@ export async function pullAndReconcileRemoteStudentData(
       savedQuestionsRes,
       revisionSchedulesRes,
       dailyStoriesRes,
+      dailyTargetsRes,
+      studyActivitiesRes,
     ] = await Promise.all([
       client
         .from('academic_profiles')
@@ -217,6 +227,18 @@ export async function pullAndReconcileRemoteStudentData(
       Promise.resolve(
         client
           .from('daily_subject_stories')
+          ?.select?.('*')
+          ?.eq?.('user_id', authUser.id) ?? { data: [] },
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        client
+          .from('daily_subject_targets')
+          ?.select?.('*')
+          ?.eq?.('user_id', authUser.id) ?? { data: [] },
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        client
+          .from('study_activity_records')
           ?.select?.('*')
           ?.eq?.('user_id', authUser.id) ?? { data: [] },
       ).catch(() => ({ data: [] })),
@@ -462,6 +484,47 @@ export async function pullAndReconcileRemoteStudentData(
       );
     }
 
+    const remoteDailyTargets = (dailyTargetsRes.data ?? []) as DailySubjectTargetRow[];
+    if (remoteDailyTargets.length > 0) {
+      const localTargets = dailySubjectTargetsStore.read() ?? [];
+      const mappedTargets: DailySubjectTarget[] = remoteDailyTargets.map((row) => ({
+        ...mapRowToDailySubjectTarget(row),
+        userId: authUser.id,
+      }));
+      dailySubjectTargetsStore.write(
+        mergeByUpdatedAtOrId(localTargets, mappedTargets).map((t) => ({
+          ...t,
+          subjectId: mergedSubjectIdMap[t.subjectId] ?? t.subjectId,
+        })),
+      );
+    }
+
+    const remoteActivities = (studyActivitiesRes.data ?? []) as StudyActivityRecordRow[];
+    if (remoteActivities.length > 0) {
+      const localActivities = studyActivityRecordsStore.read() ?? [];
+      const mergedByIdempotency = new Map<string, StudyActivityRecord>();
+      for (const act of localActivities) {
+        mergedByIdempotency.set(act.idempotencyKey || act.id, act);
+      }
+      for (const row of remoteActivities) {
+        const mapped: StudyActivityRecord = {
+          ...mapRowToStudyActivityRecord(row),
+          userId: authUser.id,
+        };
+        const key = mapped.idempotencyKey || mapped.id;
+        const existing = mergedByIdempotency.get(key);
+        if (!existing || Date.parse(mapped.updatedAt) >= Date.parse(existing.updatedAt)) {
+          mergedByIdempotency.set(key, {
+            ...mapped,
+            subjectId: mapped.subjectId
+              ? (mergedSubjectIdMap[mapped.subjectId] ?? mapped.subjectId)
+              : undefined,
+          });
+        }
+      }
+      studyActivityRecordsStore.write(Array.from(mergedByIdempotency.values()));
+    }
+
     // Repoint any dependent local records referencing retired duplicate subject IDs
     if (Object.keys(mergedSubjectIdMap).length > 0) {
       const currentSessions = recordedSessionsStore.read() ?? [];
@@ -532,6 +595,25 @@ export async function pullAndReconcileRemoteStudentData(
           });
         }
       }
+
+      const currentTargets = dailySubjectTargetsStore.read() ?? [];
+      let tgtDirty = false;
+      const nextTargets = currentTargets.map((t) => {
+        const mappedId = mergedSubjectIdMap[t.subjectId];
+        if (!mappedId) return t;
+        tgtDirty = true;
+        return { ...t, subjectId: mappedId };
+      });
+      if (tgtDirty) dailySubjectTargetsStore.write(nextTargets);
+
+      const currentActivities = studyActivityRecordsStore.read() ?? [];
+      let actDirty = false;
+      const nextActivities = currentActivities.map((a) => {
+        if (!a.subjectId || !mergedSubjectIdMap[a.subjectId]) return a;
+        actDirty = true;
+        return { ...a, subjectId: mergedSubjectIdMap[a.subjectId] };
+      });
+      if (actDirty) studyActivityRecordsStore.write(nextActivities);
     }
 
     return { synced: true, pulledAcademicProfile };

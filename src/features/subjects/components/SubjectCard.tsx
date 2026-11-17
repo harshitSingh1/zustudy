@@ -1,18 +1,17 @@
 import { useNavigate } from 'react-router-dom';
 import { BarChart3, Clock, Layers, Pencil } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/progress';
 import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
+import { getSubjectCardTheme } from '@/features/subjects/constants/subjectCardTheme';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
 import type { SubjectViewMode } from '@/store/useSubjectStore';
 import type {
   SubjectCategoryKey,
-  SubjectPriority,
   SubjectRecord,
   SubjectWithMetrics,
 } from '@/types/domain';
@@ -36,9 +35,12 @@ export function SubjectCard({
     topicProgress,
     actualMinutesToday,
     storyProgressPercentage,
+    syllabusCorrectQuestions,
+    syllabusTotalQuestions,
   } = item;
   const colorMeta =
     SUBJECT_COLORS.find((c) => c.key === subject.colorKey) ?? SUBJECT_COLORS[0];
+  const cardTheme = getSubjectCardTheme(subject.colorKey);
   const workspaceUrl = `/app/subjects/${encodeURIComponent(subject.id)}`;
 
   function handleOpenWorkspace() {
@@ -67,17 +69,6 @@ export function SubjectCard({
     }
   }
 
-  function getPriorityLabel(priority: SubjectPriority): string {
-    switch (priority) {
-      case 'high':
-        return t('subjects.filter.priority.high');
-      case 'low':
-        return t('subjects.filter.priority.low');
-      case 'medium':
-      default:
-        return t('subjects.filter.priority.medium');
-    }
-  }
 
   const topicsSummaryText =
     topicProgress.totalTopics > 0
@@ -85,6 +76,11 @@ export function SubjectCard({
           .replace('{completed}', String(topicProgress.completedTopics))
           .replace('{total}', String(topicProgress.totalTopics))
       : t('subjects.card.noTopics');
+
+  const syllabusProgressValueText =
+    syllabusTotalQuestions !== undefined && syllabusTotalQuestions > 0
+      ? `${syllabusCorrectQuestions ?? 0}/${syllabusTotalQuestions} (${storyProgressPercentage}%)`
+      : `${storyProgressPercentage}%`;
 
   if (viewMode === 'list') {
     return (
@@ -95,14 +91,17 @@ export function SubjectCard({
         data-testid={`subject-card-${subject.id}`}
         onClick={handleOpenWorkspace}
         onKeyDown={handleKeyDown}
-        className="group cursor-pointer transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className={cn(
+          'group cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+          cardTheme.cardClass,
+        )}
       >
         <CardContent className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span
               className={cn(
-                'flex size-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105',
-                colorMeta.badgeClass,
+                'flex size-11 shrink-0 items-center justify-center rounded-2xl border transition-transform duration-150 group-hover:scale-105',
+                cardTheme.iconWrapClass || colorMeta.badgeClass,
               )}
             >
               <OnboardingIcon iconKey={subject.iconKey} className="size-5" />
@@ -113,22 +112,6 @@ export function SubjectCard({
                 <span className="truncate font-heading text-base font-bold text-foreground transition-colors group-hover:text-primary">
                   {subject.name}
                 </span>
-                <Badge
-                  variant={
-                    subject.priority === 'high'
-                      ? 'primary'
-                      : subject.priority === 'medium'
-                        ? 'default'
-                        : 'outline'
-                  }
-                >
-                  {getPriorityLabel(subject.priority)}
-                </Badge>
-                {!subject.isActive ? (
-                  <Badge variant="warning">
-                    {t('subjects.card.inactiveBadge')}
-                  </Badge>
-                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs text-foreground-subtle">
@@ -154,14 +137,14 @@ export function SubjectCard({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-            <div className="w-28">
+            <div className="w-36">
               <ProgressBar
                 label={t('subjects.card.progressLabel')}
                 value={storyProgressPercentage}
                 max={100}
                 size="sm"
                 tone={storyProgressPercentage >= 100 ? 'success' : 'primary'}
-                valueText={`${storyProgressPercentage}%`}
+                valueText={syllabusProgressValueText}
               />
             </div>
 
@@ -197,7 +180,10 @@ export function SubjectCard({
       data-testid={`subject-card-${subject.id}`}
       onClick={handleOpenWorkspace}
       onKeyDown={handleKeyDown}
-      className="group flex cursor-pointer flex-col justify-between transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      className={cn(
+        'group flex cursor-pointer flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+        cardTheme.cardClass,
+      )}
     >
       <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
         <div className="flex flex-col gap-3.5">
@@ -206,8 +192,8 @@ export function SubjectCard({
             <div className="flex items-center gap-3">
               <span
                 className={cn(
-                  'flex size-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105',
-                  colorMeta.badgeClass,
+                  'flex size-11 shrink-0 items-center justify-center rounded-2xl border transition-transform duration-150 group-hover:scale-105',
+                  cardTheme.iconWrapClass || colorMeta.badgeClass,
                 )}
               >
                 <OnboardingIcon iconKey={subject.iconKey} className="size-5" />
@@ -222,41 +208,23 @@ export function SubjectCard({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {!subject.isActive ? (
-                <Badge variant="warning">
-                  {t('subjects.card.inactiveBadge')}
-                </Badge>
-              ) : null}
-              <Badge
-                variant={
-                  subject.priority === 'high'
-                    ? 'primary'
-                    : subject.priority === 'medium'
-                      ? 'default'
-                      : 'outline'
-                }
+            {onEdit && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
               >
-                {getPriorityLabel(subject.priority)}
-              </Badge>
-              {onEdit && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('subjects.card.editSubject')}
+                  title={t('subjects.card.editSubject')}
+                  onClick={() => onEdit(subject)}
                 >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t('subjects.card.editSubject')}
-                    title={t('subjects.card.editSubject')}
-                    onClick={() => onEdit(subject)}
-                  >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                  </Button>
-                </div>
-              )}
-            </div>
+                  <Pencil aria-hidden="true" className="size-3.5" />
+                </Button>
+              </div>
+            )}
           </div>
 
           {subject.description ? (
@@ -266,7 +234,7 @@ export function SubjectCard({
           ) : null}
 
           {/* Metrics Row */}
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-background/50 p-2.5 text-xs">
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border/60 bg-surface/70 p-2.5 text-xs">
             <div className="flex flex-col gap-0.5">
               <span className="flex items-center gap-1 text-foreground-subtle">
                 <Clock aria-hidden="true" className="size-3" />
@@ -295,7 +263,7 @@ export function SubjectCard({
               onClick={(e) => {
                 e.stopPropagation();
                 navigate(
-                  `${ROUTES.progressSubjects}?subjectId=${encodeURIComponent(
+                  `${ROUTES.timetable}?subjectId=${encodeURIComponent(
                     subject.id,
                   )}`,
                 );
@@ -322,7 +290,7 @@ export function SubjectCard({
             max={100}
             size="sm"
             tone={storyProgressPercentage >= 100 ? 'success' : 'primary'}
-            valueText={`${storyProgressPercentage}%`}
+            valueText={syllabusProgressValueText}
           />
         </div>
       </CardContent>

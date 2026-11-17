@@ -454,7 +454,7 @@ export function TimetableSessionDialog({
         data-testid="timetable-session-dialog-surface"
         className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border-strong bg-surface bg-white/98 text-foreground shadow-raised ring-1 ring-black/5 sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#111A2D] dark:ring-white/10"
       >
-        {/* Header — softly tinted surface with strong contrast */}
+        {/* Header - softly tinted surface with strong contrast */}
         <div className="flex items-start justify-between gap-3 border-b border-border bg-gradient-to-r from-indigo-50/95 via-sky-50/70 to-white px-5 py-4 dark:from-[#162240] dark:via-[#121C34] dark:to-[#111A2D]">
           <div>
             <h2
@@ -636,7 +636,7 @@ export function TimetableSessionDialog({
               >
                 {durationMinutes > 0
                   ? `${durationMinutes}m (${startTime} – ${endTime})`
-                  : '—'}
+                  : '-'}
               </span>
             </div>
 

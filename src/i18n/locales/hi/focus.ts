@@ -149,7 +149,10 @@ export const hiFocus: Record<keyof typeof enFocus, string> = {
   // Exit confirmation
   'focus.exitConfirm.title': 'सक्रिय फ़ोकस सेशन से बाहर निकलें?',
   'focus.exitConfirm.desc': 'आप अभी सेशन समाप्त करके सेव कर सकते हैं, या टाइमर को बैकग्राउंड में चालू रख सकते हैं।',
+  'focus.exitConfirm.descRunning': 'आप अभी सेशन समाप्त करके सेव कर सकते हैं, या टाइमर को बैकग्राउंड में चालू रख सकते हैं।',
+  'focus.exitConfirm.descPaused': 'आप अभी सेशन समाप्त करके सेव कर सकते हैं, या टाइमर को बैकग्राउंड में रुका रख सकते हैं।',
   'focus.exitConfirm.keepRunning': 'टाइमर चालू रखें',
+  'focus.exitConfirm.keepPaused': 'टाइमर रुका रहने दें',
   'focus.exitConfirm.finishAndExit': 'समाप्त और सेव करें',
   'focus.exitConfirm.stay': 'यहीं रहें',
 

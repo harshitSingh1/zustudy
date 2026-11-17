@@ -42,6 +42,10 @@ export interface Database {
           fixed_commitments: Json;
           preferences: Json;
           personal_motivation: string | null;
+          daily_available_min_minutes?: number | null;
+          daily_available_max_minutes?: number | null;
+          canonical_daily_goal_minutes?: number | null;
+          weekly_goal_minutes?: number | null;
           payload: Json;
           updated_at: string;
         };
@@ -56,6 +60,10 @@ export interface Database {
           fixed_commitments?: Json;
           preferences?: Json;
           personal_motivation?: string | null;
+          daily_available_min_minutes?: number | null;
+          daily_available_max_minutes?: number | null;
+          canonical_daily_goal_minutes?: number | null;
+          weekly_goal_minutes?: number | null;
           payload: Json;
           updated_at?: string;
         };
@@ -69,6 +77,10 @@ export interface Database {
           fixed_commitments?: Json;
           preferences?: Json;
           personal_motivation?: string | null;
+          daily_available_min_minutes?: number | null;
+          daily_available_max_minutes?: number | null;
+          canonical_daily_goal_minutes?: number | null;
+          weekly_goal_minutes?: number | null;
           payload?: Json;
           updated_at?: string;
         };
@@ -116,6 +128,7 @@ export interface Database {
           difficulty: string;
           daily_target_minutes: number;
           weekly_target_minutes: number;
+          target_source?: string;
           is_archived: boolean;
           sort_order: number;
           payload: Json;
@@ -133,6 +146,7 @@ export interface Database {
           difficulty: string;
           daily_target_minutes?: number;
           weekly_target_minutes?: number;
+          target_source?: string;
           is_archived?: boolean;
           sort_order?: number;
           payload: Json;
@@ -148,6 +162,7 @@ export interface Database {
           difficulty?: string;
           daily_target_minutes?: number;
           weekly_target_minutes?: number;
+          target_source?: string;
           is_archived?: boolean;
           sort_order?: number;
           payload?: Json;
@@ -201,6 +216,9 @@ export interface Database {
           duration_minutes: number;
           status: string;
           is_locked: boolean;
+          plan_batch_id?: string | null;
+          manual_completion_credit_minutes?: number;
+          completed_at?: string | null;
           recurrence_rule: Json | null;
           exclusions: Json;
           overrides: Json;
@@ -220,6 +238,9 @@ export interface Database {
           duration_minutes: number;
           status: string;
           is_locked?: boolean;
+          plan_batch_id?: string | null;
+          manual_completion_credit_minutes?: number;
+          completed_at?: string | null;
           recurrence_rule?: Json | null;
           exclusions?: Json;
           overrides?: Json;
@@ -237,6 +258,9 @@ export interface Database {
           duration_minutes?: number;
           status?: string;
           is_locked?: boolean;
+          plan_batch_id?: string | null;
+          manual_completion_credit_minutes?: number;
+          completed_at?: string | null;
           recurrence_rule?: Json | null;
           exclusions?: Json;
           overrides?: Json;
@@ -879,6 +903,447 @@ export interface Database {
           updated_at?: string;
         };
       };
+      daily_subject_targets: {
+        Row: {
+          id: string;
+          user_id: string;
+          date_key: string;
+          subject_id: string;
+          target_minutes: number;
+          target_source: string;
+          plan_batch_id: string | null;
+          payload: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          user_id: string;
+          date_key: string;
+          subject_id: string;
+          target_minutes: number;
+          target_source?: string;
+          plan_batch_id?: string | null;
+          payload?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          date_key?: string;
+          subject_id?: string;
+          target_minutes?: number;
+          target_source?: string;
+          plan_batch_id?: string | null;
+          payload?: Json;
+          updated_at?: string;
+        };
+      };
+      study_activity_records: {
+        Row: {
+          id: string;
+          user_id: string;
+          subject_id: string | null;
+          topic_id: string | null;
+          timetable_block_id: string | null;
+          source_type: string;
+          date_key: string;
+          started_at: string;
+          ended_at: string;
+          duration_ms: number;
+          active_seconds: number;
+          idempotency_key: string;
+          tab_id: string | null;
+          payload: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          user_id: string;
+          subject_id?: string | null;
+          topic_id?: string | null;
+          timetable_block_id?: string | null;
+          source_type: string;
+          date_key: string;
+          started_at: string;
+          ended_at: string;
+          duration_ms: number;
+          active_seconds?: number;
+          idempotency_key: string;
+          tab_id?: string | null;
+          payload?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          subject_id?: string | null;
+          topic_id?: string | null;
+          timetable_block_id?: string | null;
+          source_type?: string;
+          date_key?: string;
+          started_at?: string;
+          ended_at?: string;
+          duration_ms?: number;
+          active_seconds?: number;
+          tab_id?: string | null;
+          payload?: Json;
+          updated_at?: string;
+        };
+      };
+      league_question_banks: {
+        Row: {
+          id: 'knockout_1v1' | 'weekly_league' | 'biweekly_league';
+          display_name: string;
+          description: string;
+          default_question_count: number;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: 'knockout_1v1' | 'weekly_league' | 'biweekly_league';
+          display_name: string;
+          description: string;
+          default_question_count: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          display_name?: string;
+          description?: string;
+          default_question_count?: number;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+      };
+      league_upload_batches: {
+        Row: {
+          id: string;
+          bank_id: string;
+          format: 'json' | 'csv' | 'xlsx';
+          file_name: string;
+          file_checksum: string;
+          total_records: number;
+          imported_count: number;
+          rejected_count: number;
+          validation_status: 'verified' | 'partial_warnings' | 'rejected';
+          uploaded_by: string | null;
+          uploaded_by_email: string;
+          created_at: string;
+        };
+        Insert: {
+          id: string;
+          bank_id: string;
+          format: 'json' | 'csv' | 'xlsx';
+          file_name: string;
+          file_checksum: string;
+          total_records?: number;
+          imported_count?: number;
+          rejected_count?: number;
+          validation_status?: 'verified' | 'partial_warnings' | 'rejected';
+          uploaded_by?: string | null;
+          uploaded_by_email: string;
+          created_at?: string;
+        };
+        Update: never;
+      };
+      league_scheduled_batches: {
+        Row: {
+          id: string;
+          bank_id: 'weekly_league' | 'biweekly_league';
+          season_type: 'weekly' | 'biweekly';
+          season_number: number;
+          title: string;
+          question_ids: Json;
+          scheduled_at: string;
+          season_start_at: string;
+          season_end_at: string;
+          status: 'scheduled' | 'activated' | 'cancelled';
+          activated_season_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          bank_id: 'weekly_league' | 'biweekly_league';
+          season_type: 'weekly' | 'biweekly';
+          season_number: number;
+          title: string;
+          question_ids: Json;
+          scheduled_at: string;
+          season_start_at: string;
+          season_end_at: string;
+          status?: 'scheduled' | 'activated' | 'cancelled';
+          activated_season_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: 'scheduled' | 'activated' | 'cancelled';
+          activated_season_id?: string | null;
+          updated_at?: string;
+        };
+      };
+      league_questions: {
+        Row: {
+          id: string;
+          bank_id: string;
+          external_question_id: string;
+          category: string;
+          difficulty: 'easy' | 'medium' | 'hard';
+          correct_option: 'A' | 'B' | 'C' | 'D';
+          status: 'draft' | 'published' | 'scheduled' | 'archived';
+          scheduled_batch_id: string | null;
+          scheduled_at: string | null;
+          published_at: string | null;
+          upload_batch_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          bank_id: string;
+          external_question_id: string;
+          category: string;
+          difficulty: 'easy' | 'medium' | 'hard';
+          correct_option: 'A' | 'B' | 'C' | 'D';
+          status?: 'draft' | 'published' | 'scheduled' | 'archived';
+          scheduled_batch_id?: string | null;
+          scheduled_at?: string | null;
+          published_at?: string | null;
+          upload_batch_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: 'draft' | 'published' | 'scheduled' | 'archived';
+          scheduled_batch_id?: string | null;
+          scheduled_at?: string | null;
+          published_at?: string | null;
+          updated_at?: string;
+        };
+      };
+      league_question_translations: {
+        Row: {
+          id: string;
+          question_id: string;
+          lang: 'en' | 'hi';
+          statement: string;
+          explanation: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          question_id: string;
+          lang: 'en' | 'hi';
+          statement: string;
+          explanation: string;
+          created_at?: string;
+        };
+        Update: {
+          statement?: string;
+          explanation?: string;
+        };
+      };
+      league_question_options: {
+        Row: {
+          id: string;
+          question_id: string;
+          option_letter: 'A' | 'B' | 'C' | 'D';
+          text_en: string;
+          text_hi: string;
+        };
+        Insert: {
+          id?: string;
+          question_id: string;
+          option_letter: 'A' | 'B' | 'C' | 'D';
+          text_en: string;
+          text_hi: string;
+        };
+        Update: {
+          text_en?: string;
+          text_hi?: string;
+        };
+      };
+      league_season_questions: {
+        Row: {
+          id: string;
+          season_id: string;
+          question_id: string;
+          question_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          season_id: string;
+          question_id: string;
+          question_order: number;
+          created_at?: string;
+        };
+        Update: never;
+      };
+      league_match_participants: {
+        Row: {
+          id: string;
+          match_id: string;
+          slot_number: number;
+          user_id: string | null;
+          virtual_opponent_id: string | null;
+          student_id: string;
+          is_virtual: boolean;
+          rating_before: number;
+          tier_before: string;
+          rating_after: number | null;
+          tier_after: string | null;
+          joined_at: string;
+        };
+        Insert: {
+          id?: string;
+          match_id: string;
+          slot_number: number;
+          user_id?: string | null;
+          virtual_opponent_id?: string | null;
+          student_id: string;
+          is_virtual?: boolean;
+          rating_before: number;
+          tier_before: string;
+          rating_after?: number | null;
+          tier_after?: string | null;
+          joined_at?: string;
+        };
+        Update: {
+          rating_after?: number | null;
+          tier_after?: string | null;
+        };
+      };
+      league_opponent_response_events: {
+        Row: {
+          id: string;
+          match_id: string;
+          participant_id: string;
+          question_index: number;
+          event_type: 'answered_correct' | 'answered_wrong' | 'skipped' | 'timed_out';
+          response_time_ms: number;
+          points_awarded: number;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          match_id: string;
+          participant_id: string;
+          question_index: number;
+          event_type: 'answered_correct' | 'answered_wrong' | 'skipped' | 'timed_out';
+          response_time_ms: number;
+          points_awarded?: number;
+          occurred_at: string;
+          created_at?: string;
+        };
+        Update: never;
+      };
+      league_match_results: {
+        Row: {
+          match_id: string;
+          winner_slot: 'player_one' | 'player_two' | 'draw' | null;
+          ended_reason: 'timer_expired' | 'all_answered' | 'early_knockout' | 'forfeit';
+          player_one_score: number;
+          player_two_score: number;
+          player_one_rating_before: number;
+          player_one_rating_after: number;
+          player_two_rating_before: number;
+          player_two_rating_after: number;
+          summary_payload: Json;
+          finalized_at: string;
+        };
+        Insert: {
+          match_id: string;
+          winner_slot?: 'player_one' | 'player_two' | 'draw' | null;
+          ended_reason: 'timer_expired' | 'all_answered' | 'early_knockout' | 'forfeit';
+          player_one_score: number;
+          player_two_score: number;
+          player_one_rating_before: number;
+          player_one_rating_after: number;
+          player_two_rating_before: number;
+          player_two_rating_after: number;
+          summary_payload?: Json;
+          finalized_at?: string;
+        };
+        Update: never;
+      };
+      league_season_leaderboard: {
+        Row: {
+          id: string;
+          season_id: string;
+          user_id: string;
+          student_id: string;
+          league_tier: string;
+          score: number;
+          correct_count: number;
+          completion_time_ms: number;
+          submitted_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          season_id: string;
+          user_id: string;
+          student_id: string;
+          league_tier: string;
+          score: number;
+          correct_count: number;
+          completion_time_ms: number;
+          submitted_at: string;
+          updated_at?: string;
+        };
+        Update: {
+          score?: number;
+          correct_count?: number;
+          completion_time_ms?: number;
+          submitted_at?: string;
+          updated_at?: string;
+        };
+      };
+      iq_arena_personal_bests: {
+        Row: {
+          id: string;
+          user_id: string;
+          game_key: 'speed_math' | 'word_hunt' | 'pattern_forge' | 'grid_recall' | 'sequence_rush';
+          mode_key: 'time_attack' | 'endless_survival' | 'standard';
+          configuration_key: string;
+          best_score: number;
+          best_streak: number;
+          best_accuracy: number | null;
+          best_time_ms: number | null;
+          best_level: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          game_key: 'speed_math' | 'word_hunt' | 'pattern_forge' | 'grid_recall' | 'sequence_rush';
+          mode_key: 'time_attack' | 'endless_survival' | 'standard';
+          configuration_key?: string;
+          best_score?: number;
+          best_streak?: number;
+          best_accuracy?: number | null;
+          best_time_ms?: number | null;
+          best_level?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          best_score?: number;
+          best_streak?: number;
+          best_accuracy?: number | null;
+          best_time_ms?: number | null;
+          best_level?: number | null;
+          updated_at?: string;
+        };
+      };
     };
     Functions: {
       is_admin: {
@@ -892,6 +1357,22 @@ export interface Database {
       get_my_admin_role: {
         Args: Record<PropertyKey, never>;
         Returns: string | null;
+      };
+      enqueue_knockout_matchmaking: {
+        Args: { p_idempotency_key?: string };
+        Returns: string;
+      };
+      assign_knockout_match: {
+        Args: { p_queue_id: string };
+        Returns: string;
+      };
+      finalize_knockout_match: {
+        Args: { p_match_id: string; p_ended_reason?: string };
+        Returns: boolean;
+      };
+      activate_due_scheduled_league_content: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
       };
     };
   };

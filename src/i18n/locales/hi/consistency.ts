@@ -158,7 +158,7 @@ export const hiConsistency = {
   'consistency.missions.dailyHeader.allCompletedTitle':
     'दैनिक क्वेस्ट पूरे हुए!',
   'consistency.missions.dailyHeader.allCompletedSubtitle':
-    'आज का शानदार प्रयास! अपनी गति से पढ़ाई जारी रखें—नए दैनिक क्वेस्ट कल खुलेंगे।',
+    'आज का शानदार प्रयास! अपनी गति से पढ़ाई जारी रखें। नए दैनिक क्वेस्ट कल खुलेंगे।',
   'consistency.missions.weeklyHeader.title': 'साप्ताहिक एडवेंचर',
   'consistency.missions.weeklyHeader.daysRemaining':
     'इस सप्ताह {days} दिन शेष',

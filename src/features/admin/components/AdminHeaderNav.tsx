@@ -8,6 +8,7 @@ import {
   Megaphone,
   PlusCircle,
   ShieldCheck,
+  Trophy,
   Users,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -55,6 +56,12 @@ export function AdminHeaderNav() {
       to: ROUTES.adminQuestionTaxonomy,
       label: t('admin.tabs.taxonomy') || 'Subjects & Topics',
       icon: FolderTree,
+      exact: false,
+    },
+    {
+      to: ROUTES.adminLeague,
+      label: 'League & Competitions',
+      icon: Trophy,
       exact: false,
     },
     {

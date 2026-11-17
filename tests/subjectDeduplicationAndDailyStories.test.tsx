@@ -836,6 +836,17 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
           completionPercentage: 0,
           totalEstimatedMinutes: 45,
         },
+        plannedMinutesToday: 0,
+        timerMinutesToday: 0,
+        manualMinutesToday: 0,
+        actualMinutesToday: 0,
+        totalTimerMinutes: 0,
+        totalManualMinutes: 0,
+        totalActualMinutes: 0,
+        dailyCompletionPercentage: 0,
+        storyProgressPercentage: 0,
+        hasRecordedActivity: false,
+        recentSessions: [],
       };
 
       render(

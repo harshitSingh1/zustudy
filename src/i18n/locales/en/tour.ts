@@ -8,9 +8,9 @@ export const enTour = {
   'tour.step.profile.title': 'Your Study Profile',
   'tour.step.profile.description':
     'Track your target exam, daily hours, and chosen subjects. Everything in ZUSTUDY adapts directly to your custom study plan.',
-  'tour.step.profile.action': 'Next: Timetable',
+  'tour.step.profile.action': 'Next: Progress',
 
-  'tour.step.timetable.title': 'Weekly Timetable',
+  'tour.step.timetable.title': 'Weekly Progress & Schedule',
   'tour.step.timetable.description':
     'Structure your study week with flexible slots. Mark sessions completed, adjust subject allocations, and protect rest times.',
   'tour.step.timetable.action': 'Next: Daily Planner',

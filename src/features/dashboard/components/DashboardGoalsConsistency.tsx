@@ -59,7 +59,7 @@ export function DashboardGoalsConsistency({
               variant="outline"
               size="sm"
               data-testid="dashboard-open-progress-analytics"
-              onClick={() => navigate(ROUTES.progress)}
+              onClick={() => navigate(ROUTES.timetable)}
             >
               {t('dashboard.goals.viewProgressCta')}
               <ArrowRight className="size-4" aria-hidden="true" />

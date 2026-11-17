@@ -1,11 +1,8 @@
-import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
   ArrowRight,
   CalendarCheck,
   Clock,
-  RotateCcw,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,8 +11,6 @@ import { SectionHeading } from '@/components/ui/section-heading';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { formatDuration } from '@/lib/date/format';
-import { computeMissedSessionRecoveryOverview } from '@/services/planner/missedSessionRecovery';
-import { formatLocalDateKey } from '@/services/timetable/recurrenceEngine';
 import type {
   DashboardSnapshot,
   SubjectWithMetrics,
@@ -30,26 +25,9 @@ interface DashboardPlannerOverviewProps {
 
 export function DashboardPlannerOverview({
   snapshot,
-  masterBlocks,
-  subjectsWithMetrics,
 }: DashboardPlannerOverviewProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-
-  const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
-
-  const recoveryOverview = useMemo(
-    () =>
-      computeMissedSessionRecoveryOverview(
-        masterBlocks,
-        subjectsWithMetrics,
-        snapshot.profile,
-        todayKey,
-      ),
-    [masterBlocks, subjectsWithMetrics, snapshot.profile, todayKey],
-  );
-
-  const activeOverdueCount = recoveryOverview.totalOverdueCount;
 
   const unallocatedTodayMinutes = Math.max(
     0,
@@ -86,7 +64,7 @@ export function DashboardPlannerOverview({
 
       <Card className="border-primary/30 bg-surface/90">
         <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {/* 1. Next Recommended Session */}
             <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-background/60 p-3.5">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground-subtle">
@@ -139,35 +117,6 @@ export function DashboardPlannerOverview({
                 {formatDuration(snapshot.overview.dailyTargetMinutes * 60_000)}
               </span>
             </div>
-
-            {/* 3. Overdue Sessions Needing Recovery Attention */}
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-background/60 p-3.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground-subtle">
-                <AlertTriangle
-                  aria-hidden="true"
-                  className={
-                    activeOverdueCount > 0
-                      ? 'size-3.5 text-warning'
-                      : 'size-3.5 text-success'
-                  }
-                />
-                {t('planner.recovery.metric.overdueCount')}
-              </span>
-              <span
-                data-testid="dashboard-overdue-count"
-                className="font-heading text-xl font-extrabold text-foreground numeric-tabular"
-              >
-                {activeOverdueCount > 0
-                  ? t('planner.dashboard.overdueAttention').replace(
-                      '{count}',
-                      String(activeOverdueCount),
-                    )
-                  : t('planner.dashboard.noOverdue')}
-              </span>
-              <span className="text-xs text-foreground-soft numeric-tabular">
-                {formatDuration(recoveryOverview.totalOutstandingMinutes * 60_000)}
-              </span>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
@@ -181,21 +130,6 @@ export function DashboardPlannerOverview({
               >
                 {t('planner.dashboard.generateQuickCta')}
               </Button>
-              {activeOverdueCount > 0 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  data-testid="dashboard-recover-overdue-cta"
-                  leadingIcon={<RotateCcw className="size-4 text-warning" />}
-                  onClick={() => navigate(`${ROUTES.planner}?tab=recovery`)}
-                >
-                  {t('planner.dashboard.recoverQuickCta').replace(
-                    '{count}',
-                    String(activeOverdueCount),
-                  )}
-                </Button>
-              ) : null}
             </div>
           </div>
         </CardContent>

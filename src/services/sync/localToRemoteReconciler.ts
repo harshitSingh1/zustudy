@@ -12,6 +12,7 @@ import {
 import { createDefaultPersonalizationProfile } from '@/services/gamification/rewardEngine';
 import {
   dailySubjectStoriesStore,
+  dailySubjectTargetsStore,
   gamificationAchievementsStore,
   gamificationLedgerStore,
   gamificationProfileStore,
@@ -25,12 +26,14 @@ import {
   recordedSessionsStore,
   revisionSchedulesStore,
   savedQuestionsStore,
+  studyActivityRecordsStore,
   subjectsStore,
   timetableBlocksStore,
 } from '@/services/repositories';
 import {
   mapAcademicProfileToRow,
   mapDailyStoryToRow,
+  mapDailySubjectTargetToRow,
   mapGamificationProfileToRow,
   mapGoalToRow,
   mapMissionToRow,
@@ -39,6 +42,7 @@ import {
   mapQuizAttemptToRow,
   mapRevisionScheduleToRow,
   mapSavedQuestionToRow,
+  mapStudyActivityRecordToRow,
   mapStudySessionToRow,
   mapSubjectToRow,
   mapTimetableBlockToRow,
@@ -53,6 +57,7 @@ import { pullAndReconcileRemoteStudentData } from '@/services/sync/remotePullSer
 import { syncEngine } from '@/services/sync/syncEngine';
 import type {
   DailySubjectStoryRecord,
+  DailySubjectTarget,
   GoalRecord,
   MissionInstance,
   MistakeNotebookEntry,
@@ -62,6 +67,7 @@ import type {
   SavedQuestionEntry,
   StudentOnboardingProfile,
   StudentPersonalizationProfile,
+  StudyActivityRecord,
   SubjectRecord,
   TimetableSessionBlock,
   UnlockedAchievementRecord,
@@ -88,6 +94,8 @@ export interface ReconciliationSummary {
     xpTransactions: number;
     gamificationProfile: number;
     dailyStories?: number;
+    dailySubjectTargets?: number;
+    studyActivityRecords?: number;
   };
   errors: string[];
 }
@@ -256,6 +264,8 @@ export async function reconcileLocalStudentDataToSupabase(
     remoteXpRes,
     remoteGamRes,
     remoteDailyStoriesRes,
+    remoteDailyTargetsRes,
+    remoteActivityRecordsRes,
   ] = await Promise.all([
     client
       .from('academic_profiles')
@@ -316,6 +326,18 @@ export async function reconcileLocalStudentDataToSupabase(
       client
         .from('daily_subject_stories')
         ?.select?.('id, updated_at')
+        ?.eq?.('user_id', userId) ?? { data: [] },
+    ).catch(() => ({ data: [] })),
+    Promise.resolve(
+      client
+        .from('daily_subject_targets')
+        ?.select?.('id, updated_at')
+        ?.eq?.('user_id', userId) ?? { data: [] },
+    ).catch(() => ({ data: [] })),
+    Promise.resolve(
+      client
+        .from('study_activity_records')
+        ?.select?.('id, idempotency_key, updated_at')
         ?.eq?.('user_id', userId) ?? { data: [] },
     ).catch(() => ({ data: [] })),
   ]);
@@ -1025,6 +1047,86 @@ export async function reconcileLocalStudentDataToSupabase(
     }
   }
 
+  // 14b. Daily Subject Targets
+  const rawDailyTargets: DailySubjectTarget[] = (
+    dailySubjectTargetsStore.read() ?? []
+  ).filter((t) => isLegacyOrActiveOwner(t.userId, userId));
+  const remoteTargetMap = new Map<string, number>();
+  for (const r of (remoteDailyTargetsRes.data ?? []) as Array<{
+    id: string;
+    updated_at?: string;
+  }>) {
+    remoteTargetMap.set(r.id, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const targetsToUpload = rawDailyTargets.filter((target) => {
+    if (!target.id || !target.subjectId || !target.localDate) return false;
+    const remoteTime = remoteTargetMap.get(target.id);
+    if (remoteTime === undefined) return true;
+    const localTime = target.updatedAt ? Date.parse(target.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (targetsToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('daily_subject_targets')
+        .upsert(
+          targetsToUpload.map((target) =>
+            mapDailySubjectTargetToRow(userId, { ...target, userId }),
+          ) as never,
+          { onConflict: 'user_id,date_key,subject_id' },
+        );
+      if (error) recordStepError('daily_subject_targets', error);
+      else {
+        summary.uploadedCounts.dailySubjectTargets =
+          (summary.uploadedCounts.dailySubjectTargets ?? 0) + targetsToUpload.length;
+      }
+    } catch (err) {
+      recordStepError('daily_subject_targets', err);
+    }
+  }
+
+  // 14c. Study Activity Records (deduplicated by idempotency_key)
+  const rawActivityRecords: StudyActivityRecord[] = (
+    studyActivityRecordsStore.read() ?? []
+  ).filter((a) => isLegacyOrActiveOwner(a.userId, userId) && a.durationMs > 0);
+  const remoteActivityKeyMap = new Map<string, number>();
+  for (const r of (remoteActivityRecordsRes.data ?? []) as Array<{
+    id: string;
+    idempotency_key?: string;
+    updated_at?: string;
+  }>) {
+    const key = r.idempotency_key || r.id;
+    remoteActivityKeyMap.set(key, r.updated_at ? Date.parse(r.updated_at) : 0);
+  }
+  const activitiesToUpload = Array.from(
+    new Map(rawActivityRecords.map((a) => [a.idempotencyKey || a.id, a])).values(),
+  ).filter((act) => {
+    const key = act.idempotencyKey || act.id;
+    const remoteTime = remoteActivityKeyMap.get(key);
+    if (remoteTime === undefined) return true;
+    const localTime = act.updatedAt ? Date.parse(act.updatedAt) : 0;
+    return localTime > remoteTime;
+  });
+  if (activitiesToUpload.length > 0) {
+    try {
+      const { error } = await client
+        .from('study_activity_records')
+        .upsert(
+          activitiesToUpload.map((act) =>
+            mapStudyActivityRecordToRow(userId, { ...act, userId }),
+          ) as never,
+          { onConflict: 'user_id,idempotency_key' },
+        );
+      if (error) recordStepError('study_activity_records', error);
+      else {
+        summary.uploadedCounts.studyActivityRecords =
+          (summary.uploadedCounts.studyActivityRecords ?? 0) + activitiesToUpload.length;
+      }
+    } catch (err) {
+      recordStepError('study_activity_records', err);
+    }
+  }
+
   // 15. Clean up retired/duplicate remote user_subjects rows after repointing child FKs
   for (const pair of remoteDuplicatePairs) {
     try {
@@ -1036,6 +1138,8 @@ export async function reconcileLocalStudentDataToSupabase(
         'quiz_attempts',
         'mistake_notebook_entries',
         'saved_questions',
+        'daily_subject_targets',
+        'study_activity_records',
       ] as const;
       for (const tbl of childTables) {
         await Promise.resolve(

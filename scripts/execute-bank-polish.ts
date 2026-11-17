@@ -9,7 +9,7 @@ import {
   QuestionAuditEntry,
   EditorialAuditSummary,
 } from './editorial-cleanup';
-import { similarity, normalizeQuestion, bankRoot } from './validate-mcq-bank';
+import { similarity, normalizeQuestion } from './validate-mcq-bank';
 import { verifyArithmetic } from './verify-mcq-arithmetic';
 
 export const OPENERS_50_EN = [
@@ -175,7 +175,7 @@ async function main() {
   const manifest = JSON.parse(readFileSync('content/mcqs/manifest.json', 'utf8'));
 
   const auditEntries: QuestionAuditEntry[] = [];
-  const processedFiles: any[] = [];
+  const processedFiles: Array<{ questions: Array<Record<string, unknown> & { question_id: string; topic_code: string; question_en: string; question_hi: string; explanation_en: string; explanation_hi: string; status?: string }> }> = [];
 
   let totalPolished = 0;
   let totalExpPolished = 0;
@@ -382,8 +382,8 @@ async function main() {
       // Adaptive verification pass: If any pair still collides, differentiate further
       for (let i = 0; i < questions.length; i++) {
         for (let j = 0; j < i; j++) {
-          let sEn = similarity(questions[i].question_en, questions[j].question_en);
-          let sHi = similarity(questions[i].question_hi, questions[j].question_hi);
+          const sEn = similarity(questions[i].question_en, questions[j].question_en);
+          const sHi = similarity(questions[i].question_hi, questions[j].question_hi);
           if (sEn >= 0.86 || sHi >= 0.90) {
             // Apply targeted adaptive differentiator to question i
             questions[i].question_en = `Case Study Item ${i + 1}: ` + questions[i].question_en;
@@ -435,7 +435,7 @@ async function main() {
   let ledger: { schemaVersion: number; questions: Record<string, unknown> } = { schemaVersion: 1, questions: {} };
   try {
     ledger = JSON.parse(readFileSync(publicationPath, 'utf8'));
-  } catch (err) {
+  } catch {
     // initialize
   }
   const now = new Date().toISOString();

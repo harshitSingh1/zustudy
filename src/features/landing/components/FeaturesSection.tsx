@@ -1,158 +1,47 @@
+import { useState } from 'react';
 import {
-  BarChart3,
-  BookOpenCheck,
-  CalendarRange,
-  CheckCircle2,
+  Bookmark,
+  Check,
+  Clock,
   Flame,
-  LaptopMinimal,
-  Layers,
   RotateCcw,
-  Timer,
-  Users,
+  Sparkles,
+  Swords,
+  Zap,
 } from 'lucide-react';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
+import { getLandingShowcaseCopy } from '@/features/landing/components/landingShowcaseCopy';
 import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/lib/utils/cn';
 
-function PlannerVectorIllustration() {
-  return (
-    <svg
-      viewBox="0 0 460 280"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="h-full w-full"
-    >
-      <defs>
-        <linearGradient id="feat-plan-bg" x1="20" y1="20" x2="440" y2="260" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2563EB" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#4F46E5" stopOpacity="0.06" />
-        </linearGradient>
-        <linearGradient id="feat-plan-bar-1" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#3B82F6" />
-          <stop offset="100%" stopColor="#60A5FA" />
-        </linearGradient>
-        <linearGradient id="feat-plan-bar-2" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#8B5CF6" />
-          <stop offset="100%" stopColor="#A78BFA" />
-        </linearGradient>
-        <linearGradient id="feat-plan-bar-3" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#10B981" />
-          <stop offset="100%" stopColor="#34D399" />
-        </linearGradient>
-      </defs>
+type PlannerFilter = 'all' | 'completed' | 'upcoming';
+type SubjectTab = 'learn' | 'tricks' | 'practice';
+type FocusTimerMode = 'pomodoro' | 'countdown' | 'stopwatch';
 
-      {/* Architectural Grid Frame */}
-      <rect x="20" y="20" width="420" height="240" rx="20" fill="url(#feat-plan-bg)" stroke="#3B82F6" strokeOpacity="0.3" />
-      <line x1="20" y1="68" x2="440" y2="68" stroke="#3B82F6" strokeOpacity="0.2" />
-      <line x1="115" y1="68" x2="115" y2="260" stroke="#3B82F6" strokeOpacity="0.2" strokeDasharray="4 4" />
-
-      {/* Top View Switcher Dots & Horizon */}
-      <circle cx="48" cy="44" r="6" fill="#3B82F6" />
-      <circle cx="68" cy="44" r="6" fill="#8B5CF6" fillOpacity="0.6" />
-      <circle cx="88" cy="44" r="6" fill="#10B981" fillOpacity="0.6" />
-      <rect x="310" y="34" width="106" height="20" rx="10" fill="#3B82F6" fillOpacity="0.2" />
-      <circle cx="324" cy="44" r="4" fill="#60A5FA" />
-      <line x1="336" y1="44" x2="400" y2="44" stroke="#93C5FD" strokeWidth="3" strokeLinecap="round" />
-
-      {/* Time Axis Nodes */}
-      <circle cx="68" cy="104" r="5" fill="#60A5FA" />
-      <line x1="68" y1="109" x2="68" y2="152" stroke="#60A5FA" strokeOpacity="0.4" strokeWidth="2" />
-      <circle cx="68" cy="158" r="5" fill="#A78BFA" />
-      <line x1="68" y1="163" x2="68" y2="206" stroke="#A78BFA" strokeOpacity="0.4" strokeWidth="2" />
-      <circle cx="68" cy="212" r="5" fill="#34D399" />
-
-      {/* Timeline Study Blocks */}
-      <rect x="136" y="86" width="240" height="36" rx="10" fill="url(#feat-plan-bar-1)" fillOpacity="0.9" />
-      <circle cx="156" cy="104" r="7" fill="#EFF6FF" fillOpacity="0.9" />
-      <path d="M153 104 L155.5 106.5 L160 101.5" stroke="#1D4ED8" strokeWidth="1.8" strokeLinecap="round" />
-      <line x1="174" y1="104" x2="296" y2="104" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
-
-      <rect x="166" y="140" width="244" height="36" rx="10" fill="url(#feat-plan-bar-2)" fillOpacity="0.9" />
-      <circle cx="186" cy="158" r="7" fill="#F5F3FF" fillOpacity="0.9" />
-      <line x1="204" y1="158" x2="342" y2="158" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
-
-      {/* Catch-up Rebalancing Curve */}
-      <rect x="136" y="194" width="210" height="36" rx="10" fill="url(#feat-plan-bar-3)" fillOpacity="0.9" />
-      <circle cx="156" cy="212" r="7" fill="#ECFDF5" fillOpacity="0.9" />
-      <line x1="174" y1="212" x2="288" y2="212" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
-
-      {/* Exam Target Beacon */}
-      <circle cx="394" cy="212" r="18" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="2" />
-      <polygon points="394,202 399,212 394,222 389,212" fill="#FBBF24" />
-      <path d="M346 212 H376" stroke="#F59E0B" strokeWidth="2" strokeDasharray="3 3" />
-    </svg>
-  );
-}
-
-function FocusTimerVectorIllustration() {
-  return (
-    <svg
-      viewBox="0 0 460 280"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="h-full w-full"
-    >
-      <defs>
-        <linearGradient id="feat-focus-ring" x1="130" y1="40" x2="330" y2="240" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="50%" stopColor="#6366F1" />
-          <stop offset="100%" stopColor="#A855F7" />
-        </linearGradient>
-      </defs>
-
-      {/* Outer Ambient Pulse Rings */}
-      <circle cx="230" cy="140" r="112" stroke="#6366F1" strokeOpacity="0.18" strokeWidth="1.5" strokeDasharray="6 6" />
-      <circle cx="230" cy="140" r="92" stroke="#38BDF8" strokeOpacity="0.28" strokeWidth="2" />
-
-      {/* Main Chronometer Track */}
-      <circle cx="230" cy="140" r="72" fill="#0F172A" fillOpacity="0.55" stroke="#334155" strokeWidth="10" />
-      <path
-        d="M230 68 A72 72 0 1 1 162 164"
-        stroke="url(#feat-focus-ring)"
-        strokeWidth="10"
-        strokeLinecap="round"
-      />
-
-      {/* Chronometer Hands & Center */}
-      <line x1="230" y1="140" x2="230" y2="96" stroke="#F8FAFC" strokeWidth="4" strokeLinecap="round" />
-      <line x1="230" y1="140" x2="262" y2="156" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="230" cy="140" r="6" fill="#38BDF8" />
-
-      {/* 3 Mode Nodes (Pomodoro, Countdown, Stopwatch) */}
-      <g>
-        <rect x="40" y="54" width="76" height="44" rx="12" fill="#1E293B" stroke="#38BDF8" strokeOpacity="0.5" />
-        <circle cx="62" cy="76" r="8" fill="#38BDF8" fillOpacity="0.25" />
-        <circle cx="62" cy="76" r="4" fill="#38BDF8" />
-        <line x1="78" y1="72" x2="102" y2="72" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
-        <line x1="78" y1="81" x2="94" y2="81" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" />
-      </g>
-
-      <g>
-        <rect x="40" y="182" width="76" height="44" rx="12" fill="#1E293B" stroke="#8B5CF6" strokeOpacity="0.5" />
-        <polygon points="62,196 69,210 55,210" fill="#A78BFA" />
-        <line x1="78" y1="200" x2="102" y2="200" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
-        <line x1="78" y1="209" x2="96" y2="209" stroke="#94A3B8" strokeWidth="2.5" strokeLinecap="round" />
-      </g>
-
-      {/* Session Shield & History Node */}
-      <g>
-        <rect x="344" y="114" width="78" height="52" rx="14" fill="#1E293B" stroke="#10B981" strokeOpacity="0.55" />
-        <path
-          d="M368 130 L382 125 L396 130 V141 C396 149 382 155 382 155 C382 155 368 149 368 141 Z"
-          fill="#10B981"
-          fillOpacity="0.25"
-          stroke="#34D399"
-          strokeWidth="2"
-        />
-        <path d="M377 140 L381 144 L388 136" stroke="#ECFDF5" strokeWidth="2" strokeLinecap="round" />
-      </g>
-    </svg>
-  );
-}
+const CONSISTENCY_CELLS = [
+  2, 3, 1, 2, 3, 2, 1,
+  3, 2, 2, 3, 1, 2, 0,
+  2, 3, 3, 2, 2, 3, 1,
+  3, 2, 3, 2, 3, 1, 2,
+] as const;
 
 export function FeaturesSection() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const copy = getLandingShowcaseCopy(language);
+
+  // Interactive states for the 5 product chapters
+  const [plannerFilter, setPlannerFilter] = useState<PlannerFilter>('all');
+  const [subjectTab, setSubjectTab] = useState<SubjectTab>('learn');
+  const [subjectPracticeChoice, setSubjectPracticeChoice] = useState<number | null>(1);
+  const [focusMode, setFocusMode] = useState<FocusTimerMode>('pomodoro');
+  const [mistakeRevised, setMistakeRevised] = useState(false);
+  const [mistakeSaved, setMistakeSaved] = useState(false);
+
+  const filteredPlannerBlocks = copy.rhythm.planPreview.blocks.filter((block) => {
+    if (plannerFilter === 'completed') return block.state === 'done';
+    if (plannerFilter === 'upcoming') return block.state !== 'done';
+    return true;
+  });
 
   return (
     <section
@@ -160,269 +49,645 @@ export function FeaturesSection() {
       aria-labelledby="features-heading"
       className="relative scroll-mt-20 border-b border-border/60 py-20 md:py-28"
     >
-      <div className="mx-auto max-w-6xl px-4 md:px-6">
-        {/* Section Header */}
-        <MotionReveal className="mx-auto max-w-3xl text-center">
-          <p className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-primary">
-            <Layers aria-hidden="true" className="size-3.5" />
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        {/* Section Intro */}
+        <MotionReveal className="max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.features.eyebrow')}
           </p>
           <h2
             id="features-heading"
-            className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl"
+            className="mt-3 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
           >
             {t('landing.features.title')}
           </h2>
-          <p className="mt-4 text-base leading-relaxed text-foreground-soft sm:text-lg">
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-foreground-soft sm:text-lg">
             {t('landing.features.subtitle')}
           </p>
         </MotionReveal>
 
-        {/* Tier 1: Dual Primary Architectural Showcases (Planner & Focus Timer) */}
-        <div className="mt-16 space-y-10">
-          {/* Feature 1: Smart Study Planner & Timetable */}
-          <MotionReveal className="grid items-center gap-8 rounded-3xl border border-border bg-surface/60 p-6 shadow-card backdrop-blur-sm md:p-10 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
-            <div className="space-y-5">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-primary">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <CalendarRange aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.planner.tag')}
-              </div>
-              <h3 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {t('landing.features.planner.title')}
+        <div className="mt-16 space-y-24 md:mt-20 md:space-y-32">
+          {/* =====================================================================
+              SECTION 2: Planning That Respects Real Life (Text Left, UI Right)
+             ===================================================================== */}
+          <MotionReveal className="grid items-center gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14">
+            <div className="space-y-6">
+              <p className="font-mono text-xs font-bold uppercase tracking-[0.15em] text-primary">
+                {copy.sections.planner.kicker}
+              </p>
+              <h3 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
+                {copy.sections.planner.title}
               </h3>
               <p className="text-base leading-relaxed text-foreground-soft">
-                {t('landing.features.planner.desc')}
+                {copy.sections.planner.body}
               </p>
-              <ul className="space-y-2.5 pt-1 text-sm font-medium text-foreground">
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>{t('landing.features.planner.bullet1')}</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>{t('landing.features.planner.bullet2')}</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>{t('landing.features.planner.bullet3')}</span>
-                </li>
-              </ul>
+
+              <div className="grid gap-5 border-t border-border/60 pt-5 sm:grid-cols-2">
+                <div>
+                  <h4 className="text-sm font-bold text-foreground">
+                    {copy.sections.planner.detail1Title}
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                    {copy.sections.planner.detail1Body}
+                  </p>
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-foreground">
+                    {copy.sections.planner.detail2Title}
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                    {copy.sections.planner.detail2Body}
+                  </p>
+                </div>
+              </div>
             </div>
-            <div className="overflow-hidden rounded-2xl border border-border/80 bg-background/70 p-3">
-              <PlannerVectorIllustration />
+
+            {/* Planner Product UI Surface */}
+            <div className="overflow-hidden rounded-3xl border border-border/80 bg-surface-elevated/90 p-5 shadow-card sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                <div>
+                  <p className="text-sm font-bold text-foreground">
+                    {copy.sections.planner.uiTitle}
+                  </p>
+                  <p className="mt-0.5 text-xs text-foreground-soft">
+                    {copy.sections.planner.uiTargetLabel}:{' '}
+                    <span className="font-mono font-semibold text-foreground">
+                      {copy.sections.planner.uiTargetValue}
+                    </span>
+                  </p>
+                </div>
+
+                {/* Filter Segmented Control */}
+                <div
+                  role="group"
+                  aria-label={copy.sections.planner.uiTitle}
+                  className="inline-flex rounded-xl border border-border/80 bg-background/80 p-1 text-xs"
+                >
+                  {(
+                    [
+                      { id: 'all', label: copy.sections.planner.uiFilterAll },
+                      { id: 'completed', label: copy.sections.planner.uiFilterCompleted },
+                      { id: 'upcoming', label: copy.sections.planner.uiFilterUpcoming },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPlannerFilter(tab.id)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 font-semibold transition-colors',
+                        plannerFilter === tab.id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-foreground-soft hover:text-foreground',
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-2.5">
+                {filteredPlannerBlocks.map((block) => (
+                  <div
+                    key={block.time}
+                    className={cn(
+                      'flex items-center justify-between gap-4 rounded-2xl border px-4 py-3 transition-colors',
+                      block.state === 'active'
+                        ? 'border-primary/50 bg-primary/10'
+                        : block.state === 'done'
+                          ? 'border-border/60 bg-background/50'
+                          : 'border-border/70 bg-background/90',
+                    )}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-foreground-soft">
+                        {block.time}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-foreground">
+                          {block.subject}
+                        </p>
+                        <p className="truncate text-xs text-foreground-soft">
+                          {block.topic}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-xs font-medium text-primary">
+                        {block.stateText}
+                      </span>
+                      <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                        {block.duration}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </MotionReveal>
 
-          {/* Feature 2: Multi-Mode Focus Timer */}
-          <MotionReveal className="grid items-center gap-8 rounded-3xl border border-border bg-surface/60 p-6 shadow-card backdrop-blur-sm md:p-10 lg:grid-cols-[1fr_1.05fr] lg:gap-12">
-            <div className="order-2 overflow-hidden rounded-2xl border border-border/80 bg-background/70 p-3 lg:order-1">
-              <FocusTimerVectorIllustration />
+          {/* =====================================================================
+              SECTION 3: Subject Workspace (UI Left, Text Right)
+             ===================================================================== */}
+          <MotionReveal className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14">
+            {/* Subject Workspace Product Preview */}
+            <div className="order-2 overflow-hidden rounded-3xl border border-border/80 bg-surface-elevated/90 p-5 shadow-card sm:p-6 lg:order-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    {copy.sections.subjectWorkspace.uiSubjectName}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-foreground-soft">
+                    {copy.sections.subjectWorkspace.uiChapterList.map((chapter, idx) => (
+                      <span
+                        key={chapter}
+                        className={cn(
+                          idx === 0 ? 'font-bold text-foreground' : 'text-foreground-soft',
+                        )}
+                      >
+                        {idx > 0 ? `· ${chapter}` : chapter}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Clickable Workspace Tabs: Learn | Tricks | Practice */}
+                <div
+                  role="tablist"
+                  aria-label={copy.sections.subjectWorkspace.uiSubjectName}
+                  className="inline-flex rounded-xl border border-border/80 bg-background/80 p-1 text-xs"
+                >
+                  {(
+                    [
+                      { id: 'learn', label: copy.sections.subjectWorkspace.tabLearn },
+                      { id: 'tricks', label: copy.sections.subjectWorkspace.tabTricks },
+                      { id: 'practice', label: copy.sections.subjectWorkspace.tabPractice },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={subjectTab === tab.id}
+                      onClick={() => setSubjectTab(tab.id)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1.5 font-semibold transition-colors',
+                        subjectTab === tab.id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-foreground-soft hover:text-foreground',
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tab Content Surface */}
+              <div className="mt-4 rounded-2xl border border-border/70 bg-background/90 p-4 sm:p-5">
+                {subjectTab === 'learn' && (
+                  <div className="space-y-3">
+                    <h4 className="text-sm font-bold text-foreground sm:text-base">
+                      {copy.sections.subjectWorkspace.learnTitle}
+                    </h4>
+                    <p className="text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                      {copy.sections.subjectWorkspace.learnBody}
+                    </p>
+                    <div className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 font-mono text-xs font-bold text-primary sm:text-sm">
+                      {copy.sections.subjectWorkspace.learnFormula}
+                    </div>
+                  </div>
+                )}
+
+                {subjectTab === 'tricks' && (
+                  <div className="space-y-3">
+                    <h4 className="flex items-center gap-2 text-sm font-bold text-foreground sm:text-base">
+                      <Sparkles aria-hidden="true" className="size-4 text-primary" />
+                      {copy.sections.subjectWorkspace.trickTitle}
+                    </h4>
+                    <p className="text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                      {copy.sections.subjectWorkspace.trickBody}
+                    </p>
+                    <div className="rounded-xl border border-secondary/35 bg-secondary/10 px-4 py-3 font-mono text-xs font-semibold text-foreground sm:text-sm">
+                      {copy.sections.subjectWorkspace.trickExample}
+                    </div>
+                  </div>
+                )}
+
+                {subjectTab === 'practice' && (
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold leading-relaxed text-foreground sm:text-sm">
+                      {copy.sections.subjectWorkspace.practiceQuestion}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {copy.sections.subjectWorkspace.practiceOptions.map((opt, idx) => {
+                        const isSelected = subjectPracticeChoice === idx;
+                        const isCorrect =
+                          idx === copy.sections.subjectWorkspace.practiceCorrectIdx;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setSubjectPracticeChoice(idx)}
+                            className={cn(
+                              'flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors',
+                              isSelected && isCorrect
+                                ? 'border-success/60 bg-success/15 text-foreground'
+                                : isSelected && !isCorrect
+                                  ? 'border-warning/60 bg-warning/15 text-foreground'
+                                  : 'border-border/70 bg-surface/60 text-foreground-soft hover:border-border-strong hover:text-foreground',
+                            )}
+                          >
+                            <span>{opt}</span>
+                            {isSelected && isCorrect && (
+                              <Check aria-hidden="true" className="size-3.5 text-success" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Narrative Right */}
             <div className="order-1 space-y-5 lg:order-2">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-secondary">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
-                  <Timer aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.focus.tag')}
-              </div>
-              <h3 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {t('landing.features.focus.title')}
+              <p className="font-mono text-xs font-bold uppercase tracking-[0.15em] text-primary">
+                {copy.sections.subjectWorkspace.kicker}
+              </p>
+              <h3 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
+                {copy.sections.subjectWorkspace.title}
               </h3>
               <p className="text-base leading-relaxed text-foreground-soft">
-                {t('landing.features.focus.desc')}
+                {copy.sections.subjectWorkspace.body}
               </p>
-              <ul className="space-y-2.5 pt-1 text-sm font-medium text-foreground">
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-secondary" />
-                  <span>{t('landing.features.focus.bullet1')}</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-secondary" />
-                  <span>{t('landing.features.focus.bullet2')}</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-secondary" />
-                  <span>{t('landing.features.focus.bullet3')}</span>
-                </li>
-              </ul>
             </div>
           </MotionReveal>
-        </div>
 
-        {/* Tier 2: Asymmetric Bento Showcase (Analytics, Goals/Streaks, Practice Arena, Smart Revision) */}
-        <div className="mt-10 grid gap-6 lg:grid-cols-12">
-          {/* Feature 3: Progress Analytics (7 cols) */}
-          <MotionReveal className="flex flex-col justify-between rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8 lg:col-span-7">
-            <div className="space-y-4">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-accent">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                  <BarChart3 aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.analytics.tag')}
+          {/* =====================================================================
+              SECTION 4: Focus Mode (Full-Width Calm Editorial Showcase)
+             ===================================================================== */}
+          <MotionReveal className="overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-surface-elevated via-surface to-primary/5 p-6 shadow-card sm:p-10 lg:p-12">
+            <div className="grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-12">
+              <div className="space-y-5">
+                <p className="font-mono text-xs font-bold uppercase tracking-[0.15em] text-primary">
+                  {copy.sections.focusMode.kicker}
+                </p>
+                <h3 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
+                  {copy.sections.focusMode.title}
+                </h3>
+                <p className="text-base leading-relaxed text-foreground-soft">
+                  {copy.sections.focusMode.body}
+                </p>
+                <p className="border-t border-border/60 pt-4 text-xs font-medium text-foreground-soft">
+                  {copy.sections.focusMode.logNote}
+                </p>
               </div>
-              <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-                {t('landing.features.analytics.title')}
-              </h3>
-              <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
-                {t('landing.features.analytics.desc')}
-              </p>
-            </div>
 
-            {/* Custom Vector Analytics Wave */}
-            <div className="mt-6 overflow-hidden rounded-2xl border border-border/70 bg-background/70 p-4">
-              <svg viewBox="0 0 420 110" fill="none" aria-hidden="true" className="h-24 w-full">
-                <path
-                  d="M12 88 Q70 42 128 64 T244 36 T360 44 L408 20"
-                  stroke="#38BDF8"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M12 96 Q82 70 148 78 T276 58 T408 42"
-                  stroke="#818CF8"
-                  strokeWidth="2.5"
-                  strokeDasharray="5 5"
-                  strokeLinecap="round"
-                />
-                <circle cx="128" cy="64" r="4.5" fill="#38BDF8" />
-                <circle cx="244" cy="36" r="4.5" fill="#38BDF8" />
-                <circle cx="408" cy="20" r="5.5" fill="#10B981" />
-              </svg>
-            </div>
-          </MotionReveal>
+              {/* Interactive Multi-Mode Focus Surface */}
+              <div className="rounded-2xl border border-border/80 bg-background/90 p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                  <div className="flex items-center gap-2">
+                    <Flame aria-hidden="true" className="size-4 text-sky-400" />
+                    <span className="text-xs font-bold text-foreground">
+                      {copy.sections.focusMode.activeSubject}
+                    </span>
+                  </div>
 
-          {/* Feature 4: Goals, Missions & Streaks (5 cols) */}
-          <MotionReveal className="flex flex-col justify-between rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8 lg:col-span-5">
-            <div className="space-y-4">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-warning">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-warning/15 text-warning">
-                  <Flame aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.goals.tag')}
+                  <div
+                    role="tablist"
+                    aria-label={copy.sections.focusMode.kicker}
+                    className="inline-flex rounded-xl border border-border/80 bg-surface p-1 text-xs"
+                  >
+                    {(
+                      [
+                        { id: 'pomodoro', label: copy.sections.focusMode.modePomodoro },
+                        { id: 'countdown', label: copy.sections.focusMode.modeCountdown },
+                        { id: 'stopwatch', label: copy.sections.focusMode.modeStopwatch },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        role="tab"
+                        type="button"
+                        aria-selected={focusMode === item.id}
+                        onClick={() => setFocusMode(item.id)}
+                        className={cn(
+                          'rounded-lg px-3 py-1 font-semibold transition-colors',
+                          focusMode === item.id
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground-soft hover:text-foreground',
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-6 flex flex-col items-center justify-center gap-6 sm:flex-row sm:justify-around">
+                  {/* Circular Progress Ring */}
+                  <div className="relative flex size-36 items-center justify-center">
+                    <svg
+                      viewBox="0 0 140 140"
+                      className="size-full -rotate-90"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="58"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="8"
+                        className="text-border"
+                      />
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="58"
+                        fill="none"
+                        stroke="url(#focus-showcase-grad)"
+                        strokeWidth="8"
+                        strokeLinecap="round"
+                        strokeDasharray={2 * Math.PI * 58}
+                        strokeDashoffset={
+                          focusMode === 'pomodoro'
+                            ? 2 * Math.PI * 58 * 0.25
+                            : focusMode === 'countdown'
+                              ? 2 * Math.PI * 58 * 0.15
+                              : 2 * Math.PI * 58 * 0.42
+                        }
+                      />
+                      <defs>
+                        <linearGradient id="focus-showcase-grad" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#38BDF8" />
+                          <stop offset="100%" stopColor="#8B5CF6" />
+                        </linearGradient>
+                      </defs>
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="font-mono text-2xl font-extrabold tabular-nums text-foreground">
+                        {copy.sections.focusMode.timerReadout[focusMode]}
+                      </span>
+                      <span className="mt-0.5 text-[11px] font-medium text-primary">
+                        {copy.sections.focusMode.activeTopic}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="max-w-xs space-y-2 text-center sm:text-left">
+                    <p className="text-sm font-bold text-foreground">
+                      {copy.sections.focusMode.timerSubtext[focusMode]}
+                    </p>
+                    <p className="text-xs leading-relaxed text-foreground-soft">
+                      {copy.rhythm.focusPreview.sessionNote}
+                    </p>
+                  </div>
+                </div>
               </div>
-              <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-                {t('landing.features.goals.title')}
-              </h3>
-              <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
-                {t('landing.features.goals.desc')}
-              </p>
-            </div>
-
-            {/* Streak & XP Progression Vector */}
-            <div className="mt-6 overflow-hidden rounded-2xl border border-border/70 bg-background/70 p-4">
-              <svg viewBox="0 0 300 90" fill="none" aria-hidden="true" className="h-20 w-full">
-                <line x1="28" y1="45" x2="272" y2="45" stroke="#334155" strokeWidth="4" strokeLinecap="round" />
-                <line x1="28" y1="45" x2="210" y2="45" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
-                <circle cx="48" cy="45" r="11" fill="#F59E0B" />
-                <circle cx="118" cy="45" r="11" fill="#F59E0B" />
-                <circle cx="188" cy="45" r="14" fill="#FBBF24" stroke="#FEF08A" strokeWidth="3" />
-                <circle cx="256" cy="45" r="11" fill="#1E293B" stroke="#64748B" strokeWidth="2.5" />
-              </svg>
             </div>
           </MotionReveal>
 
-          {/* Feature 5: Practice Arena (5 cols) */}
-          <MotionReveal className="flex flex-col justify-between rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8 lg:col-span-5">
-            <div className="space-y-4">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-success">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-success/15 text-success">
-                  <BookOpenCheck aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.practice.tag')}
+          {/* =====================================================================
+              SECTION 5: Practice, Revision & IQ Arena (Structured Composition)
+             ===================================================================== */}
+          <MotionReveal className="space-y-8">
+            <div className="max-w-3xl space-y-3">
+              <p className="font-mono text-xs font-bold uppercase tracking-[0.15em] text-primary">
+                {copy.sections.practiceMomentum.kicker}
+              </p>
+              <h3 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
+                {copy.sections.practiceMomentum.title}
+              </h3>
+              <p className="text-base leading-relaxed text-foreground-soft">
+                {copy.sections.practiceMomentum.body}
+              </p>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-12">
+              {/* Primary Surface (7 cols): Revision Centre / Mistake Notebook */}
+              <div className="flex flex-col justify-between rounded-3xl border border-border/80 bg-surface-elevated/90 p-6 shadow-card lg:col-span-7">
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                      <RotateCcw aria-hidden="true" className="size-4 text-primary" />
+                      {copy.sections.practiceMomentum.mistakeNotebookTitle}
+                    </span>
+                    <span className="text-xs font-medium text-primary">
+                      {copy.sections.practiceMomentum.mistakeSubject}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 rounded-2xl border border-border/70 bg-background/90 p-4">
+                    <p className="text-sm font-medium leading-relaxed text-foreground">
+                      {copy.sections.practiceMomentum.mistakeQuestion}
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3.5">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMistakeRevised((prev) => !prev)}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                            mistakeRevised
+                              ? 'bg-success/15 text-success border border-success/40'
+                              : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                          )}
+                        >
+                          <Check aria-hidden="true" className="size-3.5" />
+                          {mistakeRevised
+                            ? copy.sections.practiceMomentum.revisedStateLabel
+                            : copy.sections.practiceMomentum.reviseNowBtn}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setMistakeSaved((prev) => !prev)}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors',
+                            mistakeSaved
+                              ? 'border-primary/50 bg-primary/15 text-primary'
+                              : 'border-border bg-surface text-foreground-soft hover:text-foreground',
+                          )}
+                        >
+                          <Bookmark aria-hidden="true" className="size-3.5" />
+                          {mistakeSaved
+                            ? copy.sections.practiceMomentum.savedStateLabel
+                            : copy.sections.practiceMomentum.saveQuestionBtn}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Connected 1v1 Knockout History note */}
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-background/60 px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <Swords aria-hidden="true" className="size-4 shrink-0 text-secondary" />
+                    <div>
+                      <p className="text-xs font-bold text-foreground">
+                        {copy.sections.practiceMomentum.leagueTitle}
+                      </p>
+                      <p className="text-[11px] text-foreground-soft">
+                        {copy.sections.practiceMomentum.leagueSubtitle}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-                {t('landing.features.practice.title')}
-              </h3>
-              <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
-                {t('landing.features.practice.desc')}
-              </p>
-            </div>
 
-            {/* Practice Arena Accuracy Vector */}
-            <div className="mt-6 overflow-hidden rounded-2xl border border-border/70 bg-background/70 p-4">
-              <svg viewBox="0 0 300 90" fill="none" aria-hidden="true" className="h-20 w-full">
-                <rect x="18" y="18" width="160" height="22" rx="6" fill="#10B981" fillOpacity="0.22" stroke="#10B981" />
-                <circle cx="32" cy="29" r="5" fill="#10B981" />
-                <line x1="46" y1="29" x2="148" y2="29" stroke="#A7F3D0" strokeWidth="3" strokeLinecap="round" />
-                <rect x="18" y="50" width="160" height="22" rx="6" fill="#3B82F6" fillOpacity="0.14" stroke="#3B82F6" strokeOpacity="0.4" />
-                <circle cx="32" cy="61" r="5" fill="#60A5FA" />
-                <line x1="46" y1="61" x2="126" y2="61" stroke="#93C5FD" strokeWidth="3" strokeLinecap="round" />
-                <circle cx="242" cy="45" r="28" stroke="#10B981" strokeWidth="5" />
-                <path d="M234 45 L240 51 L252 39" stroke="#34D399" strokeWidth="3" strokeLinecap="round" />
-              </svg>
-            </div>
-          </MotionReveal>
+              {/* Secondary Connected Surface (5 cols): IQ Arena */}
+              <div className="flex flex-col justify-between rounded-3xl border border-border/80 bg-surface-elevated/90 p-6 shadow-card lg:col-span-5">
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                      <Zap aria-hidden="true" className="size-4 text-secondary" />
+                      {copy.sections.practiceMomentum.iqArenaTitle}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-foreground-soft">
+                    {copy.sections.practiceMomentum.iqArenaSubtitle}
+                  </p>
 
-          {/* Feature 6: Smart Revision & Mistake Notebook (7 cols) */}
-          <MotionReveal className="flex flex-col justify-between rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8 lg:col-span-7">
-            <div className="space-y-4">
-              <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-primary">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <RotateCcw aria-hidden="true" className="size-4" />
-                </span>
-                {t('landing.features.revision.tag')}
+                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                    {copy.sections.practiceMomentum.iqArenaGames.map((game, idx) => (
+                      <div
+                        key={game}
+                        className="rounded-xl border border-border/70 bg-background/85 p-3"
+                      >
+                        <span className="font-mono text-[10px] font-bold text-primary">
+                          0{idx + 1}
+                        </span>
+                        <p className="mt-1 text-xs font-bold text-foreground">
+                          {game}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-[11px] text-foreground-soft">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock aria-hidden="true" className="size-3.5 text-primary" />
+                    2m Time Attack & 20Q Speed Run
+                  </span>
+                </div>
               </div>
-              <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-                {t('landing.features.revision.title')}
-              </h3>
-              <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
-                {t('landing.features.revision.desc')}
+            </div>
+          </MotionReveal>
+
+          {/* =====================================================================
+              SECTION 6: Progress & Consistency (Honest Product UI Preview)
+             ===================================================================== */}
+          <MotionReveal className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14">
+            {/* Progress Product Preview Left */}
+            <div className="order-2 overflow-hidden rounded-3xl border border-border/80 bg-surface-elevated/90 p-5 shadow-card sm:p-6 lg:order-1">
+              {/* 4-Week Consistency Rhythm Grid */}
+              <div className="border-b border-border/70 pb-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    {copy.sections.visibleProgress.calendarHeading}
+                  </p>
+                </div>
+                <p className="mt-0.5 text-[11px] text-foreground-soft">
+                  {copy.sections.visibleProgress.calendarNote}
+                </p>
+
+                <div className="mt-3 grid grid-cols-7 gap-1.5">
+                  {CONSISTENCY_CELLS.map((level, index) => (
+                    <div
+                      key={index}
+                      className={cn(
+                        'h-5 rounded-md transition-colors',
+                        level === 3
+                          ? 'bg-primary'
+                          : level === 2
+                            ? 'bg-primary/65'
+                            : level === 1
+                              ? 'bg-primary/30'
+                              : 'bg-border/60',
+                      )}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Subject Syllabus Completion Bars */}
+              <div className="mt-4 border-b border-border/70 pb-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  {copy.sections.visibleProgress.syllabusHeading}
+                </p>
+                <div className="mt-3 space-y-2.5">
+                  {copy.rhythm.progressPreview.subjects.map((subj) => (
+                    <div key={subj.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-foreground">{subj.name}</span>
+                        <span className="font-mono text-[11px] tabular-nums text-foreground-soft">
+                          {subj.completedTopics}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-border/60">
+                        <div
+                          className={cn(
+                            'h-full rounded-full',
+                            subj.accent === 'cyan'
+                              ? 'bg-primary'
+                              : subj.accent === 'violet'
+                                ? 'bg-secondary'
+                                : 'bg-success',
+                          )}
+                          style={{ width: `${subj.ratio}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Personal Study Milestones */}
+              <div className="mt-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  {copy.sections.visibleProgress.milestonesHeading}
+                </p>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {copy.sections.visibleProgress.milestones.map((milestone) => (
+                    <div
+                      key={milestone.title}
+                      className="rounded-xl border border-border/70 bg-background/85 p-3"
+                    >
+                      <p className="text-xs font-bold text-foreground">
+                        {milestone.title}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-foreground-soft">
+                        {milestone.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="mt-4 text-[11px] text-foreground-soft">
+                {copy.previewCaption}
               </p>
             </div>
 
-            {/* Spaced Repetition Curve Vector */}
-            <div className="mt-6 overflow-hidden rounded-2xl border border-border/70 bg-background/70 p-4">
-              <svg viewBox="0 0 420 90" fill="none" aria-hidden="true" className="h-20 w-full">
-                <path
-                  d="M20 22 Q65 76 115 78 L115 24 Q180 68 245 70 L245 24 Q325 54 398 56"
-                  stroke="#F59E0B"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="20" cy="22" r="5" fill="#F43F5E" />
-                <circle cx="115" cy="24" r="5" fill="#F59E0B" />
-                <circle cx="245" cy="24" r="5" fill="#38BDF8" />
-                <circle cx="398" cy="56" r="6" fill="#10B981" />
-              </svg>
+            {/* Narrative Right */}
+            <div className="order-1 space-y-5 lg:order-2">
+              <p className="font-mono text-xs font-bold uppercase tracking-[0.15em] text-primary">
+                {copy.sections.visibleProgress.kicker}
+              </p>
+              <h3 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
+                {copy.sections.visibleProgress.title}
+              </h3>
+              <p className="text-base leading-relaxed text-foreground-soft">
+                {copy.sections.visibleProgress.body}
+              </p>
             </div>
-          </MotionReveal>
-        </div>
-
-        {/* Tier 3: Twin Horizon Panels (Community & Focus Rooms + PWA & Cross-Device Readiness) */}
-        <div className="mt-6 grid gap-6 md:grid-cols-2">
-          {/* Feature 7: Student Community & Focus Rooms */}
-          <MotionReveal className="rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8">
-            <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-secondary">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
-                <Users aria-hidden="true" className="size-4" />
-              </span>
-              {t('landing.features.community.tag')}
-            </div>
-            <h3 className="mt-4 text-xl font-bold tracking-tight sm:text-2xl">
-              {t('landing.features.community.title')}
-            </h3>
-            <p className="mt-3 text-sm leading-relaxed text-foreground-soft sm:text-base">
-              {t('landing.features.community.desc')}
-            </p>
-          </MotionReveal>
-
-          {/* Feature 8: Installable PWA & Cross-Device Readiness */}
-          <MotionReveal className="rounded-3xl border border-border bg-surface/60 p-6 shadow-card md:p-8">
-            <div className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-wider text-primary">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                <LaptopMinimal aria-hidden="true" className="size-4" />
-              </span>
-              {t('landing.features.offline.tag')}
-            </div>
-            <h3 className="mt-4 text-xl font-bold tracking-tight sm:text-2xl">
-              {t('landing.features.offline.title')}
-            </h3>
-            <p className="mt-3 text-sm leading-relaxed text-foreground-soft sm:text-base">
-              {t('landing.features.offline.desc')}
-            </p>
           </MotionReveal>
         </div>
       </div>

@@ -184,7 +184,7 @@ export const hinglishGamification = {
   'gamification.rewards.subtitle': 'Aapki achievements aapka style unlock karti hain.',
   'gamification.rewards.earnedOnlyBadge': '100% Earned-Only Cosmetics',
   'gamification.rewards.earnedOnlyPromise':
-    'Har cosmetic reward real study levels, streaks aur achievements se earn hota hai — zero paid ya random mechanics ke sath.',
+    'Har cosmetic reward real study levels, streaks aur achievements se earn hota hai, zero paid ya random mechanics ke sath.',
   'gamification.rewards.totalRewardsStat': 'Total Rewards',
   'gamification.rewards.unlockedStat': 'Unlocked',
   'gamification.rewards.equippedStat': 'Equipped',
@@ -221,7 +221,7 @@ export const hinglishGamification = {
   'gamification.rewards.passiveEntitlementActive':
     'Active Entitlement (6 Showcase Slots Unlocked)',
   'gamification.rewards.passiveEntitlementLocked':
-    'Passive Entitlement — 500 Total XP par automatically unlock hota hai',
+    'Passive Entitlement: 500 Total XP par automatically unlock hota hai',
   'gamification.rewards.showcaseExpansionExplain':
     'Unlock hone par aapke pinned Achievement Showcase ki capacity 3 slots se badha kar 6 slots kar deta hai.',
   'gamification.rewards.openShowcaseCta': 'Badges & Showcase kholein',

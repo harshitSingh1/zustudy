@@ -33,6 +33,7 @@ export type * from '@/types/practice';
 export type * from '@/types/revision';
 export type * from '@/types/gamification';
 export type * from '@/types/dailyStory';
+export type * from '@/types/studyTracking';
 
 
 

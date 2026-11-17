@@ -21,6 +21,8 @@ import type {
   UserPreference,
   XpTransactionRecord,
   DailySubjectStoryRecord,
+  DailySubjectTarget,
+  StudyActivityRecord,
 } from '@/types/domain';
 
 type Tables = Database['public']['Tables'];
@@ -60,6 +62,33 @@ export function mapAcademicProfileToRow(
   userId: string,
   profile: StudentOnboardingProfile,
 ): Tables['academic_profiles']['Insert'] {
+  const dailyGoal = Math.max(
+    15,
+    Math.round(
+      Number(
+        profile.goals?.dailyStudyMinutes ||
+          profile.availability?.dailyAvailableMinutes ||
+          210,
+      ),
+    ),
+  );
+  const availMin =
+    profile.availability?.dailyAvailableMinMinutes ??
+    profile.availability?.dailyAvailableMinutes ??
+    dailyGoal;
+  const availMax =
+    profile.availability?.dailyAvailableMaxMinutes ??
+    profile.availability?.dailyAvailableMinutes ??
+    dailyGoal;
+  const weeklyGoal = Math.max(
+    dailyGoal,
+    Math.round(
+      Number(
+        profile.goals?.weeklyStudyMinutes ||
+          dailyGoal * (profile.availability?.availableDays?.length || 6),
+      ),
+    ),
+  );
   return {
     user_id: userId,
     onboarding_completed: profile.onboardingCompleted,
@@ -71,6 +100,10 @@ export function mapAcademicProfileToRow(
     fixed_commitments: profile.availability.fixedCommitments as unknown as Json,
     preferences: profile.preferences as unknown as Json,
     personal_motivation: profile.goals.customGoalNote ?? null,
+    daily_available_min_minutes: availMin,
+    daily_available_max_minutes: availMax,
+    canonical_daily_goal_minutes: dailyGoal,
+    weekly_goal_minutes: weeklyGoal,
     payload: profile as unknown as Json,
     updated_at: profile.updatedAt,
   };
@@ -82,12 +115,52 @@ export function mapRowToAcademicProfile(
   const payload = (row.payload ?? {}) as unknown as StudentOnboardingProfile;
   const stage = (row.education_stage ||
     payload.education?.educationStage) as StudentOnboardingProfile['education']['educationStage'];
+  const canonicalDaily =
+    row.canonical_daily_goal_minutes ??
+    payload.goals?.dailyStudyMinutes ??
+    payload.availability?.dailyAvailableMinutes ??
+    210;
+  const availMin =
+    row.daily_available_min_minutes ??
+    payload.availability?.dailyAvailableMinMinutes ??
+    canonicalDaily;
+  const availMax =
+    row.daily_available_max_minutes ??
+    payload.availability?.dailyAvailableMaxMinutes ??
+    canonicalDaily;
+  const weeklyGoal =
+    row.weekly_goal_minutes ??
+    payload.goals?.weeklyStudyMinutes ??
+    canonicalDaily * (payload.availability?.availableDays?.length || 6);
+
   return {
     ...payload,
     userId: row.user_id,
     onboardingCompleted: row.onboarding_completed,
     onboardingCompletedAt:
       row.completed_at ?? payload.onboardingCompletedAt,
+    availability: {
+      ...(payload.availability ?? {
+        preferredPeriods: ['morning', 'evening'],
+        dailyAvailableMinutes: canonicalDaily,
+        availableDays: [1, 2, 3, 4, 5, 6],
+        fixedCommitments: [],
+      }),
+      dailyAvailableMinutes:
+        payload.availability?.dailyAvailableMinutes ?? canonicalDaily,
+      dailyAvailableMinMinutes: availMin,
+      dailyAvailableMaxMinutes: availMax,
+    },
+    goals: {
+      ...(payload.goals ?? {
+        dailyStudyMinutes: canonicalDaily,
+        weeklyStudyMinutes: weeklyGoal,
+        primaryGoal: 'crack_exam',
+        challenges: [],
+      }),
+      dailyStudyMinutes: canonicalDaily,
+      weeklyStudyMinutes: weeklyGoal,
+    },
     education: {
       ...(payload.education ?? {
         type: 'aspirant',
@@ -145,6 +218,7 @@ export function mapSubjectToRow(
     difficulty: toSqlSubjectDifficulty(subject.difficulty),
     daily_target_minutes: safeDailyTarget,
     weekly_target_minutes: safeDailyTarget * 7,
+    target_source: subject.targetSource ?? 'provisional',
     is_archived: !subject.isActive,
     sort_order: subject.displayOrder ?? 0,
     payload: {
@@ -152,6 +226,7 @@ export function mapSubjectToRow(
       userId,
       name: safeName,
       dailyTargetMinutes: safeDailyTarget,
+      targetSource: subject.targetSource ?? 'provisional',
     } as unknown as Json,
     created_at: subject.createdAt,
     updated_at: subject.updatedAt,
@@ -162,6 +237,11 @@ export function mapRowToSubject(
   row: Tables['user_subjects']['Row'],
 ): SubjectRecord {
   const payload = (row.payload ?? {}) as unknown as Partial<SubjectRecord>;
+  const rawTargetSource = row.target_source ?? payload.targetSource;
+  const targetSource: SubjectRecord['targetSource'] =
+    rawTargetSource === 'planner' || rawTargetSource === 'manual_override'
+      ? rawTargetSource
+      : 'provisional';
   return {
     ...payload,
     id: row.id,
@@ -175,6 +255,7 @@ export function mapRowToSubject(
     priority: row.priority as SubjectRecord['priority'],
     difficulty: payload?.difficulty ?? fromSqlSubjectDifficulty(row.difficulty),
     dailyTargetMinutes: row.daily_target_minutes,
+    targetSource,
     examIds: payload.examIds ?? (row.exam_tag ? [row.exam_tag] : []),
     syllabusWeightage: payload.syllabusWeightage ?? 'medium',
     targetTopicCount: payload.targetTopicCount ?? 0,
@@ -241,6 +322,12 @@ export function mapTimetableBlockToRow(
     duration_minutes: safeDuration,
     status: sqlStatus,
     is_locked: Boolean(block.isLocked),
+    plan_batch_id: block.generationBatchId ?? null,
+    manual_completion_credit_minutes: Math.max(
+      0,
+      Math.round(Number(block.manualCompletionCreditMinutes ?? 0)),
+    ),
+    completed_at: block.completedAt ?? null,
     recurrence_rule: (block.recurrence as unknown as Json) ?? null,
     exclusions: (block.excludedDates as unknown as Json) ?? [],
     overrides: (block.overrides as unknown as Json) ?? {},
@@ -318,6 +405,11 @@ export function mapRowToTimetableBlock(
     recurrence: rawRecurrence ?? undefined,
     excludedDates: rawExcludedDates,
     overrides: rawOverrides,
+    generationBatchId: payload.generationBatchId ?? row.plan_batch_id ?? undefined,
+    manualCompletionCreditMinutes:
+      payload.manualCompletionCreditMinutes ??
+      (Number(row.manual_completion_credit_minutes ?? 0) || undefined),
+    completedAt: payload.completedAt ?? row.completed_at ?? undefined,
     isLocked: Boolean(row.is_locked ?? payload.isLocked),
     source: payload.source === 'demo' ? 'demo' : 'user',
     createdAt,
@@ -939,6 +1031,102 @@ export function mapRowToDailyStory(
     assignedAt: row.assigned_at,
     answeredAt: row.answered_at ?? null,
     quizAttemptId: row.quiz_attempt_id ?? null,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapDailySubjectTargetToRow(
+  userId: string,
+  target: DailySubjectTarget,
+): Tables['daily_subject_targets']['Insert'] {
+  return {
+    id: target.id,
+    user_id: userId,
+    date_key: target.localDate,
+    subject_id: target.subjectId,
+    target_minutes: Math.max(0, Math.round(Number(target.targetMinutes ?? 0))),
+    target_source: target.targetSource,
+    plan_batch_id: target.planBatchId ?? null,
+    payload: {
+      ...target,
+      userId,
+    } as unknown as Json,
+    created_at: target.createdAt,
+    updated_at: target.updatedAt,
+  };
+}
+
+export function mapRowToDailySubjectTarget(
+  row: Tables['daily_subject_targets']['Row'],
+): DailySubjectTarget {
+  const payload = (row.payload ?? {}) as unknown as Partial<DailySubjectTarget>;
+  const rawSource = row.target_source ?? payload.targetSource;
+  const targetSource: DailySubjectTarget['targetSource'] =
+    rawSource === 'planner' || rawSource === 'manual_override'
+      ? rawSource
+      : 'provisional';
+  return {
+    id: row.id,
+    userId: row.user_id,
+    localDate: row.date_key,
+    subjectId: row.subject_id,
+    targetMinutes: Math.max(0, Number(row.target_minutes ?? 0)),
+    targetSource,
+    planBatchId: row.plan_batch_id ?? payload.planBatchId ?? undefined,
+    source: payload.source === 'demo' ? 'demo' : 'user',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapStudyActivityRecordToRow(
+  userId: string,
+  record: StudyActivityRecord,
+): Tables['study_activity_records']['Insert'] {
+  return {
+    id: record.id,
+    user_id: userId,
+    subject_id: record.subjectId ?? null,
+    topic_id: record.topicId ?? null,
+    timetable_block_id: record.timetableBlockId ?? null,
+    source_type: record.sourceType,
+    date_key: record.localDate,
+    started_at: record.startedAt,
+    ended_at: record.endedAt,
+    duration_ms: Math.max(0, Math.round(Number(record.durationMs ?? 0))),
+    active_seconds: Math.max(0, Math.round(Number(record.activeSeconds ?? 0))),
+    idempotency_key: record.idempotencyKey,
+    tab_id: record.tabId ?? null,
+    payload: {
+      ...record,
+      userId,
+    } as unknown as Json,
+    created_at: record.createdAt,
+    updated_at: record.updatedAt,
+  };
+}
+
+export function mapRowToStudyActivityRecord(
+  row: Tables['study_activity_records']['Row'],
+): StudyActivityRecord {
+  const payload = (row.payload ?? {}) as unknown as Partial<StudyActivityRecord>;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    subjectId: row.subject_id ?? payload.subjectId ?? undefined,
+    topicId: row.topic_id ?? payload.topicId ?? undefined,
+    timetableBlockId: row.timetable_block_id ?? payload.timetableBlockId ?? undefined,
+    sourceType: row.source_type as StudyActivityRecord['sourceType'],
+    localDate: row.date_key,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+    durationMs: Math.max(0, Number(row.duration_ms ?? 0)),
+    activeSeconds: Math.max(0, Number(row.active_seconds ?? 0)),
+    idempotencyKey: row.idempotency_key,
+    tabId: row.tab_id ?? payload.tabId ?? undefined,
+    metadata: payload.metadata,
+    source: payload.source === 'demo' ? 'demo' : 'user',
+    createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }

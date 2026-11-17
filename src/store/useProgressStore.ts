@@ -9,7 +9,6 @@ import {
 import {
   buildTwelveMonthActivitySummary,
   filterSlicesForDateRange,
-  normalizeAndSplitSessions,
   type TwelveMonthActivitySummary,
 } from '@/services/analytics/studyTimeAggregator';
 import { computeSubjectAnalytics } from '@/services/analytics/subjectAnalytics';
@@ -18,9 +17,12 @@ import {
   focusSessionRepository,
   goalRepository,
   onboardingRepository,
+  studyActivityRecordsStore,
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import { buildMergedNormalizedStudySlices } from '@/services/studyTracking/studyGoalEngine';
 import type {
   AnalyticsPeriodPreset,
   AnalyticsReportTab,
@@ -30,6 +32,7 @@ import type {
   ProgressAnalyticsSnapshot,
   RecordedStudySession,
   StudentOnboardingProfile,
+  StudyActivityRecord,
   SubjectAnalyticsItem,
   SubjectAnalyticsSortKey,
   SubjectCategoryKey,
@@ -53,6 +56,7 @@ interface ProgressStoreState {
   subjectCategoryFilter: SubjectCategoryKey | 'all';
   selectedSubjectIdFilter: string | 'all';
   rawSessions: RecordedStudySession[];
+  rawActivityRecords: StudyActivityRecord[];
   rawMasterBlocks: TimetableSessionBlock[];
   rawSubjects: SubjectRecord[];
   rawTopics: TopicRecord[];
@@ -89,6 +93,7 @@ function buildSnapshotFromState(
     | 'reportWeekDateKey'
     | 'reportMonthKey'
     | 'rawSessions'
+    | 'rawActivityRecords'
     | 'rawMasterBlocks'
     | 'rawSubjects'
     | 'rawTopics'
@@ -107,6 +112,7 @@ function buildSnapshotFromState(
     reportWeekDateKey: state.reportWeekDateKey,
     reportMonthKey: state.reportMonthKey,
     sessions: state.rawSessions,
+    activityRecords: state.rawActivityRecords,
     masterBlocks: state.rawMasterBlocks,
     subjects: state.rawSubjects,
     topics: state.rawTopics,
@@ -135,6 +141,7 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
   subjectCategoryFilter: 'all',
   selectedSubjectIdFilter: 'all',
   rawSessions: [],
+  rawActivityRecords: [],
   rawMasterBlocks: [],
   rawSubjects: [],
   rawTopics: [],
@@ -170,6 +177,9 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
         goalRepository.getGoals(DEMO_USER_ID),
       ]);
 
+      const activityRecords = (studyActivityRecordsStore.read() ?? []).filter(
+        (rec) => recordBelongsToLocalUser(rec.userId, DEMO_USER_ID),
+      );
       const subjects = subjectsWithMetrics.map((m) => m.subject);
       const topics = subjectsWithMetrics.flatMap((m) => m.topics);
       const profile = completedProfile ?? draft?.profile ?? null;
@@ -186,6 +196,7 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
             ? refKey.slice(0, 7)
             : current.reportMonthKey,
         rawSessions: sessions,
+        rawActivityRecords: activityRecords,
         rawMasterBlocks: masterBlocks,
         rawSubjects: subjects,
         rawTopics: topics,
@@ -196,7 +207,14 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
       };
 
       const snapshot = buildSnapshotFromState(nextState);
-      const allValidSlices = normalizeAndSplitSessions(sessions, refKey);
+      const allValidSlices = buildMergedNormalizedStudySlices({
+        recordedSessions: sessions,
+        activityRecords,
+        subjects,
+        profile,
+        referenceDateKey: refKey,
+        userId: DEMO_USER_ID,
+      }).combinedSlices;
 
       const twelveMonthSummary = buildTwelveMonthActivitySummary({
         allValidSlices,
@@ -241,6 +259,7 @@ export const useProgressStore = create<ProgressStoreState>((set, get) => ({
         reportWeekDateKey: nextState.reportWeekDateKey,
         reportMonthKey: nextState.reportMonthKey,
         rawSessions: sessions,
+        rawActivityRecords: activityRecords,
         rawMasterBlocks: masterBlocks,
         rawSubjects: subjects,
         rawTopics: topics,

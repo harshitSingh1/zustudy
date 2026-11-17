@@ -1,15 +1,15 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { addDays, format, startOfWeek } from 'date-fns';
-import {
-  filterSlicesForDateRange,
-  normalizeAndSplitSessions,
-  sumSlicesMinutes,
-} from '@/services/analytics/studyTimeAggregator';
-import { computeStreaksFromRawSessions } from '@/services/consistency/streakEngine';
+import { computeAuthoritativeStreakAndConsistency } from '@/services/consistency/streakEngine';
 import {
   resolveAuthoritativeStudyTargets,
   sessionBelongsToStudent,
 } from '@/services/student/canonicalStudentService';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import {
+  buildMergedNormalizedStudySlices,
+  computeUnifiedDailySnapshot,
+} from '@/services/studyTracking/studyGoalEngine';
 import type { DashboardRepository } from '@/services/repositories/interfaces/DashboardRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
@@ -17,12 +17,16 @@ import type {
   ComebackModeState,
   ConsistencyPreferences,
   DailyStudyOverview,
+  DailySubjectTarget,
   DashboardSnapshot,
   GoalRecord,
   GoalsAndConsistencySummary,
+  PlannerPreferences,
   RecordedStudySession,
   StudentOnboardingProfile,
+  StudyActivityRecord,
   SubjectProgressSummary,
+  SubjectRecord,
   TimetableSessionBlock,
   WeeklyConsistencyDay,
 } from '@/types/domain';
@@ -33,13 +37,14 @@ export function formatLocalDateKey(date: Date): string {
 
 /**
  * Calculates consecutive study days ending on `todayKey` or `yesterdayKey`
- * by delegating to the authoritative `computeStreaksFromRawSessions` engine.
+ * by delegating to the authoritative `computeAuthoritativeStreakAndConsistency` engine.
  * Never fabricates streaks when no sessions exist.
  */
 export function computeRealStudyStreak(
   sessions: RecordedStudySession[],
   referenceDate: Date,
   options?: {
+    activityRecords?: StudyActivityRecord[];
     preferences?: ConsistencyPreferences | null;
     comebackState?: ComebackModeState | null;
     goals?: GoalRecord[];
@@ -47,8 +52,14 @@ export function computeRealStudyStreak(
   },
 ): number {
   const referenceDateKey = formatLocalDateKey(referenceDate);
-  const summary = computeStreaksFromRawSessions({
-    sessions,
+  const { combinedSlices } = buildMergedNormalizedStudySlices({
+    recordedSessions: sessions,
+    activityRecords: options?.activityRecords ?? [],
+    profile: options?.profile,
+    referenceDateKey,
+  });
+  const summary = computeAuthoritativeStreakAndConsistency({
+    allValidSlices: combinedSlices,
     referenceDateKey,
     preferences: options?.preferences,
     comebackState: options?.comebackState,
@@ -58,6 +69,12 @@ export function computeRealStudyStreak(
   return summary.currentStreakDays;
 }
 
+export interface LocalDashboardUnifiedStores {
+  subjectsStore?: VersionedStore<SubjectRecord[]>;
+  activityRecordsStore?: VersionedStore<StudyActivityRecord[]>;
+  dailySubjectTargetsStore?: VersionedStore<DailySubjectTarget[]>;
+  plannerPreferencesStore?: VersionedStore<PlannerPreferences>;
+}
 
 export function createLocalDashboardRepository(
   timetableBlocksStore: VersionedStore<TimetableSessionBlock[]>,
@@ -65,6 +82,7 @@ export function createLocalDashboardRepository(
   consistencyPreferencesStore?: VersionedStore<ConsistencyPreferences>,
   comebackStateStore?: VersionedStore<ComebackModeState>,
   goalsStore?: VersionedStore<GoalRecord[]>,
+  unifiedStores?: LocalDashboardUnifiedStores,
 ): DashboardRepository {
   return {
     async getTimetableBlocks(userId) {
@@ -112,10 +130,8 @@ export function createLocalDashboardRepository(
 
     async getDashboardSnapshot(userId, profile, referenceDate = new Date()): Promise<DashboardSnapshot> {
       const todayKey = formatLocalDateKey(referenceDate);
-      const allBlocks = (timetableBlocksStore.read() ?? []).filter(
-        (b) =>
-          b.userId === userId ||
-          (userId === DEMO_USER_ID && Boolean(profile?.userId) && b.userId === profile.userId),
+      const allBlocks = (timetableBlocksStore.read() ?? []).filter((b) =>
+        recordBelongsToLocalUser(b.userId, userId, profile?.userId),
       );
       const allSessions = (recordedSessionsStore.read() ?? []).filter(
         (s) =>
@@ -128,114 +144,118 @@ export function createLocalDashboardRepository(
       );
       const storedPrefs = consistencyPreferencesStore?.read() ?? null;
       const storedComeback = comebackStateStore?.read() ?? null;
-      const storedGoals = (goalsStore?.read() ?? []).filter(
-        (g) =>
-          g.userId === userId ||
-          (profile?.userId && g.userId === profile.userId) ||
-          (userId === DEMO_USER_ID && !profile?.userId && !g.userId.startsWith('usr-student-')),
+      const storedGoals = (goalsStore?.read() ?? []).filter((g) =>
+        recordBelongsToLocalUser(g.userId, userId, profile?.userId),
       );
+
+      const storedSubjects = (unifiedStores?.subjectsStore?.read() ?? []).filter((s) =>
+        recordBelongsToLocalUser(s.userId, userId, profile?.userId),
+      );
+      const storedActivities = (unifiedStores?.activityRecordsStore?.read() ?? []).filter((a) =>
+        recordBelongsToLocalUser(a.userId, userId, profile?.userId),
+      );
+      const storedDailyTargets = (unifiedStores?.dailySubjectTargetsStore?.read() ?? []).filter((t) =>
+        recordBelongsToLocalUser(t.userId, userId, profile?.userId),
+      );
+      const rawPlannerPrefs = unifiedStores?.plannerPreferencesStore?.read();
+      const plannerPreferences =
+        rawPlannerPrefs && recordBelongsToLocalUser(rawPlannerPrefs.userId, userId, profile?.userId)
+          ? rawPlannerPrefs
+          : null;
+
+      // Fallback SubjectRecords from profile when subjectsStore hasn't been hydrated yet
+      const effectiveSubjects: SubjectRecord[] =
+        storedSubjects.length > 0
+          ? storedSubjects
+          : profile.subjects.map((s, idx) => ({
+              id: s.id,
+              userId,
+              subjectKey: s.subjectKey,
+              name: s.name,
+              description: s.description,
+              category: s.category,
+              iconKey: s.iconKey,
+              colorKey: s.colorKey,
+              priority: s.priority,
+              difficulty: s.difficulty,
+              dailyTargetMinutes: s.dailyTargetMinutes ?? 45,
+              targetSource: 'provisional',
+              examIds: s.examIds ?? [],
+              targetCompletionDate: s.targetCompletionDate,
+              isActive: Boolean(s.isActive ?? true),
+              isCustom: Boolean(s.isCustom),
+              displayOrder: idx,
+              source: 'user',
+              createdAt: profile.createdAt,
+              updatedAt: profile.updatedAt,
+            }));
 
       const todayTimetableBlocks = expandBlocksForDateRange(allBlocks, todayKey, todayKey);
-      const activeTodayBlocks = todayTimetableBlocks.filter((b) => b.status !== 'skipped');
-
-      const allValidSlices = normalizeAndSplitSessions(allSessions, todayKey);
-      const todaySlices = filterSlicesForDateRange(allValidSlices, todayKey, todayKey);
-      const todaySessions = allSessions.filter(
-        (s) => s.localDate === todayKey && s.status === 'completed',
-      );
+      const unifiedToday = computeUnifiedDailySnapshot({
+        date: todayKey,
+        userId,
+        profile,
+        subjects: effectiveSubjects,
+        masterBlocks: allBlocks,
+        recordedSessions: allSessions,
+        activityRecords: storedActivities,
+        dailySubjectTargets: storedDailyTargets,
+        goals: storedGoals,
+        plannerPreferences,
+        timezone: profile?.timezone,
+      });
 
       const targets = resolveAuthoritativeStudyTargets({
         profile,
         goals: storedGoals,
+        plannerPreferences,
       });
-      const dailyTargetMinutes = targets.dailyTargetMinutes;
-
-      const plannedStudyMinutes = activeTodayBlocks.reduce(
-        (acc, block) => acc + block.plannedMinutes,
-        0,
-      );
-
-      const timerStudyMinutes = sumSlicesMinutes(
-        todaySlices.filter((s) => s.recordingMethod === 'timer'),
-      ).totalActualMinutes;
-      const manualStudyMinutes = sumSlicesMinutes(
-        todaySlices.filter((s) => s.recordingMethod === 'manual'),
-      ).totalActualMinutes;
-      const actualStudyMinutes = sumSlicesMinutes(todaySlices).totalActualMinutes;
-      const remainingTargetMinutes = Math.max(0, dailyTargetMinutes - actualStudyMinutes);
-
-      const completedBlockCount = activeTodayBlocks.filter(
-        (b) => b.status === 'completed',
-      ).length;
-      const completedSessionsCount = Math.max(completedBlockCount, todaySessions.length);
-      const pendingSessionsCount = activeTodayBlocks.filter(
-        (b) => b.status === 'planned' || b.status === 'in_progress',
-      ).length;
-
-      const completionPercentage =
-        dailyTargetMinutes > 0
-          ? Math.min(100, Math.round((actualStudyMinutes / dailyTargetMinutes) * 100))
-          : 0;
 
       const overview: DailyStudyOverview = {
         date: todayKey,
-        dailyTargetMinutes,
-        plannedStudyMinutes,
-        timerStudyMinutes,
-        manualStudyMinutes,
-        actualStudyMinutes,
-        remainingTargetMinutes,
-        completedSessionsCount,
-        pendingSessionsCount,
-        completionPercentage,
+        dailyTargetMinutes: unifiedToday.canonicalDailyGoalMinutes,
+        plannedStudyMinutes: unifiedToday.plannedStudyMinutes,
+        timerStudyMinutes: unifiedToday.timerStudyMinutes,
+        engagementMinutes: unifiedToday.engagementMinutes,
+        manualStudyMinutes: unifiedToday.manualStudyMinutes,
+        manualCompletionCreditMinutes: unifiedToday.manualCompletionCreditMinutes,
+        measuredStudyMinutes: unifiedToday.measuredStudyMinutes,
+        actualStudyMinutes: unifiedToday.actualStudyMinutes,
+        creditedGoalMinutes: unifiedToday.creditedGoalMinutes,
+        remainingTargetMinutes: unifiedToday.remainingTargetMinutes,
+        completedSessionsCount: unifiedToday.completedSessionsCount,
+        pendingSessionsCount: unifiedToday.pendingSessionsCount,
+        completionPercentage: unifiedToday.completionPercentage,
+        hasActiveStudyPlan: unifiedToday.hasActiveStudyPlan,
       };
 
-      const defaultPerSubjectTarget = Math.max(
-        30,
-        Math.round(dailyTargetMinutes / Math.max(1, profile.subjects.length)),
-      );
+      const subjectProgress: SubjectProgressSummary[] = effectiveSubjects
+        .filter((s) => s.isActive !== false)
+        .map((subject) => {
+          const subSnap = unifiedToday.bySubject[subject.id];
+          return {
+            subject,
+            dailyTargetMinutes:
+              subSnap?.targetMinutes ?? subject.dailyTargetMinutes ?? 45,
+            targetSource: subSnap?.targetSource,
+            plannedMinutesToday: subSnap?.plannedMinutes ?? 0,
+            timerMinutesToday: subSnap?.focusMinutes ?? 0,
+            engagementMinutesToday: subSnap?.engagementMinutes ?? 0,
+            manualMinutesToday: subSnap?.manualLogMinutes ?? 0,
+            manualCompletionCreditMinutesToday:
+              subSnap?.manualCompletionCreditMinutes ?? 0,
+            actualMinutesToday: subSnap?.rawTotalMinutes ?? 0,
+            creditedMinutesToday: subSnap?.creditedProgressMinutes ?? 0,
+            completionPercentage: subSnap?.completionPercentage ?? 0,
+          };
+        });
 
-      const subjectProgress: SubjectProgressSummary[] = profile.subjects.map((subject) => {
-        const subjectTarget = subject.dailyTargetMinutes ?? defaultPerSubjectTarget;
-        const plannedForSubject = activeTodayBlocks
-          .filter((b) => b.subjectId === subject.id)
-          .reduce((acc, b) => acc + b.plannedMinutes, 0);
-
-        const subjectTodaySlices = todaySlices.filter(
-          (s) => s.subjectId === subject.id,
-        );
-        const subjectTimerMinutes = sumSlicesMinutes(
-          subjectTodaySlices.filter((s) => s.recordingMethod === 'timer'),
-        ).totalActualMinutes;
-        const subjectManualMinutes = sumSlicesMinutes(
-          subjectTodaySlices.filter((s) => s.recordingMethod === 'manual'),
-        ).totalActualMinutes;
-        const subjectActualMinutes = sumSlicesMinutes(subjectTodaySlices).totalActualMinutes;
-        const subjectCompletion =
-          subjectTarget > 0
-            ? Math.min(100, Math.round((subjectActualMinutes / subjectTarget) * 100))
-            : 0;
-
-        return {
-          subject,
-          dailyTargetMinutes: subjectTarget,
-          plannedMinutesToday: plannedForSubject,
-          timerMinutesToday: subjectTimerMinutes,
-          manualMinutesToday: subjectManualMinutes,
-          actualMinutesToday: subjectActualMinutes,
-          completionPercentage: subjectCompletion,
-        };
-      });
-
-      // Weekly consistency (Monday through Sunday of current week)
+      // Weekly consistency (Monday through Sunday of current week) via unified engine per day
       const weekStart = startOfWeek(referenceDate, { weekStartsOn: 1 });
-      const weekStartKey = formatLocalDateKey(weekStart);
-      const weekEndKey = formatLocalDateKey(addDays(weekStart, 6));
-      const weekExpandedBlocks = expandBlocksForDateRange(allBlocks, weekStartKey, weekEndKey);
       const availableDaysSet = new Set<number>(
         storedPrefs?.preferredStudyDays?.length
           ? storedPrefs.preferredStudyDays
-          : profile.availability.availableDays,
+          : profile?.availability?.availableDays ?? [1, 2, 3, 4, 5, 6],
       );
 
       const weeklyDays: WeeklyConsistencyDay[] = Array.from({ length: 7 }, (_, idx) => {
@@ -245,27 +265,35 @@ export function createLocalDashboardRepository(
         const dayOfWeek = jsDay === 0 ? 7 : jsDay; // 1 (Mon) .. 7 (Sun)
         const isScheduledStudyDay = availableDaysSet.has(dayOfWeek);
 
-        const dayActualMinutes = sumSlicesMinutes(
-          filterSlicesForDateRange(allValidSlices, dayKey, dayKey),
-        ).totalActualMinutes;
-
-        const dayPlannedMinutes = weekExpandedBlocks
-          .filter((b) => b.date === dayKey && b.status !== 'skipped')
-          .reduce((acc, b) => acc + b.plannedMinutes, 0);
+        const daySnap =
+          dayKey === todayKey
+            ? unifiedToday
+            : computeUnifiedDailySnapshot({
+                date: dayKey,
+                userId,
+                profile,
+                subjects: effectiveSubjects,
+                masterBlocks: allBlocks,
+                recordedSessions: allSessions,
+                activityRecords: storedActivities,
+                dailySubjectTargets: storedDailyTargets,
+                goals: storedGoals,
+                plannerPreferences,
+                timezone: profile?.timezone,
+              });
 
         return {
           date: dayKey,
           dayOfWeek,
           isScheduledStudyDay,
-          actualMinutes: dayActualMinutes,
-          plannedMinutes: dayPlannedMinutes,
-          targetMinutes: isScheduledStudyDay ? dailyTargetMinutes : 0,
-          hasActivity: dayActualMinutes > 0,
+          actualMinutes: daySnap.actualStudyMinutes,
+          plannedMinutes: daySnap.plannedStudyMinutes,
+          targetMinutes: isScheduledStudyDay ? unifiedToday.canonicalDailyGoalMinutes : 0,
+          hasActivity: daySnap.actualStudyMinutes > 0,
         };
       });
 
       const weeklyTargetMinutes = targets.weeklyTargetMinutes;
-
       const weeklyActualMinutes = weeklyDays.reduce((acc, d) => acc + d.actualMinutes, 0);
       const weeklyCompletionPercentage =
         weeklyTargetMinutes > 0
@@ -273,18 +301,19 @@ export function createLocalDashboardRepository(
           : 0;
 
       const currentStreakDays = computeRealStudyStreak(allSessions, referenceDate, {
+        activityRecords: storedActivities,
         preferences: storedPrefs,
         comebackState: storedComeback,
         goals: storedGoals,
         profile,
       });
 
-      const hasRecordedSessions = allSessions.some(
-        (s) => s.status === 'completed' && s.activeMs > 0,
-      );
+      const hasRecordedSessions =
+        allSessions.some((s) => s.status === 'completed' && s.activeMs > 0) ||
+        storedActivities.some((a) => a.durationMs > 0);
 
       const goalsAndConsistency: GoalsAndConsistencySummary = {
-        dailyTargetMinutes,
+        dailyTargetMinutes: unifiedToday.canonicalDailyGoalMinutes,
         weeklyTargetMinutes,
         weeklyActualMinutes,
         weeklyCompletionPercentage,

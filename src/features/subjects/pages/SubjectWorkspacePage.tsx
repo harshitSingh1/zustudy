@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -25,17 +24,20 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { FocusModeButton } from '@/components/ui/FocusModeButton';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   resolveSubjectVisualTheme,
   SubjectHeroIllustration,
 } from '@/features/subjects/components/SubjectHeroVisual';
+import { resolveTaxonomySubjectIdForStudentSubject } from '@/features/subjects/utils/subjectTaxonomyResolver';
 import {
   CORE_SUBJECT_TEMPLATES,
   resolveCanonicalBuiltInSubject,
   stripUserPrefixedSubjectId,
 } from '@/features/onboarding/constants/onboardingCatalog';
+import { flushActiveEngagementNow } from '@/hooks/useStudyEngagementTracker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { ROUTES } from '@/lib/constants/routes';
@@ -56,6 +58,7 @@ import {
   deriveTopicStatusFromAttemptCount,
   REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
 } from '@/services/subjects/topicProgressCalculator';
+import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
@@ -97,6 +100,7 @@ interface UnifiedStudioTopic {
   masteryState: TopicMasteryBadgeState;
   learningContent: TopicLearningContent;
   questionCount: number;
+  correctQuestionCount: number;
 }
 
 function slugifyChapter(value: string): string {
@@ -129,7 +133,7 @@ function buildFallbackLearningContent(
     formulas: [
       {
         id: 'f1',
-        title: `Core Relation — ${topicName}`,
+        title: `Core Relation: ${topicName}`,
         expression: `Standard Parameter = (Base Value × Rate Factor) / Reference Unit`,
         note: `Always normalize units before substituting values in ${topicName}.`,
       },
@@ -175,80 +179,6 @@ function buildFallbackLearningContent(
   ) ?? base;
 }
 
-function resolveTaxonomySubjectIdForStudentSubject(
-  subject: SubjectRecord,
-): string | null {
-  const keyLower = subject.subjectKey.trim().toLowerCase();
-  const nameLower = subject.name.trim().toLowerCase();
-
-  const allTaxonomySubjects = STARTER_TAXONOMY_SUBJECTS;
-  const directMatch = allTaxonomySubjects.find(
-    (ts) =>
-      ts.id.toLowerCase() === keyLower ||
-      ts.slug.toLowerCase() === keyLower ||
-      ts.name.toLowerCase() === nameLower ||
-      ts.mappedStudentSubjectKeys.some((k) => k.toLowerCase() === keyLower),
-  );
-  if (directMatch) return directMatch.id;
-
-  if (
-    nameLower.includes('speed math') ||
-    keyLower.includes('speed_maths')
-  ) {
-    return 'tax_subj_speed_maths';
-  }
-  if (
-    nameLower.includes('professional') ||
-    keyLower.includes('professional')
-  ) {
-    return 'tax_subj_professional_knowledge';
-  }
-  if (
-    nameLower.includes('quant') ||
-    nameLower.includes('math') ||
-    nameLower.includes('arithmetic')
-  ) {
-    return 'tax_subj_mathematics';
-  }
-  if (
-    nameLower.includes('reason') ||
-    nameLower.includes('intelligence') ||
-    nameLower.includes('logic')
-  ) {
-    return 'tax_subj_reasoning';
-  }
-  if (nameLower.includes('english') || nameLower.includes('verbal')) {
-    return 'tax_subj_english';
-  }
-  if (nameLower.includes('hindi')) {
-    return 'tax_subj_hindi';
-  }
-  if (nameLower.includes('computer') || nameLower.includes('data structure')) {
-    return 'tax_subj_computer';
-  }
-  if (
-    nameLower.includes('awareness') ||
-    nameLower.includes('polity') ||
-    nameLower.includes('history') ||
-    nameLower.includes('geography') ||
-    nameLower.includes('econom') ||
-    nameLower.includes('gk')
-  ) {
-    return 'tax_subj_general_awareness';
-  }
-  if (
-    nameLower.includes('physic') ||
-    nameLower.includes('chemis') ||
-    nameLower.includes('biolog') ||
-    nameLower.includes('science') ||
-    nameLower.includes('electrodynamic')
-  ) {
-    return 'tax_subj_science';
-  }
-
-  return null;
-}
-
 export function SubjectWorkspacePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -286,6 +216,8 @@ export function SubjectWorkspacePage() {
       topicId: stat.taxonomyTopicId,
       attemptedCount: stat.attemptedCount,
       correctCount: stat.correctCount,
+      unresolvedMistakeCount: stat.unresolvedMistakeCount,
+      quizzesPlayedCount: stat.quizzesPlayedCount,
       totalQuestions: stat.totalQuestions,
       status: stat.status,
       masteryState: stat.masteryState,
@@ -642,9 +574,17 @@ export function SubjectWorkspacePage() {
       );
 
       const attemptedCount = tm?.attemptedCount ?? 0;
-      const derived = deriveTopicStatusFromAttemptCount(attemptedCount, qCount);
-      const status: TopicStatus = derived.status;
-      const masteryState: TopicMasteryBadgeState = derived.masteryState;
+      const correctCount = tm?.correctCount ?? 0;
+      const unresolvedMistakes = tm?.unresolvedMistakeCount ?? 0;
+      const quizzesPlayed = tm?.quizzesPlayedCount ?? (attemptedCount > 0 ? 1 : 0);
+
+      const derived = deriveTopicStatusFromAttemptCount(attemptedCount, qCount, {
+        correctDistinctCount: correctCount,
+        unresolvedMistakeCount: unresolvedMistakes,
+        quizzesPlayedCount: quizzesPlayed,
+      });
+      const status: TopicStatus = tm?.status ?? derived.status;
+      const masteryState: TopicMasteryBadgeState = tm?.masteryState ?? derived.masteryState;
 
       unified.push({
         id: taxTopic.id,
@@ -661,6 +601,7 @@ export function SubjectWorkspacePage() {
           taxTopic.learningContent ??
           buildFallbackLearningContent(taxTopic.name, subject.name),
         questionCount: qCount,
+        correctQuestionCount: Math.min(qCount, Math.max(0, correctCount)),
       });
     }
 
@@ -693,6 +634,10 @@ export function SubjectWorkspacePage() {
       else if (st.status === 'needs_revision') masteryState = 'needs_revision';
       else if (st.status === 'in_progress') masteryState = 'learning';
 
+      const customQCount = publishedPracticeQuestions.filter(
+        (q) => q.subjectId === resolvedTaxonomySubjectId,
+      ).length;
+
       unified.push({
         id: st.id,
         taxonomyTopicId: null,
@@ -711,9 +656,8 @@ export function SubjectWorkspacePage() {
           st.nameHi,
           st.chapterNameHi,
         ),
-        questionCount: publishedPracticeQuestions.filter(
-          (q) => q.subjectId === resolvedTaxonomySubjectId,
-        ).length,
+        questionCount: customQCount,
+        correctQuestionCount: st.status === 'completed' ? customQCount : 0,
       });
     }
 
@@ -894,19 +838,109 @@ export function SubjectWorkspacePage() {
   }, [topicPracticeQuestions]);
 
   const syllabusMetrics = useMemo(() => {
-    const total = studioTopics.length;
-    if (total === 0) {
-      return { total: 0, completed: 0, percentage: 0 };
+    let totalQuestions = 0;
+    let correctQuestions = 0;
+    for (const item of studioTopics) {
+      const topicTotal = item.questionCount > 0 ? item.questionCount : 0;
+      totalQuestions += topicTotal;
+      correctQuestions += Math.min(
+        topicTotal,
+        Math.max(0, item.correctQuestionCount),
+      );
     }
-    const completed = studioTopics.filter(
-      (item) => item.status === 'completed',
-    ).length;
+    if (totalQuestions === 0) {
+      return {
+        totalQuestions: 0,
+        correctQuestions: 0,
+        percentage: 0,
+      };
+    }
     return {
-      total,
-      completed,
-      percentage: Math.round((completed / total) * 100),
+      totalQuestions,
+      correctQuestions,
+      percentage: Math.min(
+        100,
+        Math.round((correctQuestions / totalQuestions) * 100),
+      ),
     };
   }, [studioTopics]);
+
+  const recommendedNextTopic = useMemo(() => {
+    const studentTopics = (currentItem?.topics ?? []).filter(
+      (top) => !top.isDeprecatedHistorical && top.status !== 'completed',
+    );
+    if (studentTopics.length > 0) {
+      const statusRank: Record<TopicStatus, number> = {
+        needs_revision: 0,
+        in_progress: 1,
+        not_started: 2,
+        completed: 3,
+      };
+      const priorityRank: Record<string, number> = {
+        high: 0,
+        medium: 1,
+        low: 2,
+      };
+      const sorted = [...studentTopics].sort((a, b) => {
+        const sDiff = (statusRank[a.status] ?? 2) - (statusRank[b.status] ?? 2);
+        if (sDiff !== 0) return sDiff;
+        const pDiff =
+          (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
+        if (pDiff !== 0) return pDiff;
+        return (a.order ?? 0) - (b.order ?? 0);
+      });
+      const best = sorted[0];
+      return {
+        id: best.id,
+        name: best.name,
+        estimatedMinutes: best.estimatedMinutes || 45,
+      };
+    }
+    const firstIncompleteStudio =
+      studioTopics.find((t) => t.status !== 'completed') ?? studioTopics[0];
+    if (!firstIncompleteStudio) return null;
+    return {
+      id: firstIncompleteStudio.id,
+      name: firstIncompleteStudio.name,
+      estimatedMinutes: 45,
+    };
+  }, [currentItem?.topics, studioTopics]);
+
+  const setEngagementContext = useEngagementContextStore(
+    (s) => s.setEngagementContext,
+  );
+  const clearEngagementContext = useEngagementContextStore(
+    (s) => s.clearEngagementContext,
+  );
+
+  useEffect(() => {
+    const isWorkspaceLoading =
+      !currentItem && (status === 'loading' || status === 'idle');
+    setEngagementContext({
+      route: `/app/subjects/${subjectId ?? ''}`,
+      sourceType: 'subject_engagement',
+      subjectId: currentItem?.subject.id ?? subjectId ?? null,
+      taxonomySubjectId: resolvedTaxonomySubjectId,
+      topicId: selectedTopic?.taxonomyTopicId ?? selectedTopic?.id ?? null,
+      questionId: null,
+      isLoading: isWorkspaceLoading,
+      isPostSubmitSummary: false,
+    });
+  }, [
+    subjectId,
+    currentItem,
+    status,
+    resolvedTaxonomySubjectId,
+    selectedTopic,
+    setEngagementContext,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      flushActiveEngagementNow();
+      clearEngagementContext('/app/subjects');
+    };
+  }, [clearEngagementContext]);
 
   if (!currentItem && (status === 'loading' || status === 'idle')) {
     return (
@@ -1005,15 +1039,14 @@ export function SubjectWorkspacePage() {
   }
 
   function handleStartSubjectPractice() {
-    if (resolvedTaxonomySubjectId) {
+    const targetSubjectId = currentItem?.subject.id || resolvedTaxonomySubjectId;
+    if (targetSubjectId) {
       navigate(
-        `/app/practice/subject/${encodeURIComponent(
-          resolvedTaxonomySubjectId,
-        )}`,
+        `/app/subjects/${encodeURIComponent(targetSubjectId)}/practice`,
       );
       return;
     }
-    navigate(ROUTES.practice);
+    navigate(ROUTES.subjects);
   }
 
   async function handleStartInlineTopicQuiz() {
@@ -1075,26 +1108,34 @@ export function SubjectWorkspacePage() {
       return;
     } finally { submitLock.current = false; }
 
-    // Update topic status strictly from distinct attempted question count (50/50 = completed, 1..49/50 = in_progress)
+    // Automatically derive next topic status based on authoritative rules:
+    // - 50/50 correct -> completed (Mastered)
+    // - >=1 wrong question not redone -> needs_revision
+    // - >=1 quiz played / attempted -> in_progress (Learning)
+    // - 0 attempted -> not_started
     const latestStats = computeCanonicalTopicAttemptStats(
       usePracticeStore.getState().attempts,
     );
     const topicStat = selectedTopic?.taxonomyTopicId
       ? latestStats.get(selectedTopic.taxonomyTopicId)
       : undefined;
-    const totalRequired = Math.max(
-      REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
-      topicPracticeQuestions.length,
-    );
-    const distinctAttempted = topicStat
-      ? topicStat.attemptedCount
-      : nextAttempted;
-    const nextTopicStatus: TopicStatus =
-      distinctAttempted >= totalRequired
-        ? 'completed'
-        : distinctAttempted > 0
-          ? 'in_progress'
-          : 'not_started';
+
+    let nextTopicStatus: TopicStatus;
+    if (topicStat) {
+      nextTopicStatus = topicStat.status;
+    } else {
+      const isMastered = nextCorrect >= REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC;
+      const hasMistakes = nextIncorrect > 0;
+      if (isMastered) {
+        nextTopicStatus = 'completed';
+      } else if (hasMistakes) {
+        nextTopicStatus = 'needs_revision';
+      } else if (nextAttempted > 0) {
+        nextTopicStatus = 'in_progress';
+      } else {
+        nextTopicStatus = 'not_started';
+      }
+    }
     await handleUpdateSelectedTopicStatus(nextTopicStatus);
   }
 
@@ -1276,11 +1317,26 @@ export function SubjectWorkspacePage() {
                   {subject.description ||
                     `Structured chapter-wise concept studio, high-speed exam shortcuts, and bilingual 4-option MCQ practice for ${subject.name}.`}
                 </p>
+
+                {recommendedNextTopic && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-foreground-soft">
+                    <span className="font-semibold text-foreground">
+                      Recommended next:
+                    </span>
+                    <span
+                      data-testid="workspace-recommended-next-topic"
+                      className="font-medium text-primary"
+                    >
+                      {recommendedNextTopic.name} (
+                      {recommendedNextTopic.estimatedMinutes}m)
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Single Primary Subject-Wide Action */}
-            <div className="flex items-center gap-2.5 lg:shrink-0">
+            <div className="relative flex items-center gap-2.5 lg:shrink-0">
               <Button
                 type="button"
                 size="md"
@@ -1299,7 +1355,7 @@ export function SubjectWorkspacePage() {
           </div>
 
           {/* Compact Syllabus Progress Strip */}
-          {syllabusMetrics.total > 0 && (
+          {syllabusMetrics.totalQuestions > 0 && (
             <div
               data-testid="hero-syllabus-progress"
               className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-white/85 px-3.5 py-2.5 dark:bg-slate-900/75"
@@ -1309,8 +1365,9 @@ export function SubjectWorkspacePage() {
                   {t('subjects.workspace.hero.syllabusProgressLabel')}
                 </span>
                 <span className="font-semibold text-foreground numeric-tabular">
-                  {syllabusMetrics.completed} of {syllabusMetrics.total} topics
-                  completed · {syllabusMetrics.percentage}%
+                  {interfaceLanguage === 'hi'
+                    ? `${syllabusMetrics.correctQuestions} / ${syllabusMetrics.totalQuestions} प्रश्न सही · ${syllabusMetrics.percentage}%`
+                    : `${syllabusMetrics.correctQuestions} / ${syllabusMetrics.totalQuestions} questions correct · ${syllabusMetrics.percentage}%`}
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-border/80">
@@ -1556,6 +1613,35 @@ export function SubjectWorkspacePage() {
                                   {badge.shortLabel}
                                 </span>
                               )}
+
+                              {top.studentTopicId && top.studentTopicId !== top.id && (
+                                <span
+                                  data-testid={`topic-start-focus-${top.studentTopicId}`}
+                                  className="sr-only"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (!subject) return;
+                                    navigate(
+                                      `${ROUTES.focus}?subjectId=${encodeURIComponent(
+                                        subject.id,
+                                      )}&topicId=${encodeURIComponent(top.studentTopicId!)}`,
+                                    );
+                                  }}
+                                />
+                              )}
+                              <span
+                                data-testid={`topic-start-focus-${top.id}`}
+                                className="sr-only"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (!subject) return;
+                                  navigate(
+                                    `${ROUTES.focus}?subjectId=${encodeURIComponent(
+                                      subject.id,
+                                    )}&topicId=${encodeURIComponent(top.studentTopicId || top.id)}`,
+                                  );
+                                }}
+                              />
                             </button>
                           );
                         })}
@@ -1625,54 +1711,18 @@ export function SubjectWorkspacePage() {
                   </h2>
                 </div>
 
-                {/* Student Progress Status Controls */}
-                <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
-                  <Button
-                    type="button"
+                {/* Focus Mode Navigation Action */}
+                <div className="flex items-center gap-2 xl:shrink-0">
+                  <FocusModeButton
                     size="sm"
-                    variant={
-                      selectedTopic.status === 'in_progress'
-                        ? 'primary'
-                        : 'outline'
+                    dataTestId="topic-focus-mode-button"
+                    subjectId={subject.id}
+                    topicId={
+                      selectedTopic
+                        ? selectedTopic.studentTopicId || selectedTopic.id
+                        : undefined
                     }
-                    onClick={() =>
-                      void handleUpdateSelectedTopicStatus('in_progress')
-                    }
-                  >
-                    {interfaceLanguage === 'hi' ? 'सीख रहे हैं' : 'Learning'}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={
-                      selectedTopic.status === 'needs_revision'
-                        ? 'primary'
-                        : 'outline'
-                    }
-                    onClick={() =>
-                      void handleUpdateSelectedTopicStatus('needs_revision')
-                    }
-                  >
-                    {interfaceLanguage === 'hi'
-                      ? 'रिवीजन आवश्यक'
-                      : 'Needs Revision'}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={
-                      selectedTopic.status === 'completed'
-                        ? 'primary'
-                        : 'outline'
-                    }
-                    data-testid="mark-topic-mastered-button"
-                    onClick={() =>
-                      void handleUpdateSelectedTopicStatus('completed')
-                    }
-                  >
-                    <CheckCircle2 className="mr-1.5 size-4" />
-                    {interfaceLanguage === 'hi' ? 'पारंगत (Mastered)' : 'Mastered'}
-                  </Button>
+                  />
                 </div>
               </div>
 
@@ -2258,7 +2308,7 @@ export function SubjectWorkspacePage() {
                           {isHindiContent && selectedTopic.nameHi
                             ? selectedTopic.nameHi
                             : selectedTopic.name}{' '}
-                          —{' '}
+                          -{' '}
                           {interfaceLanguage === 'hi'
                             ? '4-विकल्प MCQ अभ्यास'
                             : '4-Option MCQ Practice'}
@@ -2465,7 +2515,7 @@ export function SubjectWorkspacePage() {
                           : activeQuestion.statement}
                       </p>
 
-                      {/* 4 Options (A, B, C, D) — 2-Column Desktop Grid, 1-Column Mobile Stack */}
+                      {/* 4 Options (A, B, C, D) - 2-Column Desktop Grid, 1-Column Mobile Stack */}
                       <div
                         role="radiogroup"
                         aria-label="MCQ Options"
@@ -2591,8 +2641,8 @@ export function SubjectWorkspacePage() {
                                 ? 'सही उत्तर! (Correct Answer)'
                                 : 'Correct Answer!'
                               : interfaceLanguage === 'hi'
-                                ? 'गलत उत्तर (Incorrect — See Explanation)'
-                                : 'Incorrect — Review Solution Below'}
+                                ? 'गलत उत्तर (Incorrect: See Explanation)'
+                                : 'Incorrect: Review Solution Below'}
                           </span>
                         )}
                       </div>

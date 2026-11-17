@@ -192,7 +192,7 @@ export const hiGamification = {
   'gamification.rewards.subtitle': 'आपकी उपलब्धियाँ आपकी शैली को अनलॉक करती हैं।',
   'gamification.rewards.earnedOnlyBadge': '100% मेहनत से अर्जित कॉस्मेटिक्स',
   'gamification.rewards.earnedOnlyPromise':
-    'हर कॉस्मेटिक वास्तविक अध्ययन लेवल, स्ट्रीक और उपलब्धियों से मिलता है — बिना किसी भुगतान या रैंडम सिस्टम के।',
+    'हर कॉस्मेटिक वास्तविक अध्ययन लेवल, स्ट्रीक और उपलब्धियों से मिलता है, बिना किसी भुगतान या रैंडम सिस्टम के।',
   'gamification.rewards.totalRewardsStat': 'कुल पुरस्कार',
   'gamification.rewards.unlockedStat': 'अनलॉक किए गए',
   'gamification.rewards.equippedStat': 'सक्रिय (Equipped)',
@@ -229,7 +229,7 @@ export const hiGamification = {
   'gamification.rewards.passiveEntitlementActive':
     'सक्रिय अधिकार (6 शोकेस स्लॉट अनलॉक)',
   'gamification.rewards.passiveEntitlementLocked':
-    'स्वचालित अधिकार — 500 कुल XP पर स्वतः अनलॉक होता है',
+    'स्वचालित अधिकार: 500 कुल XP पर स्वतः अनलॉक होता है',
   'gamification.rewards.showcaseExpansionExplain':
     'अनलॉक होने पर आपके पिन किए गए उपलब्धि शोकेस की क्षमता को 3 स्लॉट से बढ़ाकर 6 स्लॉट कर देता है।',
   'gamification.rewards.openShowcaseCta': 'बैज और शोकेस खोलें',

@@ -374,6 +374,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261109000001_secure_admin_center_and_user_roles.sql',
         '20261113000001_mcq_bank_admin_import.sql',
         '20261113000002_subject_deduplication_and_daily_stories.sql',
+        '20261114000001_zustudy_league_and_1v1_knockout.sql',
+        '20261114000002_league_question_banks_and_match_lifecycle.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -393,8 +395,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 39 tables (including daily_subject_stories).
-      expect(createdTables.size).toBe(39);
+      // Exact 58 tables (39 core + 8 League competitive + 11 League question bank & lifecycle tables).
+      expect(createdTables.size).toBe(58);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -406,6 +408,24 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'friend_requests',
         'friendships',
         'gamification_profiles',
+        'league_match_answers',
+        'league_match_participants',
+        'league_match_results',
+        'league_matches',
+        'league_opponent_response_events',
+        'league_participations',
+        'league_profiles',
+        'league_question_banks',
+        'league_question_options',
+        'league_question_translations',
+        'league_questions',
+        'league_rating_history',
+        'league_scheduled_batches',
+        'league_season_leaderboard',
+        'league_season_questions',
+        'league_seasons',
+        'league_upload_batches',
+        'matchmaking_queue',
         'mission_instances',
         'mistake_notebook_entries',
         'notification_records',
@@ -434,6 +454,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'user_preferences',
         'user_subject_topics',
         'user_subjects',
+        'virtual_opponents',
         'xp_transactions',
       ]);
     });

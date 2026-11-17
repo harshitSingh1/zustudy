@@ -25,10 +25,10 @@ describe('application shell', () => {
     expect(active.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('activates the Practice parent for child routes', async () => {
+  it('activates the LEAGUE parent for child routes', async () => {
     renderRoute('/app/practice/physics');
 
-    const links = await screen.findAllByRole('link', { name: /Practice/i });
+    const links = await screen.findAllByRole('link', { name: /LEAGUE/i });
     const active = links.filter((link) => link.getAttribute('aria-current') === 'page');
     expect(active.length).toBeGreaterThanOrEqual(1);
   });

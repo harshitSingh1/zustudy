@@ -228,7 +228,7 @@ export function AdminUsersPage() {
                           🔥 {student.currentStreak}d
                         </span>
                       ) : (
-                        <span className="font-mono text-foreground-muted text-[11px]">—</span>
+                        <span className="font-mono text-foreground-muted text-[11px]">-</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-foreground-muted text-[11px]">

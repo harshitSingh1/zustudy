@@ -149,7 +149,10 @@ export const hinglishFocus: Record<keyof typeof enFocus, string> = {
   // Exit confirmation
   'focus.exitConfirm.title': 'Active focus session se exit karein?',
   'focus.exitConfirm.desc': 'Aap abhi session finish karke save kar sakte hain, ya background mein timer running rakh sakte hain.',
+  'focus.exitConfirm.descRunning': 'Aap abhi session finish karke save kar sakte hain, ya background mein timer running rakh sakte hain.',
+  'focus.exitConfirm.descPaused': 'Aap abhi session finish karke save kar sakte hain, ya background mein timer paused rakh sakte hain.',
   'focus.exitConfirm.keepRunning': 'Keep Timer Running',
+  'focus.exitConfirm.keepPaused': 'Keep Timer Paused',
   'focus.exitConfirm.finishAndExit': 'Finish & Save',
   'focus.exitConfirm.stay': 'Stay Here',
 

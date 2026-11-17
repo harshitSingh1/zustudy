@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -24,6 +24,7 @@ import { AmbientSoundController } from '@/features/gamification/components/Ambie
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { computeTimerSnapshot } from '@/services/focus/timerEngine';
+import { timetableBlocksStore } from '@/services/repositories';
 import {
   addDaysToDateKey,
   expandBlocksForDateRange,
@@ -32,7 +33,93 @@ import {
 import { useFocusStore } from '@/store/useFocusStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
-import type { FocusTimerMode, TimetableSessionType } from '@/types/domain';
+import type {
+  ExpandedTimetableOccurrence,
+  FocusTimerMode,
+  SubjectWithMetrics,
+  TimetableSessionBlock,
+  TimetableSessionType,
+} from '@/types/domain';
+
+export function resolvePlannedSetupForSubject(params: {
+  subjectItem?: SubjectWithMetrics | null;
+  masterBlocks: TimetableSessionBlock[];
+  urlSessionId?: string | null;
+  urlPlannedMinutes?: number | null;
+}): {
+  matchedOcc?: ExpandedTimetableOccurrence | TimetableSessionBlock;
+  plannedMinutes: number | null;
+} {
+  const { subjectItem, masterBlocks, urlSessionId, urlPlannedMinutes } = params;
+  const todayKey = formatLocalDateKey(new Date());
+  const occurrences =
+    masterBlocks.length > 0
+      ? expandBlocksForDateRange(
+          masterBlocks,
+          addDaysToDateKey(todayKey, -7),
+          addDaysToDateKey(todayKey, 14),
+        )
+      : [];
+
+  if (urlSessionId) {
+    const matchedOcc =
+      occurrences.find(
+        (occ) => occ.id === urlSessionId || occ.masterBlockId === urlSessionId,
+      ) ?? masterBlocks.find((b) => b.id === urlSessionId);
+    if (matchedOcc) {
+      return {
+        matchedOcc,
+        plannedMinutes:
+          matchedOcc.plannedMinutes > 0
+            ? matchedOcc.plannedMinutes
+            : urlPlannedMinutes ?? null,
+      };
+    }
+  }
+
+  if (urlPlannedMinutes && urlPlannedMinutes > 0) {
+    return {
+      plannedMinutes: urlPlannedMinutes,
+    };
+  }
+
+  if (subjectItem) {
+    const todaySubjectOccurrences = occurrences.filter(
+      (occ) =>
+        occ.date === todayKey &&
+        occ.subjectId === subjectItem.subject.id &&
+        occ.status !== 'skipped',
+    );
+    const activeTodayOcc =
+      todaySubjectOccurrences.find(
+        (occ) => occ.status === 'in_progress' || occ.status === 'planned',
+      ) ?? todaySubjectOccurrences[0];
+
+    if (activeTodayOcc && activeTodayOcc.plannedMinutes > 0) {
+      return {
+        matchedOcc: activeTodayOcc,
+        plannedMinutes: activeTodayOcc.plannedMinutes,
+      };
+    }
+
+    if (subjectItem.plannedMinutesToday > 0) {
+      return {
+        plannedMinutes: subjectItem.plannedMinutesToday,
+      };
+    }
+
+    if (
+      subjectItem.subject.targetSource === 'planner' &&
+      subjectItem.subject.dailyTargetMinutes > 0
+    ) {
+      return {
+        plannedMinutes: subjectItem.subject.dailyTargetMinutes,
+      };
+    }
+  }
+
+  return { plannedMinutes: null };
+}
 
 export function FocusPage() {
   const { t } = useTranslation();
@@ -94,6 +181,12 @@ export function FocusPage() {
 
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasSeededPreferencesRef = useRef(false);
+
+  const effectiveMasterBlocks = useMemo(() => {
+    if (masterBlocks.length > 0) return masterBlocks;
+    return timetableBlocksStore.read() ?? [];
+  }, [masterBlocks]);
 
   // Load modules on mount
   useEffect(() => {
@@ -102,78 +195,75 @@ export function FocusPage() {
     void loadFocusModule();
   }, [loadSubjects, loadTimetable, loadFocusModule]);
 
-  // Seed default mode & countdown from preferences when loaded
+  // Resolve URL parameters (?subjectId=..., ?sessionId=... or ?blockId=..., ?plannedMinutes=..., ?topicId=..., ?mode=...)
+  // and seed defaults from preferences only when no planned duration is active.
   useEffect(() => {
-    if (!preferences) return;
-    const urlMode = searchParams.get('mode');
-    if (
-      urlMode === 'stopwatch' ||
-      urlMode === 'countdown' ||
-      urlMode === 'pomodoro'
-    ) {
-      setMode(urlMode);
-    } else {
-      setMode(preferences.defaultMode);
-    }
-    setCountdownMinutes(preferences.defaultCountdownMinutes);
-  }, [preferences, searchParams]);
-
-  // Resolve URL parameters (?subjectId=..., ?sessionId=... or ?blockId=..., ?topicId=..., ?mode=...)
-  useEffect(() => {
-    if (subjectsWithMetrics.length === 0) return;
-
     const urlSubjectId = searchParams.get('subjectId');
     const urlTopicId = searchParams.get('topicId');
     const urlSessionId =
       searchParams.get('sessionId') ?? searchParams.get('blockId');
     const urlMode = searchParams.get('mode');
+    const rawPlannedParam = Number(
+      searchParams.get('plannedMinutes') ?? searchParams.get('duration'),
+    );
+    const urlPlannedMinutes =
+      Number.isFinite(rawPlannedParam) &&
+      rawPlannedParam >= 1 &&
+      rawPlannedParam <= 360
+        ? Math.round(rawPlannedParam)
+        : null;
 
-    if (
+    const explicitValidMode: FocusTimerMode | null =
       urlMode === 'stopwatch' ||
       urlMode === 'countdown' ||
       urlMode === 'pomodoro'
-    ) {
-      setMode(urlMode);
+        ? urlMode
+        : null;
+
+    if (explicitValidMode) {
+      setMode(explicitValidMode);
     }
 
-    if (urlSessionId && masterBlocks.length > 0) {
-      const todayKey = formatLocalDateKey(new Date());
-      const occurrences = expandBlocksForDateRange(
-        masterBlocks,
-        addDaysToDateKey(todayKey, -7),
-        addDaysToDateKey(todayKey, 14),
-      );
-      const matchedOcc =
-        occurrences.find(
-          (occ) => occ.id === urlSessionId || occ.masterBlockId === urlSessionId,
-        ) ?? masterBlocks.find((b) => b.id === urlSessionId);
-
-      if (matchedOcc) {
-        setSelectedSubjectId(matchedOcc.subjectId);
-        setSelectedTopicId(matchedOcc.topicId ?? urlTopicId ?? '');
-        setSessionTitle(
-          matchedOcc.title ||
-            matchedOcc.topicTitle ||
-            matchedOcc.subjectName,
-        );
-        setSessionType(matchedOcc.sessionType ?? 'study');
-        setLinkedTimetableSessionId(matchedOcc.id);
-        setLinkedTimetableLabel(
-          `${matchedOcc.date} · ${matchedOcc.startTime}–${matchedOcc.endTime} (${matchedOcc.plannedMinutes}m)`,
-        );
-        if (matchedOcc.plannedMinutes > 0) {
-          setCountdownMinutes(matchedOcc.plannedMinutes);
-          if (!urlMode) {
-            setMode('countdown');
-          }
-        }
-        return;
+    if (urlPlannedMinutes) {
+      setCountdownMinutes(urlPlannedMinutes);
+      if (!explicitValidMode) {
+        setMode('countdown');
       }
     }
 
     const fallbackSubject =
       subjectsWithMetrics.find((s) => s.subject.id === urlSubjectId) ??
       subjectsWithMetrics[0];
+
+    const resolvedPlanned = resolvePlannedSetupForSubject({
+      subjectItem: fallbackSubject,
+      masterBlocks: effectiveMasterBlocks,
+      urlSessionId,
+      urlPlannedMinutes,
+    });
+
+    if (resolvedPlanned.matchedOcc) {
+      const matchedOcc = resolvedPlanned.matchedOcc;
+      setSelectedSubjectId(matchedOcc.subjectId);
+      setSelectedTopicId(matchedOcc.topicId ?? urlTopicId ?? '');
+      setSessionTitle(
+        matchedOcc.title ||
+          matchedOcc.topicTitle ||
+          matchedOcc.subjectName,
+      );
+      setSessionType(matchedOcc.sessionType ?? 'study');
+      setLinkedTimetableSessionId(matchedOcc.id);
+      setLinkedTimetableLabel(
+        `${matchedOcc.date} · ${matchedOcc.startTime}–${matchedOcc.endTime} (${matchedOcc.plannedMinutes}m)`,
+      );
+      if (resolvedPlanned.plannedMinutes && resolvedPlanned.plannedMinutes > 0) {
+        setCountdownMinutes(resolvedPlanned.plannedMinutes);
+        if (!explicitValidMode) {
+          setMode('countdown');
+        }
+      }
+      return;
+    }
 
     if (fallbackSubject) {
       setSelectedSubjectId((prev) =>
@@ -186,13 +276,38 @@ export function FocusPage() {
         );
         if (topicMatch) {
           setSessionTitle(`${fallbackSubject.subject.name}: ${topicMatch.name}`);
-          if (topicMatch.estimatedMinutes > 0 && !urlMode) {
+          if (
+            !resolvedPlanned.plannedMinutes &&
+            topicMatch.estimatedMinutes > 0 &&
+            !explicitValidMode
+          ) {
             setCountdownMinutes(topicMatch.estimatedMinutes);
           }
         }
       }
+
+      if (resolvedPlanned.plannedMinutes && resolvedPlanned.plannedMinutes > 0) {
+        setCountdownMinutes(resolvedPlanned.plannedMinutes);
+        if (!explicitValidMode) {
+          setMode('countdown');
+        }
+        return;
+      }
     }
-  }, [subjectsWithMetrics, masterBlocks, searchParams]);
+
+    if (
+      preferences &&
+      !hasSeededPreferencesRef.current &&
+      !urlSessionId &&
+      !urlPlannedMinutes
+    ) {
+      hasSeededPreferencesRef.current = true;
+      if (!explicitValidMode) {
+        setMode(preferences.defaultMode);
+      }
+      setCountdownMinutes(preferences.defaultCountdownMinutes);
+    }
+  }, [subjectsWithMetrics, effectiveMasterBlocks, searchParams, preferences]);
 
   // High-precision wall-clock ticker + visibilitychange sync
   useEffect(() => {
@@ -227,6 +342,10 @@ export function FocusPage() {
   }, [activeTimer, tickCheckCompletion, heartbeatActiveTimer]);
 
   const isTimerActive = Boolean(activeTimer && activeTimer.status !== 'idle');
+  const isTimerPaused =
+    activeTimer?.status === 'paused' ||
+    activeTimer?.status === 'interrupted' ||
+    activeTimer?.status === 'break_paused';
 
   // Escape key to exit Focus Mode (prompts confirmation when session is active)
   useEffect(() => {
@@ -473,6 +592,26 @@ export function FocusPage() {
             onSelectSubjectId={(subjId) => {
               setSelectedSubjectId(subjId);
               setSelectedTopicId('');
+              const nextSubjItem = subjectsWithMetrics.find(
+                (item) => item.subject.id === subjId,
+              );
+              const nextPlanned = resolvePlannedSetupForSubject({
+                subjectItem: nextSubjItem,
+                masterBlocks: effectiveMasterBlocks,
+              });
+              if (nextPlanned.matchedOcc) {
+                setLinkedTimetableSessionId(nextPlanned.matchedOcc.id);
+                setLinkedTimetableLabel(
+                  `${nextPlanned.matchedOcc.date} · ${nextPlanned.matchedOcc.startTime}–${nextPlanned.matchedOcc.endTime} (${nextPlanned.matchedOcc.plannedMinutes}m)`,
+                );
+              } else {
+                setLinkedTimetableSessionId(undefined);
+                setLinkedTimetableLabel(undefined);
+              }
+              if (nextPlanned.plannedMinutes && nextPlanned.plannedMinutes > 0) {
+                setCountdownMinutes(nextPlanned.plannedMinutes);
+                setMode('countdown');
+              }
             }}
             selectedTopicId={selectedTopicId}
             onSelectTopicId={setSelectedTopicId}
@@ -534,7 +673,11 @@ export function FocusPage() {
         >
           <DialogHeader>
             <DialogTitle>{t('focus.exitConfirm.title')}</DialogTitle>
-            <DialogDescription>{t('focus.exitConfirm.desc')}</DialogDescription>
+            <DialogDescription>
+              {isTimerPaused
+                ? t('focus.exitConfirm.descPaused')
+                : t('focus.exitConfirm.descRunning')}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col gap-2 sm:flex-col">
             <Button
@@ -558,7 +701,9 @@ export function FocusPage() {
                 navigate(ROUTES.dashboard);
               }}
             >
-              {t('focus.exitConfirm.keepRunning')}
+              {isTimerPaused
+                ? t('focus.exitConfirm.keepPaused')
+                : t('focus.exitConfirm.keepRunning')}
             </Button>
             <Button
               type="button"

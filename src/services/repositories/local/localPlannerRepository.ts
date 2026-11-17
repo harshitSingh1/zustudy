@@ -1,10 +1,15 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { resolveAuthoritativeStudyTargets } from '@/services/student/canonicalStudentService';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import type { PlannerRepository } from '@/services/repositories/interfaces/PlannerRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
+import { getIntervalOverlapMinutes } from '@/services/timetable/conflictDetector';
 import {
   applyScopedSessionUpdate,
+  expandBlocksForDateRange,
   isRecurringBlock,
+  minutesToTime,
+  timeToMinutes,
 } from '@/services/timetable/recurrenceEngine';
 import type {
   PlannerPreferences,
@@ -49,10 +54,10 @@ export function buildDefaultPlannerPreferences(
     minimumGapMinutes: 10,
     maxConsecutiveStudyMinutes: 120,
     preferredPeriods,
-    maxSubjectsPerDay: 4,
+    maxSubjectsPerDay: 12,
     revisionFrequency: 'balanced',
     includeNeedsRevisionTopics: true,
-    autoRefreshGeneratedInPreview: true,
+    autoRefreshGeneratedInPreview: false,
     protectManualSessions: true,
     excludedSubjectIds: [],
     updatedAt: new Date().toISOString(),
@@ -105,7 +110,7 @@ export function createLocalPlannerRepository(
 ): PlannerRepository {
   function readUserBlocks(userId: string): TimetableSessionBlock[] {
     const all = timetableBlocksStore.read() ?? [];
-    return all.filter((b) => b.userId === userId);
+    return all.filter((b) => recordBelongsToLocalUser(b.userId, userId));
   }
 
   function writeUserBlocks(
@@ -113,7 +118,7 @@ export function createLocalPlannerRepository(
     userBlocks: TimetableSessionBlock[],
   ): TimetableSessionBlock[] {
     const all = timetableBlocksStore.read() ?? [];
-    const others = all.filter((b) => b.userId !== userId);
+    const others = all.filter((b) => !recordBelongsToLocalUser(b.userId, userId));
     timetableBlocksStore.write([...others, ...userBlocks]);
     return userBlocks;
   }
@@ -128,7 +133,10 @@ export function createLocalPlannerRepository(
       (stored.userId === userId ||
         (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')))
     ) {
-      return stored;
+      return {
+        ...stored,
+        autoRefreshGeneratedInPreview: false,
+      };
     }
     const profile = profileArg ?? onboardingProfileStore.read() ?? undefined;
     const defaults = buildDefaultPlannerPreferences(userId, profile);
@@ -146,6 +154,7 @@ export function createLocalPlannerRepository(
       const next: PlannerPreferences = {
         ...current,
         ...updates,
+        autoRefreshGeneratedInPreview: false,
         userId,
         updatedAt: new Date().toISOString(),
       };
@@ -182,7 +191,7 @@ export function createLocalPlannerRepository(
         plan.replacedGeneratedOccurrences.map((o) => o.masterBlockId),
       );
 
-      // Filter existing blocks: never remove manual, completed, historical, recurring, or locked blocks
+      // Retain all existing blocks in the current plan
       const retainedBlocks = existingBlocks.filter((block) => {
         if (isRecurringBlock(block)) return true;
         if (block.date < todayKey) return true;
@@ -208,14 +217,69 @@ export function createLocalPlannerRepository(
         ),
       );
 
+      const minGap = Math.max(0, plan.request.minimumGapMinutes ?? 10);
       const newBlocks: TimetableSessionBlock[] = [];
+
       for (const session of selectedProposed) {
         const sig = `${session.date}|${session.startTime}|${session.endTime}|${session.subjectId}`;
         if (existingSignatures.has(sig)) {
           continue; // Idempotent guard against duplicate allocations
         }
-        existingSignatures.add(sig);
-        newBlocks.push(proposedSessionToBlock(session, userId, now));
+
+        const dayExpanded = expandBlocksForDateRange(
+          [...retainedBlocks, ...newBlocks],
+          session.date,
+          session.date,
+        ).filter((o) => o.status !== 'skipped');
+
+        const duration = Math.max(
+          15,
+          session.plannedMinutes ||
+            timeToMinutes(session.endTime) - timeToMinutes(session.startTime),
+        );
+        let startMin = timeToMinutes(session.startTime);
+        let endMin = startMin + duration;
+
+        const hasOverlap = (candStart: number, candEnd: number): boolean => {
+          return dayExpanded.some((occ) => {
+            const oStart = timeToMinutes(occ.startTime) - minGap;
+            const oEnd =
+              Math.max(
+                timeToMinutes(occ.startTime) + 5,
+                timeToMinutes(occ.endTime),
+              ) + Math.max(minGap, occ.breakMinutes ?? 0);
+            return getIntervalOverlapMinutes(candStart, candEnd, oStart, oEnd) > 0;
+          });
+        };
+
+        if (hasOverlap(startMin, endMin)) {
+          // Find next non-overlapping slot on the same date
+          let foundFree = false;
+          for (let slot = 6 * 60; slot + duration <= 23 * 60 + 30; slot += 15) {
+            if (!hasOverlap(slot, slot + duration)) {
+              startMin = slot;
+              endMin = slot + duration;
+              foundFree = true;
+              break;
+            }
+          }
+          if (!foundFree) {
+            continue;
+          }
+        }
+
+        const resolvedSession: ProposedStudySession = {
+          ...session,
+          startTime: minutesToTime(startMin),
+          endTime: minutesToTime(endMin),
+          plannedMinutes: duration,
+        };
+        const resolvedSig = `${resolvedSession.date}|${resolvedSession.startTime}|${resolvedSession.endTime}|${resolvedSession.subjectId}`;
+        if (existingSignatures.has(resolvedSig)) {
+          continue;
+        }
+        existingSignatures.add(resolvedSig);
+        newBlocks.push(proposedSessionToBlock(resolvedSession, userId, now));
       }
 
       return writeUserBlocks(userId, [...retainedBlocks, ...newBlocks]);

@@ -15,8 +15,16 @@ export interface AdminAuditLogRecord {
     | 'taxonomy_edit'
     | 'student_profile_update'
     | 'admin_support_note'
-    | 'notification_broadcast';
-  targetType: 'question' | 'taxonomy' | 'student' | 'import_batch' | 'system';
+    | 'notification_broadcast'
+    | 'league_season_manage'
+    | 'virtual_opponent_config';
+  targetType:
+    | 'question'
+    | 'taxonomy'
+    | 'student'
+    | 'import_batch'
+    | 'system'
+    | 'league_season';
   targetId: string;
   details: Record<string, unknown>;
   reason?: string | null;
@@ -37,9 +45,18 @@ const adminAuditLogRecordSchema = z.object({
     'student_profile_update',
     'admin_support_note',
     'notification_broadcast',
+    'league_season_manage',
+    'virtual_opponent_config',
   ]),
 
-  targetType: z.enum(['question', 'taxonomy', 'student', 'import_batch', 'system']),
+  targetType: z.enum([
+    'question',
+    'taxonomy',
+    'student',
+    'import_batch',
+    'system',
+    'league_season',
+  ]),
   targetId: z.string(),
   details: z.record(z.string(), z.unknown()),
   reason: z.string().nullable().optional(),

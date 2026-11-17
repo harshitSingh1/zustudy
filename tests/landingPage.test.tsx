@@ -8,13 +8,13 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
     await usePreferenceStore.getState().setInterfaceLanguage('en');
   });
 
-  it('renders the hero section with the 3D Learning Universe illustration and removes the old dashboard preview', async () => {
+  it('renders the hero section with the Connected Study Workspace and two-line headline', async () => {
     renderRoute('/');
 
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Your study life, finally in one place.',
+        name: /Make every\s+study hour count\./i,
       }),
     ).toBeInTheDocument();
 
@@ -27,7 +27,7 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
 
     await screen.findByRole('heading', {
       level: 1,
-      name: 'Your study life, finally in one place.',
+      name: /Make every\s+study hour count\./i,
     });
 
     expect(document.getElementById('features')).toBeInTheDocument();
@@ -49,7 +49,7 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
 
     await screen.findByRole('heading', {
       level: 1,
-      name: 'Your study life, finally in one place.',
+      name: /Make every\s+study hour count\./i,
     });
 
     const menuButton = screen.getByTestId('landing-mobile-menu-trigger');
@@ -76,38 +76,53 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
     expect(screen.queryByTestId('landing-mobile-menu-panel')).not.toBeInTheDocument();
   });
 
-  it('renders all 8 ZUSTUDY feature groups and 5 How It Works steps', async () => {
+  it('renders the interactive 4-stage study day rhythm and all 5 connected product chapters', async () => {
     renderRoute('/');
 
     await screen.findByRole('heading', {
       level: 1,
-      name: 'Your study life, finally in one place.',
+      name: /Make every\s+study hour count\./i,
     });
 
-    // 8 Feature Groups
-    expect(screen.getByRole('heading', { name: 'Smart Study Planner & Timetable' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Multi-Mode Focus Timer' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Progress Analytics' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Goals, Missions & Streaks' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Practice Arena' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Smart Revision & Mistake Notebook' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Student Community & Focus Rooms' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Installable PWA & Cross-Device Readiness' })).toBeInTheDocument();
+    // Section 1: 4-Stage Rhythm Timeline
+    expect(
+      screen.getByRole('heading', { name: 'A little structure changes the whole day.' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'A plan takes shape around your real hours.' }),
+    ).toBeInTheDocument();
 
-    // 5 How It Works Steps
-    expect(screen.getByRole('heading', { name: 'Create Your Student Profile' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Build Your Study Plan' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Focus and Study' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Practice and Revise' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Track Your Growth' })).toBeInTheDocument();
+    // Switch stage in the rhythm timeline to Focus
+    const focusStageTab = screen.getByRole('tab', { name: /02\s*Focus/i });
+    fireEvent.click(focusStageTab);
+    expect(
+      screen.getByRole('heading', { name: 'Attention moves to one subject at a time.' }),
+    ).toBeInTheDocument();
+
+    // Sections 2-6: 5 Product Chapters
+    expect(
+      screen.getByRole('heading', { name: 'Know what deserves your attention.' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Move beyond opening a chapter.' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Find your flow. Stay with it.' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Every attempt moves you forward.' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Your effort should never disappear.' }),
+    ).toBeInTheDocument();
   });
 
   it('renders the 10-question accessible FAQ accordion and toggles answers', async () => {
     renderRoute('/');
 
     const q1Button = await screen.findByRole('button', { name: /What is ZUSTUDY\?/i });
-    const q2Button = screen.getByRole('button', { name: /Who can use ZUSTUDY\?/i });
-    const q10Button = screen.getByRole('button', { name: /How do I create an account\?/i });
+    const q2Button = screen.getByRole('button', { name: /Who is ZUSTUDY designed for\?/i });
+    const q10Button = screen.getByRole('button', { name: /How do I start my study plan\?/i });
 
     expect(q1Button).toHaveAttribute('aria-expanded', 'true');
     expect(q2Button).toHaveAttribute('aria-expanded', 'false');
@@ -117,7 +132,7 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
     expect(q2Button).toHaveAttribute('aria-expanded', 'true');
     expect(q1Button).toHaveAttribute('aria-expanded', 'false');
     expect(
-      screen.getByText(/ZUSTUDY is designed for students preparing for competitive examinations/i),
+      screen.getByText(/ZUSTUDY is built for students preparing for competitive examinations/i),
     ).toBeInTheDocument();
   });
 
@@ -126,7 +141,7 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
 
     await screen.findByRole('heading', {
       level: 1,
-      name: 'Your study life, finally in one place.',
+      name: /Make every\s+study hour count\./i,
     });
 
     // Footer links
@@ -146,7 +161,7 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: /Aapki study life, ab ek hi jagah\./i,
+        name: /Har study hour ko\s+meaningful banayein\./i,
       }),
     ).toBeInTheDocument();
   });

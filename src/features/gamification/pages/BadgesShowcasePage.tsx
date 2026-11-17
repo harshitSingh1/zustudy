@@ -250,7 +250,7 @@ export const BadgesShowcasePage: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* 1. SHOWCASE HERO — 3D Collectible Pedestal Display */}
+      {/* 1. SHOWCASE HERO - 3D Collectible Pedestal Display */}
       <section
         data-testid="badges-showcase-hero"
         className="relative overflow-hidden rounded-3xl border-2 border-slate-900/15 dark:border-white/15 bg-gradient-to-br from-amber-50 via-orange-50/70 to-indigo-50/80 dark:from-slate-900 dark:via-indigo-950/60 dark:to-slate-900 p-5 sm:p-7 shadow-[0_14px_36px_rgba(15,23,42,0.08)]"
@@ -652,7 +652,7 @@ export const BadgesShowcasePage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. LOCKED BADGES GALLERY — Partially Revealed Collectible Artefacts */}
+      {/* 4. LOCKED BADGES GALLERY - Partially Revealed Collectible Artefacts */}
       <section className="space-y-4 pt-2" data-testid="locked-badges-gallery">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>

@@ -20,6 +20,8 @@ import {
   resolveStudentDisplayName,
   type AcademicProfileCompletionResult,
 } from '@/services/profile/profileCompletion';
+import { resolveCanonicalDailyGoalFromProfile } from '@/services/student/availabilityGoalCalculator';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import type {
   AchievementRarity,
@@ -106,23 +108,23 @@ export function resolveCanonicalUserId(
 
 /**
  * Checks whether a study session belongs to `targetUserId`.
- * Safely maps legacy `'local-student'` records to `DEMO_USER_ID` only,
- * while strictly isolating all multi-user records (`usr-student-*` or real UUIDs).
+ * Safely maps legacy `'local-student'` and active authenticated/onboarding user IDs
+ * to the current local student, while strictly isolating synthetic (`usr-student-*`)
+ * or foreign multi-user records.
  */
 export function sessionBelongsToStudent(
   session: Pick<RecordedStudySession, 'userId' | 'source'>,
   targetUserId: string,
+  onboardingProfileUserId?: string | null,
 ): boolean {
   if (session.source !== 'user') {
     return false;
   }
-  if (session.userId === targetUserId) {
-    return true;
-  }
-  if (targetUserId === DEMO_USER_ID && session.userId === 'local-student') {
-    return true;
-  }
-  return false;
+  return recordBelongsToLocalUser(
+    session.userId,
+    targetUserId,
+    onboardingProfileUserId,
+  );
 }
 
 export function sanitizeOptionalCollegeName(
@@ -342,6 +344,7 @@ export function resolveAuthoritativeStudyTargets(params: {
       g.type === 'weekly_study_time' && g.status === 'active' && g.targetValue > 0,
   );
 
+  const profileGoalResolved = resolveCanonicalDailyGoalFromProfile(profile);
   const profileDailyGoal =
     profile?.goals?.dailyStudyMinutes && profile.goals.dailyStudyMinutes > 0
       ? profile.goals.dailyStudyMinutes
@@ -357,10 +360,10 @@ export function resolveAuthoritativeStudyTargets(params: {
   const availabilityDaily =
     profile?.availability?.dailyAvailableMinutes &&
     profile.availability.dailyAvailableMinutes > 0
-      ? profile.availability.dailyAvailableMinutes
+      ? profileGoalResolved.canonicalDailyGoalMinutes
       : null;
 
-  let dailyTargetMinutes = 240;
+  let dailyTargetMinutes = 210;
   let source: CanonicalStudyTargets['source'] = 'default';
 
   if (explicitDailyOverride && explicitDailyOverride > 0) {

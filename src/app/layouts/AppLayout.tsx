@@ -8,11 +8,14 @@ import { PWAUpdatePrompt } from '@/components/pwa/PWAUpdatePrompt';
 import { ActiveFocusSessionBanner } from '@/features/focus/components/ActiveFocusSessionBanner';
 import { LevelUpCelebrationDialog } from '@/features/gamification/components/LevelUpCelebrationDialog';
 import { ProductTourOverlay } from '@/features/tour/components/ProductTourOverlay';
+import { useStudyEngagementTracker } from '@/hooks/useStudyEngagementTracker';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 
 export function AppLayout() {
+  useStudyEngagementTracker();
+
   const status = useGamificationStore((s) => s.status);
   const hydrateAndSync = useGamificationStore((s) => s.hydrateAndSync);
   const authStatus = useAuthStore((s) => s.status);

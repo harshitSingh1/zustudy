@@ -1,6 +1,6 @@
 # ZUSTUDY
 
-ZUSTUDY is a gamified study management and exam preparation platform for Indian students. It combines a study timetable, a focus timer, subject tracking, practice quizzes, and progress analytics, with English and Hindi interface support.
+ZUSTUDY is a competitive study management and exam preparation platform for Indian students. It combines a study timetable, a focus timer, subject tracking, the **LEAGUE** competitive arena (`1v1 Knockout` & `ZUSTUDY League`), a 62-topic / 3,100-MCQ bilingual question bank, and progress analytics, with English, Hindi, and Hinglish interface support.
 
 ## Tech stack
 
@@ -26,49 +26,20 @@ npm run dev
 | `npm run typecheck` | Type-check the application with TypeScript |
 | `npm run test` | Run the Vitest suite once |
 | `npm run test:watch` | Run Vitest in watch mode |
+| `npm run validate:mcqs` | Validate all 62 topics and 3,100 bilingual MCQs |
 | `npm run build` | Produce the production bundle in `dist/` |
 | `npm run preview` | Serve the production bundle locally |
 
-## Folder structure
+## ZUSTUDY LEAGUE Competitive Hub (`/app/practice`)
 
-```
-src/
-  app/            App root, router, layouts, and providers
-  components/     Shared UI: common pieces and the layout header
-  features/       Feature modules (landing, auth, onboarding, dashboard, design-system)
-  hooks/          Shared React hooks
-  i18n/           Typed translation keys and English/Hindi messages
-  lib/
-    constants/    App and route constants
-    date/         Safe date and duration formatting
-    utils/        cn, stable IDs, error messages
-    validation/   Zod schemas for stored data
-  services/
-    repositories/ Repository interfaces and local implementations
-    storage/      Namespaced, versioned localStorage wrapper
-  store/          Zustand stores
-  styles/         Global stylesheet and design tokens
-  types/          Shared domain types
-tests/            Vitest setup and smoke tests
-docs/             Architecture, data model, design, and roadmap documents
-```
+The **LEAGUE** page (`/app/practice`) is organized into three horizontal rows:
+1. **Row 1 — Competitive Mode Toggle**:
+   - **1v1 Knockout** (*Challenge an opponent*, default selection): Real-time 2-minute, 15-question Speed Maths head-to-head battles with Elo-style League Rating (`400` initial rating, 10 League Tiers from `Beginner` to `Elite`), permanent privacy-safe Student IDs, speed bonuses (`+15` for `<=3s`, `+10` for `<=6s`), mathematical early-victory detection, and tier-calibrated virtual opponents (`50 × 50` Indian names pool) when no human opponent is matched within `15–20 seconds`.
+   - **ZUSTUDY League** (*Compete for the top rank*): **Weekly League** (7 days, 40 balanced MCQs) and **Biweekly League** (14 days, 40 balanced MCQs) with single-submission enforcement, automatic attempt resume, and tie-broken live leaderboards (ranked by highest score first, then earliest `submitted_at` timestamp).
+2. **Row 2 — Active Competitive Experience**: Renders the active `1v1 Knockout` arena or `ZUSTUDY League` competition hub.
+3. **Row 3 — Subject & Topic Discovery**: Displays all 7 canonical subjects (`Quantitative Aptitude`, `Verbal Reasoning`, `English`, `General Awareness`, `Professional Knowledge`, `Speed Maths`, `Computer Knowledge`) plus active supported curated subjects from the student's Academic Profile. Selecting any topic immediately starts or resumes its full **50-question** topic quiz without an intermediate setup dialog.
 
-Path imports use the `@/` alias, which maps to `src/`.
+## Future Roadmap
 
-## Architecture
-
-ZUSTUDY is local-first. Components never touch localStorage, IndexedDB, or any backend directly. They call repository interfaces in `src/services/repositories/interfaces/`, and the local implementations in `src/services/repositories/local/` store data in the browser. Each stored record carries a schema version, so data written by older versions is ignored safely instead of crashing the app.
-
-Records are tagged with a source (`demo` or `user`) so sample data can be separated from real student data.
-
-### Future Supabase strategy
-
-Supabase is planned for Phase 6. The repository interfaces are the seam: a Supabase-backed implementation will be added alongside the local one and selected in `src/services/repositories/index.ts`, without changing any screen. No Supabase code or credentials are used in the current build.
-
-## Current status
-
-This foundation includes the public landing page, authentication interfaces, interactive 8-step student onboarding (`/onboarding`), personalized student dashboard (`/app/dashboard`), routing for every route in the route map, English and Hindi message structure, design tokens, and local repositories (`preferenceRepository`, `onboardingRepository`, `dashboardRepository`).
-
-## Environment variables
-
-None are required today. See `.env.example`.
+- **Knowledge Knockout**: A planned multi-subject knockout tournament mode expanding competitive head-to-head and bracket elimination battles beyond Speed Maths into General Awareness, English, Reasoning, Computer Knowledge, and IT Officer Professional Knowledge. (Planned for a future release; intentionally not exposed in the active user interface.)
+- **Expanded Live Tournament Brackets**: Scheduled seasonal championship brackets for top-tier (`Master` and `Elite`) League qualifiers.

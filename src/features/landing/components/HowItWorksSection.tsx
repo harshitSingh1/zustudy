@@ -1,118 +1,36 @@
-import type { ReactNode } from 'react';
-import { ArrowRight, Compass } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpenCheck,
+  CalendarRange,
+  Check,
+  Clock,
+  Pause,
+  Play,
+  Sparkles,
+  Timer,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
+import {
+  getLandingShowcaseCopy,
+  type RhythmStageData,
+} from '@/features/landing/components/landingShowcaseCopy';
 import { useTranslation } from '@/hooks/useTranslation';
-import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
+import { cn } from '@/lib/utils/cn';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
-interface JourneyStep {
-  number: string;
-  titleKey: TranslationKey;
-  bodyKey: TranslationKey;
-  accentColor: string;
-  renderIllustration: () => ReactNode;
-}
-
-const STEPS: JourneyStep[] = [
-  {
-    number: '01',
-    titleKey: 'landing.how.step1.title',
-    bodyKey: 'landing.how.step1.body',
-    accentColor: 'from-primary/20 to-secondary/10 border-primary/40 text-primary',
-    renderIllustration: () => (
-      <svg viewBox="0 0 220 130" fill="none" aria-hidden="true" className="h-28 w-full">
-        <rect x="24" y="18" width="172" height="94" rx="16" fill="#1E293B" stroke="#3B82F6" strokeOpacity="0.45" />
-        <circle cx="64" cy="54" r="18" fill="#2563EB" fillOpacity="0.28" stroke="#60A5FA" strokeWidth="2" />
-        <circle cx="64" cy="49" r="6" fill="#93C5FD" />
-        <path d="M52 65 C55 58, 73 58, 76 65" stroke="#93C5FD" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="96" y1="44" x2="168" y2="44" stroke="#E2E8F0" strokeWidth="4" strokeLinecap="round" />
-        <line x1="96" y1="58" x2="146" y2="58" stroke="#60A5FA" strokeWidth="3" strokeLinecap="round" />
-        <rect x="44" y="84" width="38" height="14" rx="7" fill="#3B82F6" fillOpacity="0.3" />
-        <rect x="90" y="84" width="44" height="14" rx="7" fill="#8B5CF6" fillOpacity="0.3" />
-        <rect x="142" y="84" width="34" height="14" rx="7" fill="#10B981" fillOpacity="0.3" />
-      </svg>
-    ),
-  },
-  {
-    number: '02',
-    titleKey: 'landing.how.step2.title',
-    bodyKey: 'landing.how.step2.body',
-    accentColor: 'from-secondary/20 to-primary/10 border-secondary/40 text-secondary',
-    renderIllustration: () => (
-      <svg viewBox="0 0 220 130" fill="none" aria-hidden="true" className="h-28 w-full">
-        <rect x="24" y="18" width="172" height="94" rx="16" fill="#1E293B" stroke="#8B5CF6" strokeOpacity="0.45" />
-        <rect x="42" y="34" width="110" height="16" rx="6" fill="#3B82F6" fillOpacity="0.8" />
-        <rect x="64" y="57" width="114" height="16" rx="6" fill="#8B5CF6" fillOpacity="0.8" />
-        <rect x="42" y="80" width="92" height="16" rx="6" fill="#10B981" fillOpacity="0.8" />
-        <circle cx="168" cy="88" r="10" fill="#F59E0B" fillOpacity="0.25" stroke="#FBBF24" strokeWidth="2" />
-        <path d="M164 88 L167 91 L173 85" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
-    number: '03',
-    titleKey: 'landing.how.step3.title',
-    bodyKey: 'landing.how.step3.body',
-    accentColor: 'from-accent/20 to-primary/10 border-accent/40 text-accent',
-    renderIllustration: () => (
-      <svg viewBox="0 0 220 130" fill="none" aria-hidden="true" className="h-28 w-full">
-        <rect x="24" y="18" width="172" height="94" rx="16" fill="#1E293B" stroke="#38BDF8" strokeOpacity="0.45" />
-        <circle cx="110" cy="65" r="32" stroke="#334155" strokeWidth="6" />
-        <path d="M110 33 A32 32 0 1 1 80 76" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
-        <line x1="110" y1="65" x2="110" y2="46" stroke="#F8FAFC" strokeWidth="3" strokeLinecap="round" />
-        <line x1="110" y1="65" x2="124" y2="72" stroke="#F59E0B" strokeWidth="2.5" strokeLinecap="round" />
-        <circle cx="110" cy="65" r="4" fill="#38BDF8" />
-      </svg>
-    ),
-  },
-  {
-    number: '04',
-    titleKey: 'landing.how.step4.title',
-    bodyKey: 'landing.how.step4.body',
-    accentColor: 'from-warning/20 to-secondary/10 border-warning/40 text-warning',
-    renderIllustration: () => (
-      <svg viewBox="0 0 220 130" fill="none" aria-hidden="true" className="h-28 w-full">
-        <rect x="24" y="18" width="172" height="94" rx="16" fill="#1E293B" stroke="#F59E0B" strokeOpacity="0.45" />
-        <rect x="42" y="36" width="88" height="24" rx="7" fill="#0F172A" stroke="#38BDF8" strokeOpacity="0.6" />
-        <line x1="54" y1="48" x2="114" y2="48" stroke="#BAE6FD" strokeWidth="3" strokeLinecap="round" />
-        <rect x="42" y="68" width="88" height="24" rx="7" fill="#0F172A" stroke="#F59E0B" strokeOpacity="0.6" />
-        <line x1="54" y1="80" x2="104" y2="80" stroke="#FDE68A" strokeWidth="3" strokeLinecap="round" />
-        <path
-          d="M148 52 A18 18 0 1 1 144 74"
-          stroke="#FBBF24"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <polygon points="145,45 154,53 143,56" fill="#FBBF24" />
-      </svg>
-    ),
-  },
-  {
-    number: '05',
-    titleKey: 'landing.how.step5.title',
-    bodyKey: 'landing.how.step5.body',
-    accentColor: 'from-success/20 to-primary/10 border-success/40 text-success',
-    renderIllustration: () => (
-      <svg viewBox="0 0 220 130" fill="none" aria-hidden="true" className="h-28 w-full">
-        <rect x="24" y="18" width="172" height="94" rx="16" fill="#1E293B" stroke="#10B981" strokeOpacity="0.45" />
-        <rect x="48" y="76" width="16" height="22" rx="4" fill="#3B82F6" fillOpacity="0.65" />
-        <rect x="76" y="64" width="16" height="34" rx="4" fill="#6366F1" fillOpacity="0.75" />
-        <rect x="104" y="50" width="16" height="48" rx="4" fill="#38BDF8" fillOpacity="0.85" />
-        <rect x="132" y="36" width="16" height="62" rx="4" fill="#10B981" />
-        <path d="M48 68 Q92 48 140 30" stroke="#FBBF24" strokeWidth="2.5" strokeLinecap="round" />
-        <circle cx="168" cy="44" r="11" fill="#F59E0B" fillOpacity="0.25" stroke="#FBBF24" strokeWidth="2" />
-        <polygon points="168,37 172,45 164,45" fill="#FEF08A" />
-      </svg>
-    ),
-  },
-];
-
 export function HowItWorksSection() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const copy = getLandingShowcaseCopy(language);
+  const [activeStageId, setActiveStageId] = useState<RhythmStageData['id']>('plan');
+  const [focusRunning, setFocusRunning] = useState(true);
+  const [selectedOption, setSelectedOption] = useState<number | null>(1);
+
   const isAuthenticated = useAuthStore(
     (state) => state.status === 'authenticated' && Boolean(state.user),
   );
@@ -126,87 +44,441 @@ export function HowItWorksSection() {
       : ROUTES.onboarding
     : ROUTES.signup;
 
+  const activeStage =
+    copy.rhythm.stages.find((stage) => stage.id === activeStageId) ??
+    copy.rhythm.stages[0];
+
+  const getStageIcon = (id: RhythmStageData['id']) => {
+    switch (id) {
+      case 'plan':
+        return <CalendarRange aria-hidden="true" className="size-4" />;
+      case 'focus':
+        return <Timer aria-hidden="true" className="size-4" />;
+      case 'practise':
+        return <BookOpenCheck aria-hidden="true" className="size-4" />;
+      case 'progress':
+        return <BarChart3 aria-hidden="true" className="size-4" />;
+    }
+  };
+
   return (
     <section
       id="how-it-works"
       aria-labelledby="how-it-works-heading"
-      className="relative scroll-mt-20 border-b border-border/60 bg-surface/30 py-20 md:py-28"
+      className="relative scroll-mt-20 border-b border-border/60 bg-surface/25 py-20 md:py-28"
     >
-      <div className="mx-auto max-w-6xl px-4 md:px-6">
-        {/* Section Header */}
-        <MotionReveal className="mx-auto max-w-3xl text-center">
-          <p className="inline-flex items-center gap-2 rounded-full border border-secondary/30 bg-secondary/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-secondary">
-            <Compass aria-hidden="true" className="size-3.5" />
-            {t('landing.how.eyebrow')}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        {/* Editorial Section Header */}
+        <MotionReveal className="max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+            {copy.rhythm.eyebrow}
           </p>
           <h2
             id="how-it-works-heading"
-            className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl"
+            className="mt-3 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
           >
-            {t('landing.how.title')}
+            {copy.rhythm.title}
           </h2>
-          <p className="mt-4 text-base leading-relaxed text-foreground-soft sm:text-lg">
-            {t('landing.how.subtitle')}
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-foreground-soft sm:text-lg">
+            {copy.rhythm.subtitle}
           </p>
         </MotionReveal>
 
-        {/* Connected 5-Step Student Journey */}
-        <div className="relative mt-16">
-          {/* Desktop Connecting Spine */}
+        {/* Horizontal 4-Stage Rhythm Selector Bar */}
+        <MotionReveal className="mt-10">
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-8 hidden h-[calc(100%-4rem)] w-px -translate-x-1/2 bg-gradient-to-b from-primary/50 via-secondary/50 to-success/50 lg:block"
-          />
-
-          <ol className="space-y-8 lg:space-y-12">
-            {STEPS.map((step, index) => {
-              const isEven = index % 2 === 1;
+            role="tablist"
+            aria-label={copy.rhythm.title}
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3"
+          >
+            {copy.rhythm.stages.map((stage) => {
+              const isSelected = stage.id === activeStage.id;
               return (
-                <li key={step.number} className="relative">
-                  <MotionReveal className="grid items-center gap-6 rounded-3xl border border-border bg-surface/80 p-6 shadow-card backdrop-blur-sm md:p-8 lg:grid-cols-12 lg:gap-10">
-                    {/* Text Content */}
-                    <div
-                      className={`space-y-3 lg:col-span-7 ${
-                        isEven ? 'lg:order-2 lg:pl-6' : 'lg:order-1 lg:pr-6'
-                      }`}
+                <button
+                  key={stage.id}
+                  id={`rhythm-tab-${stage.id}`}
+                  role="tab"
+                  type="button"
+                  aria-selected={isSelected}
+                  aria-controls={`rhythm-panel-${stage.id}`}
+                  onClick={() => setActiveStageId(stage.id)}
+                  className={cn(
+                    'group relative flex flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-micro focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:p-5',
+                    isSelected
+                      ? 'border-primary/50 bg-surface-elevated shadow-card'
+                      : 'border-border/70 bg-background/60 hover:border-border-strong hover:bg-surface/70',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        'font-mono text-xs font-bold tabular-nums tracking-wider',
+                        isSelected ? 'text-primary' : 'text-foreground-soft',
+                      )}
                     >
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`inline-flex size-10 items-center justify-center rounded-xl border bg-gradient-to-br text-sm font-extrabold tabular-nums ${step.accentColor}`}
-                        >
-                          {step.number}
-                        </span>
-                        <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-                          {t(step.titleKey)}
-                        </h3>
-                      </div>
-                      <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
-                        {t(step.bodyKey)}
-                      </p>
-                    </div>
-
-                    {/* Visual Illustration */}
-                    <div
-                      className={`overflow-hidden rounded-2xl border border-border/70 bg-background/70 p-3 lg:col-span-5 ${
-                        isEven ? 'lg:order-1' : 'lg:order-2'
-                      }`}
+                      {stage.stepNumber}
+                    </span>
+                    <span
+                      className={cn(
+                        'flex size-7 items-center justify-center rounded-lg transition-colors',
+                        isSelected
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-surface text-foreground-soft group-hover:text-foreground',
+                      )}
                     >
-                      {step.renderIllustration()}
-                    </div>
-                  </MotionReveal>
-                </li>
+                      {getStageIcon(stage.id)}
+                    </span>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-base font-bold tracking-tight text-foreground sm:text-lg">
+                      {stage.label}
+                    </p>
+                    <p className="mt-0.5 line-clamp-1 text-xs text-foreground-soft">
+                      {stage.metaLine}
+                    </p>
+                  </div>
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-4 bottom-0 h-0.5 rounded-full bg-gradient-focus"
+                    />
+                  )}
+                </button>
               );
             })}
-          </ol>
-        </div>
+          </div>
+        </MotionReveal>
 
-        {/* Bottom CTA */}
-        <MotionReveal className="mt-14 flex flex-col items-center gap-3 text-center">
-          <Link to={ctaTarget} className={buttonVariants({ size: 'lg' })}>
-            {t('landing.how.ctaButton')}
-            <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-          <p className="text-xs text-foreground-soft">{t('landing.how.ctaSubtext')}</p>
+        {/* Connected Stage Detail + Live Product Surface Preview */}
+        <MotionReveal className="mt-6">
+          <div
+            id={`rhythm-panel-${activeStage.id}`}
+            role="tabpanel"
+            aria-labelledby={`rhythm-tab-${activeStage.id}`}
+            className="grid items-center gap-8 rounded-3xl border border-border/80 bg-surface-elevated/90 p-6 shadow-card backdrop-blur-md sm:p-8 lg:grid-cols-[0.88fr_1.12fr] lg:gap-12 lg:p-10"
+          >
+            {/* Left Column: Stage Narrative */}
+            <div className="space-y-5">
+              <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+                <span className="font-mono tabular-nums">{activeStage.stepNumber}</span>
+                <span aria-hidden="true" className="h-px w-6 bg-primary/40" />
+                <span>{activeStage.label}</span>
+              </div>
+
+              <h3 className="text-2xl font-bold leading-snug tracking-tight text-foreground sm:text-3xl">
+                {activeStage.headline}
+              </h3>
+
+              <p className="text-sm leading-relaxed text-foreground-soft sm:text-base">
+                {activeStage.description}
+              </p>
+
+              <p className="border-t border-border/60 pt-4 text-xs font-medium text-foreground-soft">
+                {activeStage.metaLine}
+              </p>
+
+              <div className="pt-1">
+                <Link to={ctaTarget} className={buttonVariants({ size: 'md' })}>
+                  {t('landing.how.ctaButton')}
+                  <ArrowRight aria-hidden="true" className="size-4" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Right Column: Stage-Specific Product UI Preview */}
+            <div className="overflow-hidden rounded-2xl border border-border/80 bg-background/90 shadow-sm">
+              {/* Stage 01: Plan Preview */}
+              {activeStage.id === 'plan' && (
+                <div className="p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                        {copy.rhythm.planPreview.windowTitle}
+                      </p>
+                      <p className="mt-0.5 text-xs text-foreground-soft">
+                        {copy.rhythm.planPreview.availabilityLabel}:{' '}
+                        <span className="font-semibold text-foreground">
+                          {copy.rhythm.planPreview.availabilityValue}
+                        </span>
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-primary">
+                      07:30 – 17:15
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-2.5">
+                    {copy.rhythm.planPreview.blocks.map((block) => (
+                      <div
+                        key={block.time}
+                        className={cn(
+                          'flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors',
+                          block.state === 'active'
+                            ? 'border-primary/45 bg-primary/10'
+                            : block.state === 'done'
+                              ? 'border-border/60 bg-surface/60'
+                              : 'border-border/60 bg-background',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] font-medium tabular-nums text-foreground-soft">
+                              {block.time}
+                            </span>
+                            <span aria-hidden="true" className="text-border-strong">
+                              ·
+                            </span>
+                            <span className="text-[11px] font-semibold text-primary">
+                              {block.stateText}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-xs font-bold text-foreground sm:text-sm">
+                            {block.subject}
+                          </p>
+                          <p className="truncate text-[11px] text-foreground-soft">
+                            {block.topic}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-xs font-semibold tabular-nums text-foreground-soft">
+                            {block.duration}
+                          </span>
+                          {block.state === 'done' && (
+                            <span className="flex size-5 items-center justify-center rounded-md bg-success/15 text-success">
+                              <Check aria-hidden="true" className="size-3.5" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Stage 02: Focus Preview */}
+              {activeStage.id === 'focus' && (
+                <div className="p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      {copy.rhythm.focusPreview.windowTitle}
+                    </span>
+                    <span className="text-xs font-medium text-primary">
+                      {copy.rhythm.focusPreview.modeName}
+                    </span>
+                  </div>
+
+                  <div className="mt-5 grid items-center gap-6 sm:grid-cols-[auto_1fr]">
+                    <div className="relative mx-auto flex size-32 items-center justify-center">
+                      <svg
+                        viewBox="0 0 120 120"
+                        className="size-full -rotate-90"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="50"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="7"
+                          className="text-border"
+                        />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="50"
+                          fill="none"
+                          stroke="url(#rhythm-focus-grad)"
+                          strokeWidth="7"
+                          strokeLinecap="round"
+                          strokeDasharray={2 * Math.PI * 50}
+                          strokeDashoffset={2 * Math.PI * 50 * 0.36}
+                        />
+                        <defs>
+                          <linearGradient id="rhythm-focus-grad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#38BDF8" />
+                            <stop offset="100%" stopColor="#8B5CF6" />
+                          </linearGradient>
+                        </defs>
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="font-mono text-xl font-extrabold tabular-nums text-foreground">
+                          {copy.rhythm.focusPreview.timerDisplay}
+                        </span>
+                        <span className="text-[10px] font-medium text-foreground-soft">
+                          {focusRunning
+                            ? copy.hero.focusRunningLabel
+                            : copy.hero.focusPausedLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-xs font-semibold text-primary">
+                          {copy.rhythm.focusPreview.subjectTag}
+                        </p>
+                        <p className="mt-0.5 text-base font-bold text-foreground">
+                          {copy.rhythm.focusPreview.topicTag}
+                        </p>
+                      </div>
+
+                      <p className="text-xs leading-relaxed text-foreground-soft">
+                        {copy.rhythm.focusPreview.sessionNote}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setFocusRunning((prev) => !prev)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                        >
+                          {focusRunning ? (
+                            <>
+                              <Pause aria-hidden="true" className="size-3.5" />
+                              {copy.rhythm.focusPreview.controls.pause}
+                            </>
+                          ) : (
+                            <>
+                              <Play aria-hidden="true" className="size-3.5" />
+                              {copy.hero.resumeAction}
+                            </>
+                          )}
+                        </button>
+                        <span className="inline-flex items-center gap-1 text-xs text-foreground-soft">
+                          <Clock aria-hidden="true" className="size-3.5 text-primary" />
+                          45m
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Stage 03: Practise Preview */}
+              {activeStage.id === 'practise' && (
+                <div className="p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      {copy.rhythm.practisePreview.windowTitle}
+                    </span>
+                    <span className="text-xs font-semibold text-primary">
+                      {copy.rhythm.practisePreview.subjectTag}
+                    </span>
+                  </div>
+
+                  <p className="mt-4 text-xs font-medium leading-relaxed text-foreground sm:text-sm">
+                    {copy.rhythm.practisePreview.questionText}
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {copy.rhythm.practisePreview.options.map((opt, idx) => {
+                      const isChosen = selectedOption === idx;
+                      const isCorrect = idx === copy.rhythm.practisePreview.correctIdx;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setSelectedOption(idx)}
+                          className={cn(
+                            'flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors',
+                            isChosen && isCorrect
+                              ? 'border-success/60 bg-success/15 text-foreground'
+                              : isChosen && !isCorrect
+                                ? 'border-warning/60 bg-warning/15 text-foreground'
+                                : 'border-border/70 bg-surface/60 text-foreground-soft hover:border-border-strong hover:text-foreground',
+                          )}
+                        >
+                          <span>{opt}</span>
+                          {isChosen && isCorrect && (
+                            <Check aria-hidden="true" className="size-3.5 text-success" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3.5 rounded-xl border border-border/60 bg-surface/60 px-3.5 py-2.5 text-xs">
+                    <p className="flex items-center gap-1.5 font-semibold text-primary">
+                      <Sparkles aria-hidden="true" className="size-3.5" />
+                      {copy.rhythm.practisePreview.keyTrickLabel}
+                    </p>
+                    <p className="mt-1 text-foreground-soft">
+                      {copy.rhythm.practisePreview.keyTrickBody}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Stage 04: Progress Preview */}
+              {activeStage.id === 'progress' && (
+                <div className="p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      {copy.rhythm.progressPreview.windowTitle}
+                    </span>
+                    <span className="text-xs text-foreground-soft">
+                      {copy.rhythm.progressPreview.consistencyLabel}
+                    </span>
+                  </div>
+
+                  {/* 7-day consistency bar */}
+                  <div className="mt-4 grid grid-cols-7 gap-2">
+                    {copy.hero.weeklyDays.map((day, idx) => {
+                      const active = idx < 5;
+                      return (
+                        <div
+                          key={day}
+                          className="flex flex-col items-center gap-1.5 rounded-lg border border-border/60 bg-surface/50 py-2"
+                        >
+                          <span className="text-[10px] font-medium text-foreground-soft">
+                            {day}
+                          </span>
+                          <span
+                            className={cn(
+                              'h-2 w-6 rounded-sm',
+                              active ? 'bg-primary' : 'bg-border',
+                            )}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Subject topic bars */}
+                  <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-foreground-soft">
+                    {copy.rhythm.progressPreview.subjectsHeading}
+                  </p>
+                  <div className="mt-2.5 space-y-3">
+                    {copy.rhythm.progressPreview.subjects.map((subj) => (
+                      <div key={subj.name} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-foreground">{subj.name}</span>
+                          <span className="font-mono text-[11px] tabular-nums text-foreground-soft">
+                            {subj.completedTopics}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-border/60">
+                          <div
+                            className={cn(
+                              'h-full rounded-full transition-all',
+                              subj.accent === 'cyan'
+                                ? 'bg-primary'
+                                : subj.accent === 'violet'
+                                  ? 'bg-secondary'
+                                  : 'bg-success',
+                            )}
+                            style={{ width: `${subj.ratio}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </MotionReveal>
       </div>
     </section>

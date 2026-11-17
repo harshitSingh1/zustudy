@@ -1,8 +1,6 @@
-import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Card } from '@/components/ui/card';
-import { DashboardGamificationWidget } from '@/features/gamification/components/DashboardGamificationWidget';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { renderRoute } from './renderRoute';
 
@@ -65,21 +63,21 @@ describe('Mobile Sidebar Navigation, Single More Heading & Light/Dark Theme Cons
     });
   });
 
-  it('4. renders only one "More" heading inside the expanded mobile drawer (no duplicate More text)', async () => {
+  it('4. renders "Main navigation" heading and a single "More" section label inside the expanded mobile drawer', async () => {
     renderRoute('/app/dashboard');
 
     const trigger = await screen.findByTestId('mobile-more-menu-trigger');
     fireEvent.click(trigger);
 
     const dialog = await screen.findByRole('dialog');
-    const moreHeadings = within(dialog).getAllByRole('heading', { name: 'More' });
-    expect(moreHeadings).toHaveLength(1);
+    const mainHeadings = within(dialog).getAllByRole('heading', { name: /Main navigation/i });
+    expect(mainHeadings).toHaveLength(1);
 
     const allMoreMatches = within(dialog).getAllByText('More');
     expect(allMoreMatches).toHaveLength(1);
   });
 
-  it('5. keeps all 10 secondary navigation items present and navigable inside the mobile drawer (with Settings moved to Profile)', async () => {
+  it('5. keeps all primary and secondary navigation items present and navigable inside the mobile drawer (with Settings moved to Profile)', async () => {
     renderRoute('/app/dashboard');
 
     const trigger = await screen.findByTestId('mobile-more-menu-trigger');
@@ -88,9 +86,9 @@ describe('Mobile Sidebar Navigation, Single More Heading & Light/Dark Theme Cons
     const dialog = await screen.findByRole('dialog');
     const expectedLabels = [
       'Dashboard',
-      'Timetable',
       'Subjects',
-      'Practice',
+      'League',
+      'IQ Arena',
       'Progress',
       'Study Planner',
       'Missions',
@@ -144,43 +142,22 @@ describe('Mobile Sidebar Navigation, Single More Heading & Light/Dark Theme Cons
     expect(card.className).toContain('border-border');
   });
 
-  it('7. renders Dashboard Smart Revision & Gamification sections with semantic light-mode surface tokens', async () => {
+  it('7. renders Dashboard Smart Revision section with semantic light-mode surface tokens', async () => {
     usePreferenceStore.getState().setTheme('light');
-    const { unmount } = renderRoute('/app/dashboard');
+    renderRoute('/app/dashboard');
 
     const revisionOverview = await screen.findByTestId('dashboard-revision-overview');
     expect(revisionOverview.className).toContain('via-surface');
     expect(revisionOverview.className).not.toContain('bg-slate-900');
     expect(revisionOverview.className).not.toContain('bg-slate-950');
-    unmount();
-
-    render(
-      <MemoryRouter>
-        <DashboardGamificationWidget />
-      </MemoryRouter>,
-    );
-    const gamificationWidget = await screen.findByTestId('dashboard-gamification-widget');
-    expect(gamificationWidget.className).toContain('bg-surface');
-    expect(gamificationWidget.className).toContain('border-border');
-    expect(gamificationWidget.className).not.toContain('bg-slate-900');
-    expect(gamificationWidget.className).not.toContain('bg-slate-950');
   });
 
-  it('8. renders unified Progress Activity Calendar, Subjects & Achievements sections with semantic light-mode surface tokens', async () => {
+  it('8. renders IQ Arena (/app/progress) with semantic light-mode surface tokens', async () => {
     usePreferenceStore.getState().setTheme('light');
     renderRoute('/app/progress');
 
-    const calendarSection = await screen.findByTestId('progress-activity-calendar-section');
-    expect(calendarSection.className).toContain('bg-surface');
-    expect(calendarSection.className).toContain('border-border');
-    expect(calendarSection.className).not.toContain('bg-slate-900');
-    expect(calendarSection.className).not.toContain('bg-slate-950');
-
-    const achievementsSection = await screen.findByTestId('progress-achievements-section');
-    expect(achievementsSection.className).toContain('bg-surface');
-    expect(achievementsSection.className).toContain('border-border');
-    expect(achievementsSection.className).not.toContain('bg-slate-900');
-    expect(achievementsSection.className).not.toContain('bg-slate-950');
+    const iqArenaPage = await screen.findByTestId('progress-dashboard-page');
+    expect(iqArenaPage).toBeInTheDocument();
   });
 
   it('9. renders all Settings page sections with semantic light-mode tokens and no dark-only backgrounds', async () => {

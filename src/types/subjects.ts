@@ -6,6 +6,7 @@ import type {
   SubjectDifficulty,
   SubjectPriority,
 } from '@/types/onboarding';
+import type { SubjectTargetSource } from '@/types/studyTracking';
 
 export type TopicStatus =
   | 'not_started'
@@ -26,6 +27,7 @@ export interface SubjectRecord {
   priority: SubjectPriority;
   difficulty: SubjectDifficulty;
   dailyTargetMinutes: number;
+  targetSource?: SubjectTargetSource;
   examIds: Id[];
   targetCompletionDate?: string; // YYYY-MM-DD
   syllabusWeightage?: number | string;
@@ -81,13 +83,19 @@ export interface SubjectWithMetrics {
   topicProgress: TopicProgressSummary;
   plannedMinutesToday: number;
   timerMinutesToday: number;
+  engagementMinutesToday?: number;
   manualMinutesToday: number;
+  manualCompletionCreditMinutesToday?: number;
+  measuredMinutesToday?: number;
   actualMinutesToday: number;
   totalTimerMinutes: number;
   totalManualMinutes: number;
   totalActualMinutes: number;
   dailyCompletionPercentage: number;
   storyProgressPercentage: number;
+  syllabusCorrectQuestions?: number;
+  syllabusTotalQuestions?: number;
+  targetSource?: SubjectTargetSource;
   hasRecordedActivity: boolean;
   recentSessions: RecordedStudySession[];
 }

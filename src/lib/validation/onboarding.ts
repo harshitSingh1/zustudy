@@ -247,6 +247,8 @@ export const studentAvailabilitySchema = z
       .int()
       .min(30, 'onboarding.validation.dailyMinutesMin')
       .max(960, 'onboarding.validation.dailyMinutesMax'),
+    dailyAvailableMinMinutes: z.number().int().min(15).max(960).optional(),
+    dailyAvailableMaxMinutes: z.number().int().min(15).max(960).optional(),
     availableDays: z
       .array(z.number().int().min(1).max(7))
       .min(1, 'onboarding.validation.daysRequired'),

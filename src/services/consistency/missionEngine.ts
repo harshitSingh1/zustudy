@@ -157,7 +157,8 @@ export function resolveRealisticWeeklyChallengeMinutes(params: {
     effectiveDailyMinutes = profile.goals.dailyStudyMinutes;
   } else if (
     (profile?.goals?.dailyStudyMinutes ?? 0) > 0 &&
-    profile?.goals?.dailyStudyMinutes !== 240
+    profile?.goals?.dailyStudyMinutes !== 240 &&
+    profile?.goals?.dailyStudyMinutes !== 210
   ) {
     effectiveDailyMinutes = profile!.goals.dailyStudyMinutes;
   }
@@ -185,7 +186,7 @@ export function resolveRealisticWeeklyChallengeMinutes(params: {
   if (
     rawWeeklyCandidate >= 60 &&
     rawWeeklyCandidate <= maxRealisticForDaily &&
-    !(rawWeeklyCandidate === 1440 && effectiveDailyMinutes < 240)
+    !((rawWeeklyCandidate === 1440 || rawWeeklyCandidate === 1470) && effectiveDailyMinutes < 210)
   ) {
     return Math.max(120, Math.round(rawWeeklyCandidate / 15) * 15);
   }
@@ -240,10 +241,10 @@ export function generateDailyMissionsForDate(params: {
     comebackState?.status === 'active' &&
     comebackState.eligibleDatesInWindow.includes(referenceDateKey);
 
-  // 1. Focus Quest — Study-Time Mission (achievable target scaled to Comeback Mode or Daily Goal)
+  // 1. Focus Quest - Study-Time Mission (achievable target scaled to Comeback Mode or Daily Goal)
   const effectiveDailyRef =
     normalDailyGoal > 0 &&
-    !(normalDailyGoal === 240 && !profile?.onboardingCompleted)
+    !((normalDailyGoal === 240 || normalDailyGoal === 210) && !profile?.onboardingCompleted)
       ? normalDailyGoal
       : 60;
   const studyTimeTarget =
@@ -277,7 +278,7 @@ export function generateDailyMissionsForDate(params: {
     updatedAt: now,
   });
 
-  // 2. Session Quest — Focus Session Mission
+  // 2. Session Quest - Focus Session Mission
   const sessionTarget = isComebackActive ? 1 : subjects.length > 0 ? 2 : 1;
   missions.push({
     id: `mission-daily-focus-sessions-${referenceDateKey}`,
@@ -574,7 +575,7 @@ export function generateWeeklyMissionsForWeek(params: {
     preferences,
   });
 
-  // 1. Weekly Focus Journey — Realistic Study Time Challenge
+  // 1. Weekly Focus Journey - Realistic Study Time Challenge
   missions.push({
     id: `mission-weekly-time-${weekStartDate}`,
     userId,
@@ -603,7 +604,7 @@ export function generateWeeklyMissionsForWeek(params: {
     updatedAt: now,
   });
 
-  // 2. Session Explorer — Weekly Focus Sessions Challenge
+  // 2. Session Explorer - Weekly Focus Sessions Challenge
   const weeklySessionTarget = Math.max(3, Math.min(10, availableDaysCount));
   missions.push({
     id: `mission-weekly-sessions-${weekStartDate}`,
@@ -628,7 +629,7 @@ export function generateWeeklyMissionsForWeek(params: {
     updatedAt: now,
   });
 
-  // 3. Consistency Quest — Weekly Qualifying Study Days Challenge
+  // 3. Consistency Quest - Weekly Qualifying Study Days Challenge
   const targetQualifyingDays = Math.max(
     2,
     Math.min(5, Math.max(2, availableDaysCount - 1)),

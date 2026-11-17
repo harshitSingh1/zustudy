@@ -92,6 +92,7 @@ export const hiPractice: Record<keyof typeof enPractice, string> = {
   'practice.discovery.emptySubjectDesc':
     'इस विषय या टॉपिक के लिए अभी अभ्यास सामग्री उपलब्ध नहीं है। कृपया नीचे उपलब्ध अन्य विषय चुनें।',
   'practice.discovery.backToArena': 'अभ्यास अखाड़े पर वापस जाएँ',
+  'practice.discovery.backToSubject': 'विषय पर वापस जाएँ',
   'practice.discovery.openWorkspace': 'विषय वर्कस्पेस खोलें',
   'practice.discovery.subtopicsLabel': 'सब-टॉपिक्स',
   'practice.discovery.practiceTopicCta': 'टॉपिक अभ्यास करें',

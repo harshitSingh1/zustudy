@@ -1,7 +1,7 @@
 import type { enTimetable } from '@/i18n/locales/en/timetable';
 
 export const hiTimetable: Record<keyof typeof enTimetable, string> = {
-  'timetable.page.heading': 'मेरी अध्ययन योजना',
+  'timetable.page.heading': 'प्रगति',
   'timetable.page.subtitle': 'आइए आज की पढ़ाई को आसान और व्यवस्थित बनाएं!',
   'timetable.page.addSession': 'अध्ययन सत्र जोड़ें',
   'timetable.page.today': 'आज',

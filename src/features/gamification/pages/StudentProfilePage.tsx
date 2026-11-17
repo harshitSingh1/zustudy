@@ -29,6 +29,7 @@ import {
   RankEmblem3D,
 } from '@/features/gamification/components/GamificationArtwork3D';
 import { StudentAvatarRenderer } from '@/features/gamification/components/StudentAvatarRenderer';
+import { LeagueProgressionCard } from '@/features/practice/components/league/LeagueProgressionCard';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import {
@@ -803,6 +804,9 @@ export const StudentProfilePage: React.FC = () => {
           </div>
         </section>
       </div>
+
+      {/* D2. LEAGUE & COMPETITIVE PROGRESSION */}
+      <LeagueProgressionCard />
 
       {/* E. SMALL ACADEMIC MILESTONES */}
       <section

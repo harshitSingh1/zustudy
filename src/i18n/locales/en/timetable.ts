@@ -1,5 +1,5 @@
 export const enTimetable = {
-  'timetable.page.heading': 'My Study Plan',
+  'timetable.page.heading': 'Progress',
   'timetable.page.subtitle': "Let's organize your study day!",
   'timetable.page.addSession': 'Add Study Session',
   'timetable.page.today': 'Today',

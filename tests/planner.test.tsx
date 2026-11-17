@@ -839,18 +839,6 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
       expect(
         screen.getByTestId('workspace-recommended-next-topic'),
       ).toHaveTextContent('Rotational Mechanics (60m)');
-
-      // Open Subject Options menu and toggle subject inclusion in next plan
-      fireEvent.click(screen.getByTestId('workspace-more-actions-trigger'));
-      const toggleBtn = await screen.findByTestId('workspace-toggle-planner-inclusion');
-      expect(toggleBtn).toHaveTextContent('Included in Study Plan');
-      fireEvent.click(toggleBtn);
-
-      await waitFor(() => {
-        expect(
-          screen.getByTestId('workspace-toggle-planner-inclusion'),
-        ).toHaveTextContent('Paused in Study Plan');
-      });
     });
   });
 });

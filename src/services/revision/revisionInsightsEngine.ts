@@ -42,6 +42,7 @@ export function computeRevisionAnalyticsSummary(
 ): RevisionAnalyticsSummary {
   const todayDateKey = params.todayDateKey ?? formatLocalDateKey(new Date());
   const sevenDaysAgoKey = addDaysToDateKey(todayDateKey, -6);
+  const thirtyDaysAgoKey = addDaysToDateKey(todayDateKey, -29);
   const periodStart = params.periodStartDateKey ?? sevenDaysAgoKey;
   const periodEnd = params.periodEndDateKey ?? todayDateKey;
 
@@ -51,8 +52,14 @@ export function computeRevisionAnalyticsSummary(
     params.saved,
     todayDateKey,
   );
-  const activeItems = enriched.filter(
+  const nonArchivedItems = enriched.filter(
     (item) => item.effectiveStatus !== 'archived',
+  );
+  const unsolvedItems = nonArchivedItems.filter(
+    (item) => item.effectiveStatus !== 'mastered',
+  );
+  const solvedItems = nonArchivedItems.filter(
+    (item) => item.effectiveStatus === 'mastered',
   );
   const archivedItems = enriched.filter(
     (item) => item.effectiveStatus === 'archived',
@@ -64,9 +71,46 @@ export function computeRevisionAnalyticsSummary(
     todayDateKey,
   );
 
+  // Weekly & Monthly mistakes (based on lastMistakenAt or firstMistakenAt date)
+  let weeklyMistakesCount = 0;
+  let monthlyMistakesCount = 0;
+  const difficultyCounts = {
+    easy: 0,
+    medium: 0,
+    hard: 0,
+    totalEasy: 0,
+    totalMedium: 0,
+    totalHard: 0,
+  };
+
+  for (const item of nonArchivedItems) {
+    const mistakenDateKey = (
+      item.entry.lastMistakenAt ||
+      item.entry.firstMistakenAt ||
+      ''
+    ).slice(0, 10);
+    if (mistakenDateKey >= sevenDaysAgoKey && mistakenDateKey <= todayDateKey) {
+      weeklyMistakesCount += 1;
+    }
+    if (mistakenDateKey >= thirtyDaysAgoKey && mistakenDateKey <= todayDateKey) {
+      monthlyMistakesCount += 1;
+    }
+
+    const diff = item.entry.difficulty;
+    if (diff === 'easy') difficultyCounts.totalEasy += 1;
+    else if (diff === 'hard') difficultyCounts.totalHard += 1;
+    else difficultyCounts.totalMedium += 1;
+
+    if (item.effectiveStatus !== 'mastered') {
+      if (diff === 'easy') difficultyCounts.easy += 1;
+      else if (diff === 'hard') difficultyCounts.hard += 1;
+      else difficultyCounts.medium += 1;
+    }
+  }
+
   const activeSaved = params.saved.filter((s) => !s.archivedAt);
   const savedInRevisionCount = activeSaved.filter((s) => {
-    const linked = activeItems.find(
+    const linked = unsolvedItems.find(
       (item) => item.entry.sourceQuestionId === s.sourceQuestionId,
     );
     return Boolean(linked);
@@ -165,7 +209,7 @@ export function computeRevisionAnalyticsSummary(
 
   // Weak subjects aggregation
   const subjectMap = new Map<string, RevisionWeakSubjectItem>();
-  for (const item of activeItems) {
+  for (const item of nonArchivedItems) {
     const snap = item.entry.questionSnapshot;
     const gId = item.entry.globalSubjectId;
     const studentSubjectId =
@@ -196,12 +240,15 @@ export function computeRevisionAnalyticsSummary(
       recallSuccessRate: null,
     };
 
-    existing.uniqueMistakeCount += 1;
-    existing.totalMistakeOccurrences += item.entry.mistakeCount;
-    if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
-    if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
-    if (item.isOverdue) existing.overdueRevisionCount += 1;
-    if (item.effectiveStatus === 'mastered') existing.masteredCount += 1;
+    if (item.effectiveStatus === 'mastered') {
+      existing.masteredCount += 1;
+    } else {
+      existing.uniqueMistakeCount += 1;
+      existing.totalMistakeOccurrences += item.entry.mistakeCount;
+      if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
+      if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
+      if (item.isOverdue) existing.overdueRevisionCount += 1;
+    }
 
     for (const ev of item.schedule.reviewHistory) {
       existing.totalReviewsRecorded += 1;
@@ -243,18 +290,18 @@ export function computeRevisionAnalyticsSummary(
       };
     })
     .sort((a, b) => {
-      if (b.dueRevisionCount !== a.dueRevisionCount) {
-        return b.dueRevisionCount - a.dueRevisionCount;
+      if (b.uniqueMistakeCount !== a.uniqueMistakeCount) {
+        return b.uniqueMistakeCount - a.uniqueMistakeCount;
       }
       if (b.repeatedMistakeCount !== a.repeatedMistakeCount) {
         return b.repeatedMistakeCount - a.repeatedMistakeCount;
       }
-      return b.uniqueMistakeCount - a.uniqueMistakeCount;
+      return b.masteredCount - a.masteredCount;
     });
 
-  // Weak topics aggregation
+  // Weak topics aggregation (based on active unsolved mistakes + solved count)
   const topicMap = new Map<string, RevisionWeakTopicItem>();
-  for (const item of activeItems) {
+  for (const item of nonArchivedItems) {
     const snap = item.entry.questionSnapshot;
     const tId = item.entry.topicId;
     const gId = item.entry.globalSubjectId;
@@ -293,12 +340,15 @@ export function computeRevisionAnalyticsSummary(
       whySuggested: '',
     };
 
-    existing.uniqueMistakeCount += 1;
-    existing.totalMistakeOccurrences += item.entry.mistakeCount;
-    if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
-    if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
-    if (item.isOverdue) existing.overdueRevisionCount += 1;
-    if (item.effectiveStatus === 'mastered') existing.masteredCount += 1;
+    if (item.effectiveStatus === 'mastered') {
+      existing.masteredCount += 1;
+    } else {
+      existing.uniqueMistakeCount += 1;
+      existing.totalMistakeOccurrences += item.entry.mistakeCount;
+      if (item.entry.mistakeCount >= 2) existing.repeatedMistakeCount += 1;
+      if (item.effectiveStatus === 'due') existing.dueRevisionCount += 1;
+      if (item.isOverdue) existing.overdueRevisionCount += 1;
+    }
 
     for (const ev of item.schedule.reviewHistory) {
       existing.totalReviewsRecorded += 1;
@@ -311,6 +361,7 @@ export function computeRevisionAnalyticsSummary(
   }
 
   const weakTopics = Array.from(topicMap.values())
+    .filter((t) => t.uniqueMistakeCount > 0)
     .map((topic) => {
       const accuracyPercentage =
         topic.attemptEvaluatedCount > 0
@@ -331,19 +382,14 @@ export function computeRevisionAnalyticsSummary(
         topic.overdueRevisionCount * 5 +
         topic.dueRevisionCount * 3 +
         topic.repeatedMistakeCount * 4 +
-        topic.uniqueMistakeCount * 2 +
+        topic.uniqueMistakeCount * 3 +
         topic.lowRecallReviewCount * 2;
 
       const reasons: string[] = [];
-      if (topic.overdueRevisionCount > 0) {
-        reasons.push(`${topic.overdueRevisionCount} overdue`);
-      } else if (topic.dueRevisionCount > 0) {
-        reasons.push(`${topic.dueRevisionCount} due today`);
-      }
       if (topic.repeatedMistakeCount > 0) {
         reasons.push(`${topic.repeatedMistakeCount} repeated mistakes`);
       } else {
-        reasons.push(`${topic.uniqueMistakeCount} mistake(s) recorded`);
+        reasons.push(`${topic.uniqueMistakeCount} mistake(s) left`);
       }
       if (accuracyPercentage !== null && !topic.isSmallSample) {
         reasons.push(`${accuracyPercentage}% practice accuracy`);
@@ -359,7 +405,7 @@ export function computeRevisionAnalyticsSummary(
     })
     .sort((a, b) => b.priorityScore - a.priorityScore);
 
-  const repeatedMistakeItems = activeItems
+  const repeatedMistakeItems = unsolvedItems
     .filter((item) => item.entry.mistakeCount >= 2)
     .sort((a, b) => {
       if (b.entry.mistakeCount !== a.entry.mistakeCount) {
@@ -369,18 +415,21 @@ export function computeRevisionAnalyticsSummary(
     });
 
   return {
-    totalUniqueMistakes: params.entries.length,
-    activeMistakesCount: activeItems.length,
+    totalUniqueMistakes: nonArchivedItems.length,
+    activeMistakesCount: unsolvedItems.length,
     archivedMistakesCount: archivedItems.length,
+    weeklyMistakesCount,
+    monthlyMistakesCount,
+    solvedMistakesCount: solvedItems.length,
+    mistakesLeftCount: unsolvedItems.length,
+    difficultyCounts,
     dueTodayCount: queue.dueToday.length,
     overdueCount: queue.overdue.length,
     dueTomorrowCount: queue.dueTomorrow.length,
     upcomingCount: queue.upcoming.length,
     totalDueNowCount: queue.totalDueAndOverdueCount,
     repeatedMistakesCount: repeatedMistakeItems.length,
-    masteredCount: activeItems.filter(
-      (item) => item.effectiveStatus === 'mastered',
-    ).length,
+    masteredCount: solvedItems.length,
     savedQuestionsCount: activeSaved.length,
     savedInRevisionCount,
     totalReviewsCompletedAllTime,
@@ -407,9 +456,13 @@ export function computePlannerRevisionSuggestions(params: {
   studentSubjects?: SubjectRecord[];
   studentTopics?: TopicRecord[];
   taxonomySubjects?: TaxonomySubjectRecord[];
+  existingBlocks?: TimetableSessionBlock[];
   todayDateKey?: string;
 }): PlannerRevisionTaskSuggestion[] {
   const todayDateKey = params.todayDateKey ?? formatLocalDateKey(new Date());
+  const existingBlocks = (params.existingBlocks ?? []).filter(
+    (b) => b.status !== 'skipped',
+  );
   const minsPerQ = Math.max(
     1,
     params.preferences.estimatedMinutesPerRevisionQuestion || 3,
@@ -449,6 +502,52 @@ export function computePlannerRevisionSuggestions(params: {
         t.name.trim().toLowerCase() === snap.topicName.trim().toLowerCase(),
     );
 
+    const suggestionTitle = `Revision: ${snap.subjectName} – ${snap.topicName}`;
+    const normTitle = suggestionTitle.trim().toLowerCase();
+    const normTopicName = snap.topicName.trim().toLowerCase();
+    const deterministicPrefix = `tblock-rev-${topicId || first.entry.globalSubjectId}-`;
+
+    const isAlreadyInTimetable = existingBlocks.some((b) => {
+      if (b.id.startsWith(deterministicPrefix)) {
+        return true;
+      }
+      if (b.title.trim().toLowerCase() === normTitle) {
+        return true;
+      }
+      const isActiveDate =
+        b.date >= todayDateKey ||
+        Boolean(b.recurrence && b.recurrence.frequency !== 'none');
+      if (!isActiveDate) {
+        return false;
+      }
+      if (
+        normTopicName.length > 0 &&
+        b.topicTitle &&
+        b.topicTitle.trim().toLowerCase() === normTopicName
+      ) {
+        return true;
+      }
+      if (
+        normTopicName.length > 0 &&
+        b.sessionType === 'revision' &&
+        b.title.trim().toLowerCase().includes(normTopicName)
+      ) {
+        return true;
+      }
+      if (
+        b.topicId &&
+        (b.topicId === topicId ||
+          (matchingStudentTopic?.id && b.topicId === matchingStudentTopic.id))
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (isAlreadyInTimetable) {
+      continue;
+    }
+
     const overdueCount = items.filter((i) => i.isOverdue).length;
     const dueTodayCount = items.filter((i) => i.isDueToday).length;
     const repeatedCount = items.filter((i) => i.entry.mistakeCount >= 2).length;
@@ -469,7 +568,7 @@ export function computePlannerRevisionSuggestions(params: {
         repeatedCount > 0
           ? 'repeated_mistakes_revision'
           : 'due_subject_revision',
-      title: `Revision: ${snap.subjectName} – ${snap.topicName}`,
+      title: suggestionTitle,
       globalSubjectId: first.entry.globalSubjectId,
       studentSubjectId,
       subjectName: snap.subjectName,
@@ -511,18 +610,43 @@ export function buildTimetableBlocksForRevisionSelection(params: {
   const fallbackSubjectId = params.studentSubjects[0]?.id ?? 'subj-math';
   const nowIso = new Date().toISOString();
 
-  const existingDayBlocks = params.existingBlocks.filter(
-    (b) => b.date === targetDateKey,
-  );
-  let nextStartMinutes = 17 * 60; // Default 17:00 evening revision slot
-  for (const blk of existingDayBlocks) {
-    const [eh, em] = blk.endTime.split(':').map(Number);
-    const endMins = (eh || 0) * 60 + (em || 0);
-    if (endMins + 15 > nextStartMinutes && endMins + 60 <= 23 * 60) {
-      nextStartMinutes = endMins + 15;
+  const parseMins = (timeStr: string): number => {
+    const [h, m] = timeStr.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+
+  const occupiedRanges: Array<{ start: number; end: number }> = [];
+  for (const blk of params.existingBlocks) {
+    if (blk.status === 'skipped') continue;
+    const isRec = Boolean(blk.recurrence && blk.recurrence.frequency !== 'none');
+    if (blk.date === targetDateKey || (isRec && blk.date <= targetDateKey)) {
+      const sMin = parseMins(blk.startTime);
+      const eMin = Math.max(sMin + 15, parseMins(blk.endTime)) + (blk.breakMinutes || 10);
+      occupiedRanges.push({ start: sMin - 10, end: eMin });
     }
   }
 
+  const isWindowFree = (startMin: number, endMin: number): boolean => {
+    return !occupiedRanges.some(
+      (iv) => startMin < iv.end && endMin > iv.start,
+    );
+  };
+
+  const findNextFreeSlot = (duration: number, preferredStart = 17 * 60): number => {
+    for (let slot = preferredStart; slot + duration <= 23 * 60 + 30; slot += 15) {
+      if (isWindowFree(slot, slot + duration)) {
+        return slot;
+      }
+    }
+    for (let slot = 6 * 60; slot < preferredStart && slot + duration <= 23 * 60 + 30; slot += 15) {
+      if (isWindowFree(slot, slot + duration)) {
+        return slot;
+      }
+    }
+    return preferredStart;
+  };
+
+  let nextSearchStart = 17 * 60;
   const newBlocks: TimetableSessionBlock[] = [];
   const skippedDuplicateSuggestionIds: string[] = [];
 
@@ -552,15 +676,18 @@ export function buildTimetableBlocksForRevisionSelection(params: {
       15,
       Math.min(90, suggestion.estimatedDurationMinutes),
     );
-    const startMins = Math.min(22 * 60, nextStartMinutes);
+    const startMins = findNextFreeSlot(duration, nextSearchStart);
     const endMins = Math.min(23 * 60 + 45, startMins + duration);
 
     const startTime = `${String(Math.floor(startMins / 60)).padStart(2, '0')}:${String(startMins % 60).padStart(2, '0')}`;
     const endTime = `${String(Math.floor(endMins / 60)).padStart(2, '0')}:${String(endMins % 60).padStart(2, '0')}`;
 
+    occupiedRanges.push({ start: startMins - 10, end: endMins + 10 });
+    nextSearchStart = Math.min(22 * 60, endMins + 15);
+
     newBlocks.push({
       id: deterministicBlockId,
-      userId: 'local-student',
+      userId: 'demo-student',
       title: suggestion.title,
       subjectId,
       subjectName: matchingStudentSubject?.name ?? suggestion.subjectName,
@@ -583,8 +710,6 @@ export function buildTimetableBlocksForRevisionSelection(params: {
       createdAt: nowIso,
       updatedAt: nowIso,
     });
-
-    nextStartMinutes = endMins + 15;
   }
 
   return {

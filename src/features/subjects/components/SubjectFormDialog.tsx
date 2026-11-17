@@ -66,7 +66,7 @@ export function SubjectFormDialog({
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<SubjectCategoryKey>('competitive');
   const [priority, setPriority] = useState<SubjectPriority>('medium');
-  const [dailyTargetMinutes, setDailyTargetMinutes] = useState(60);
+  const [dailyTargetMinutes, setDailyTargetMinutes] = useState(45);
   const [colorKey, setColorKey] = useState<SubjectColorKey>('sky');
   const [iconKey, setIconKey] = useState<string>('book-open');
   const [isActive, setIsActive] = useState(true);
@@ -90,7 +90,7 @@ export function SubjectFormDialog({
       setDescription('');
       setCategory('competitive');
       setPriority('medium');
-      setDailyTargetMinutes(60);
+      setDailyTargetMinutes(45);
       setColorKey('sky');
       setIconKey('book-open');
       setIsActive(true);

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DashboardSubjectProgress } from '@/features/dashboard/components/DashboardSubjectProgress';
+import { SubjectsPage } from '@/features/subjects/pages/SubjectsPage';
 import { SubjectWorkspacePage } from '@/features/subjects/pages/SubjectWorkspacePage';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { subjectRepository } from '@/services/repositories';
@@ -88,12 +89,12 @@ describe('ZUSTUDY — Subject Redirection to Specific Subject Workspace', () => 
       </MemoryRouter>,
     );
 
-    const studySubjectLink = screen.getByTestId(`dashboard-subject-link-${quantSubject.id}`);
-    expect(studySubjectLink).toBeInTheDocument();
-    expect(studySubjectLink.getAttribute('href')).toBe('/app/subjects/sub_quant');
+    const subjectCard = screen.getByTestId(`dashboard-subject-card-${quantSubject.id}`);
+    expect(subjectCard).toBeInTheDocument();
+    expect(screen.queryByTestId(`dashboard-subject-link-${quantSubject.id}`)).not.toBeInTheDocument();
 
-    // Click link and verify navigation to specific subject workspace
-    fireEvent.click(studySubjectLink);
+    // Click card and verify navigation to specific subject workspace
+    fireEvent.click(subjectCard);
 
     expect(await screen.findByRole('heading', { name: /Quantitative Aptitude/i })).toBeInTheDocument();
     expect(screen.queryByText(/We couldn't find the requested subject workspace/i)).not.toBeInTheDocument();
@@ -128,5 +129,77 @@ describe('ZUSTUDY — Subject Redirection to Specific Subject Workspace', () => 
 
     expect(await screen.findByRole('heading', { name: /Quantitative Aptitude/i })).toBeInTheDocument();
     expect(screen.queryByText(/We couldn't find the requested subject workspace/i)).not.toBeInTheDocument();
+  });
+
+  it('displays all subjects on Dashboard, redirects to Subjects page on Practice Subjects click, and renders color gradients on SubjectCard', async () => {
+    const colorKeys = ['sky', 'violet', 'mint', 'amber', 'pink', 'rose'] as const;
+    const savedSubjects = [];
+    for (let i = 0; i < 6; i++) {
+      savedSubjects.push(
+        await subjectRepository.saveSubject({
+          id: `sub_${i + 1}`,
+          name: `Subject ${i + 1}`,
+          category: 'competitive',
+          iconKey: 'calculator',
+          colorKey: colorKeys[i]!,
+          priority: 'high',
+          difficulty: 'medium',
+          dailyTargetMinutes: 45,
+          examIds: ['ssc_cgl'],
+        }),
+      );
+    }
+
+    await useSubjectStore.getState().loadSubjects();
+
+    const progressList = savedSubjects.map((s) => ({
+      subject: {
+        id: s.id,
+        subjectKey: s.subjectKey,
+        name: s.name,
+        category: s.category,
+        iconKey: s.iconKey,
+        colorKey: s.colorKey,
+        priority: s.priority,
+        difficulty: s.difficulty,
+        dailyTargetMinutes: s.dailyTargetMinutes,
+        examIds: s.examIds,
+        isActive: true,
+        isCustom: false,
+      },
+      dailyTargetMinutes: 45,
+      plannedMinutesToday: 45,
+      timerMinutesToday: 15,
+      manualMinutesToday: 0,
+      actualMinutesToday: 15,
+      completionPercentage: 33,
+    }));
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <Routes>
+          <Route
+            path="/app/dashboard"
+            element={<DashboardSubjectProgress subjectProgress={progressList} />}
+          />
+          <Route path="/app/subjects" element={<SubjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('dashboard-subject-card-sub_1')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-subject-card-sub_4')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-subject-card-sub_5')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-subject-card-sub_6')).toBeInTheDocument();
+
+    const viewAllBtn = screen.getByTestId('dashboard-view-all-subjects-button');
+    expect(viewAllBtn).toHaveTextContent('Practice Subjects');
+    fireEvent.click(viewAllBtn);
+
+    const subject1Card = await screen.findByTestId('subject-card-sub_1');
+    expect(subject1Card).toBeInTheDocument();
+    expect(screen.getByTestId('subject-card-sub_6')).toBeInTheDocument();
+    expect(subject1Card.className).toContain('bg-gradient-to-br');
+    expect(screen.getByTestId('subject-card-sub_2').className).toContain('from-violet-500/10');
   });
 });

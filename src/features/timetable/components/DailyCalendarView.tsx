@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Play, Repeat } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { CheckCircle2, Clock, Play, Plus, Repeat } from 'lucide-react';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
 import { FreeDayEmptyState } from '@/features/timetable/components/FreeDayEmptyState';
 import {
@@ -29,7 +28,7 @@ interface DailyCalendarViewProps {
   subjects: TimetableSubjectOption[];
   profile: StudentOnboardingProfile;
   showFullDayHours: boolean;
-  onCreateAtSlot: (dateKey: string, startTime: string) => void;
+  onCreateAtSlot: (dateKey: string, startTime?: string) => void;
   onSelectOccurrence: (occurrence: ExpandedTimetableOccurrence) => void;
   onMoveOccurrence: (
     occurrence: ExpandedTimetableOccurrence,
@@ -191,13 +190,23 @@ export function DailyCalendarView({
           <p className="text-xs text-foreground-muted">{dateLabel}</p>
         </div>
 
-        <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-xs font-semibold">
-          {dayOccurrences.length > 0
-            ? t('timetable.calendar.sessionsScheduledCount', {
-                count: String(dayOccurrences.length),
-              })
-            : t('timetable.calendar.freeDayBadge')}
-        </Badge>
+        <button
+          type="button"
+          onClick={() => onCreateAtSlot(dateKey)}
+          data-testid="timetable-add-session-button"
+          aria-label={t('timetable.page.addSession')}
+          className="inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border border-indigo-500/40 bg-indigo-600 px-3.5 py-1.5 text-white shadow-xs transition-all hover:bg-indigo-500 active:scale-[0.98] dark:border-indigo-400/40 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+        >
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold leading-tight">
+            <Plus className="size-3.5 stroke-[2.5]" />
+            <span>{t('timetable.page.addSession')}</span>
+          </span>
+          <span className="text-[11px] font-medium leading-tight text-indigo-100">
+            {t('timetable.calendar.sessionsScheduledCount', {
+              count: String(dayOccurrences.length),
+            })}
+          </span>
+        </button>
       </div>
 
       {/* Friendly Empty State when no sessions exist on this day */}

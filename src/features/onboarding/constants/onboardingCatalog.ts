@@ -673,7 +673,7 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     colorKey: 'amber',
     defaultPriority: 'medium',
     defaultDifficulty: 'medium',
-    defaultDailyMinutes: 30,
+    defaultDailyMinutes: 45,
   },
   {
     subjectKey: 'general_awareness',
@@ -695,7 +695,7 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     colorKey: 'sky',
     defaultPriority: 'low',
     defaultDifficulty: 'easy',
-    defaultDailyMinutes: 30,
+    defaultDailyMinutes: 45,
   },
   {
     subjectKey: 'professional_knowledge',
@@ -706,7 +706,7 @@ export const COMPETITIVE_SUBJECT_CATALOG: readonly SubjectCatalogItem[] = [
     colorKey: 'pink',
     defaultPriority: 'medium',
     defaultDifficulty: 'medium',
-    defaultDailyMinutes: 40,
+    defaultDailyMinutes: 45,
   },
   {
     subjectKey: 'english',
@@ -806,6 +806,8 @@ export const STUDY_PERIOD_OPTIONS: readonly {
 
 export const DAILY_DURATION_PRESETS: readonly {
   id: string;
+  minMinutes: number;
+  maxMinutes: number;
   minutes: number;
   targetHoursLabel: string;
   labelKey: TranslationKey;
@@ -813,36 +815,46 @@ export const DAILY_DURATION_PRESETS: readonly {
 }[] = [
   {
     id: '1_to_2',
-    minutes: 120,
-    targetHoursLabel: '2h / day',
+    minMinutes: 60,
+    maxMinutes: 120,
+    minutes: 90,
+    targetHoursLabel: '1.5h / day',
     labelKey: 'onboarding.duration.1to2h',
     descKey: 'onboarding.duration.1to2hDesc',
   },
   {
     id: '3_to_4',
-    minutes: 240,
-    targetHoursLabel: '4h / day',
+    minMinutes: 180,
+    maxMinutes: 240,
+    minutes: 210,
+    targetHoursLabel: '3.5h / day',
     labelKey: 'onboarding.duration.3to4h',
     descKey: 'onboarding.duration.3to4hDesc',
   },
   {
     id: '5_to_6',
-    minutes: 300,
-    targetHoursLabel: '5h / day',
+    minMinutes: 300,
+    maxMinutes: 360,
+    minutes: 330,
+    targetHoursLabel: '5.5h / day',
     labelKey: 'onboarding.duration.5to6h',
     descKey: 'onboarding.duration.5to6hDesc',
   },
   {
     id: '7_to_8',
-    minutes: 420,
-    targetHoursLabel: '7h / day',
+    minMinutes: 420,
+    maxMinutes: 480,
+    minutes: 450,
+    targetHoursLabel: '7.5h / day',
     labelKey: 'onboarding.duration.7to8h',
     descKey: 'onboarding.duration.7to8hDesc',
   },
   {
     id: 'over_8',
-    minutes: 480,
-    targetHoursLabel: '8h / day',
+    minMinutes: 480,
+    maxMinutes: 540,
+    minutes: 510,
+    targetHoursLabel: '8.5h / day',
     labelKey: 'onboarding.duration.8plus',
     descKey: 'onboarding.duration.8plusDesc',
   },
@@ -897,7 +909,7 @@ export const CORE_SUBJECT_TEMPLATES: readonly ExamSuggestedSubjectTemplate[] = [
     colorKey: 'amber',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
   },
   {
     id: 'sub_general_awareness',
@@ -919,7 +931,7 @@ export const CORE_SUBJECT_TEMPLATES: readonly ExamSuggestedSubjectTemplate[] = [
     colorKey: 'sky',
     priority: 'low',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
   },
   {
     id: 'sub_professional_knowledge',
@@ -930,7 +942,7 @@ export const CORE_SUBJECT_TEMPLATES: readonly ExamSuggestedSubjectTemplate[] = [
     colorKey: 'pink',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 40,
+    dailyTargetMinutes: 45,
   },
   {
     id: 'sub_english',
@@ -949,6 +961,7 @@ export interface CuratedSubjectOption {
   readonly id: string;
   readonly subjectKey: string;
   readonly name: string;
+  readonly nameHi?: string;
   readonly categoryGroup: string;
   readonly description: string;
   readonly iconKey: string;
@@ -971,7 +984,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'violet',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['physics', 'phys', 'भौतिकी', 'mechanics', 'science'],
   },
   {
@@ -984,7 +997,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'mint',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['chemistry', 'chem', 'रसायन विज्ञान', 'organic', 'science'],
   },
   {
@@ -997,7 +1010,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'mint',
     priority: 'medium',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['biology', 'bio', 'जीव विज्ञान', 'botany', 'zoology', 'science'],
   },
   {
@@ -1010,7 +1023,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'sky',
     priority: 'low',
     difficulty: 'easy',
-    dailyTargetMinutes: 20,
+    dailyTargetMinutes: 45,
     aliases: ['everyday science', 'general science', 'applied science', 'science'],
   },
 
@@ -1025,7 +1038,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'amber',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 35,
+    dailyTargetMinutes: 45,
     aliases: ['history', 'इतिहास', 'modern history', 'freedom struggle', 'gk'],
   },
   {
@@ -1038,7 +1051,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'mint',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 35,
+    dailyTargetMinutes: 45,
     aliases: ['geography', 'भूगोल', 'indian geography', 'maps', 'gk'],
   },
   {
@@ -1051,7 +1064,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'sky',
     priority: 'high',
     difficulty: 'medium',
-    dailyTargetMinutes: 40,
+    dailyTargetMinutes: 45,
     aliases: ['polity', 'constitution', 'राजव्यवस्था', 'indian polity', 'civics'],
   },
   {
@@ -1064,7 +1077,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'amber',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 35,
+    dailyTargetMinutes: 45,
     aliases: ['economy', 'economics', 'अर्थव्यवस्था', 'indian economy'],
   },
   {
@@ -1077,7 +1090,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'mint',
     priority: 'medium',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['environment', 'ecology', 'पर्यावरण', 'climate change'],
   },
   {
@@ -1090,7 +1103,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'pink',
     priority: 'low',
     difficulty: 'easy',
-    dailyTargetMinutes: 25,
+    dailyTargetMinutes: 45,
     aliases: ['art and culture', 'art & culture', 'कला एवं संस्कृति', 'heritage'],
   },
   {
@@ -1103,7 +1116,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'amber',
     priority: 'medium',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['static gk', 'gk', 'सामान्य ज्ञान', 'general knowledge'],
   },
   {
@@ -1116,7 +1129,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'rose',
     priority: 'high',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['current affairs', 'करेंट अफेयर्स', 'daily news', 'ca'],
   },
 
@@ -1131,7 +1144,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'sky',
     priority: 'high',
     difficulty: 'medium',
-    dailyTargetMinutes: 35,
+    dailyTargetMinutes: 45,
     aliases: ['banking awareness', 'बैंकिंग', 'rbi policy', 'banking'],
   },
   {
@@ -1144,7 +1157,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'mint',
     priority: 'medium',
     difficulty: 'medium',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['financial awareness', 'वित्त', 'finance', 'stock market'],
   },
 
@@ -1159,7 +1172,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'violet',
     priority: 'high',
     difficulty: 'medium',
-    dailyTargetMinutes: 40,
+    dailyTargetMinutes: 45,
     aliases: ['cdp', 'child development', 'pedagogy', 'बाल विकास', 'tet cdp'],
   },
   {
@@ -1172,7 +1185,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'pink',
     priority: 'medium',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['teaching aptitude', 'शिक्षण अभिक्षमता', 'ugc net teaching'],
   },
 
@@ -1187,7 +1200,7 @@ export const CURATED_ADDITIONAL_SUBJECTS: readonly CuratedSubjectOption[] = [
     colorKey: 'amber',
     priority: 'medium',
     difficulty: 'easy',
-    dailyTargetMinutes: 30,
+    dailyTargetMinutes: 45,
     aliases: ['hindi', 'हिंदी', 'hindi language', 'सामान्य हिंदी', 'vyakaran'],
   },
 ] as const;
@@ -2040,10 +2053,7 @@ export function mergeSuggestedSubjectsForExams(
         byNormalizedName.set(key, {
           ...current,
           priority: sub.priority ?? current.priority,
-          dailyTargetMinutes: Math.max(
-            current.dailyTargetMinutes ?? 30,
-            sub.dailyTargetMinutes ?? 30,
-          ),
+          dailyTargetMinutes: sub.dailyTargetMinutes ?? current.dailyTargetMinutes ?? 45,
           examIds: mergedExams.length > 0 ? mergedExams : current.examIds,
         });
       }
@@ -2248,7 +2258,9 @@ export function createDefaultOnboardingProfile(
       wakeUpTime: '06:30',
       sleepTime: '23:00',
       preferredPeriods: ['morning', 'evening'],
-      dailyAvailableMinutes: 240,
+      dailyAvailableMinMinutes: 180,
+      dailyAvailableMaxMinutes: 240,
+      dailyAvailableMinutes: 210,
       availableDays: [1, 2, 3, 4, 5, 6, 7],
       fixedCommitments: [],
     },
@@ -2259,8 +2271,8 @@ export function createDefaultOnboardingProfile(
       studyEnvironment: 'quiet',
     },
     goals: {
-      dailyStudyMinutes: 240,
-      weeklyStudyMinutes: 1440,
+      dailyStudyMinutes: 210,
+      weeklyStudyMinutes: 1470,
       primaryGoal: 'crack_exam',
       customGoalNote: '',
       challenges: [],

@@ -4,7 +4,6 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   Calendar,
   Edit3,
-  Play,
   Target,
 } from 'lucide-react';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
@@ -13,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 
 import { Button } from '@/components/ui/button';
 import { CircularProgress } from '@/components/ui/circular-progress';
+import { FocusModeButton } from '@/components/ui/FocusModeButton';
 import {
   Dialog,
   DialogClose,
@@ -249,12 +249,12 @@ export function DashboardWelcomeBanner({
         <div data-testid="dashboard-daily-hero-card" className="hidden" aria-hidden="true" />
 
         <div className="flex flex-col md:flex-row md:items-stretch w-full">
-          {/* LEFT ZONE — Gaming-inspired decorative pattern (15-18% width on desktop) */}
+          {/* LEFT ZONE - Gaming-inspired decorative pattern (15-18% width on desktop) */}
           <div className="relative flex shrink-0 items-center justify-center border-b md:border-b-0 md:border-r border-border/60 bg-gradient-to-br from-cyan-500/10 via-indigo-500/5 to-violet-500/10 p-3 sm:p-4 md:w-32 lg:w-[15%] xl:w-[16%] dark:border-slate-800/80 dark:from-cyan-950/30 dark:to-slate-900/40 min-h-[90px]">
             <GamingGeometricPattern />
           </div>
 
-          {/* MIDDLE ZONE — Welcome message */}
+          {/* MIDDLE ZONE - Welcome message */}
           <div className="flex flex-1 flex-col justify-center gap-1.5 p-4 sm:p-5 lg:p-6 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-soft">
               <span className="inline-flex items-center gap-1.5">
@@ -306,7 +306,7 @@ export function DashboardWelcomeBanner({
             )}
           </div>
 
-          {/* RIGHT ZONE — Daily study goal */}
+          {/* RIGHT ZONE - Daily study goal */}
           <div className="flex flex-col sm:flex-row items-center gap-4 border-t md:border-t-0 md:border-l border-border/60 bg-surface-subtle/50 p-4 sm:p-5 lg:p-6 md:w-[48%] lg:w-[44%] xl:w-[40%] dark:border-slate-800/80 dark:bg-slate-900/60 shrink-0">
             <div className="flex shrink-0 items-center justify-center">
               <CircularProgress
@@ -355,16 +355,11 @@ export function DashboardWelcomeBanner({
                   Review Today's Goals
                 </button>
 
-                <Button
-                  type="button"
+                <FocusModeButton
                   size="md"
-                  data-testid="dashboard-hero-start-studying-btn"
-                  leadingIcon={<Play className="size-4 fill-current shrink-0" />}
-                  onClick={() => navigate(ROUTES.focus)}
-                  className="w-full sm:w-auto h-10 px-5 py-2.5 text-sm font-bold tracking-wide shadow-md gap-2.5 rounded-lg inline-flex items-center justify-center"
-                >
-                  {t('dashboard.hero.startStudyingCta')}
-                </Button>
+                  dataTestId="dashboard-hero-start-studying-btn"
+                  className="w-full sm:w-auto h-10 px-5 text-sm"
+                />
               </div>
             </div>
           </div>

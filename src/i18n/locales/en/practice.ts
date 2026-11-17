@@ -90,6 +90,7 @@ export const enPractice = {
   'practice.discovery.emptySubjectDesc':
     'Practice content is not available for this subject or topic yet. Try another available subject below.',
   'practice.discovery.backToArena': 'Back to Practice Arena',
+  'practice.discovery.backToSubject': 'Back to Subject',
   'practice.discovery.openWorkspace': 'Open Subject Workspace',
   'practice.discovery.subtopicsLabel': 'Subtopics',
   'practice.discovery.practiceTopicCta': 'Practice Topic',

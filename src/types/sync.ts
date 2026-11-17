@@ -21,6 +21,8 @@ export type SyncEntityType =
   | 'xp_transaction'
   | 'gamification_profile'
   | 'daily_subject_story'
+  | 'daily_subject_target'
+  | 'study_activity_record'
   | 'notification_preference'
   | 'tour_state';
 

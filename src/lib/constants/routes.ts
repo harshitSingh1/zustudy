@@ -22,6 +22,11 @@ export const ROUTES = {
   planner: '/app/planner',
   subjects: '/app/subjects',
   subjectDetail: '/app/subjects/:subjectId',
+  subjectPractice: '/app/subjects/:subjectId/practice',
+  subjectTopicPractice: '/app/subjects/:subjectId/practice/topic/:topicId',
+  subjectPracticeHistory: '/app/subjects/:subjectId/practice/history',
+  subjectPracticeSession: '/app/subjects/:subjectId/practice/session/:attemptId',
+  subjectPracticeResults: '/app/subjects/:subjectId/practice/results/:attemptId',
   focus: '/app/focus',
   focusHistory: '/app/focus/history',
   practice: '/app/practice',
@@ -92,6 +97,7 @@ export const ROUTES = {
   adminQuestionReview: '/app/admin/question-bank/review',
   adminQuestionTaxonomy: '/app/admin/question-bank/taxonomy',
   adminNotifications: '/app/admin/notifications',
+  adminLeague: '/app/admin/league',
 } as const;
 
 

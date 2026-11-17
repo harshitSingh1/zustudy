@@ -4,9 +4,10 @@ import {
   AlertCircle,
   Bookmark,
   BookOpen,
-  Clock,
+  CheckCircle2,
   Flame,
   Settings2,
+  Swords,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,13 +21,13 @@ import { ROUTES } from '@/lib/constants/routes';
 import { useTranslation } from '@/i18n';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { cn } from '@/lib/utils/cn';
-import { DEFAULT_REVISION_INTERVAL_DAYS } from '@/types/revision';
 
-export type RevisionTabId = 'due' | 'notebook' | 'saved' | 'insights';
+export type RevisionTabId = 'notebook' | 'knockout' | 'saved' | 'insights';
 
 interface RevisionHeaderNavProps {
   dueAndOverdueCount?: number;
   notebookCount?: number;
+  knockoutCount?: number;
   savedCount?: number;
   activeTab?: RevisionTabId;
   onSelectTab?: (tab: RevisionTabId) => void;
@@ -34,8 +35,8 @@ interface RevisionHeaderNavProps {
 }
 
 export function RevisionHeaderNav({
-  dueAndOverdueCount = 0,
   notebookCount = 0,
+  knockoutCount = 0,
   savedCount = 0,
   activeTab,
   onSelectTab,
@@ -53,9 +54,6 @@ export function RevisionHeaderNav({
   const [sessionCount, setSessionCount] = useState(
     String(preferences.preferredSessionQuestionCount),
   );
-  const [intervalText, setIntervalText] = useState(
-    preferences.intervalSequenceDays.join(', '),
-  );
   const [allowUnanswered, setAllowUnanswered] = useState(
     preferences.allowUnansweredManualCapture,
   );
@@ -67,18 +65,12 @@ export function RevisionHeaderNav({
     setAutoCapture(preferences.autoCaptureMistakes);
     setDailyTarget(String(preferences.dailyRevisionTargetCount));
     setSessionCount(String(preferences.preferredSessionQuestionCount));
-    setIntervalText(preferences.intervalSequenceDays.join(', '));
     setAllowUnanswered(preferences.allowUnansweredManualCapture);
     setMinsPerQ(String(preferences.estimatedMinutesPerRevisionQuestion));
     setSettingsOpen(true);
   };
 
   const handleSavePreferences = async () => {
-    const parsedIntervals = intervalText
-      .split(',')
-      .map((part) => Math.round(Number(part.trim())))
-      .filter((val) => Number.isFinite(val) && val >= 1 && val <= 365);
-
     await updatePreferences({
       autoCaptureMistakes: autoCapture,
       dailyRevisionTargetCount: Math.max(
@@ -89,10 +81,6 @@ export function RevisionHeaderNav({
         1,
         Math.min(50, Number(sessionCount) || 10),
       ),
-      intervalSequenceDays:
-        parsedIntervals.length > 0
-          ? parsedIntervals
-          : [...DEFAULT_REVISION_INTERVAL_DAYS],
       allowUnansweredManualCapture: allowUnanswered,
       estimatedMinutesPerRevisionQuestion: Math.max(
         1,
@@ -102,10 +90,10 @@ export function RevisionHeaderNav({
     setSettingsOpen(false);
   };
 
-  // Exactly 4 primary learning tabs:
+  // Primary Revision Centre tabs:
   // 1. Mistake Notebook (rose/coral accent)
-  // 2. Saved Questions (violet accent)
-  // 3. Due Queue & Session (amber/orange accent)
+  // 2. 1v1 Knockout History (amber/indigo accent)
+  // 3. Saved Questions (violet accent)
   // 4. Weak Areas & Insights (cyan/blue accent)
   const navTabs: {
     id: RevisionTabId;
@@ -118,30 +106,30 @@ export function RevisionHeaderNav({
     borderGlowClass: string;
   }[] = [
     {
-      id: 'due',
-      to: ROUTES.revisionDue,
-      label: t('revision.nav.due'),
-      icon: Clock,
-      badge: dueAndOverdueCount > 0 ? dueAndOverdueCount : undefined,
-      highlightBadge: dueAndOverdueCount > 0,
-      activeColorClass:
-        'bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border-amber-500/40',
-      borderGlowClass: 'shadow-amber-500/10',
-    },
-    {
       id: 'notebook',
-      to: ROUTES.revisionNotebook,
+      to: `${ROUTES.revision}?tab=notebook`,
       label: t('revision.nav.notebook'),
       icon: BookOpen,
       badge: notebookCount > 0 ? notebookCount : undefined,
-      highlightBadge: false,
+      highlightBadge: notebookCount > 0,
       activeColorClass:
         'bg-rose-500/15 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-500/40',
       borderGlowClass: 'shadow-rose-500/10',
     },
     {
+      id: 'knockout',
+      to: `${ROUTES.revision}?tab=knockout`,
+      label: t('revision.nav.knockout'),
+      icon: Swords,
+      badge: knockoutCount > 0 ? knockoutCount : undefined,
+      highlightBadge: false,
+      activeColorClass:
+        'bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border-amber-500/40',
+      borderGlowClass: 'shadow-amber-500/10',
+    },
+    {
       id: 'saved',
-      to: ROUTES.revisionSaved,
+      to: `${ROUTES.revision}?tab=saved`,
       label: t('revision.nav.saved'),
       icon: Bookmark,
       badge: savedCount > 0 ? savedCount : undefined,
@@ -152,7 +140,7 @@ export function RevisionHeaderNav({
     },
     {
       id: 'insights',
-      to: ROUTES.revisionInsights,
+      to: `${ROUTES.revision}?tab=insights`,
       label: t('revision.nav.insights'),
       icon: Flame,
       activeColorClass:
@@ -164,9 +152,6 @@ export function RevisionHeaderNav({
   const getIsActive = (tab: (typeof navTabs)[number]) => {
     if (activeTab) return activeTab === tab.id;
     if (location.pathname === tab.to) return true;
-    if (tab.id === 'due' && location.pathname.startsWith(ROUTES.revisionDue)) {
-      return true;
-    }
     if (
       tab.id === 'notebook' &&
       (location.pathname.startsWith(ROUTES.revisionNotebook) ||
@@ -241,16 +226,16 @@ export function RevisionHeaderNav({
               data-testid="revision-settings-button"
               onClick={openSettings}
               className="gap-1.5 rounded-xl border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
-              title="Smart Revision Preferences"
+              title={t('revision.prefs.title')}
             >
               <Settings2 className="h-4 w-4" />
-              <span>Preferences</span>
+              <span>{t('revision.action.preferences')}</span>
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Navigation tabs — The single primary way to switch sections */}
+      {/* Navigation tabs - The single primary way to switch sections */}
       <nav
         aria-label="Revision Centre Navigation"
         className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-100/80 p-1.5 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/80"
@@ -332,22 +317,33 @@ export function RevisionHeaderNav({
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Smart Revision Preferences</DialogTitle>
+            <DialogTitle>{t('revision.prefs.title')}</DialogTitle>
             <DialogDescription>
-              Configure automatic mistake capture, spaced-repetition intervals,
-              and session defaults.
+              {t('revision.prefs.description')}
             </DialogDescription>
           </DialogHeader>
 
           <div className="mt-4 space-y-4 text-sm">
+            {/* Active Rule Info Card: One-Time Correct Answer Removal */}
+            <div className="flex items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                  {t('revision.prefs.autoRemoveRuleTitle')}
+                </div>
+                <p className="mt-0.5 text-xs text-emerald-800/90 dark:text-emerald-300/90">
+                  {t('revision.prefs.autoRemoveRuleDesc')}
+                </p>
+              </div>
+            </div>
+
             <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
               <div>
                 <div className="font-medium text-slate-900 dark:text-slate-100">
-                  Automatic Mistake Capture
+                  {t('revision.prefs.autoCaptureTitle')}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Automatically add evaluated incorrect quiz questions to your
-                  Mistake Notebook and schedule spaced-repetition reviews.
+                  {t('revision.prefs.autoCaptureDesc')}
                 </p>
               </div>
               <input
@@ -362,11 +358,10 @@ export function RevisionHeaderNav({
             <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
               <div>
                 <div className="font-medium text-slate-900 dark:text-slate-100">
-                  Allow Manual Capture of Unanswered Questions
+                  {t('revision.prefs.allowUnansweredTitle')}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Let you manually add skipped or unanswered questions to the
-                  Mistake Notebook from Quiz Results.
+                  {t('revision.prefs.allowUnansweredDesc')}
                 </p>
               </div>
               <input
@@ -377,27 +372,10 @@ export function RevisionHeaderNav({
               />
             </label>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Spaced-Repetition Intervals (Days)
-                </label>
-                <input
-                  type="text"
-                  data-testid="pref-intervals-input"
-                  value={intervalText}
-                  onChange={(e) => setIntervalText(e.target.value)}
-                  placeholder="1, 3, 7, 14, 30"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-                />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Default: 1, 3, 7, 14, 30 days
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Preferred Session Length (Questions)
+                  {t('revision.prefs.sessionLengthLabel')}
                 </label>
                 <input
                   type="number"
@@ -411,7 +389,7 @@ export function RevisionHeaderNav({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Daily Revision Target (Questions)
+                  {t('revision.prefs.dailyTargetLabel')}
                 </label>
                 <input
                   type="number"
@@ -425,7 +403,7 @@ export function RevisionHeaderNav({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Estimated Minutes per Revision Item
+                  {t('revision.prefs.minsPerItemLabel')}
                 </label>
                 <input
                   type="number"
@@ -441,10 +419,7 @@ export function RevisionHeaderNav({
             {!autoCapture ? (
               <div className="flex items-center gap-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                 <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>
-                  Automatic mistake capture is paused. You can still manually add
-                  questions from Quiz Results or Saved Questions.
-                </span>
+                <span>{t('revision.prefs.pausedWarning')}</span>
               </div>
             ) : null}
 
@@ -455,7 +430,7 @@ export function RevisionHeaderNav({
                 size="sm"
                 onClick={() => setSettingsOpen(false)}
               >
-                Cancel
+                {t('revision.prefs.cancel')}
               </Button>
               <Button
                 type="button"
@@ -464,7 +439,7 @@ export function RevisionHeaderNav({
                 data-testid="pref-save-button"
                 onClick={() => void handleSavePreferences()}
               >
-                Save Preferences
+                {t('revision.prefs.save')}
               </Button>
             </div>
           </div>

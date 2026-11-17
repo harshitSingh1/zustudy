@@ -14,7 +14,6 @@ import {
   expandBlocksForDateRange,
   formatLocalDateKey,
   minutesToTime,
-  snapMinutesToIncrement,
 } from '@/services/timetable/recurrenceEngine';
 import type {
   AvailableTimeSlot,
@@ -38,6 +37,95 @@ function createDeterministicSessionId(
   subjectId: string,
 ): string {
   return `plan-${batchId}-${dateKey}-${startMin}-${subjectId.slice(0, 8)}`;
+}
+
+/**
+ * Largest-remainder (Hamilton) integer minute allocation.
+ * Guarantees that the sum of integer minutes allocated across items equals
+ * `totalMinutes` strictly, using deterministic remainder & tie-breaking.
+ */
+export function allocateMinutesLargestRemainder(
+  totalMinutes: number,
+  weightedItems: Array<{ subjectId: string; weight: number; sortName: string }>,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  const target = Math.max(0, Math.round(totalMinutes));
+  if (target <= 0 || weightedItems.length === 0) {
+    for (const item of weightedItems) {
+      result.set(item.subjectId, 0);
+    }
+    return result;
+  }
+
+  const sanitized = weightedItems.map((item) => ({
+    ...item,
+    weight: Math.max(1, item.weight),
+  }));
+  const totalWeight = sanitized.reduce((sum, item) => sum + item.weight, 0);
+
+  const rows = sanitized.map((item) => {
+    const exact = (target * item.weight) / totalWeight;
+    const floored = Math.floor(exact);
+    return {
+      subjectId: item.subjectId,
+      weight: item.weight,
+      sortName: item.sortName,
+      floored,
+      remainder: exact - floored,
+    };
+  });
+
+  let allocatedSum = rows.reduce((sum, r) => sum + r.floored, 0);
+  const missing = target - allocatedSum;
+
+  const rankedForRemainder = [...rows].sort((a, b) => {
+    if (Math.abs(b.remainder - a.remainder) > 1e-9) {
+      return b.remainder - a.remainder;
+    }
+    if (b.weight !== a.weight) {
+      return b.weight - a.weight;
+    }
+    return a.sortName.localeCompare(b.sortName);
+  });
+
+  for (let i = 0; i < missing && i < rankedForRemainder.length; i += 1) {
+    rankedForRemainder[i].floored += 1;
+    allocatedSum += 1;
+  }
+
+  for (const r of rows) {
+    result.set(r.subjectId, r.floored);
+  }
+  return result;
+}
+
+function splitQuotaIntoSessionChunks(
+  quotaMinutes: number,
+  preferredDurationMinutes: number,
+  minChunkMinutes = 15,
+): number[] {
+  const total = Math.max(0, Math.round(quotaMinutes));
+  if (total <= 0) return [];
+  if (total <= Math.max(preferredDurationMinutes + 20, 65)) {
+    return [total];
+  }
+
+  const targetChunk = Math.max(25, Math.min(90, preferredDurationMinutes || 45));
+  let count = Math.max(1, Math.round(total / targetChunk));
+  const maxPossibleChunks = Math.max(1, Math.floor(total / minChunkMinutes));
+  count = Math.min(count, maxPossibleChunks);
+
+  if (count <= 1) {
+    return [total];
+  }
+
+  const base = Math.floor(total / count);
+  const rem = total - base * count;
+  const chunks: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    chunks.push(base + (i < rem ? 1 : 0));
+  }
+  return chunks;
 }
 
 export function buildSessionExplanation(
@@ -102,7 +190,9 @@ export interface GenerateStudyPlanInput {
 
 /**
  * Deterministic, explainable study plan generator.
- * Never mutates stored timetable records — returns a ProposedSchedulePlan preview.
+ * Distributes the full canonical daily goal using largest-remainder integer
+ * minute allocation weighted by genuine academic signals while respecting breaks,
+ * fixed commitments, and protected sessions.
  */
 export function generateStudyPlan({
   request,
@@ -134,7 +224,7 @@ export function generateStudyPlan({
       isReplacableGeneratedOccurrence(
         occ,
         todayKey,
-        request.replaceExistingGenerated,
+        false,
         request.protectManualSessions,
       )
     ) {
@@ -144,15 +234,15 @@ export function generateStudyPlan({
     }
   }
 
-  // Calculate availability per day
+  // Calculate availability per day (15m minimum slot granularity)
   const dailyAvailability: DailyAvailabilitySummary[] = dateKeys.map((dateKey) => {
     const dayOccs = allExpandedInRange.filter((o) => o.date === dateKey);
     return calculateDailyAvailability(dateKey, profile, dayOccs, {
       todayKey,
       preferredPeriods: request.preferredPeriods,
       minimumGapMinutes: request.minimumGapMinutes,
-      minSlotMinutes: 20,
-      replaceExistingGenerated: request.replaceExistingGenerated,
+      minSlotMinutes: 15,
+      replaceExistingGenerated: false,
       protectManualSessions: request.protectManualSessions,
       dailyTargetMinutesOverride: request.dailyStudyTargetMinutes,
     });
@@ -216,14 +306,22 @@ export function generateStudyPlan({
     );
   }
 
-  // Track cumulative allocated minutes per subject across the planning period
   const allocatedBySubject = new Map<string, number>();
   for (const b of priorityBreakdowns) {
     allocatedBySubject.set(b.subjectId, b.existingPlannedMinutes);
   }
 
   const proposedSessions: ProposedStudySession[] = [];
-  let rotationOffset = 0;
+  let availableDayIdx = 0;
+
+  const allDaysAlreadyAtTarget = dailyAvailability
+    .filter((d) => d.isAvailableDay)
+    .every((d) => {
+      const kept = keptExistingOccurrences
+        .filter((o) => o.date === d.date)
+        .reduce((sum, o) => sum + o.plannedMinutes, 0);
+      return kept >= Math.round(request.dailyStudyTargetMinutes);
+    });
 
   for (const dayAvail of dailyAvailability) {
     if (!dayAvail.isAvailableDay || priorityBreakdowns.length === 0) {
@@ -234,134 +332,189 @@ export function generateStudyPlan({
       .filter((o) => o.date === dayAvail.date)
       .reduce((sum, o) => sum + o.plannedMinutes, 0);
 
-    let remainingDailyBudget = Math.max(
+    const remainingDailyGoalMinutes = Math.max(
       0,
-      request.dailyStudyTargetMinutes - keptMinutesOnDay,
+      Math.round(request.dailyStudyTargetMinutes - keptMinutesOnDay),
     );
+    const neededNewMinutes =
+      remainingDailyGoalMinutes > 0
+        ? remainingDailyGoalMinutes
+        : allDaysAlreadyAtTarget
+          ? Math.min(
+              Math.round(request.preferredSessionDurationMinutes || 60),
+              dayAvail.freeStudyMinutes,
+            )
+          : 0;
 
-    if (remainingDailyBudget < 20 || dayAvail.freeSlots.length === 0) {
+    if (neededNewMinutes <= 0 || dayAvail.freeSlots.length === 0) {
+      availableDayIdx += 1;
       continue;
     }
 
-    // Track subjects used today and sessions per subject today to prevent single-subject monopoly
-    const subjectsUsedToday = new Set<string>();
-    const sessionsPerSubjectToday = new Map<string, number>();
-    const maxSessionsPerSingleSubjectToday =
-      priorityBreakdowns.length > 1 ? 2 : 6;
+    // Determine how many distinct subjects can be comfortably scheduled today without tiny fragments
+    const requestedMaxSubjects =
+      request.maxSubjectsPerDay > 0
+        ? request.maxSubjectsPerDay
+        : priorityBreakdowns.length;
+    const minViableSubjectMinutes = 15;
+    const maxSubjectsForBudget = Math.max(
+      1,
+      Math.floor(neededNewMinutes / minViableSubjectMinutes),
+    );
+    const daySubjectLimit = Math.min(
+      priorityBreakdowns.length,
+      requestedMaxSubjects,
+      maxSubjectsForBudget,
+    );
 
-    // Mutable copy of free slots for this day
+    // Choose subjects for today: rotate cleanly across multi-day plans if capped, otherwise include all eligible
+    let daySubjects: SubjectPriorityScoreBreakdown[];
+    if (daySubjectLimit >= priorityBreakdowns.length) {
+      daySubjects = priorityBreakdowns;
+    } else {
+      // Always prioritize highest score, rotating tail candidates across days so every subject receives sessions
+      const pinnedCount = Math.max(1, Math.min(daySubjectLimit - 1, 2));
+      const pinned = priorityBreakdowns.slice(0, pinnedCount);
+      const rotatingPool = priorityBreakdowns.slice(pinnedCount);
+      const slotsLeft = daySubjectLimit - pinned.length;
+      const startRot =
+        rotatingPool.length > 0 ? (availableDayIdx * slotsLeft) % rotatingPool.length : 0;
+      const rotated: SubjectPriorityScoreBreakdown[] = [];
+      for (let i = 0; i < slotsLeft && i < rotatingPool.length; i += 1) {
+        rotated.push(rotatingPool[(startRot + i) % rotatingPool.length]);
+      }
+      daySubjects = [...pinned, ...rotated];
+    }
+
+    // Mutable copy of free slots for this day (preserving preferred-first order)
     const slotsQueue: AvailableTimeSlot[] = dayAvail.freeSlots.map((s) => ({ ...s }));
+    const totalFreeWindowMinutes = slotsQueue.reduce(
+      (sum, s) => sum + s.durationMinutes,
+      0,
+    );
+
+    // Determine feasible daily study target on this day (never exceeding raw free time)
+    const targetToAllocateToday = Math.min(neededNewMinutes, totalFreeWindowMinutes);
+    if (targetToAllocateToday <= 0) {
+      availableDayIdx += 1;
+      continue;
+    }
+
+    // Compute exact whole-minute quotas per subject using Largest-Remainder allocation
+    const dailyQuotas = allocateMinutesLargestRemainder(
+      targetToAllocateToday,
+      daySubjects.map((b) => {
+        const allocatedSoFar = allocatedBySubject.get(b.subjectId) ?? 0;
+        const avgDailyAllocated = allocatedSoFar / Math.max(1, availableDayIdx + 1);
+        // Combine priority breakdown score with gentle catch-up balance weight
+        const weight = Math.max(10, b.totalScore + Math.max(0, 20 - Math.round(avgDailyAllocated / 10)));
+        return {
+          subjectId: b.subjectId,
+          weight,
+          sortName: b.subjectName,
+        };
+      }),
+    );
+
+    // Build interleaved chunk queue across subjects so daily sequence alternates smoothly
+    const chunksBySubject = new Map<string, number[]>();
+    for (const b of daySubjects) {
+      const q = dailyQuotas.get(b.subjectId) ?? 0;
+      if (q > 0) {
+        chunksBySubject.set(
+          b.subjectId,
+          splitQuotaIntoSessionChunks(q, request.preferredSessionDurationMinutes, 15),
+        );
+      }
+    }
+
+    const sessionQueue: Array<{ breakdown: SubjectPriorityScoreBreakdown; minutes: number }> = [];
+    let addedInPass = true;
+    while (addedInPass) {
+      addedInPass = false;
+      for (const b of daySubjects) {
+        const list = chunksBySubject.get(b.subjectId);
+        if (list && list.length > 0) {
+          sessionQueue.push({ breakdown: b, minutes: list.shift()! });
+          addedInPass = true;
+        }
+      }
+    }
+
     let consecutiveMinutesInCurrentRun = 0;
     let lastSessionEndMin = -1;
 
-    while (remainingDailyBudget >= 20 && slotsQueue.length > 0) {
-      const slot = slotsQueue[0];
-      if (slot.durationMinutes < 20) {
+    let guard = 0;
+    while (sessionQueue.length > 0 && slotsQueue.length > 0 && guard < 120) {
+      guard += 1;
+      const nextItem = sessionQueue.shift()!;
+      const chosenBreakdown = nextItem.breakdown;
+      const desiredChunkMinutes = nextItem.minutes;
+
+      // Remove exhausted slots (< 5m unless exact small remainder fits)
+      while (slotsQueue.length > 0 && slotsQueue[0].durationMinutes < 10) {
         slotsQueue.shift();
-        continue;
+      }
+      if (slotsQueue.length === 0) {
+        break;
       }
 
-      // Check if we continuing a consecutive run or starting fresh
+      // Pick the first slot that can hold the full chunk; otherwise take largest/front slot
+      let slotIdx = slotsQueue.findIndex((s) => s.durationMinutes >= desiredChunkMinutes);
+      if (slotIdx === -1) {
+        slotIdx = 0;
+      }
+      const slot = slotsQueue[slotIdx];
+
       if (lastSessionEndMin !== -1 && slot.startMinutes - lastSessionEndMin > 25) {
         consecutiveMinutesInCurrentRun = 0;
       }
 
-      // Pick the best subject for this slot using priority score + remaining deficit + rotation
-      const allEligibleToday = priorityBreakdowns.filter((b) => {
-        const countToday = sessionsPerSubjectToday.get(b.subjectId) ?? 0;
-        if (countToday >= maxSessionsPerSingleSubjectToday) return false;
-        if (
-          !subjectsUsedToday.has(b.subjectId) &&
-          subjectsUsedToday.size >= request.maxSubjectsPerDay
-        ) {
-          return false;
-        }
-        return true;
-      });
+      let sessionMinutes = desiredChunkMinutes;
+      let leftoverMinutes = 0;
 
-      if (allEligibleToday.length === 0) {
-        break;
+      if (slot.durationMinutes < desiredChunkMinutes) {
+        // Fit what we can cleanly into this slot and requeue remainder (keeping >= 15m chunks if possible)
+        if (desiredChunkMinutes - slot.durationMinutes >= 15 || slotsQueue.length === 1) {
+          sessionMinutes = slot.durationMinutes;
+          leftoverMinutes = desiredChunkMinutes - sessionMinutes;
+        } else {
+          const splitFit = Math.max(15, desiredChunkMinutes - 15);
+          if (splitFit <= slot.durationMinutes) {
+            sessionMinutes = splitFit;
+            leftoverMinutes = desiredChunkMinutes - sessionMinutes;
+          } else {
+            sessionMinutes = slot.durationMinutes;
+            leftoverMinutes = desiredChunkMinutes - sessionMinutes;
+          }
+        }
       }
 
-      // Prefer subjects that have not yet met their periodTargetMinutes so no subject is over-allocated while others have deficit
-      const underTargetCandidates = allEligibleToday.filter(
-        (b) => (allocatedBySubject.get(b.subjectId) ?? 0) < b.periodTargetMinutes,
-      );
-      const candidateBreakdowns =
-        underTargetCandidates.length > 0 ? underTargetCandidates : allEligibleToday;
+      if (leftoverMinutes > 0) {
+        sessionQueue.unshift({
+          breakdown: chosenBreakdown,
+          minutes: leftoverMinutes,
+        });
+      }
 
-      // Rank candidates dynamically by (priorityScore * deficitMultiplier - todayCountPenalty)
-      const rankedCandidates = [...candidateBreakdowns].sort((a, b) => {
-        const allocA = allocatedBySubject.get(a.subjectId) ?? 0;
-        const allocB = allocatedBySubject.get(b.subjectId) ?? 0;
-        const remA = Math.max(0, a.periodTargetMinutes - allocA);
-        const remB = Math.max(0, b.periodTargetMinutes - allocB);
-        const todayCountA = sessionsPerSubjectToday.get(a.subjectId) ?? 0;
-        const todayCountB = sessionsPerSubjectToday.get(b.subjectId) ?? 0;
+      if (sessionMinutes <= 0) {
+        slotsQueue.splice(slotIdx, 1);
+        continue;
+      }
 
-        // Encourage variety across the day while respecting priority and deficit
-        const dynamicScoreA =
-          a.totalScore +
-          Math.min(45, Math.round(remA / 10)) -
-          todayCountA * 35 +
-          (priorityBreakdowns.indexOf(a) === rotationOffset % priorityBreakdowns.length
-            ? 12
-            : 0);
-        const dynamicScoreB =
-          b.totalScore +
-          Math.min(45, Math.round(remB / 10)) -
-          todayCountB * 35 +
-          (priorityBreakdowns.indexOf(b) === rotationOffset % priorityBreakdowns.length
-            ? 12
-            : 0);
-
-        if (dynamicScoreB !== dynamicScoreA) {
-          return dynamicScoreB - dynamicScoreA;
-        }
-        return a.subjectName.localeCompare(b.subjectName);
-      });
-
-      const chosenBreakdown = rankedCandidates[0];
       const subjectItem = subjectById.get(chosenBreakdown.subjectId)!;
       const topicQueue = topicQueues.get(chosenBreakdown.subjectId)!;
-
       const topicSelection = pickNextTopicFromQueue(topicQueue, subjectItem, {
         includeRevisionSessions: request.includeRevisionSessions,
         includeNeedsRevisionTopics: request.includeNeedsRevisionTopics,
         revisionFrequency: request.revisionFrequency,
-        preferredSessionDurationMinutes: request.preferredSessionDurationMinutes,
+        preferredSessionDurationMinutes: sessionMinutes,
       });
-
-      const currentSubjectAllocated =
-        allocatedBySubject.get(chosenBreakdown.subjectId) ?? 0;
-      const remainingSubjectTarget = Math.max(
-        20,
-        chosenBreakdown.periodTargetMinutes - currentSubjectAllocated,
-      );
-
-      // Compute concrete session duration (snapped to 5m, minimum 20m)
-      const desiredMinutes = Math.min(
-        topicSelection.recommendedMinutes,
-        remainingDailyBudget,
-        slot.durationMinutes,
-        underTargetCandidates.length > 0
-          ? remainingSubjectTarget
-          : topicSelection.recommendedMinutes,
-      );
-      const sessionMinutes = Math.max(
-        20,
-        Math.min(
-          slot.durationMinutes,
-          Math.round(desiredMinutes / 5) * 5,
-        ),
-      );
 
       const startMin = slot.startMinutes;
       const endMin = startMin + sessionMinutes;
 
       consecutiveMinutesInCurrentRun += sessionMinutes;
-
-      // Determine break after this session
       const hitConsecutiveCap =
         consecutiveMinutesInCurrentRun >= request.maxConsecutiveStudyMinutes;
       const breakAfterMinutes = hitConsecutiveCap
@@ -416,35 +569,27 @@ export function generateStudyPlan({
       };
 
       proposedSessions.push(proposedSession);
-
-      // Update tracking counters
-      remainingDailyBudget = Math.max(0, remainingDailyBudget - sessionMinutes);
-      subjectsUsedToday.add(chosenBreakdown.subjectId);
-      sessionsPerSubjectToday.set(
-        chosenBreakdown.subjectId,
-        (sessionsPerSubjectToday.get(chosenBreakdown.subjectId) ?? 0) + 1,
-      );
       allocatedBySubject.set(
         chosenBreakdown.subjectId,
         (allocatedBySubject.get(chosenBreakdown.subjectId) ?? 0) + sessionMinutes,
       );
       lastSessionEndMin = endMin;
-      rotationOffset += 1;
 
-      // Advance or consume current slot by sessionMinutes + breakAfterMinutes
-      const nextSlotStartRaw = endMin + breakAfterMinutes;
-      const nextSlotStart = snapMinutesToIncrement(nextSlotStartRaw, 5);
-      if (slot.endMinutes - nextSlotStart >= 20) {
-        slotsQueue[0] = {
+      // Advance slot by sessionMinutes + breakAfterMinutes (or exact remaining if break wouldn't leave room for another session)
+      const nextSlotStart = endMin + breakAfterMinutes;
+      if (slot.endMinutes - nextSlotStart >= 15) {
+        slotsQueue[slotIdx] = {
           ...slot,
           startMinutes: nextSlotStart,
           startTime: minutesToTime(nextSlotStart),
           durationMinutes: slot.endMinutes - nextSlotStart,
         };
       } else {
-        slotsQueue.shift();
+        slotsQueue.splice(slotIdx, 1);
       }
     }
+
+    availableDayIdx += 1;
   }
 
   // Sort proposed sessions chronologically by date + startTime
@@ -514,17 +659,24 @@ export function generateStudyPlan({
     totalTargetMinutes - totalPlannedMinutesAfterSave,
   );
 
-  if (
+  const tightPerSubjectBudget =
+    eligibleSubjects.length > 1 &&
+    request.dailyStudyTargetMinutes / eligibleSubjects.length < 30;
+
+  const isInsufficientTime =
     eligibleSubjects.length > 0 &&
-    unallocatedTargetMinutes >= 30 &&
-    totalAvailableMinutes < Math.max(0, totalTargetMinutes - totalExistingKeptMinutes)
-  ) {
+    (unallocatedTargetMinutes > 0 || tightPerSubjectBudget);
+
+  if (isInsufficientTime) {
     warnings.push({
       id: 'warn-insufficient-time',
       kind: 'insufficient_time',
       severity: 'warning',
       missingMinutes: unallocatedTargetMinutes,
-      message: `Your available free windows allow ${totalAvailableMinutes}m of new sessions, leaving ${unallocatedTargetMinutes}m of your period study target unallocated due to fixed commitments or existing sessions.`,
+      message:
+        unallocatedTargetMinutes > 0
+          ? `Your available free windows allow ${totalProposedNewMinutes}m of new sessions, leaving ${unallocatedTargetMinutes}m of your study goal unallocated due to wake/sleep hours, fixed commitments, or existing sessions.`
+          : `Your ${request.dailyStudyTargetMinutes}m daily study goal across ${eligibleSubjects.length} subjects leaves under 30m per subject. Top-priority subjects were prioritized first.`,
     });
   }
 
@@ -573,6 +725,7 @@ export function generateStudyPlan({
     totalProposedNewMinutes,
     totalPlannedMinutesAfterSave,
     unallocatedTargetMinutes,
+    isInsufficientTime,
     warnings,
   };
 }

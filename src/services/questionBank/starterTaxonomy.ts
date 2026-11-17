@@ -1088,7 +1088,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'mix_t1',
           title: 'Keep Unchanged Component Constant',
-          rule: 'When water is added to a milk-water mixture, the absolute quantity of MILK remains unchanged—equate milk ratios before and after!',
+          rule: 'When water is added to a milk-water mixture, the absolute quantity of MILK remains unchanged: equate milk ratios before and after!',
           category: 'shortcut',
         },
       ],
@@ -1191,7 +1191,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'age_t1',
           title: 'Multiple of Present Ratio Check',
-          rule: 'If present ages of A and B are in ratio 5 : 7, A’s present age MUST be a multiple of 5—check options before solving!',
+          rule: 'If present ages of A and B are in ratio 5 : 7, A’s present age MUST be a multiple of 5: check options before solving!',
           category: 'shortcut',
         },
       ],
@@ -2586,7 +2586,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'evoc_t1',
           title: 'Match Part of Speech in Synonyms/Antonyms',
-          rule: 'The correct synonym/antonym of an Adjective is an Adjective, and of a Noun is a Noun—check suffixes (-ous, -ive, -tion, -ment).',
+          rule: 'The correct synonym/antonym of an Adjective is an Adjective, and of a Noun is a Noun: check suffixes (-ous, -ive, -tion, -ment).',
           category: 'shortcut',
         },
       ],
@@ -2648,7 +2648,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'erc_ex1',
           question: 'In a PQRS jumble, if sentence R starts with "However, this policy faced stiff resistance", can R be the first sentence?',
-          solution: 'No—both the contrast transition "However" and demonstrative "this policy" require a preceding sentence introducing the policy.',
+          solution: 'No, both the contrast transition "However" and demonstrative "this policy" require a preceding sentence introducing the policy.',
         },
       ],
     }),
@@ -2848,13 +2848,13 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
       shortcutsAndTricks: [
         {
           id: 'gap_t1',
-          title: 'TEARS OF OLD PM — 12 Schedules Mnemonic',
+          title: 'TEARS OF OLD PM: 12 Schedules Mnemonic',
           rule: '1-Territories, 2-Emoluments, 3-Affirmations/Oaths, 4-Rajya Sabha seats, 5-Scheduled Areas, 6-Other Tribal Areas (AMTM: Assam, Meghalaya, Tripura, Mizoram), 7-Federal Lists, 8-Official Languages (22), 9-Land Reforms, 10-Defection, 11-Panchayats, 12-Municipalities.',
           category: 'shortcut',
         },
       ],
       commonMistakes: [
-        'Confusing Article 32 (Supreme Court writ jurisdiction — Fundamental Right itself) with Article 226 (High Court writ jurisdiction — wider scope).',
+        'Confusing Article 32 (Supreme Court writ jurisdiction, a Fundamental Right itself) with Article 226 (High Court writ jurisdiction, wider scope).',
       ],
       solvedExamples: [
         {
@@ -2901,7 +2901,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'gahg_t1',
           title: 'West-Flowing Rivers Mnemonic ("Samanata")',
-          rule: 'Sa = Sabarmati, Ma = Mahi, Na = Narmada, Ta = Tapi — all drain into the Arabian Sea / Gulf of Khambhat.',
+          rule: 'Sa = Sabarmati, Ma = Mahi, Na = Narmada, Ta = Tapi: all drain into the Arabian Sea / Gulf of Khambhat.',
           category: 'shortcut',
         },
       ],
@@ -3114,7 +3114,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         },
       ],
       commonMistakes: [
-        'Confusing Kathakali (dance drama with elaborate face paint) with Mohiniyattam (gentle solo dance by women) — both originate from Kerala.',
+        'Confusing Kathakali (dance drama with elaborate face paint) with Mohiniyattam (gentle solo dance by women); both originate from Kerala.',
       ],
       solvedExamples: [
         {
@@ -3291,9 +3291,9 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
       introductionHi:
         'ऑपरेटिंग सिस्टम और कंप्यूटर नेटवर्क IBPS SO (IT Officer) एवं SBI SO (IT) पाठ्यक्रम का दूसरा मुख्य स्तंभ हैं। इसमें प्रोसेस शेड्यूलिंग, डेडलॉक, वर्चुअल मेमोरी पेजिंग, OSI/TCP-IP मॉडल, IPv4/IPv6 सबनेटिंग और नेटवर्क सुरक्षा से प्रश्न पूछे जाते हैं।',
       coreConcepts: [
-        'OS Processes, Threads & CPU Scheduling: Process Control Block (PCB), user vs kernel threads, context switching; Preemptive vs Non-preemptive scheduling — FCFS (Convoy effect), SJF/SRTF (provably optimal minimum average waiting time), Priority Scheduling (Starvation solved via Aging), and Round Robin (Time Quantum for time-sharing systems).',
+        'OS Processes, Threads & CPU Scheduling: Process Control Block (PCB), user vs kernel threads, context switching; Preemptive vs Non-preemptive scheduling: FCFS (Convoy effect), SJF/SRTF (provably optimal minimum average waiting time), Priority Scheduling (Starvation solved via Aging), and Round Robin (Time Quantum for time-sharing systems).',
         'Process Synchronization & Deadlocks: Critical Section Problem (Mutual Exclusion, Progress, Bounded Waiting), Semaphores (wait/P and signal/V) & Mutex locks; Four necessary Coffman Deadlock conditions (Mutual Exclusion, Hold and Wait, No Preemption, Circular Wait) and Dijkstra’s Banker’s Algorithm for deadlock avoidance.',
-        'Memory Management, Virtual Memory & Disk Scheduling: Contiguous allocation (Internal vs External Fragmentation, Compaction), Paging (Page Table, TLB hit ratio) & Segmentation; Demand Paging & Page Replacement Algorithms — FIFO (suffers from Belady’s Anomaly), Optimal (lowest page faults), and LRU (Stack algorithm, immune to Belady’s Anomaly); Thrashing & Working Set Model; Disk Scheduling (FCFS, SSTF, SCAN/Elevator, C-SCAN, LOOK).',
+        'Memory Management, Virtual Memory & Disk Scheduling: Contiguous allocation (Internal vs External Fragmentation, Compaction), Paging (Page Table, TLB hit ratio) & Segmentation; Demand Paging & Page Replacement Algorithms: FIFO (suffers from Belady’s Anomaly), Optimal (lowest page faults), and LRU (Stack algorithm, immune to Belady’s Anomaly); Thrashing & Working Set Model; Disk Scheduling (FCFS, SSTF, SCAN/Elevator, C-SCAN, LOOK).',
         'OSI 7-Layer & TCP/IP Architecture: Physical (bits, hubs/repeaters), Data Link (frames, MAC 48-bit address, switches/bridges, CSMA/CD, VLANs), Network (packets, IP logical routing, routers, ICMP, ARP/RARP, OSPF/BGP/RIP), Transport (segments/datagrams, port numbers, TCP reliable 3-way handshake vs UDP connectionless), Session, Presentation (encryption/compression), and Application (HTTP/443 HTTPS, DNS/53, DHCP/67-68, FTP/20-21, SSH/22, Telnet/23, SMTP/25, POP3/110, IMAP/143, SNMP/161).',
         'IPv4, IPv6 & CIDR Subnetting: Classful addressing (Class A: 1–126, B: 128–191, C: 192–223, D: Multicast 224–239, E: 240–255; 127.0.0.1 loopback) and Classless Inter-Domain Routing (CIDR /n); Private IP ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) & NAT; IPv6 128-bit hexadecimal addressing.',
         'Network Security, Cryptography & Cloud Virtualization: Symmetric encryption (AES, DES) vs Asymmetric public-key cryptography (RSA, Diffie-Hellman, ECC); Digital Signatures & SHA hashing; Packet-filtering vs Stateful Inspection Firewalls, IDS/IPS, VPN (IPsec), TLS/SSL, and Hypervisors (Type-1 Bare Metal vs Type-2 Hosted).',
@@ -3649,7 +3649,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'spds_t1',
           title: 'Two Negative Constants = Instant C&D',
-          rule: 'In ax² + bx + c₁ = 0 and dy² + ey + c₂ = 0, if both c₁ and c₂ are negative, each equation has one positive and one negative root—so the relationship is ALWAYS x = y or Cannot be Determined!',
+          rule: 'In ax² + bx + c₁ = 0 and dy² + ey + c₂ = 0, if both c₁ and c₂ are negative, each equation has one positive and one negative root, so the relationship is ALWAYS x = y or Cannot be Determined!',
           category: 'shortcut',
         },
       ],
@@ -3814,7 +3814,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         },
       ],
       commonMistakes: [
-        'Confusing SRAM (Static RAM — used for fast CPU Cache, no refresh needed) with DRAM (Dynamic RAM — used for main RAM, requires constant capacitor refresh).',
+        'Confusing SRAM (Static RAM, used for fast CPU Cache, no refresh needed) with DRAM (Dynamic RAM, used for main RAM, requires constant capacitor refresh).',
       ],
       solvedExamples: [
         {
@@ -3847,7 +3847,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         'Networking and Cybersecurity cover the 7-layer OSI model, hardware devices per layer, standard port numbers, and cyber threat classification.',
       coreConcepts: [
         'OSI 7 Layers (Bottom to Top): Physical → Data Link → Network → Transport → Session → Presentation → Application.',
-        'Devices by Layer: Hub/Repeater (Layer 1: Physical); Switch/Bridge (Layer 2: Data Link — MAC address); Router (Layer 3: Network — IP address); Gateway (All layers).',
+        'Devices by Layer: Hub/Repeater (Layer 1: Physical); Switch/Bridge (Layer 2: Data Link, MAC address); Router (Layer 3: Network, IP address); Gateway (All layers).',
       ],
       formulas: [
         {
@@ -4019,7 +4019,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'sci_t1',
           title: 'Myopia vs Hypermetropia Lens Correction',
-          rule: 'Myopia (Short-sightedness, shorter word? No—longer correction: Concave lens, negative power). Hypermetropia (Far-sightedness → Convex lens, positive power).',
+          rule: 'Myopia (Short-sightedness, shorter word? No, longer correction: Concave lens, negative power). Hypermetropia (Far-sightedness → Convex lens, positive power).',
           category: 'shortcut',
         },
       ],
@@ -4121,7 +4121,7 @@ const RAW_STARTER_TOPICS: Array<Omit<TaxonomyTopicRecord, 'topicCode'>> = [
         {
           id: 'hin_t1',
           title: 'यण संधि पहचान ट्रिक',
-          rule: 'यदि शब्द के बीच में य, व के ठीक पहले आधा व्यंजन आए (जैसे—इत्यादि, स्वागत), तो प्रायः यण संधि होती है।',
+          rule: 'यदि शब्द के बीच में य, व के ठीक पहले आधा व्यंजन आए (जैसे: इत्यादि, स्वागत), तो प्रायः यण संधि होती है।',
           category: 'shortcut',
         },
       ],
@@ -4161,7 +4161,7 @@ export function resolveFallbackTopicLearningContent(
     formulas: [
       {
         id: 'fallback_f1',
-        title: `${topicName} — Core Principle`,
+        title: `${topicName}: Core Principle`,
         expression: 'Concept Mastery → Pattern Recognition → Option Elimination',
         note: 'Apply standard shortcuts during timed practice.',
       },
@@ -4170,7 +4170,7 @@ export function resolveFallbackTopicLearningContent(
       {
         id: 'fallback_t1',
         title: 'Two-Pass Option Elimination',
-        rule: 'Read all 4 options before calculating—often 2 options can be eliminated immediately by sign, magnitude, or parity.',
+        rule: 'Read all 4 options before calculating; often 2 options can be eliminated immediately by sign, magnitude, or parity.',
         category: 'shortcut',
       },
     ],

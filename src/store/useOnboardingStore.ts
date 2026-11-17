@@ -17,6 +17,11 @@ import {
   subjectRepository,
 } from '@/services/repositories';
 import {
+  computeCanonicalWeeklyGoalMinutes,
+  PROVISIONAL_SUBJECT_TARGET_MINUTES,
+  resolveAvailabilityMinutesRange,
+} from '@/services/student/availabilityGoalCalculator';
+import {
   resolveAuthoritativeStudyTargets,
   synchronizeStudyTargetsInStores,
 } from '@/services/student/canonicalStudentService';
@@ -369,21 +374,25 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
       }
       stepsToRecord.push('subjects', 'goals');
     } else if (stepToMark === 'availability') {
-      const dailyMins = updatedProfile.availability.dailyAvailableMinutes || 240;
-      const daysCount = Math.max(1, updatedProfile.availability.availableDays.length);
-      const shouldInitializeGoalsFromAvailability =
-        (!state.profile.onboardingCompleted && !state.isEditingCompleted) ||
-        updatedProfile.goals.dailyStudyMinutes <= 0;
-      if (shouldInitializeGoalsFromAvailability) {
-        updatedProfile = {
-          ...updatedProfile,
-          goals: {
-            ...updatedProfile.goals,
-            dailyStudyMinutes: dailyMins,
-            weeklyStudyMinutes: dailyMins * daysCount,
-          },
-        };
-      }
+      const resolvedRange = resolveAvailabilityMinutesRange(updatedProfile.availability);
+      const weeklyMins = computeCanonicalWeeklyGoalMinutes(
+        resolvedRange.canonicalDailyGoalMinutes,
+        updatedProfile.availability.availableDays,
+      );
+      updatedProfile = {
+        ...updatedProfile,
+        availability: {
+          ...updatedProfile.availability,
+          dailyAvailableMinMinutes: resolvedRange.minMinutes,
+          dailyAvailableMaxMinutes: resolvedRange.maxMinutes,
+          dailyAvailableMinutes: resolvedRange.canonicalDailyGoalMinutes,
+        },
+        goals: {
+          ...updatedProfile.goals,
+          dailyStudyMinutes: resolvedRange.canonicalDailyGoalMinutes,
+          weeklyStudyMinutes: weeklyMins,
+        },
+      };
       stepsToRecord.push('preferences', 'goals');
     }
 
@@ -552,14 +561,12 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         plannerPreferencesStore,
       });
 
-      const defaultPerSubjectTarget = Math.max(
-        30,
-        Math.round(dailyTarget / Math.max(1, saved.subjects.length)),
-      );
+      // Provisional subject targets default to 45m until the student generates a Study Plan
+      // or explicitly sets a manual per-subject override. Never equal-split or sum provisional targets.
       const syncedSubjects = await subjectRepository.syncFromOnboardingSubjects(
         saved.userId,
         saved.subjects,
-        defaultPerSubjectTarget,
+        PROVISIONAL_SUBJECT_TARGET_MINUTES,
       );
 
       const interfaceLang =

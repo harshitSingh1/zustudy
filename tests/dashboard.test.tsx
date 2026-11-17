@@ -145,7 +145,7 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
     expect(screen.getByTestId('dashboard-daily-hero-card')).toBeInTheDocument();
     expect(
       screen.getByTestId('dashboard-hero-start-studying-btn'),
-    ).toHaveTextContent('Start Studying');
+    ).toHaveTextContent('Focus Mode');
 
     // Incomplete onboarding banner should NOT appear when onboarding is completed
     expect(

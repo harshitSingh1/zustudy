@@ -615,7 +615,7 @@ export function buildOriginalSampleQuestions(
       explanation:
         'The Tropic of Cancer (23°30′ N) passes through 8 Indian states: Gujarat, Rajasthan, Madhya Pradesh, Chhattisgarh, Jharkhand, West Bengal, Tripura, and Mizoram.',
       explanationHi:
-        'कर्क रेखा (23°30′ उत्तरी अक्षांश) भारत के 8 राज्यों—गुजरात, राजस्थान, मध्य प्रदेश, छत्तीसगढ़, झारखंड, पश्चिम बंगाल, त्रिपुरा और मिजोरम से होकर गुजरती है।',
+        'कर्क रेखा (23°30′ उत्तरी अक्षांश) भारत के 8 राज्यों (गुजरात, राजस्थान, मध्य प्रदेश, छत्तीसगढ़, झारखंड, पश्चिम बंगाल, त्रिपुरा और मिजोरम) से होकर गुजरती है।',
       subjectId: 'tax_subj_general_awareness',
       topicId: 'tax_topic_ga_history_geography',
       subtopicId: null,

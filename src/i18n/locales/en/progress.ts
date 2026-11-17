@@ -5,7 +5,7 @@ export const enProgress = {
     'Track your study consistency, timetable adherence, subject distribution, and productivity trends.',
   'progress.action.refresh': 'Recalculate',
   'progress.action.startFocus': 'Start Focus Session',
-  'progress.action.openTimetable': 'Open Timetable',
+  'progress.action.openTimetable': 'Open Progress',
   'progress.action.openPlanner': 'Open Study Planner',
   'progress.action.openSubjects': 'Manage Subjects',
   'progress.action.configureGoals': 'Configure Study Goals',
@@ -219,7 +219,7 @@ export const enProgress = {
   'progress.insights.action.openPlanner': 'Open Planner',
   'progress.insights.action.openSubject': 'Open Subject',
   'progress.insights.action.studySubject': 'Study Now',
-  'progress.insights.action.openTimetable': 'View Timetable',
+  'progress.insights.action.openTimetable': 'View Progress',
   'progress.insights.action.rebalancePlan': 'Rebalance Schedule',
 
   // Daily Report View
@@ -361,7 +361,7 @@ export const enProgress = {
   'progress.recommendation.continueLearningCTA': 'Continue Learning',
   'progress.recommendation.practiseNowCTA': 'Practise Now',
   'progress.recommendation.openPlannerCTA': 'Open Study Planner',
-  'progress.recommendation.openTimetableCTA': 'View Timetable',
+  'progress.recommendation.openTimetableCTA': 'View Progress',
   'progress.recommendation.studySubjectCTA': 'Study {subject}',
   'progress.recommendation.firstStepTitle': 'Start your first study session',
   'progress.recommendation.firstStepDesc':

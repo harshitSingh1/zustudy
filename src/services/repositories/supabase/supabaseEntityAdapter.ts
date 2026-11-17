@@ -14,6 +14,7 @@ import {
 import {
   mapAcademicProfileToRow,
   mapDailyStoryToRow,
+  mapDailySubjectTargetToRow,
   mapGamificationProfileToRow,
   mapGoalToRow,
   mapMissionToRow,
@@ -22,6 +23,7 @@ import {
   mapQuizAttemptToRow,
   mapRevisionScheduleToRow,
   mapSavedQuestionToRow,
+  mapStudyActivityRecordToRow,
   mapStudySessionToRow,
   mapSubjectToRow,
   mapTimetableBlockToRow,
@@ -470,6 +472,54 @@ export async function applySyncOperationToSupabase(
           ({ error } = await client
             .from('daily_subject_stories')
             .upsert(row as never, { onConflict: 'user_id,date_key,canonical_subject_key' }));
+        }
+        if (error) throw error;
+        return;
+      }
+
+      case 'daily_subject_target': {
+        if (operation.operationType === 'DELETE') {
+          const { error } = await client
+            .from('daily_subject_targets')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', operation.entityId);
+          if (error) throw error;
+          return;
+        }
+        const row = mapDailySubjectTargetToRow(userId, payload as never);
+        let { error } = await client
+          .from('daily_subject_targets')
+          .upsert(row as never, { onConflict: 'user_id,date_key,subject_id' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('daily_subject_targets')
+            .upsert(row as never, { onConflict: 'user_id,date_key,subject_id' }));
+        }
+        if (error) throw error;
+        return;
+      }
+
+      case 'study_activity_record': {
+        if (operation.operationType === 'DELETE') {
+          const { error } = await client
+            .from('study_activity_records')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', operation.entityId);
+          if (error) throw error;
+          return;
+        }
+        const row = mapStudyActivityRecordToRow(userId, payload as never);
+        let { error } = await client
+          .from('study_activity_records')
+          .upsert(row as never, { onConflict: 'user_id,idempotency_key' });
+        if (error && isForeignKeyViolation(error)) {
+          await ensureParentProfileRow(client, userId);
+          ({ error } = await client
+            .from('study_activity_records')
+            .upsert(row as never, { onConflict: 'user_id,idempotency_key' }));
         }
         if (error) throw error;
         return;

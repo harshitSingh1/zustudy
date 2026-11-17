@@ -1,6 +1,9 @@
 import { resolveCanonicalBuiltInSubject } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
-import { isDisallowedImageReasoningText } from '@/services/questionBank/approvedCurriculum';
+import {
+  filterProfessionalKnowledgeTopicsForExams,
+  isDisallowedImageReasoningText,
+} from '@/services/questionBank/approvedCurriculum';
 import {
   STARTER_TAXONOMY_SUBJECTS,
   STARTER_TAXONOMY_TOPICS,
@@ -24,12 +27,15 @@ export interface CanonicalTopicAttemptStat {
   taxonomySubjectId: string;
   attemptedQuestionIds: Set<string>;
   correctQuestionIds: Set<string>;
+  unresolvedWrongQuestionIds: Set<string>;
+  quizzesPlayedCount: number;
+  unresolvedMistakeCount: number;
   attemptedCount: number;
   correctCount: number;
   totalQuestions: number;
   completionPercentage: number;
   status: TopicStatus;
-  masteryState: 'not_started' | 'learning' | 'mastered';
+  masteryState: 'not_started' | 'learning' | 'mastered' | 'needs_revision';
   level: 'not_started' | 'practised' | 'mastered';
 }
 
@@ -98,25 +104,78 @@ export function getCanonicalTaxonomyTopicsForSubject(
   );
 }
 
+export interface TopicStatusDerivationOptions {
+  correctDistinctCount?: number;
+  unresolvedMistakeCount?: number;
+  quizzesPlayedCount?: number;
+}
+
 /**
- * Authoritative topic status and mastery derivation from distinct attempted question count:
- * - 0 / 50 attempted -> 'not_started' / 'not_started'
- * - 1 / 50 .. 49 / 50 attempted -> 'in_progress' / 'learning'
- * - 50 / 50 attempted -> 'completed' / 'mastered'
+ * Authoritative topic status and mastery derivation:
+ * - 0 attempts and 0 quizzes played -> 'not_started'
+ * - All 50 questions done correctly -> 'completed' / 'mastered'
+ * - At least one wrong question not practiced/redone -> 'needs_revision'
+ * - At least 1 quiz played / questions attempted without unresolved mistakes -> 'in_progress' / 'learning'
  */
 export function deriveTopicStatusFromAttemptCount(
   attemptedDistinctCount: number,
   totalQuestions: number = REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC,
+  options?: TopicStatusDerivationOptions,
 ): {
   status: TopicStatus;
-  masteryState: 'not_started' | 'learning' | 'mastered';
+  masteryState: 'not_started' | 'learning' | 'mastered' | 'needs_revision';
   level: 'not_started' | 'practised' | 'mastered';
   completionPercentage: number;
 } {
   const safeTotal = Math.max(1, totalQuestions || REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC);
   const clampedAttempted = Math.max(0, Math.min(safeTotal, Math.trunc(attemptedDistinctCount)));
 
-  if (clampedAttempted === 0) {
+  // Fallback for callers that don't pass options (preserving backward compatibility)
+  if (!options) {
+    if (clampedAttempted === 0) {
+      return {
+        status: 'not_started',
+        masteryState: 'not_started',
+        level: 'not_started',
+        completionPercentage: 0,
+      };
+    }
+
+    if (clampedAttempted >= safeTotal) {
+      return {
+        status: 'completed',
+        masteryState: 'mastered',
+        level: 'mastered',
+        completionPercentage: 100,
+      };
+    }
+
+    return {
+      status: 'in_progress',
+      masteryState: 'learning',
+      level: 'practised',
+      completionPercentage: Math.min(99, Math.max(1, Math.round((clampedAttempted / safeTotal) * 100))),
+    };
+  }
+
+  const correctCount = Math.max(
+    0,
+    Math.min(
+      clampedAttempted,
+      Math.trunc(options.correctDistinctCount ?? clampedAttempted),
+    ),
+  );
+  const quizzesPlayed = Math.max(
+    0,
+    Math.trunc(options.quizzesPlayedCount ?? (clampedAttempted > 0 ? 1 : 0)),
+  );
+  const unresolvedMistakes =
+    options.unresolvedMistakeCount !== undefined
+      ? Math.max(0, Math.trunc(options.unresolvedMistakeCount))
+      : Math.max(0, clampedAttempted - correctCount);
+
+  // If 0 questions attempted and 0 quizzes played -> not started
+  if (clampedAttempted === 0 && quizzesPlayed === 0) {
     return {
       status: 'not_started',
       masteryState: 'not_started',
@@ -125,7 +184,8 @@ export function deriveTopicStatusFromAttemptCount(
     };
   }
 
-  if (clampedAttempted >= safeTotal) {
+  // 1. "if all 50 questions are done correctly the mark it as Mastered"
+  if (correctCount >= safeTotal && unresolvedMistakes === 0) {
     return {
       status: 'completed',
       masteryState: 'mastered',
@@ -134,11 +194,28 @@ export function deriveTopicStatusFromAttemptCount(
     };
   }
 
+  // 2. "if theres at least one wrong question which has not been practiced/redone then mark it as Needs Revision"
+  if (unresolvedMistakes > 0) {
+    return {
+      status: 'needs_revision',
+      masteryState: 'needs_revision',
+      level: 'practised',
+      completionPercentage: Math.min(
+        99,
+        Math.max(1, Math.round((clampedAttempted / safeTotal) * 100)),
+      ),
+    };
+  }
+
+  // 3. "if user has played at least 1 quiz of that topic then automatically mark that topic as learning"
   return {
     status: 'in_progress',
     masteryState: 'learning',
     level: 'practised',
-    completionPercentage: Math.min(99, Math.max(1, Math.round((clampedAttempted / safeTotal) * 100))),
+    completionPercentage: Math.min(
+      99,
+      Math.max(1, Math.round((clampedAttempted / safeTotal) * 100)),
+    ),
   };
 }
 
@@ -241,6 +318,9 @@ export function computeCanonicalTopicAttemptStats(
       taxonomySubjectId: taxTopic.subjectId,
       attemptedQuestionIds: new Set<string>(),
       correctQuestionIds: new Set<string>(),
+      unresolvedWrongQuestionIds: new Set<string>(),
+      quizzesPlayedCount: 0,
+      unresolvedMistakeCount: 0,
       attemptedCount: 0,
       correctCount: 0,
       totalQuestions,
@@ -251,11 +331,31 @@ export function computeCanonicalTopicAttemptStats(
     });
   }
 
+  const topicQuizzesPlayed = new Map<string, Set<string>>();
+  const questionLatestOutcome = new Map<string, { isCorrect: boolean; timestamp: string }>();
+
   for (const attempt of quizAttempts) {
     if (!attempt || attempt.status === 'abandoned') continue;
     const attemptUserId = (attempt as { userId?: string }).userId;
     if (attemptUserId && !recordBelongsToLocalUser(attemptUserId, userId)) {
       continue;
+    }
+
+    const attemptTime =
+      attempt.submittedAt || attempt.startedAt || attempt.createdAt || '';
+
+    // If attempt is explicitly tagged with a topicId, record this attempt for that topic
+    if (attempt.config?.topicId) {
+      const matchedTax = resolveTaxonomyTopicForQuestion({
+        topicId: attempt.config.topicId,
+        storedTopicsById,
+      });
+      if (matchedTax) {
+        if (!topicQuizzesPlayed.has(matchedTax.id)) {
+          topicQuizzesPlayed.set(matchedTax.id, new Set<string>());
+        }
+        topicQuizzesPlayed.get(matchedTax.id)!.add(attempt.id);
+      }
     }
 
     const snapshotsById = new Map(
@@ -283,9 +383,19 @@ export function computeCanonicalTopicAttemptStats(
       const stat = statsByTaxTopicId.get(matchedTaxTopic.id);
       if (!stat) continue;
 
+      if (!topicQuizzesPlayed.has(matchedTaxTopic.id)) {
+        topicQuizzesPlayed.set(matchedTaxTopic.id, new Set<string>());
+      }
+      topicQuizzesPlayed.get(matchedTaxTopic.id)!.add(attempt.id);
+
       stat.attemptedQuestionIds.add(qId);
       if (isCorrect) {
         stat.correctQuestionIds.add(qId);
+      }
+
+      const prev = questionLatestOutcome.get(qId);
+      if (!prev || attemptTime >= prev.timestamp) {
+        questionLatestOutcome.set(qId, { isCorrect, timestamp: attemptTime });
       }
     }
   }
@@ -293,9 +403,27 @@ export function computeCanonicalTopicAttemptStats(
   for (const stat of statsByTaxTopicId.values()) {
     const rawAttempted = stat.attemptedQuestionIds.size;
     const rawCorrect = stat.correctQuestionIds.size;
+
+    for (const qId of stat.attemptedQuestionIds) {
+      const latest = questionLatestOutcome.get(qId);
+      if (latest?.isCorrect === false || !stat.correctQuestionIds.has(qId)) {
+        stat.unresolvedWrongQuestionIds.add(qId);
+      }
+    }
+
+    stat.unresolvedMistakeCount = stat.unresolvedWrongQuestionIds.size;
+    stat.quizzesPlayedCount =
+      topicQuizzesPlayed.get(stat.taxonomyTopicId)?.size ??
+      (stat.attemptedQuestionIds.size > 0 ? 1 : 0);
+
     const derived = deriveTopicStatusFromAttemptCount(
       rawAttempted,
       stat.totalQuestions,
+      {
+        correctDistinctCount: rawCorrect,
+        unresolvedMistakeCount: stat.unresolvedMistakeCount,
+        quizzesPlayedCount: stat.quizzesPlayedCount,
+      },
     );
     stat.attemptedCount = Math.min(stat.totalQuestions, rawAttempted);
     stat.correctCount = Math.min(stat.attemptedCount, rawCorrect);
@@ -314,7 +442,7 @@ function normalizeTopicLookupName(rawName: string): string {
     const afterColon = trimmed.split(':').slice(1).join(':').trim();
     if (afterColon) return afterColon;
   }
-  const dashMatch = /^([^—–-]{2,32})\s+[—–-]\s+(.+)$/.exec(trimmed);
+  const dashMatch = /^([^\u2014–-]{2,32})\s+[\u2014–-]\s+(.+)$/.exec(trimmed);
   if (dashMatch?.[2]) {
     return dashMatch[2].trim();
   }
@@ -473,3 +601,93 @@ export function countMasteredCanonicalTopics(
   }
   return masteredCount;
 }
+
+export interface SubjectQuestionSyllabusProgress {
+  correctQuestions: number;
+  totalQuestions: number;
+  percentage: number;
+}
+
+/**
+ * Calculates subject syllabus progress strictly as:
+ *   total questions correctly done / total questions available in that subject
+ */
+export function computeSubjectQuestionSyllabusProgress(params: {
+  subject: Pick<SubjectRecord, 'id' | 'name' | 'subjectKey' | 'isCustom' | 'examIds'>;
+  storedTopics?: readonly TopicRecord[];
+  quizAttempts?: readonly QuizAttemptRecord[];
+  userId?: string;
+  studentExamKeys?: readonly string[];
+  taxonomyTopicIds?: readonly string[];
+}): SubjectQuestionSyllabusProgress {
+  const {
+    subject,
+    storedTopics = [],
+    quizAttempts = [],
+    userId = DEMO_USER_ID,
+    studentExamKeys = [],
+    taxonomyTopicIds,
+  } = params;
+
+  const taxSubject = resolveTaxonomySubjectForStudentSubject(subject);
+  const rawCanonicalTaxTopics = getCanonicalTaxonomyTopicsForSubject(subject);
+
+  const combinedExamKeys = [
+    ...(subject.examIds ?? []),
+    ...studentExamKeys,
+  ].filter(Boolean);
+
+  const filteredCanonicalTaxTopics =
+    taxSubject?.id === 'tax_subj_professional_knowledge'
+      ? filterProfessionalKnowledgeTopicsForExams(
+          rawCanonicalTaxTopics,
+          combinedExamKeys,
+        )
+      : rawCanonicalTaxTopics;
+
+  const effectiveTopicIds =
+    taxonomyTopicIds && taxonomyTopicIds.length > 0
+      ? taxonomyTopicIds
+      : filteredCanonicalTaxTopics.map((t) => t.id);
+
+  if (effectiveTopicIds.length === 0) {
+    return {
+      correctQuestions: 0,
+      totalQuestions: 0,
+      percentage: 0,
+    };
+  }
+
+  const statsMap = computeCanonicalTopicAttemptStats(
+    quizAttempts,
+    storedTopics,
+    userId,
+  );
+
+  let correctQuestions = 0;
+  let totalQuestions = 0;
+
+  for (const topicId of effectiveTopicIds) {
+    const stat = statsMap.get(topicId);
+    const topicTotal =
+      stat?.totalQuestions ?? REQUIRED_QUESTIONS_PER_CANONICAL_TOPIC;
+    const topicCorrect = Math.min(
+      topicTotal,
+      Math.max(0, stat?.correctCount ?? 0),
+    );
+    totalQuestions += topicTotal;
+    correctQuestions += topicCorrect;
+  }
+
+  const percentage =
+    totalQuestions > 0
+      ? Math.min(100, Math.round((correctQuestions / totalQuestions) * 100))
+      : 0;
+
+  return {
+    correctQuestions,
+    totalQuestions,
+    percentage,
+  };
+}
+

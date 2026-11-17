@@ -79,6 +79,10 @@ import {
   xpTransactionRecordListSchema,
 } from '@/lib/validation/gamification';
 import { dailySubjectStoryRecordListSchema } from '@/lib/validation/dailyStory';
+import {
+  dailySubjectTargetListSchema,
+  studyActivityRecordListSchema,
+} from '@/lib/validation/studyTracking';
 import type {
   ActiveFocusTimerRecord,
   ComebackModeState,
@@ -110,6 +114,8 @@ import type {
   UserPreference,
   XpTransactionRecord,
   DailySubjectStoryRecord,
+  DailySubjectTarget,
+  StudyActivityRecord,
 } from '@/types/domain';
 
 const preferenceStore: VersionedStore<UserPreference> = createVersionedStore(
@@ -314,6 +320,20 @@ const dailySubjectStoriesStore: VersionedStore<DailySubjectStoryRecord[]> =
     dailySubjectStoryRecordListSchema,
   );
 
+const dailySubjectTargetsStore: VersionedStore<DailySubjectTarget[]> =
+  createVersionedStore(
+    'study.dailySubjectTargets',
+    1,
+    dailySubjectTargetListSchema,
+  );
+
+const studyActivityRecordsStore: VersionedStore<StudyActivityRecord[]> =
+  createVersionedStore(
+    'study.activityRecords',
+    1,
+    studyActivityRecordListSchema,
+  );
+
 export {
   preferenceStore,
   onboardingProfileStore,
@@ -335,6 +355,8 @@ export {
   gamificationRewardsStore,
   gamificationProfileStore,
   dailySubjectStoriesStore,
+  dailySubjectTargetsStore,
+  studyActivityRecordsStore,
 };
 
 export const preferenceRepository: PreferenceRepository =
@@ -351,6 +373,12 @@ export const dashboardRepository: DashboardRepository = createLocalDashboardRepo
   consistencyPreferencesStore,
   comebackStateStore,
   goalsStore,
+  {
+    subjectsStore,
+    activityRecordsStore: studyActivityRecordsStore,
+    dailySubjectTargetsStore,
+    plannerPreferencesStore,
+  },
 );
 
 
@@ -367,6 +395,9 @@ export const subjectRepository: SubjectRepository = createLocalSubjectRepository
     revisionSavedStore,
     focusActiveTimerStore,
     gamificationProfileStore,
+    activityRecordsStore: studyActivityRecordsStore,
+    dailySubjectTargetsStore,
+    plannerPreferencesStore,
   },
 );
 
@@ -374,6 +405,12 @@ export const timetableRepository: TimetableRepository = createLocalTimetableRepo
   timetableBlocksStore,
   subjectsStore,
   topicsStore,
+  {
+    onboardingProfileStore,
+    recordedSessionsStore,
+    activityRecordsStore: studyActivityRecordsStore,
+    dailySubjectTargetsStore,
+  },
 );
 
 export const plannerRepository: PlannerRepository = createLocalPlannerRepository(
@@ -537,4 +574,21 @@ export const syncRepository: SyncRepository = createLocalSyncRepository({
   checkpointStore: syncCheckpointStore,
   conflictsStore: syncConflictsStore,
 });
+
+import { iqArenaPersonalBestRecordListSchema } from '@/lib/validation/iqArena';
+import type { IqArenaRepository } from '@/services/repositories/interfaces/IqArenaRepository';
+import { createLocalIqArenaRepository } from '@/services/repositories/local/localIqArenaRepository';
+import type { IqArenaPersonalBestRecord } from '@/types/iqArena';
+
+export const iqArenaPersonalBestsStore: VersionedStore<
+  IqArenaPersonalBestRecord[]
+> = createVersionedStore(
+  'iqArena.personalBests',
+  1,
+  iqArenaPersonalBestRecordListSchema,
+);
+
+export const iqArenaRepository: IqArenaRepository =
+  createLocalIqArenaRepository(iqArenaPersonalBestsStore);
+
 

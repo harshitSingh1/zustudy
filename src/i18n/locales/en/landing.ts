@@ -18,43 +18,44 @@ export const enLanding = {
   'landing.language.hinglish': 'Hinglish',
 
   // Hero Section
-  'landing.hero.eyebrow': 'Your personal study companion',
-  'landing.hero.titleStart': 'Your study life,',
-  'landing.hero.titleHighlight': 'finally in one place.',
+  'landing.hero.eyebrow': 'From intention to momentum',
+  'landing.hero.titleStart': 'Make every',
+  'landing.hero.titleHighlight': 'study hour count.',
   'landing.hero.body':
-    'Plan your schedule, track every focused hour, practise the subjects that matter and watch your progress grow in one simple study companion.',
+    'Bring your subjects, study sessions and daily progress into a rhythm that actually works.',
   'landing.hero.primaryCta': 'Build My Study Plan',
-  'landing.hero.secondaryCta': 'Explore How It Works',
-  'landing.hero.benefit1': 'Plan smarter.',
-  'landing.hero.benefit2': 'Track your time.',
-  'landing.hero.benefit3': 'Improve every day.',
-  'landing.hero.universeAria': 'Animated 3D-inspired illustration of the ZUSTUDY learning universe with an open glowing book, study tools, and orbital paths',
+  'landing.hero.secondaryCta': 'Explore the Experience',
+  'landing.hero.benefit1': 'Structured daily plan',
+  'landing.hero.benefit2': 'Distraction-free focus',
+  'landing.hero.benefit3': 'Connected practice & revision',
+  'landing.hero.universeAria':
+    'Interactive product preview of the connected ZUSTUDY workspace showing a daily study schedule, active focus timer, topic practice question, and weekly consistency strip',
 
   // Legacy preview keys retained for dictionary compatibility
-  'landing.preview.label': 'Product preview · Sample data',
-  'landing.preview.greeting': 'Good morning, Aarav',
-  'landing.preview.subtitle': 'Keep the momentum going today.',
-  'landing.preview.dailyGoal': 'Daily goal',
-  'landing.preview.dailyGoalValue': '2h 45m of 4h',
-  'landing.preview.focusLabel': 'Focused study time',
-  'landing.preview.storiesTitle': 'Subject stories',
+  'landing.preview.label': 'Illustrative product preview',
+  'landing.preview.greeting': "Today's study workspace",
+  'landing.preview.subtitle': 'Plan · Focus · Practise · Progress',
+  'landing.preview.dailyGoal': 'Planned blocks',
+  'landing.preview.dailyGoalValue': '3 sessions · 2h 30m',
+  'landing.preview.focusLabel': 'Active focus session',
+  'landing.preview.storiesTitle': 'Topic practice',
   'landing.preview.planTitle': "Today's study plan",
-  'landing.preview.statusDone': 'Done',
-  'landing.preview.statusNext': 'Next',
-  'landing.preview.statusPlanned': 'Planned',
-  'landing.preview.motivation': "One session at a time. You're making progress.",
-  'landing.preview.xpChip': '+120 XP',
-  'landing.preview.streakChip': '7-day streak',
-  'landing.subject.quant': 'Quant',
-  'landing.subject.reasoning': 'Reasoning',
-  'landing.subject.english': 'English',
-  'landing.subject.gk': 'GK / GS',
-  'landing.subject.speed': 'Speed Maths',
-  'landing.strip.planning': 'Smart Study Planning',
-  'landing.strip.tracking': 'Subject-Wise Tracking',
-  'landing.strip.practice': 'Practice Arena',
-  'landing.strip.analytics': 'Progress Analytics',
-  'landing.strip.motivation': 'Gamified Motivation',
+  'landing.preview.statusDone': 'Completed',
+  'landing.preview.statusNext': 'In focus',
+  'landing.preview.statusPlanned': 'Upcoming',
+  'landing.preview.motivation': 'Completed sessions flow directly into your weekly consistency log.',
+  'landing.preview.xpChip': 'Practice verified',
+  'landing.preview.streakChip': 'Weekly rhythm',
+  'landing.subject.quant': 'Quantitative Aptitude',
+  'landing.subject.reasoning': 'Logical Reasoning',
+  'landing.subject.english': 'English Language',
+  'landing.subject.gk': 'General Awareness',
+  'landing.subject.speed': 'Speed Math Sprint',
+  'landing.strip.planning': 'Study Planner',
+  'landing.strip.tracking': 'Subject Workspace',
+  'landing.strip.practice': 'Practice & Revision',
+  'landing.strip.analytics': 'Visible Progress',
+  'landing.strip.motivation': 'IQ Arena & League',
 
   // Problem Section (retained for compatibility)
   'landing.problem.title': 'Studying hard is difficult. Staying consistent is harder.',
@@ -67,81 +68,81 @@ export const enLanding = {
   'landing.problem.card3.title': 'The invisible progress',
   'landing.problem.card3.body': 'You study for hours but have no clear picture of where that time actually went.',
 
-  // Features Section (#features)
-  'landing.features.eyebrow': 'Built for real study routines',
-  'landing.features.title': 'Every tool you need to plan, focus, practise, and grow.',
+  // Features Section (#features) - Connected Story Chapters
+  'landing.features.eyebrow': 'One connected study environment',
+  'landing.features.title': 'Designed around how a study day actually unfolds.',
   'landing.features.subtitle':
-    'ZUSTUDY brings your timetable, focus sessions, syllabus tracker, question practice, and revision workflow together in one calm workspace.',
+    'What you plan, what you study, what you practise and how you progress belong to one continuous experience.',
 
-  'landing.features.planner.tag': '01 · Schedule & Syllabus',
-  'landing.features.planner.title': 'Smart Study Planner & Timetable',
+  'landing.features.planner.tag': '01 · Study Planner & Timetable',
+  'landing.features.planner.title': 'Know what deserves your attention.',
   'landing.features.planner.desc':
-    'Plan daily and weekly study schedules around your real routine. Organize subjects and syllabus topics, allocate available study hours, recover missed sessions, and review planned versus actual study sessions.',
-  'landing.features.planner.bullet1': 'Daily, weekly, and monthly timetable views with conflict detection',
-  'landing.features.planner.bullet2': 'Subject and topic-level time allocation tailored to your availability',
-  'landing.features.planner.bullet3': 'Missed-session recovery into conflict-free time windows',
+    'Arrange your subjects across the day with clear session durations and realistic daily goals. When a block is completed, your schedule updates cleanly so you always know what comes next.',
+  'landing.features.planner.bullet1': 'Daily and weekly schedules built around your available study hours',
+  'landing.features.planner.bullet2': 'Balanced time allocation across core exam subjects and syllabus topics',
+  'landing.features.planner.bullet3': 'Conflict-free session planning with clear completed and upcoming states',
 
-  'landing.features.focus.tag': '02 · Deep Concentration',
-  'landing.features.focus.title': 'Multi-Mode Focus Timer',
+  'landing.features.focus.tag': '03 · Focus Mode',
+  'landing.features.focus.title': 'Find your flow. Stay with it.',
   'landing.features.focus.desc':
-    'Track focused study sessions with precision. Choose between Pomodoro cycles, countdown blocks, or open-ended stopwatch sessions, and maintain an accurate log of every study hour.',
-  'landing.features.focus.bullet1': 'Pomodoro, countdown, and stopwatch modes linked to your subjects',
-  'landing.features.focus.bullet2': 'Strict separation between timer-recorded, manual, and planned time',
-  'landing.features.focus.bullet3': 'Complete session history and distraction-free study workspace',
+    'Step into a calm, distraction-free timer tied directly to the subject you are studying. Choose Pomodoro cycles, a fixed countdown, or an open stopwatch, where every minute is logged honestly.',
+  'landing.features.focus.bullet1': 'Pomodoro, countdown, and stopwatch modes linked to your active subject',
+  'landing.features.focus.bullet2': 'Honest separation between timer-recorded sessions and planned blocks',
+  'landing.features.focus.bullet3': 'Instant transition from a scheduled timetable block into deep focus',
 
-  'landing.features.analytics.tag': '03 · Honest Insights',
-  'landing.features.analytics.title': 'Progress Analytics',
+  'landing.features.analytics.tag': '05 · Progress & Consistency',
+  'landing.features.analytics.title': 'Your effort should never disappear.',
   'landing.features.analytics.desc':
-    'Understand your study patterns through clear visual reports. Compare planned and completed study time, track subject-wise syllabus completion, and monitor daily consistency.',
+    'Every focused session and completed practice set builds a visible record of consistency. Review your study calendar, subject-level syllabus completion, and personal milestones in one quiet view.',
 
-  'landing.features.goals.tag': '04 · Habit Building',
-  'landing.features.goals.title': 'Goals, Missions & Streaks',
+  'landing.features.goals.tag': '02 · Subject Workspace',
+  'landing.features.goals.title': 'Move beyond opening a chapter.',
   'landing.features.goals.desc':
-    'Set realistic daily and weekly study goals, complete actionable daily missions, maintain active study streaks with supportive Comeback Mode, and earn XP and achievements from verified study activity.',
+    'Each subject has its own structured workspace. Read concise concept notes, review important tricks and formulas, and test your understanding right away without losing context.',
 
-  'landing.features.practice.tag': '05 · Active Recall',
-  'landing.features.practice.title': 'Practice Arena',
+  'landing.features.practice.tag': '04 · Practice, Revision & IQ Arena',
+  'landing.features.practice.title': 'Every attempt moves you forward.',
   'landing.features.practice.desc':
-    'Practise questions across available quiz modes including quick practice, topic drills, and timed quizzes. Review step-by-step explanations and identify topics needing extra attention.',
+    'Move seamlessly from topic practice into your Mistake Notebook, sharpen mental agility in IQ Arena with Speed Math Sprint and Word Hunt, or test your recall in 1v1 League challenges.',
 
-  'landing.features.revision.tag': '06 · Long-Term Retention',
-  'landing.features.revision.title': 'Smart Revision & Mistake Notebook',
+  'landing.features.revision.tag': '06 · Revision Centre',
+  'landing.features.revision.title': 'Turn mistakes into lasting recall.',
   'landing.features.revision.desc':
-    'Bookmark important questions, automatically log quiz mistakes into your Mistake Notebook, review weak topics, and schedule spaced-repetition recall sessions.',
+    'Wrong answers from practice and knockout matches are captured automatically so you can revisit weak topics, practice them again, and clear them once mastered.',
 
-  'landing.features.community.tag': '07 · Peer Accountability',
-  'landing.features.community.title': 'Student Community & Focus Rooms',
+  'landing.features.community.tag': '07 · Study Rooms',
+  'landing.features.community.title': 'Study alongside focused peers.',
   'landing.features.community.desc':
-    'Connect with fellow students, create or join study circles, participate in collaborative focus rooms, and stay accountable toward shared study targets.',
+    'Join quiet study rooms and subject circles when you want shared accountability while working through your own daily plan.',
 
-  'landing.features.offline.tag': '08 · Anywhere Access',
-  'landing.features.offline.title': 'Installable PWA & Cross-Device Readiness',
+  'landing.features.offline.tag': '08 · Works Everywhere',
+  'landing.features.offline.title': 'Ready on desktop, tablet, and phone.',
   'landing.features.offline.desc':
-    'Install ZUSTUDY as a Progressive Web App on desktop or mobile. Core study tools work offline in your browser, with account synchronization available when connected to the configured cloud backend.',
+    'Install ZUSTUDY as a web app on any device. Core planning, focus, and practice tools stay responsive and accessible wherever you study.',
 
-  // How It Works Section (#how-it-works)
-  'landing.how.eyebrow': 'How ZUSTUDY works',
-  'landing.how.title': 'From scattered preparation to structured progress in five steps.',
+  // How It Works Section (#how-it-works) - 4-Stage Rhythm
+  'landing.how.eyebrow': 'A study day with a rhythm',
+  'landing.how.title': 'A little structure changes the whole day.',
   'landing.how.subtitle':
-    'A clear, step-by-step workflow designed to fit around competitive exam preparation, college lectures, or self-paced learning.',
+    'Start with what matters. Give it your attention. Keep moving.',
 
-  'landing.how.step1.title': 'Create Your Student Profile',
+  'landing.how.step1.title': 'Plan',
   'landing.how.step1.body':
-    'Sign up or log in, select your education type and target exams, add your subjects and topics, and configure your daily study availability.',
-  'landing.how.step2.title': 'Build Your Study Plan',
+    'Set your subjects and available hours. Your day takes shape as clear, manageable study blocks instead of a vague to-do list.',
+  'landing.how.step2.title': 'Focus',
   'landing.how.step2.body':
-    'Set daily and weekly study goals, prioritize subjects, create or optimize your timetable, and allocate focused time to high-priority topics.',
-  'landing.how.step3.title': 'Focus and Study',
+    'Select a scheduled block and enter Focus Mode. A calm timer keeps your attention anchored to one subject at a time.',
+  'landing.how.step3.title': 'Practise',
   'landing.how.step3.body':
-    'Launch a focus session using Pomodoro, countdown, or stopwatch mode, complete scheduled timetable blocks, or log manual study sessions when needed.',
-  'landing.how.step4.title': 'Practice and Revise',
+    'Move from reading concepts and shortcuts straight into topic questions, Mistake Notebook revision, or a quick round in IQ Arena.',
+  'landing.how.step4.title': 'Progress',
   'landing.how.step4.body':
-    'Attempt available practice questions in the Practice Arena, inspect explanations, save important questions, and review mistakes using spaced repetition.',
-  'landing.how.step5.title': 'Track Your Growth',
+    'Watch completed sessions, solved topics, and daily consistency come together into a clear record of the effort you put in.',
+  'landing.how.step5.title': 'Stay Consistent',
   'landing.how.step5.body':
-    'Review daily and weekly analytics, monitor your consistency streak, complete missions, and earn achievements as your study habits grow stronger.',
-  'landing.how.ctaButton': 'Start Building Your Study Plan',
-  'landing.how.ctaSubtext': 'Free to get started · Adapts to your subjects and schedule',
+    'Review your weekly rhythm and adjust tomorrow’s plan with clarity.',
+  'landing.how.ctaButton': 'Build My Study Plan',
+  'landing.how.ctaSubtext': 'Adapts to your subjects, target exams, and daily schedule',
 
   // Legacy study/practice/audience/language keys retained for compatibility
   'landing.study.badge': 'The heart of ZUSTUDY',
@@ -154,7 +155,7 @@ export const enLanding = {
   'landing.study.feature4': 'Study timer and focus mode',
   'landing.study.sessionTime': 'Next session · 7:00 – 8:00 AM',
   'landing.study.startSession': 'Start session',
-  'landing.study.previewOnly': 'Preview only. Real sessions are recorded inside the app.',
+  'landing.study.previewOnly': 'Illustrative product preview. Your personal sessions are recorded inside your account.',
   'landing.practice.badge': 'Your learning playground',
   'landing.practice.title': 'Turn practice into your daily challenge.',
   'landing.practice.body':
@@ -179,47 +180,47 @@ export const enLanding = {
   'landing.language.sampleHi.cta': 'Padhai shuru karo',
 
   // FAQ Section (#faq) - 10 comprehensive questions
-  'landing.faq.eyebrow': ' Common questions',
+  'landing.faq.eyebrow': 'Common questions',
   'landing.faq.title': 'Frequently asked questions',
   'landing.faq.subtitle':
-    'Clear answers about how ZUSTUDY works, what features are available today, and how your study data is handled.',
+    'Clear answers about how ZUSTUDY works, what is included in the workspace, and how your study records are stored.',
   'landing.faq.q1': 'What is ZUSTUDY?',
   'landing.faq.a1':
-    'ZUSTUDY is a personal study companion that helps students organize their study schedules, track focused study time, manage daily and weekly goals, practise questions, revise mistakes, and monitor academic progress in one workspace.',
-  'landing.faq.q2': 'Who can use ZUSTUDY?',
+    'ZUSTUDY is a connected study workspace where students plan their daily timetable, learn subject concepts and shortcuts, track focused study sessions, practise questions, review mistakes, and monitor consistency in one place.',
+  'landing.faq.q2': 'Who is ZUSTUDY designed for?',
   'landing.faq.a2':
-    'ZUSTUDY is designed for students preparing for competitive examinations (such as SSC, Banking, Railways, UPSC, Defence, and State PSC) as well as school, college, and independent learners who want a structured routine.',
+    'ZUSTUDY is built for students preparing for competitive examinations (such as SSC, Banking, Railways, UPSC, Defence, and State PSC) as well as college and self-paced learners who want a structured daily routine.',
   'landing.faq.q3': 'Is ZUSTUDY free to use?',
   'landing.faq.a3':
-    'Yes. All currently available study planning, focus timer, analytics, practice, revision, and community features in ZUSTUDY are free to use. If optional paid tiers or premium content are introduced in the future, they will be communicated clearly in advance.',
-  'landing.faq.q4': 'Can I create my own study timetable?',
+    'Yes. All study planning, subject workspaces, focus timer modes, practice sets, Revision Centre, IQ Arena games, and progress tracking features currently available in ZUSTUDY are free to use.',
+  'landing.faq.q4': 'How does the Study Planner work?',
   'landing.faq.a4':
-    'Yes. You can create custom daily, weekly, and monthly timetables, assign subjects and syllabus topics to specific time slots, configure recurring sessions, and use the intelligent planner to generate or recover study blocks.',
-  'landing.faq.q5': 'Does ZUSTUDY track my study time?',
+    'You choose your subjects and daily available hours, and ZUSTUDY helps you arrange conflict-free study sessions across your week. You can also add, edit, or delete individual sessions at any time.',
+  'landing.faq.q5': 'How does Focus Mode track my study time?',
   'landing.faq.a5':
-    'Yes. You can track real-time study sessions using the Focus Timer (supporting Pomodoro, countdown, and stopwatch modes) or log completed study blocks manually. ZUSTUDY keeps timer-recorded time, manual logs, and planned timetable durations strictly distinct for honest reporting.',
-  'landing.faq.q6': 'Can I use ZUSTUDY on my phone?',
+    'Focus Mode links directly to your subjects and offers Pomodoro, countdown, and stopwatch timers. Timer-recorded sessions, manual logs, and planned schedule durations are kept distinct so your progress records stay honest.',
+  'landing.faq.q6': 'What happens when I get a practice question wrong?',
   'landing.faq.a6':
-    'Yes. ZUSTUDY is a responsive web application that works across mobile phones, tablets, laptops, and desktops. You can also install it to your home screen as a Progressive Web App (PWA) on supported browsers.',
-  'landing.faq.q7': 'Can I practice questions on ZUSTUDY?',
+    'Questions you miss in practice or 1v1 League matches are added to your Revision Centre. Once you revise a question in your Mistake Notebook and answer it correctly, it is cleared from your active queue, or you can save important questions for permanent reference.',
+  'landing.faq.q7': 'What is included in IQ Arena?',
   'landing.faq.a7':
-    'Yes. The Practice Arena supports topic-wise drills, quick untimed practice, and timed quizzes with instant explanations using the available published question bank, and allows you to import or manage custom questions in the Question Bank Studio.',
-  'landing.faq.q8': 'Can I track my progress?',
+    'IQ Arena features four fast cognitive training games: Speed Math Sprint (with 2-Minute Time Attack and Endless Survival across 10 core math topics), Pattern Forge, Grid Recall, and Word Hunt in English and Hindi.',
+  'landing.faq.q8': 'Can I use ZUSTUDY in Hindi or Hinglish?',
   'landing.faq.a8':
-    'Yes. The Progress Analytics dashboard displays your total study hours, daily averages, planned-versus-actual timetable adherence, subject-wise distribution, study streaks, and quiz accuracy trends.',
-  'landing.faq.q9': 'Can I use ZUSTUDY offline?',
+    'Yes. You can switch the interface between English, Hindi, and Hinglish at any time from the top navigation bar, and your preference is saved automatically.',
+  'landing.faq.q9': 'Does ZUSTUDY work on mobile phones and offline?',
   'landing.faq.a9':
-    'Yes. Once loaded or installed as a PWA, core study tools such as the timetable, focus timer, and local study logs work offline in your browser. Account sign-in, email verification, and cloud synchronization require an active internet connection.',
-  'landing.faq.q10': 'How do I create an account?',
+    'Yes. ZUSTUDY is responsive across phones, tablets, and desktops, and can be installed as a Progressive Web App (PWA). Core local study tools continue working offline in your browser and sync when connected.',
+  'landing.faq.q10': 'How do I start my study plan?',
   'landing.faq.a10':
-    'Click Get Started or Build My Study Plan to open the signup page. Enter your name, email address, and password, then verify your email using the 6-digit verification code sent to your inbox to complete setup.',
+    'Click Build My Study Plan to create your account, select your exam or academic profile, pick your subjects, and generate your first daily schedule in a few minutes.',
 
   // Final CTA Section
-  'landing.cta.title': 'Your next chapter starts with a better plan.',
+  'landing.cta.title': 'Make the next study session count.',
   'landing.cta.body':
-    'Stop guessing where your time goes. Start a routine that moves you forward, one focused session at a time.',
-  'landing.cta.primary': 'Start Your Study Journey',
-  'landing.cta.secondary': 'Explore Features',
+    'Start with your subjects. Build a rhythm that works for you.',
+  'landing.cta.primary': 'Build My Study Plan',
+  'landing.cta.secondary': 'Explore the Experience',
 
   // Footer
   'landing.footer.description':

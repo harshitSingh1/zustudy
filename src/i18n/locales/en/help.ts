@@ -19,7 +19,7 @@ export const enHelp = {
   'help.cat.getting_started.desc': 'Account setup, onboarding basics, and core navigation.',
   'help.cat.study_planning.title': 'Study Planning',
   'help.cat.study_planning.desc': 'Designing syllabus goals, daily targets, and subjects.',
-  'help.cat.timetable_scheduling.title': 'Timetable & Scheduling',
+  'help.cat.timetable_scheduling.title': 'Progress & Scheduling',
   'help.cat.timetable_scheduling.desc': 'Building recurring study slots and managing rest days.',
   'help.cat.focus_productivity.title': 'Focus & Productivity',
   'help.cat.focus_productivity.desc': 'Pomodoro cycles, ambient audio, and session logging.',
@@ -50,7 +50,7 @@ export const enHelp = {
   'contextHelp.dashboard.title': 'Dashboard Overview',
   'contextHelp.dashboard.content':
     'Your daily mission control. View today’s planned sessions, active focus timer, quick quiz shortcuts, and current consistency streak.',
-  'contextHelp.timetable.title': 'Timetable Guide',
+  'contextHelp.timetable.title': 'Progress Guide',
   'contextHelp.timetable.content':
     'Create blocks for each subject across the week. You can click on any block to edit, reschedule, or complete it.',
   'contextHelp.planner.title': 'Daily Planner Guide',

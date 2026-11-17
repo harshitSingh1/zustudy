@@ -1,8 +1,8 @@
 import {
   BarChart3,
   BookOpen,
+  Brain,
   CalendarCheck,
-  CalendarDays,
   CircleCheckBig,
   CircleHelp,
   LayoutDashboard,
@@ -34,10 +34,10 @@ export const adminNavItem: NavItem = {
 
 export const primaryNavItems: NavItem[] = [
   { route: ROUTES.dashboard, labelKey: 'nav.dashboard', icon: LayoutDashboard, matchPrefix: '/app/dashboard' },
-  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: CalendarDays, matchPrefix: '/app/timetable' },
   { route: ROUTES.subjects, labelKey: 'nav.subjects', icon: BookOpen, matchPrefix: '/app/subjects' },
   { route: ROUTES.practice, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: '/app/practice' },
-  { route: ROUTES.progress, labelKey: 'nav.progress', icon: BarChart3, matchPrefix: '/app/progress' },
+  { route: ROUTES.progress, labelKey: 'nav.progress', icon: Brain, matchPrefix: '/app/progress' },
+  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
 ];
 
 export const secondaryNavItems: NavItem[] = [
@@ -55,9 +55,9 @@ export const footerNavItems: NavItem[] = [
 
 export const mobileBottomNavItems: NavItem[] = [
   { route: ROUTES.dashboard, labelKey: 'nav.dashboard', icon: LayoutDashboard, matchPrefix: '/app/dashboard' },
-  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: CalendarDays, matchPrefix: '/app/timetable' },
+  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
   { route: ROUTES.practice, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: '/app/practice' },
-  { route: ROUTES.progress, labelKey: 'nav.progress', icon: BarChart3, matchPrefix: '/app/progress' },
+  { route: ROUTES.progress, labelKey: 'nav.progress', icon: Brain, matchPrefix: '/app/progress' },
   { route: ROUTES.profile, labelKey: 'nav.profile', icon: UserRound, matchPrefix: '/app/profile' },
 ];
 

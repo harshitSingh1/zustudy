@@ -219,13 +219,15 @@ export function filterAndSortNotebookItems(
     // Status filter
     if (filters.status === 'archived') {
       if (effectiveStatus !== 'archived') return false;
+    } else if (filters.status === 'mastered') {
+      if (effectiveStatus !== 'mastered') return false;
     } else {
-      if (effectiveStatus === 'archived') return false;
+      if (effectiveStatus === 'archived' || effectiveStatus === 'mastered') {
+        return false;
+      }
       if (filters.status === 'due' && effectiveStatus !== 'due') return false;
       if (filters.status === 'overdue' && !item.isOverdue) return false;
       if (filters.status === 'upcoming' && effectiveStatus !== 'upcoming')
-        return false;
-      if (filters.status === 'mastered' && effectiveStatus !== 'mastered')
         return false;
       if (filters.status === 'snoozed' && effectiveStatus !== 'snoozed')
         return false;

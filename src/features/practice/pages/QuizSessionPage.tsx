@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -48,6 +48,7 @@ import {
   getQuizTabId,
   quizTabCoordinator,
 } from '@/services/practice/quizTimerEngine';
+import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import type {
@@ -71,8 +72,24 @@ export function QuizSessionPage() {
   const { t, language } = useTranslation();
   const isHindiContent = language === 'hi';
   const navigate = useNavigate();
-  const params = useParams<{ attemptId?: string; quizId?: string }>();
+  const location = useLocation();
+  const params = useParams<{
+    subjectId?: string;
+    attemptId?: string;
+    quizId?: string;
+  }>();
   const resolvedAttemptId = params.attemptId ?? params.quizId ?? '';
+  const isSubjectsFlow =
+    location.pathname.startsWith('/app/subjects') && Boolean(params.subjectId);
+  const resultsBaseUrl = isSubjectsFlow
+    ? `/app/subjects/${encodeURIComponent(params.subjectId!)}/practice/results`
+    : '/app/practice/results';
+  const backUrl = isSubjectsFlow
+    ? `/app/subjects/${encodeURIComponent(params.subjectId!)}/practice`
+    : ROUTES.practice;
+  const backLabel = isSubjectsFlow
+    ? t('practice.discovery.backToSubject')
+    : t('practice.discovery.backToArena');
 
   const activeAttempt = usePracticeStore((s) => s.activeAttempt);
   const loadAttemptById = usePracticeStore((s) => s.loadAttemptById);
@@ -115,7 +132,7 @@ export function QuizSessionPage() {
           loaded &&
           (loaded.status === 'completed' || loaded.status === 'expired')
         ) {
-          navigate(`/app/practice/results/${loaded.id}`, { replace: true });
+          navigate(`${resultsBaseUrl}/${loaded.id}`, { replace: true });
         }
       }
     }
@@ -125,7 +142,13 @@ export function QuizSessionPage() {
     return () => {
       mounted = false;
     };
-  }, [resolvedAttemptId, loadAttemptById, hydrateRevision, navigate]);
+  }, [
+    resolvedAttemptId,
+    resultsBaseUrl,
+    loadAttemptById,
+    hydrateRevision,
+    navigate,
+  ]);
 
   // Subscribe to multi-tab updates
   useEffect(() => {
@@ -203,11 +226,63 @@ export function QuizSessionPage() {
       }).then((finalized) => {
         notify.warning(t('practice.session.timeExpiredToast'));
         if (finalized) {
-          navigate(`/app/practice/results/${finalized.id}`, { replace: true });
+          navigate(`${resultsBaseUrl}/${finalized.id}`, { replace: true });
         }
       });
     }
-  }, [activeAttempt, timerSnapshot, submitAttempt, navigate, t]);
+  }, [
+    activeAttempt,
+    timerSnapshot,
+    submitAttempt,
+    navigate,
+    resultsBaseUrl,
+    t,
+  ]);
+
+  const setEngagementContext = useEngagementContextStore(
+    (s) => s.setEngagementContext,
+  );
+  const clearEngagementContext = useEngagementContextStore(
+    (s) => s.clearEngagementContext,
+  );
+
+  useEffect(() => {
+    const total = activeAttempt?.questionSnapshots.length ?? 0;
+    const idx =
+      total > 0
+        ? Math.min(Math.max(0, activeAttempt!.currentQuestionIndex), total - 1)
+        : 0;
+    const snap = total > 0 ? activeAttempt!.questionSnapshots[idx] : null;
+    const completedOrPaused =
+      !activeAttempt ||
+      activeAttempt.status === 'completed' ||
+      activeAttempt.status === 'expired' ||
+      activeAttempt.status === 'paused';
+
+    setEngagementContext({
+      route: location.pathname,
+      sourceType: 'practice',
+      subjectId: params.subjectId ?? null,
+      taxonomySubjectId:
+        snap?.subjectId ?? activeAttempt?.config.subjectIds?.[0] ?? null,
+      topicId: snap?.topicId ?? activeAttempt?.config.topicId ?? null,
+      questionId: snap?.questionId ?? null,
+      isLoading: isLoadingAttempt && !activeAttempt,
+      isPostSubmitSummary: completedOrPaused,
+    });
+  }, [
+    location.pathname,
+    params.subjectId,
+    activeAttempt,
+    isLoadingAttempt,
+    setEngagementContext,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearEngagementContext(location.pathname);
+    };
+  }, [clearEngagementContext, location.pathname]);
 
   if (isLoadingAttempt && !activeAttempt) {
     return (
@@ -224,14 +299,14 @@ export function QuizSessionPage() {
         <EmptyState
           icon={<HelpCircle className="size-6" />}
           title={t('errors.notFound')}
-          description={t('practice.discovery.backToArena')}
+          description={backLabel}
           primaryAction={
             <Button
               type="button"
               size="sm"
-              onClick={() => navigate(ROUTES.practice)}
+              onClick={() => navigate(backUrl)}
             >
-              {t('practice.discovery.backToArena')}
+              {backLabel}
             </Button>
           }
         />
@@ -334,7 +409,7 @@ export function QuizSessionPage() {
     });
     setSubmitModalOpen(false);
     if (submitted) {
-      navigate(`/app/practice/results/${submitted.id}`, { replace: true });
+      navigate(`${resultsBaseUrl}/${submitted.id}`, { replace: true });
     }
   }
 
@@ -397,16 +472,6 @@ export function QuizSessionPage() {
                     .replace('{current}', String(currentIndex + 1))
                     .replace('{total}', String(totalQuestions))}
                 </Badge>
-                <Badge variant="outline">
-                  {isHindiContent && currentSnapshot.subjectNameHi
-                    ? currentSnapshot.subjectNameHi
-                    : currentSnapshot.subjectName}
-                </Badge>
-                {currentSnapshot.examNames.length > 0 ? (
-                  <Badge variant="default">
-                    {currentSnapshot.examNames[0]}
-                  </Badge>
-                ) : null}
               </div>
               <span className="text-xs text-foreground-soft">
                 {isHindiContent && currentSnapshot.topicNameHi
@@ -481,7 +546,7 @@ export function QuizSessionPage() {
                 size="sm"
                 variant="ghost"
                 data-testid="quiz-exit-button"
-                onClick={() => navigate(ROUTES.practice)}
+                onClick={() => navigate(backUrl)}
               >
                 {t('practice.session.exitAndSaveBtn')}
               </Button>
@@ -1244,6 +1309,20 @@ export function QuizSessionPage() {
                     </span>
                   </div>
                 ))}
+              </div>
+
+              <div className="border-t border-border pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  className="w-full"
+                  data-testid="navigator-submit-quiz-button"
+                  leadingIcon={<Send className="size-3.5" />}
+                  onClick={() => setSubmitModalOpen(true)}
+                >
+                  {t('practice.session.submitQuizBtn')}
+                </Button>
               </div>
             </CardContent>
           </Card>

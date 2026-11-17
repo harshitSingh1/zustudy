@@ -52,21 +52,30 @@ export interface DailyStudyOverview {
   dailyTargetMinutes: number;
   plannedStudyMinutes: number;
   timerStudyMinutes: number;
+  engagementMinutes?: number;
   manualStudyMinutes: number;
+  manualCompletionCreditMinutes?: number;
+  measuredStudyMinutes?: number;
   actualStudyMinutes: number;
+  creditedGoalMinutes?: number;
   remainingTargetMinutes: number;
   completedSessionsCount: number;
   pendingSessionsCount: number;
   completionPercentage: number;
+  hasActiveStudyPlan?: boolean;
 }
 
 export interface SubjectProgressSummary {
   subject: StudentSubject;
   dailyTargetMinutes: number;
+  targetSource?: 'provisional' | 'planner' | 'manual_override';
   plannedMinutesToday: number;
   timerMinutesToday: number;
+  engagementMinutesToday?: number;
   manualMinutesToday: number;
+  manualCompletionCreditMinutesToday?: number;
   actualMinutesToday: number;
+  creditedMinutesToday?: number;
   completionPercentage: number;
 }
 

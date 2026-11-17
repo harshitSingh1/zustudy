@@ -19,6 +19,25 @@ export function getActiveAuthenticatedUserId(): string | null {
   return null;
 }
 
+export function getPersistedOnboardingUserId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem('zustudy.v1.onboarding.profile');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: { userId?: string };
+      userId?: string;
+    } | null;
+    const candidate = parsed?.data?.userId ?? parsed?.userId;
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+  return null;
+}
+
 export function isDefaultLocalUserAlias(userId: string | null | undefined): boolean {
   if (!userId) return false;
   return LOCAL_DEFAULT_USER_IDS.has(userId.trim());
@@ -56,7 +75,11 @@ export function recordBelongsToLocalUser(
   }
 
   const activeAuthId = getActiveAuthenticatedUserId();
-  const cleanOnboardingId = (onboardingProfileUserId ?? '').trim();
+  const cleanOnboardingId = (
+    onboardingProfileUserId ??
+    getPersistedOnboardingUserId() ??
+    ''
+  ).trim();
 
   const activeUserIdentitySet = new Set<string>(LOCAL_DEFAULT_USER_IDS);
   if (activeAuthId) {

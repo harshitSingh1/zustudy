@@ -74,6 +74,8 @@ export interface TimetableOccurrenceOverride {
   recoveredFromDate?: string;
   recoveryResolvedBySessionId?: Id;
   recoveryDismissed?: boolean;
+  manualCompletionCreditMinutes?: number;
+  completedAt?: IsoDateTime;
   updatedAt?: IsoDateTime;
 }
 
@@ -114,6 +116,8 @@ export interface TimetableSessionBlock {
   recoveredFromDate?: string;
   recoveryResolvedBySessionId?: Id;
   recoveryDismissed?: boolean;
+  manualCompletionCreditMinutes?: number;
+  completedAt?: IsoDateTime;
   timezone?: string;
   source: DataSource;
   createdAt: IsoDateTime;

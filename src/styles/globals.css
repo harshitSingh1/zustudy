@@ -168,6 +168,9 @@
   --animate-scale-in: scale-in var(--duration-standard) var(--ease-emphasis) both;
   --animate-celebrate: celebrate var(--duration-celebrate) var(--ease-emphasis) both;
   --animate-pulse-soft: pulse-soft 2s var(--ease-standard) infinite;
+  --animate-border-spin: border-spin 4s linear infinite;
+  --animate-ocean-flow: ocean-flow 4s linear infinite;
+  --animate-ocean-wave: ocean-wave 3s ease-in-out infinite alternate;
 }
 
 @keyframes overlay-in {
@@ -254,6 +257,39 @@
 @keyframes shimmer {
   from { background-position: -200% 0; }
   to { background-position: 200% 0; }
+}
+
+@keyframes border-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ocean-flow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ocean-wave {
+  0% {
+    opacity: 0.6;
+    transform: rotate(0deg) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    opacity: 0.6;
+    transform: rotate(360deg) scale(0.96);
+  }
 }
 
 @utility heading-display {
@@ -384,6 +420,34 @@
 
 .sidebar-scrollbar:hover::-webkit-scrollbar-thumb {
   background-color: var(--border-strong);
+}
+
+/* Custom Cursor for Clickable Elements, Buttons, and Links */
+@media (pointer: fine) {
+  a,
+  button,
+  [role="button"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  select,
+  summary,
+  label[for],
+  [tabindex="0"],
+  [data-clickable="true"],
+  .cursor-pointer {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='oceanWater' x1='2' y1='2' x2='24' y2='24' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230ea5e9'/%3E%3Cstop offset='50%25' stop-color='%2306b6d4'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3Cfilter id='oceanGlow' x='-20%25' y='-20%25' width='150%25' height='150%25'%3E%3CfeDropShadow dx='0' dy='1.5' stdDeviation='1.5' flood-color='%2306b6d4' flood-opacity='0.45'/%3E%3CfeDropShadow dx='0' dy='1' stdDeviation='1' flood-color='%23000000' flood-opacity='0.35'/%3E%3C/filter%3E%3C/defs%3E%3Cpath d='M10 2a2 2 0 0 0-2 2v10.17l-1.59-1.59a2 2 0 0 0-2.83 2.83l4.5 4.5A8 8 0 0 0 13.73 22H18a5 5 0 0 0 5-5v-5a2 2 0 0 0-2-2 2 2 0 0 0-1.8 1.12A2 2 0 0 0 17 10a2 2 0 0 0-1.8 1.13A2 2 0 0 0 13 10a2 2 0 0 0-1-.27V4a2 2 0 0 0-2-2z' fill='url(%23oceanWater)' stroke='%23ffffff' stroke-width='1.5' stroke-linejoin='round' filter='url(%23oceanGlow)'/%3E%3Ccircle cx='10' cy='4' r='1.5' fill='%23a5f3fc'/%3E%3C/svg%3E") 10 2, pointer !important;
+  }
+
+  button:disabled,
+  button[aria-disabled="true"],
+  a[aria-disabled="true"],
+  [role="button"][aria-disabled="true"],
+  input:disabled {
+    cursor: not-allowed !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

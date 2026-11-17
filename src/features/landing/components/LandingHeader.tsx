@@ -42,12 +42,10 @@ export function LandingHeader() {
 
   const dashboardTarget = ROUTES.dashboard;
 
-  // Close mobile menu when route or hash changes
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname, location.hash]);
 
-  // Handle Escape key and outside clicks when mobile dropdown panel is open
   useEffect(() => {
     if (!menuOpen) return;
 
@@ -62,7 +60,6 @@ export function LandingHeader() {
     const handlePointerDown = (event: globalThis.MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
       if (!target || !headerRef.current) return;
-      // Ignore clicks inside Radix portals (such as the LanguageSelector dropdown menu)
       const element = target as Element;
       if (element.closest?.('[data-radix-popper-content-wrapper]')) {
         return;
@@ -109,13 +106,13 @@ export function LandingHeader() {
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md"
+      className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-md"
     >
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-6">
-        {/* Left: Official ZUSTUDY Logo */}
+      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        {/* Left: ZUSTUDY Brand Mark */}
         <BrandMark />
 
-        {/* Centre: Desktop Navigation Links */}
+        {/* Centre: Restrained Desktop Navigation */}
         <nav
           aria-label={t('landing.nav.mainLabel')}
           className="hidden items-center gap-1 lg:flex"
@@ -125,7 +122,7 @@ export function LandingHeader() {
               key={link.href}
               href={link.href}
               onClick={(event) => handleSectionClick(event, link.sectionId)}
-              className="rounded-md px-3.5 py-2 text-sm font-medium text-foreground-soft transition-colors duration-micro hover:bg-surface-hover hover:text-foreground"
+              className="shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium text-foreground-soft transition-colors duration-micro hover:bg-surface-hover hover:text-foreground"
             >
               {t(link.labelKey)}
             </a>
@@ -136,24 +133,37 @@ export function LandingHeader() {
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <LanguageSelector />
           <ThemeToggle />
+          <div aria-hidden="true" className="mx-1 h-5 w-px bg-border/80" />
           {isAuthenticated ? (
-            <Link to={dashboardTarget} className={buttonVariants({ size: 'sm' })}>
+            <Link
+              to={dashboardTarget}
+              className={cn(buttonVariants({ size: 'sm' }), 'whitespace-nowrap')}
+            >
               <LayoutDashboard aria-hidden="true" className="size-4" />
               {t('landing.nav.dashboard')}
             </Link>
           ) : (
             <>
-              <Link to={ROUTES.login} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+              <Link
+                to={ROUTES.login}
+                className={cn(
+                  buttonVariants({ variant: 'ghost', size: 'sm' }),
+                  'whitespace-nowrap',
+                )}
+              >
                 {t('landing.nav.signIn')}
               </Link>
-              <Link to={ROUTES.signup} className={buttonVariants({ size: 'sm' })}>
+              <Link
+                to={ROUTES.signup}
+                className={cn(buttonVariants({ size: 'sm' }), 'whitespace-nowrap')}
+              >
                 {t('landing.nav.getStarted')}
               </Link>
             </>
           )}
         </div>
 
-        {/* Right (Mobile Closed State): Dedicated Menu Button Only */}
+        {/* Right (Mobile Closed State): Dedicated Menu Button */}
         <div className="flex shrink-0 items-center lg:hidden">
           <Button
             ref={menuButtonRef}
@@ -182,11 +192,9 @@ export function LandingHeader() {
           role="region"
           aria-label={t('landing.nav.menuTitle')}
           data-testid="landing-mobile-menu-panel"
-          className={cn(
-            'border-b border-border bg-surface-elevated/98 px-4 pb-5 pt-3 shadow-raised backdrop-blur-md lg:hidden',
-          )}
+          className="border-b border-border bg-surface-elevated/98 px-4 pb-5 pt-3 shadow-raised backdrop-blur-md lg:hidden"
         >
-          <div className="mx-auto flex max-w-6xl flex-col gap-4">
+          <div className="mx-auto flex max-w-7xl flex-col gap-4">
             <nav
               aria-label={t('landing.nav.mainLabel')}
               className="flex flex-col gap-1"
@@ -203,7 +211,7 @@ export function LandingHeader() {
               ))}
             </nav>
 
-            {/* Mobile Preferences Bar (Theme & Language) */}
+            {/* Mobile Preferences Bar (Language & Theme) */}
             <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3.5 py-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-foreground-soft">
                 {t('landing.language.label')}

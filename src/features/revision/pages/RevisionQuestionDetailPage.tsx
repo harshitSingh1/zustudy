@@ -18,6 +18,7 @@ import {
   enrichNotebookItems,
 } from '@/services/revision/revisionQueueAndCalendarEngine';
 import { formatCorrectAnswerText } from '@/services/practice/answerEvaluator';
+import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
@@ -64,6 +65,48 @@ export function RevisionQuestionDetailPage() {
   const [reviewingInline, setReviewingInline] = useState(false);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const setEngagementContext = useEngagementContextStore(
+    (s) => s.setEngagementContext,
+  );
+  const clearEngagementContext = useEngagementContextStore(
+    (s) => s.clearEngagementContext,
+  );
+
+  useEffect(() => {
+    if (reviewingInline) return;
+    if (!targetItem) {
+      setEngagementContext({
+        route: `/app/revision/question/${entryId ?? ''}`,
+        sourceType: 'revision',
+        subjectId: null,
+        taxonomySubjectId: null,
+        topicId: null,
+        questionId: null,
+        isLoading: false,
+        isPostSubmitSummary: false,
+      });
+      return;
+    }
+    const snap = targetItem.entry.questionSnapshot;
+    setEngagementContext({
+      route: `/app/revision/question/${entryId ?? ''}`,
+      sourceType: 'revision',
+      subjectId: targetItem.entry.studentSubjectId ?? null,
+      taxonomySubjectId:
+        snap?.subjectId ?? targetItem.entry.globalSubjectId ?? null,
+      topicId: snap?.topicId ?? targetItem.entry.topicId ?? null,
+      questionId: targetItem.entry.sourceQuestionId ?? null,
+      isLoading: false,
+      isPostSubmitSummary: false,
+    });
+  }, [reviewingInline, targetItem, entryId, setEngagementContext]);
+
+  useEffect(() => {
+    return () => {
+      clearEngagementContext('/app/revision');
+    };
+  }, [clearEngagementContext]);
 
   if (!targetItem) {
     return (

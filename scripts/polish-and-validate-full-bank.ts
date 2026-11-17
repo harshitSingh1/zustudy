@@ -9,8 +9,7 @@ import {
 } from './editorial-cleanup';
 import { similarity, normalizeQuestion, bankRoot } from './validate-mcq-bank';
 import { verifyArithmetic } from './verify-mcq-arithmetic';
-import { mcqTopicFileSchema, type McqTopicFile, type McqQuestion } from '../src/services/questionBank/mcqBank';
-import { mcqTopics } from './mcq-catalogue';
+import { mcqTopicFileSchema, type McqTopicFile } from '../src/services/questionBank/mcqBank';
 
 export interface QuestionAuditEntry {
   questionId: string;
@@ -169,7 +168,6 @@ export async function runFullBankEditorialCleanup() {
   for (const entry of manifest.topics) {
     const rawBank = JSON.parse(readFileSync(resolve('content/mcqs', entry.file), 'utf8'));
     const bank = mcqTopicFileSchema.parse(rawBank);
-    const subjectEntry = mcqTopics.find((t) => t.id === bank.topic_id);
     const subjectName = bank.subject_name;
 
     // 1. First pass: base editorial cleanup of stem and explanation
@@ -230,9 +228,9 @@ export async function runFullBankEditorialCleanup() {
 
       for (let j = 0; j < i; j++) {
         const prev = bank.questions[j];
-        let simEn = similarity(q.question_en, prev.question_en);
-        let simHi = similarity(q.question_hi, prev.question_hi);
-        let isExact =
+        const simEn = similarity(q.question_en, prev.question_en);
+        const simHi = similarity(q.question_hi, prev.question_hi);
+        const isExact =
           normalizeQuestion(q.question_en) === normalizeQuestion(prev.question_en) ||
           normalizeQuestion(q.question_hi) === normalizeQuestion(prev.question_hi);
 
@@ -338,7 +336,7 @@ export async function runFullBankEditorialCleanup() {
 
   // Write all cleaned topic files to disk
   for (const bank of processedFiles) {
-    const entry = manifest.topics.find((e: any) => e.topic_code === bank.topic_code);
+    const entry = manifest.topics.find((e: { topic_code: string; file: string }) => e.topic_code === bank.topic_code);
     writeFileSync(resolve('content/mcqs', entry.file), JSON.stringify(bank, null, 2) + '\n');
   }
 
@@ -347,7 +345,7 @@ export async function runFullBankEditorialCleanup() {
   let ledger: { schemaVersion: number; questions: Record<string, unknown> } = { schemaVersion: 1, questions: {} };
   try {
     ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
-  } catch (err) {
+  } catch {
     // initialize
   }
 

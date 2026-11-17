@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   CheckCircle2,
   Eye,
-  RotateCcw,
-  Sparkles,
+  Send,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,22 +12,22 @@ import {
   evaluateQuestionResponse,
   formatCorrectAnswerText,
   formatStudentResponseText,
+  isQuestionResponseAttempted,
 } from '@/services/practice/answerEvaluator';
+import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/utils/cn';
 import type {
   EnrichedNotebookItem,
-  RevisionReviewOutcome,
+  QuizQuestionSnapshot,
   StudentQuestionResponseValue,
 } from '@/types/domain';
 
 interface SessionReviewedRecord {
   item: EnrichedNotebookItem;
-  outcome: RevisionReviewOutcome;
-  newDueDate: string;
-  newIntervalDays: number;
-  newStatus: string;
+  isSolvedAndRemoved: boolean;
+  submittedAnswerText: string;
 }
 
 interface RevisionRecallSessionViewProps {
@@ -36,25 +36,58 @@ interface RevisionRecallSessionViewProps {
   onFinishSession: () => void;
 }
 
+function getLocalizedStatement(snap: QuizQuestionSnapshot, lang: string): string {
+  return lang === 'hi' && snap.statementHi ? snap.statementHi : snap.statement;
+}
+
+function getLocalizedExplanation(snap: QuizQuestionSnapshot, lang: string): string {
+  return lang === 'hi' && snap.explanationHi
+    ? snap.explanationHi
+    : snap.explanation;
+}
+
+function getLocalizedSolutionSteps(
+  snap: QuizQuestionSnapshot,
+  lang: string,
+): string | undefined {
+  return lang === 'hi' && snap.solutionStepsHi
+    ? snap.solutionStepsHi
+    : snap.solutionSteps;
+}
+
+function getLocalizedSubjectName(snap: QuizQuestionSnapshot, lang: string): string {
+  return lang === 'hi' && snap.subjectNameHi
+    ? snap.subjectNameHi
+    : snap.subjectName;
+}
+
+function getLocalizedTopicName(snap: QuizQuestionSnapshot, lang: string): string {
+  return lang === 'hi' && snap.topicNameHi ? snap.topicNameHi : snap.topicName;
+}
+
 export function RevisionRecallSessionView({
   items,
-  sessionTitle = 'Due Revision Recall Session',
+  sessionTitle,
   onFinishSession,
 }: RevisionRecallSessionViewProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const markMastered = useRevisionStore((s) => s.markMastered);
   const recordRevisionReviewOutcome = useRevisionStore(
     (s) => s.recordRevisionReviewOutcome,
   );
+  const savedQuestions = useRevisionStore((s) => s.savedQuestions);
   const toggleSaveQuestion = useRevisionStore((s) => s.toggleSaveQuestion);
 
-  // Snapshot the queue order when the session begins so recording an outcome
-  // doesn't unexpectedly shift the active index mid-question
+  // Snapshot the queue order when the session begins so resolving an item
+  // doesn't shift the active index mid-question
   const [sessionQueue] = useState<EnrichedNotebookItem[]>(() => [...items]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [answerRevealed, setAnswerRevealed] = useState(false);
+  const [answerEvaluated, setAnswerEvaluated] = useState(false);
+  const [wasRevealedWithoutAttempt, setWasRevealedWithoutAttempt] =
+    useState(false);
+  const [currentSolvedStatus, setCurrentSolvedStatus] = useState(false);
   const [trialResponse, setTrialResponse] =
     useState<StudentQuestionResponseValue | null>(null);
-  const [reflectionNote, setReflectionNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reviewedRecords, setReviewedRecords] = useState<
     SessionReviewedRecord[]
@@ -62,20 +95,42 @@ export function RevisionRecallSessionView({
   const [sessionCompleted, setSessionCompleted] = useState(false);
 
   const currentItem = sessionQueue[currentIndex];
+  const resolvedTitle = sessionTitle || t('revision.session.defaultTitle');
+
+  const setEngagementContext = useEngagementContextStore(
+    (s) => s.setEngagementContext,
+  );
+  const clearEngagementContext = useEngagementContextStore(
+    (s) => s.clearEngagementContext,
+  );
+
+  useEffect(() => {
+    const snap = currentItem?.entry.questionSnapshot;
+    const isCompleted = !currentItem || sessionCompleted;
+    setEngagementContext({
+      route: '/app/revision',
+      sourceType: 'revision',
+      subjectId: currentItem?.entry.studentSubjectId ?? null,
+      taxonomySubjectId:
+        snap?.subjectId ?? currentItem?.entry.globalSubjectId ?? null,
+      topicId: snap?.topicId ?? currentItem?.entry.topicId ?? null,
+      questionId: currentItem?.entry.sourceQuestionId ?? null,
+      isLoading: false,
+      isPostSubmitSummary: isCompleted,
+    });
+  }, [currentItem, sessionCompleted, setEngagementContext]);
+
+  useEffect(() => {
+    return () => {
+      clearEngagementContext('/app/revision');
+    };
+  }, [clearEngagementContext]);
 
   if (!currentItem || sessionCompleted) {
-    const easyCount = reviewedRecords.filter(
-      (r) => r.outcome === 'remembered_easily',
+    const solvedCount = reviewedRecords.filter(
+      (r) => r.isSolvedAndRemoved,
     ).length;
-    const difficultCount = reviewedRecords.filter(
-      (r) => r.outcome === 'remembered_with_difficulty',
-    ).length;
-    const forgotCount = reviewedRecords.filter(
-      (r) => r.outcome === 'did_not_remember',
-    ).length;
-    const masteredNowCount = reviewedRecords.filter(
-      (r) => r.newStatus === 'mastered',
-    ).length;
+    const needsPracticeCount = reviewedRecords.length - solvedCount;
 
     return (
       <div
@@ -88,50 +143,41 @@ export function RevisionRecallSessionView({
           </span>
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Revision Recall Session Complete
+              {t('revision.due.completeTitle')}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              You reviewed {reviewedRecords.length} question
-              {reviewedRecords.length === 1 ? '' : 's'}. Spaced-repetition
-              schedules have been updated.
+              {t('revision.due.completeDesc', {
+                count: reviewedRecords.length,
+              })}
             </p>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
             <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              Remembered Easily
+              {t('revision.session.solvedRemovedStat')}
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-emerald-900 dark:text-emerald-100">
-              {easyCount}
+              {solvedCount}
             </div>
           </div>
 
-          <div className="rounded-xl border border-amber-200/70 bg-amber-50/50 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
-            <div className="text-xs font-medium text-amber-700 dark:text-amber-300">
-              With Difficulty
-            </div>
-            <div className="mt-1 text-2xl font-bold tabular-nums text-amber-900 dark:text-amber-100">
-              {difficultCount}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-rose-200/70 bg-rose-50/50 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
+          <div className="rounded-xl border border-rose-200/70 bg-rose-50/50 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/30">
             <div className="text-xs font-medium text-rose-700 dark:text-rose-300">
-              Didn&apos;t Remember
+              {t('revision.session.needsPracticeStat')}
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-rose-900 dark:text-rose-100">
-              {forgotCount}
+              {needsPracticeCount}
             </div>
           </div>
 
-          <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+          <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3.5 dark:border-indigo-900/50 dark:bg-indigo-950/30">
             <div className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
-              Newly Mastered
+              {t('revision.session.totalReviewedStat')}
             </div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-indigo-900 dark:text-indigo-100">
-              {masteredNowCount}
+              {reviewedRecords.length}
             </div>
           </div>
         </div>
@@ -139,32 +185,42 @@ export function RevisionRecallSessionView({
         {reviewedRecords.length > 0 ? (
           <div className="mt-5 space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Updated Schedule Summary
+              {t('revision.session.summaryUpdatedTitle')}
             </h3>
             <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-              {reviewedRecords.map((rec) => (
-                <div
-                  key={rec.item.entry.id}
-                  className="flex flex-col justify-between gap-2 p-3 text-sm sm:flex-row sm:items-center"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-slate-900 dark:text-slate-100">
-                      {rec.item.entry.questionSnapshot.statement}
+              {reviewedRecords.map((rec) => {
+                const recSnap = rec.item.entry.questionSnapshot;
+                return (
+                  <div
+                    key={rec.item.entry.id}
+                    className="flex flex-col justify-between gap-2 p-3 text-sm sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-slate-900 dark:text-slate-100">
+                        {getLocalizedStatement(recSnap, language)}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {getLocalizedSubjectName(recSnap, language)} •{' '}
+                        {getLocalizedTopicName(recSnap, language)}
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-500">
-                      {rec.item.entry.questionSnapshot.subjectName} •{' '}
-                      {rec.item.entry.questionSnapshot.topicName}
+                    <div className="flex items-center gap-2 text-xs">
+                      <span
+                        className={cn(
+                          'rounded-md px-2.5 py-1 font-semibold',
+                          rec.isSolvedAndRemoved
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+                        )}
+                      >
+                        {rec.isSolvedAndRemoved
+                          ? t('revision.session.removedBadge')
+                          : t('revision.session.keptBadge')}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {rec.newStatus === 'mastered'
-                        ? 'Mastered'
-                        : `Next due: ${rec.newDueDate} (${rec.newIntervalDays}d)`}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : null}
@@ -176,7 +232,7 @@ export function RevisionRecallSessionView({
             data-testid="revision-session-finish-btn"
             onClick={onFinishSession}
           >
-            Back to Revision Queue
+            {t('revision.due.backToCentre')}
           </Button>
         </div>
       </div>
@@ -184,44 +240,74 @@ export function RevisionRecallSessionView({
   }
 
   const snap = currentItem.entry.questionSnapshot;
+  const isSaved = savedQuestions.some(
+    (s) => s.sourceQuestionId === snap.questionId && !s.archivedAt,
+  );
+  const hasAttempted = isQuestionResponseAttempted(trialResponse);
   const trialEval = trialResponse
     ? evaluateQuestionResponse(snap, trialResponse)
     : null;
 
-  const handleSelectOutcome = async (outcome: RevisionReviewOutcome) => {
-    if (isSubmitting) return;
+  const evaluateAndRecord = async (revealOnly: boolean) => {
+    if (isSubmitting || answerEvaluated) return;
     setIsSubmitting(true);
     try {
-      const { updatedSchedule } = await recordRevisionReviewOutcome({
-        sourceQuestionId: currentItem.entry.sourceQuestionId,
-        outcome,
-        reflectionNote: reflectionNote.trim() || undefined,
-      });
+      const attempted = !revealOnly && isQuestionResponseAttempted(trialResponse);
+      const evaluation = attempted
+        ? evaluateQuestionResponse(snap, trialResponse)
+        : null;
+      const isCorrect = Boolean(evaluation?.isCorrect);
 
+      if (isCorrect) {
+        // User answered correctly: remove from Mistake Notebook / Revision!
+        await markMastered(currentItem.entry.sourceQuestionId);
+      } else {
+        // Keep in Mistake Notebook for future revision
+        await recordRevisionReviewOutcome({
+          sourceQuestionId: currentItem.entry.sourceQuestionId,
+          outcome: 'did_not_remember',
+        });
+      }
+
+      setCurrentSolvedStatus(isCorrect);
+      setWasRevealedWithoutAttempt(!attempted);
+      setAnswerEvaluated(true);
       setReviewedRecords((prev) => [
         ...prev,
         {
           item: currentItem,
-          outcome,
-          newDueDate: updatedSchedule?.dueDate ?? currentItem.schedule.dueDate,
-          newIntervalDays:
-            updatedSchedule?.intervalDays ?? currentItem.schedule.intervalDays,
-          newStatus: updatedSchedule?.status ?? currentItem.schedule.status,
+          isSolvedAndRemoved: isCorrect,
+          submittedAnswerText: formatStudentResponseText(
+            snap,
+            trialResponse,
+            language,
+          ),
         },
       ]);
-
-      if (currentIndex + 1 >= sessionQueue.length) {
-        setSessionCompleted(true);
-      } else {
-        setCurrentIndex((idx) => idx + 1);
-        setAnswerRevealed(false);
-        setTrialResponse(null);
-        setReflectionNote('');
-      }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const handleAdvanceNext = () => {
+    if (currentIndex + 1 >= sessionQueue.length) {
+      setSessionCompleted(true);
+    } else {
+      setCurrentIndex((idx) => idx + 1);
+      setAnswerEvaluated(false);
+      setWasRevealedWithoutAttempt(false);
+      setCurrentSolvedStatus(false);
+      setTrialResponse(null);
+    }
+  };
+
+  const solutionStepsText = getLocalizedSolutionSteps(snap, language);
+  const difficultyLabel =
+    snap.difficulty === 'easy'
+      ? t('revision.filter.easy')
+      : snap.difficulty === 'hard'
+        ? t('revision.filter.hard')
+        : t('revision.filter.medium');
 
   return (
     <div
@@ -232,22 +318,27 @@ export function RevisionRecallSessionView({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            {sessionTitle}
+            {resolvedTitle}
           </span>
           <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
-            Question {currentIndex + 1} of {sessionQueue.length} •{' '}
-            {snap.subjectName} – {snap.topicName}
+            {t('revision.due.questionOf', {
+              current: currentIndex + 1,
+              total: sessionQueue.length,
+            })}{' '}
+            • {getLocalizedSubjectName(snap, language)} –{' '}
+            {getLocalizedTopicName(snap, language)}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            Current Interval: {currentItem.schedule.intervalDays}d • Mistaken{' '}
-            {currentItem.entry.mistakeCount}x
+          <span className="rounded-md bg-rose-500/15 px-2.5 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            {t('revision.mistakes.timesMistaken', {
+              count: currentItem.entry.mistakeCount,
+            })}
           </span>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={() =>
               void toggleSaveQuestion({
@@ -259,11 +350,10 @@ export function RevisionRecallSessionView({
             <Bookmark
               className={cn(
                 'mr-1 h-4 w-4',
-                currentItem.entry.isBookmarked &&
-                  'fill-indigo-600 text-indigo-600',
+                isSaved && 'fill-purple-600 text-purple-600',
               )}
             />
-            {currentItem.entry.isBookmarked ? 'Saved' : 'Save'}
+            {isSaved ? t('revision.action.saved') : t('revision.action.save')}
           </Button>
           <Button
             type="button"
@@ -271,7 +361,7 @@ export function RevisionRecallSessionView({
             size="sm"
             onClick={onFinishSession}
           >
-            Exit Session
+            {t('revision.due.exitSession')}
           </Button>
         </div>
       </div>
@@ -283,7 +373,7 @@ export function RevisionRecallSessionView({
             {snap.type.replace(/_/g, ' ')}
           </span>
           <span>•</span>
-          <span className="capitalize">{snap.difficulty}</span>
+          <span className="capitalize">{difficultyLabel}</span>
           {snap.subtopicName ? (
             <>
               <span>•</span>
@@ -295,14 +385,14 @@ export function RevisionRecallSessionView({
           data-testid="revision-recall-question-stem"
           className="mt-2 text-base font-medium leading-relaxed text-slate-900 dark:text-slate-100"
         >
-          {snap.statement}
+          {getLocalizedStatement(snap, language)}
         </p>
       </div>
 
       {/* Interactive Recall Input across all 6 question types */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
-          Test your recall before revealing the solution (optional):
+          {t('revision.session.promptInstruction')}
         </div>
 
         {snap.type === 'single_choice' ? (
@@ -311,10 +401,18 @@ export function RevisionRecallSessionView({
               const selected =
                 trialResponse?.kind === 'single_choice' &&
                 trialResponse.selectedOptionId === opt.id;
+              const isCorrectOpt =
+                answerEvaluated &&
+                snap.answerSnapshot.kind === 'single_choice' &&
+                snap.answerSnapshot.correctOptionId === opt.id;
+              const isWrongSelected =
+                answerEvaluated && selected && !isCorrectOpt;
+
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={answerEvaluated}
                   onClick={() =>
                     setTrialResponse({
                       kind: 'single_choice',
@@ -323,15 +421,21 @@ export function RevisionRecallSessionView({
                   }
                   className={cn(
                     'flex items-center gap-2.5 rounded-xl border p-3 text-left text-sm transition-colors',
-                    selected
-                      ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-100'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/60',
+                    isCorrectOpt
+                      ? 'border-emerald-500 bg-emerald-50/80 text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-100'
+                      : isWrongSelected
+                        ? 'border-rose-500 bg-rose-50/80 text-rose-950 dark:border-rose-500 dark:bg-rose-950/40 dark:text-rose-100'
+                        : selected
+                          ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-100'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/60',
                   )}
                 >
                   <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-300 text-xs font-semibold dark:border-slate-700">
                     {String.fromCharCode(65 + idx)}
                   </span>
-                  <span>{opt.text}</span>
+                  <span>
+                    {language === 'hi' && opt.textHi ? opt.textHi : opt.text}
+                  </span>
                 </button>
               );
             })}
@@ -350,6 +454,7 @@ export function RevisionRecallSessionView({
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={answerEvaluated}
                   onClick={() => {
                     const nextIds = selected
                       ? currentIds.filter((id) => id !== opt.id)
@@ -369,7 +474,9 @@ export function RevisionRecallSessionView({
                   <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-300 text-xs font-semibold dark:border-slate-700">
                     {String.fromCharCode(65 + idx)}
                   </span>
-                  <span>{opt.text}</span>
+                  <span>
+                    {language === 'hi' && opt.textHi ? opt.textHi : opt.text}
+                  </span>
                 </button>
               );
             })}
@@ -386,6 +493,7 @@ export function RevisionRecallSessionView({
                 <button
                   key={String(val)}
                   type="button"
+                  disabled={answerEvaluated}
                   onClick={() =>
                     setTrialResponse({
                       kind: 'true_false',
@@ -399,7 +507,9 @@ export function RevisionRecallSessionView({
                       : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900',
                   )}
                 >
-                  {val ? 'True' : 'False'}
+                  {val
+                    ? t('revision.session.trueLabel')
+                    : t('revision.session.falseLabel')}
                 </button>
               );
             })}
@@ -410,7 +520,8 @@ export function RevisionRecallSessionView({
           <input
             type="number"
             step="any"
-            placeholder="Type your numerical recall answer..."
+            disabled={answerEvaluated}
+            placeholder={t('revision.session.numericalPlaceholder')}
             value={
               trialResponse?.kind === 'numerical' ? trialResponse.rawInput : ''
             }
@@ -431,7 +542,8 @@ export function RevisionRecallSessionView({
         {snap.type === 'fill_blank' || snap.type === 'short_answer' ? (
           <input
             type="text"
-            placeholder="Type your recall answer..."
+            disabled={answerEvaluated}
+            placeholder={t('revision.session.textPlaceholder')}
             value={
               trialResponse?.kind === 'fill_blank' ||
               trialResponse?.kind === 'short_answer'
@@ -449,15 +561,27 @@ export function RevisionRecallSessionView({
         ) : null}
       </div>
 
-      {/* Reveal Button or Revealed Answer + Outcome Selector */}
-      {!answerRevealed ? (
-        <div className="pt-2">
+      {/* Submit Answer / Reveal Solution Actions or Evaluated Result Panel */}
+      {!answerEvaluated ? (
+        <div className="flex flex-wrap items-center gap-2.5 pt-2">
           <Button
             type="button"
             variant="primary"
+            data-testid="revision-submit-answer-btn"
+            disabled={!hasAttempted || isSubmitting}
+            onClick={() => void evaluateAndRecord(false)}
+            className="bg-indigo-600 font-bold text-white hover:bg-indigo-700"
+          >
+            <Send className="mr-2 h-4 w-4" />
+            {t('revision.action.submitAnswer')}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
             data-testid="revision-reveal-answer-btn"
-            onClick={() => setAnswerRevealed(true)}
-            className="w-full sm:w-auto"
+            disabled={isSubmitting}
+            onClick={() => void evaluateAndRecord(!hasAttempted)}
           >
             <Eye className="mr-2 h-4 w-4" />
             {t('revision.action.revealAnswer')}
@@ -468,146 +592,92 @@ export function RevisionRecallSessionView({
           data-testid="revision-revealed-solution-panel"
           className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
         >
-          {trialEval && trialEval.isAttempted ? (
-            <div
-              className={cn(
-                'flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium',
-                trialEval.status === 'correct'
-                  ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : trialEval.status === 'pending_manual_review'
-                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                    : 'bg-rose-500/15 text-rose-800 dark:text-rose-300',
-              )}
-            >
-              <span>
-                Your current recall attempt:{' '}
-                <strong>
-                  {formatStudentResponseText(snap, trialResponse)}
-                </strong>{' '}
-                (
-                {trialEval.status === 'correct'
-                  ? 'Correct'
-                  : trialEval.status === 'pending_manual_review'
-                    ? 'Self-evaluate with rubric below'
-                    : 'Incorrect'}
-                )
-              </span>
+          {/* Result Banner: Correct (Removed from Revision) vs Incorrect (Kept in Notebook) */}
+          <div
+            className={cn(
+              'flex items-start gap-2.5 rounded-xl border p-3.5 text-xs font-semibold sm:text-sm',
+              currentSolvedStatus
+                ? 'border-emerald-300 bg-emerald-500/15 text-emerald-900 dark:border-emerald-800 dark:text-emerald-200'
+                : 'border-rose-300 bg-rose-500/15 text-rose-900 dark:border-rose-800 dark:text-rose-200',
+            )}
+          >
+            {currentSolvedStatus ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
+            )}
+            <div className="space-y-1">
+              <div>
+                {currentSolvedStatus
+                  ? t('revision.session.correctRemovedBanner')
+                  : wasRevealedWithoutAttempt
+                    ? t('revision.session.revealedKeepBanner')
+                    : t('revision.session.incorrectKeepBanner')}
+              </div>
+              {trialEval && trialEval.isAttempted ? (
+                <div className="text-xs font-normal opacity-90">
+                  {t('revision.session.yourAttempt')}{' '}
+                  <strong>
+                    {formatStudentResponseText(snap, trialResponse, language)}
+                  </strong>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg border border-rose-200/70 bg-rose-50/60 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
               <div className="text-xs font-semibold text-rose-700 dark:text-rose-300">
-                Your Previous Mistaken Answer
+                {t('revision.session.previousMistake')}
               </div>
               <div className="mt-1 text-sm font-medium text-rose-950 dark:text-rose-100">
-                {currentItem.entry.formattedLastSubmittedAnswer || 'Unanswered'}
+                {currentItem.entry.formattedLastSubmittedAnswer ||
+                  t('revision.mistakes.unanswered')}
               </div>
             </div>
 
             <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
               <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Correct Answer / Expected Guide
+                {t('revision.session.correctSolution')}
               </div>
               <div
                 data-testid="revision-correct-answer-text"
                 className="mt-1 text-sm font-semibold text-emerald-950 dark:text-emerald-100"
               >
-                {formatCorrectAnswerText(snap)}
+                {formatCorrectAnswerText(snap, language)}
               </div>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Concept Explanation & Solution Steps
+              {t('revision.session.explanationHeader')}
             </div>
             <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-              {snap.explanation}
+              {getLocalizedExplanation(snap, language)}
             </p>
-            {snap.solutionSteps ? (
+            {solutionStepsText ? (
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                {snap.solutionSteps}
+                {solutionStepsText}
               </p>
             ) : null}
           </div>
 
-          {currentItem.entry.personalNote ? (
-            <div className="rounded-lg border border-indigo-200/60 bg-indigo-50/40 p-2.5 text-xs text-indigo-900 dark:border-indigo-900/40 dark:bg-indigo-950/30 dark:text-indigo-200">
-              <strong>Your Personal Note:</strong>{' '}
-              {currentItem.entry.personalNote}
-            </div>
-          ) : null}
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Add a quick revision takeaway note (optional):
-            </label>
-            <input
-              type="text"
-              value={reflectionNote}
-              onChange={(e) => setReflectionNote(e.target.value)}
-              placeholder="e.g., Watch out for sign convention in mirror formula..."
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-            />
-          </div>
-
-          {/* 3 Spaced-Repetition Outcome Buttons */}
-          <div className="space-y-2 pt-2">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              How well did you recall this concept?
-            </div>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                data-testid="outcome-did-not-remember-btn"
-                onClick={() => void handleSelectOutcome('did_not_remember')}
-                className="flex flex-col items-start rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-left transition-colors hover:bg-rose-100/80 dark:border-rose-900/60 dark:bg-rose-950/40 dark:hover:bg-rose-950/70"
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-rose-700 dark:text-rose-300">
-                  <XCircle className="h-4 w-4" />
-                  <span>{t('revision.outcome.didNotRemember')}</span>
-                </div>
-                <span className="mt-1 text-xs text-rose-600/90 dark:text-rose-400">
-                  {t('revision.outcome.didNotRememberDesc')} (1d)
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                data-testid="outcome-remembered-with-difficulty-btn"
-                onClick={() =>
-                  void handleSelectOutcome('remembered_with_difficulty')
-                }
-                className="flex flex-col items-start rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-left transition-colors hover:bg-amber-100/80 dark:border-amber-900/60 dark:bg-amber-950/40 dark:hover:bg-amber-950/70"
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
-                  <RotateCcw className="h-4 w-4" />
-                  <span>{t('revision.outcome.rememberedWithDifficulty')}</span>
-                </div>
-                <span className="mt-1 text-xs text-amber-700/90 dark:text-amber-400">
-                  {t('revision.outcome.rememberedWithDifficultyDesc')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                data-testid="outcome-remembered-easily-btn"
-                onClick={() => void handleSelectOutcome('remembered_easily')}
-                className="flex flex-col items-start rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-left transition-colors hover:bg-emerald-100/80 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70"
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                  <Sparkles className="h-4 w-4" />
-                  <span>{t('revision.outcome.rememberedEasily')}</span>
-                </div>
-                <span className="mt-1 text-xs text-emerald-700/90 dark:text-emerald-400">
-                  {t('revision.outcome.rememberedEasilyDesc')}
-                </span>
-              </button>
-            </div>
+          <div className="flex justify-end pt-2">
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="outcome-remembered-easily-btn"
+              onClick={handleAdvanceNext}
+              className="gap-1.5 bg-indigo-600 font-bold text-white hover:bg-indigo-700"
+            >
+              <span>
+                {currentIndex + 1 >= sessionQueue.length
+                  ? t('revision.action.finishSession')
+                  : t('revision.action.nextQuestion')}
+              </span>
+              <ArrowRight className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       )}

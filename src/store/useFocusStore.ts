@@ -307,10 +307,63 @@ export const useFocusStore = create<FocusStoreState>((set, get) => ({
 
   resumeSession: async (nowMs = Date.now()) => {
     const current = get().activeTimer;
-    if (
-      !current ||
-      (current.status !== 'paused' && current.status !== 'interrupted')
-    ) {
+    if (!current) return;
+
+    if (current.status === 'running') {
+      const updated: ActiveFocusTimerRecord = {
+        ...current,
+        ownerTabId: getFocusTabId(),
+        hasClockAnomaly: false,
+        lastHeartbeatAtMs: nowMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      const saved = await focusSessionRepository.saveActiveTimer(updated);
+      focusTabCoordinator.broadcastTimerUpdate(saved);
+      playFocusSoundCue('resume', Boolean(get().preferences?.soundEnabled));
+      set({
+        activeTimer: saved,
+        recoveredBannerVisible: false,
+        externalTabActive: false,
+      });
+      return;
+    }
+
+    if (current.status === 'break_running') {
+      const updated: ActiveFocusTimerRecord = {
+        ...current,
+        ownerTabId: getFocusTabId(),
+        hasClockAnomaly: false,
+        lastHeartbeatAtMs: nowMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      const saved = await focusSessionRepository.saveActiveTimer(updated);
+      focusTabCoordinator.broadcastTimerUpdate(saved);
+      set({
+        activeTimer: saved,
+        recoveredBannerVisible: false,
+        externalTabActive: false,
+      });
+      return;
+    }
+
+    if (current.status === 'break_paused') {
+      const resumed = {
+        ...resumeBreakTimer(current, nowMs),
+        ownerTabId: getFocusTabId(),
+        hasClockAnomaly: false,
+      };
+      const saved = await focusSessionRepository.saveActiveTimer(resumed);
+      focusTabCoordinator.broadcastTimerUpdate(saved);
+      playFocusSoundCue('resume', Boolean(get().preferences?.soundEnabled));
+      set({
+        activeTimer: saved,
+        recoveredBannerVisible: false,
+        externalTabActive: false,
+      });
+      return;
+    }
+
+    if (current.status !== 'paused' && current.status !== 'interrupted') {
       return;
     }
 

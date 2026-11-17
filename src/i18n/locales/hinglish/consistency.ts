@@ -159,7 +159,7 @@ export const hinglishConsistency = {
   'consistency.missions.dailyHeader.allCompletedTitle':
     'Daily quests complete ho gaye!',
   'consistency.missions.dailyHeader.allCompletedSubtitle':
-    'Aaj ka shaandar effort! Apne pace par padhai jaari rakhein—naye daily quests kal khulenge.',
+    'Aaj ka shaandar effort! Apne pace par padhai jaari rakhein. Naye daily quests kal khulenge.',
   'consistency.missions.weeklyHeader.title': 'Weekly Adventure',
   'consistency.missions.weeklyHeader.daysRemaining':
     'Is hafte {days} din baaki',

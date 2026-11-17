@@ -18,9 +18,6 @@ import {
 import { useCommunityStore } from '@/features/community/stores/useCommunityStore';
 import { useFocusStore } from '@/store/useFocusStore';
 import { CommunityHubPage } from '@/features/community/pages/CommunityHubPage';
-import { StudyCirclesPage } from '@/features/community/pages/StudyCirclesPage';
-import { StudyCircleDetailPage } from '@/features/community/pages/StudyCircleDetailPage';
-import { StudyRoomsPage } from '@/features/community/pages/StudyRoomsPage';
 import { StudyRoomWorkspacePage } from '@/features/community/pages/StudyRoomWorkspacePage';
 
 describe('Prompt 23 — Student Community, Study Circles & Collaborative Focus Rooms', () => {
@@ -549,7 +546,7 @@ describe('Prompt 23 — Student Community, Study Circles & Collaborative Focus R
   // 7. UI Route Rendering Verification
   // ---------------------------------------------------------------------------
   describe('Community UI Pages & Routes', () => {
-    it('renders CommunityHubPage, StudyCirclesPage, StudyCircleDetailPage, StudyRoomsPage, and StudyRoomWorkspacePage cleanly', () => {
+    it('renders CommunityHubPage and StudyRoomWorkspacePage cleanly', () => {
       const circle = useCommunityStore.getState().createCircle({
         name: 'GATE CS Algorithms Circle',
         description: 'Daily graph & dynamic programming practice',
@@ -571,61 +568,11 @@ describe('Prompt 23 — Student Community, Study Circles & Collaborative Focus R
         </MemoryRouter>,
       );
       expect(
-        screen.getByText(/Study Community/i),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(/Find your study squad/i),
-      ).toBeInTheDocument();
-      expect(
         screen.getByText(/Algorithms Pomodoro Sprint/i),
       ).toBeInTheDocument();
       u1();
 
       const { unmount: u2 } = render(
-        <MemoryRouter initialEntries={['/app/community/circles']}>
-          <Routes>
-            <Route
-              path="/app/community/circles"
-              element={<StudyCirclesPage />}
-            />
-          </Routes>
-        </MemoryRouter>,
-      );
-      expect(
-        screen.getByText(/My Joined Study Circles/i),
-      ).toBeInTheDocument();
-      u2();
-
-      const { unmount: u3 } = render(
-        <MemoryRouter
-          initialEntries={[`/app/community/circles/${circle.id}`]}
-        >
-          <Routes>
-            <Route
-              path="/app/community/circles/:circleId"
-              element={<StudyCircleDetailPage />}
-            />
-          </Routes>
-        </MemoryRouter>,
-      );
-      expect(
-        screen.getByText(/Shared Accountability Goals/i),
-      ).toBeInTheDocument();
-      u3();
-
-      const { unmount: u4 } = render(
-        <MemoryRouter initialEntries={['/app/community/rooms']}>
-          <Routes>
-            <Route path="/app/community/rooms" element={<StudyRoomsPage />} />
-          </Routes>
-        </MemoryRouter>,
-      );
-      expect(
-        screen.getByText(/Algorithms Pomodoro Sprint/i),
-      ).toBeInTheDocument();
-      u4();
-
-      const { unmount: u5 } = render(
         <MemoryRouter initialEntries={[`/app/community/rooms/${room.id}`]}>
           <Routes>
             <Route
@@ -645,7 +592,7 @@ describe('Prompt 23 — Student Community, Study Circles & Collaborative Focus R
       expect(
         screen.getByRole('button', { name: /Pause Timer/i }),
       ).toBeInTheDocument();
-      u5();
+      u2();
     });
   });
 });

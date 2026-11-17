@@ -322,7 +322,10 @@ export function Step8Review() {
             </div>
             <div className="flex flex-col gap-1 text-xs text-foreground-soft">
               <p className="text-sm font-bold text-foreground numeric-tabular">
-                {formatDuration(profile.availability.dailyAvailableMinutes * 60_000)}{' '}
+                {formatDuration(
+                  (profile.goals.dailyStudyMinutes ||
+                    profile.availability.dailyAvailableMinutes) * 60_000,
+                )}{' '}
                 / day
               </p>
               <p>{dayLabels.join(', ')}</p>

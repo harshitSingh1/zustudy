@@ -500,7 +500,10 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
   totalActualMs: number;
   totalActualMinutes: number;
   timerMinutes: number;
+  engagementMinutes: number;
   manualMinutes: number;
+  manualCompletionCreditMinutes: number;
+  measuredStudyMinutes: number;
   totalPausedMinutes: number;
   totalBreakMinutes: number;
   uniqueSessionsCount: number;
@@ -510,7 +513,9 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
   interruptedSessionsCount: number;
 } {
   let timerMs = 0;
+  let engagementMs = 0;
   let manualMs = 0;
+  let manualCreditMs = 0;
   let pausedMs = 0;
   let breakMs = 0;
 
@@ -520,7 +525,20 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
   >();
 
   for (const slice of slices) {
-    if (slice.recordingMethod === 'timer') {
+    const src = slice.activitySource;
+    if (
+      src === 'subject_engagement' ||
+      src === 'practice' ||
+      src === 'revision'
+    ) {
+      engagementMs += slice.activeMs;
+    } else if (src === 'manual_plan_completion') {
+      manualCreditMs += slice.activeMs;
+    } else if (src === 'focus_mode') {
+      timerMs += slice.activeMs;
+    } else if (src === 'manual_log') {
+      manualMs += slice.activeMs;
+    } else if (slice.recordingMethod === 'timer') {
       timerMs += slice.activeMs;
     } else {
       manualMs += slice.activeMs;
@@ -528,7 +546,13 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
     pausedMs += slice.pausedMs;
     breakMs += slice.breakMs;
 
-    if (!uniqueSessions.has(slice.sessionId)) {
+    if (
+      src !== 'subject_engagement' &&
+      src !== 'practice' &&
+      src !== 'revision' &&
+      src !== 'manual_plan_completion' &&
+      !uniqueSessions.has(slice.sessionId)
+    ) {
       uniqueSessions.set(slice.sessionId, {
         recordingMethod: slice.recordingMethod,
         status: slice.status,
@@ -538,10 +562,15 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
 
   const timerMinutes =
     timerMs > 0 ? Math.max(1, Math.round(timerMs / 60_000)) : 0;
+  const engagementMinutes =
+    engagementMs > 0 ? Math.max(1, Math.round(engagementMs / 60_000)) : 0;
   const manualMinutes =
     manualMs > 0 ? Math.max(1, Math.round(manualMs / 60_000)) : 0;
-  const totalActualMinutes = timerMinutes + manualMinutes;
-  const totalActualMs = timerMs + manualMs;
+  const manualCompletionCreditMinutes =
+    manualCreditMs > 0 ? Math.round(manualCreditMs / 60_000) : 0;
+  const measuredStudyMinutes = timerMinutes + engagementMinutes + manualMinutes;
+  const totalActualMinutes = measuredStudyMinutes + manualCompletionCreditMinutes;
+  const totalActualMs = timerMs + engagementMs + manualMs + manualCreditMs;
 
   let timerSessionsCount = 0;
   let manualSessionsCount = 0;
@@ -565,7 +594,10 @@ export function sumSlicesMinutes(slices: NormalizedStudySlice[]): {
     totalActualMs,
     totalActualMinutes,
     timerMinutes,
+    engagementMinutes,
     manualMinutes,
+    manualCompletionCreditMinutes,
+    measuredStudyMinutes,
     totalPausedMinutes: Math.round(pausedMs / 60_000),
     totalBreakMinutes: Math.round(breakMs / 60_000),
     uniqueSessionsCount: uniqueSessions.size,
@@ -764,7 +796,10 @@ export interface ContributionDayRecord {
   dayOfWeek: number; // 1 (Mon) .. 7 (Sun)
   actualMinutes: number;
   timerMinutes: number;
+  engagementMinutes?: number;
   manualMinutes: number;
+  manualCompletionCreditMinutes?: number;
+  measuredStudyMinutes?: number;
   sessionsCount: number;
   intensity: 0 | 1 | 2 | 3 | 4;
   isToday: boolean;
@@ -781,7 +816,10 @@ export interface TwelveMonthActivitySummary {
   dailyTargetMinutes: number;
   totalStudyMinutes: number;
   timerStudyMinutes: number;
+  engagementStudyMinutes?: number;
   manualStudyMinutes: number;
+  manualCompletionCreditMinutes?: number;
+  measuredStudyMinutes?: number;
   qualifyingStudyDaysCount: number;
   currentStreakDays: number;
   longestStreakDays: number;
@@ -846,7 +884,10 @@ export function buildTwelveMonthActivitySummary(params: {
 
   let totalStudyMinutes = 0;
   let timerStudyMinutes = 0;
+  let engagementStudyMinutes = 0;
   let manualStudyMinutes = 0;
+  let manualCompletionCreditMinutes = 0;
+  let measuredStudyMinutes = 0;
   let qualifyingStudyDaysCount = 0;
 
   for (const date of gridDates) {
@@ -869,7 +910,10 @@ export function buildTwelveMonthActivitySummary(params: {
       dayOfWeek: getIsoDayOfWeek(date),
       actualMinutes,
       timerMinutes: isFuture ? 0 : stats.timerMinutes,
+      engagementMinutes: isFuture ? 0 : stats.engagementMinutes,
       manualMinutes: isFuture ? 0 : stats.manualMinutes,
+      manualCompletionCreditMinutes: isFuture ? 0 : stats.manualCompletionCreditMinutes,
+      measuredStudyMinutes: isFuture ? 0 : stats.measuredStudyMinutes,
       sessionsCount: isFuture ? 0 : stats.uniqueSessionsCount,
       intensity: getHeatmapIntensity(actualMinutes, dailyTargetMinutes),
       isToday,
@@ -885,7 +929,10 @@ export function buildTwelveMonthActivitySummary(params: {
     if (date >= windowStartDate && date <= windowEndDate) {
       totalStudyMinutes += actualMinutes;
       timerStudyMinutes += record.timerMinutes;
+      engagementStudyMinutes += record.engagementMinutes ?? 0;
       manualStudyMinutes += record.manualMinutes;
+      manualCompletionCreditMinutes += record.manualCompletionCreditMinutes ?? 0;
+      measuredStudyMinutes += record.measuredStudyMinutes ?? 0;
       if (isQualifyingDay) {
         qualifyingStudyDaysCount += 1;
       }
@@ -910,7 +957,10 @@ export function buildTwelveMonthActivitySummary(params: {
     dailyTargetMinutes,
     totalStudyMinutes,
     timerStudyMinutes,
+    engagementStudyMinutes,
     manualStudyMinutes,
+    manualCompletionCreditMinutes,
+    measuredStudyMinutes,
     qualifyingStudyDaysCount,
     currentStreakDays: streakSummary.currentStreakDays,
     longestStreakDays: streakSummary.longestStreakDays,

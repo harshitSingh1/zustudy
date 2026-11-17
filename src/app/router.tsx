@@ -28,7 +28,6 @@ import { MissionsPage } from '@/features/missions/pages/MissionsPage';
 import { OnboardingPage } from '@/features/onboarding/pages/OnboardingPage';
 import { StudyPlannerPage } from '@/features/planner/pages/StudyPlannerPage';
 import { PracticeArenaPage } from '@/features/practice/pages/PracticeArenaPage';
-import { PracticeHistoryPage } from '@/features/practice/pages/PracticeHistoryPage';
 import { PracticeSubjectDiscoveryPage } from '@/features/practice/pages/PracticeSubjectDiscoveryPage';
 import { QuizResultsPage } from '@/features/practice/pages/QuizResultsPage';
 import { QuizSessionPage } from '@/features/practice/pages/QuizSessionPage';
@@ -39,19 +38,16 @@ import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage';
 import { AdminUserDetailPage } from '@/features/admin/pages/AdminUserDetailPage';
 import { AdminAuditLogsPage } from '@/features/admin/pages/AdminAuditLogsPage';
 import { AdminNotificationsPage } from '@/features/admin/pages/AdminNotificationsPage';
+import { AdminLeaguePage } from '@/features/admin/pages/AdminLeaguePage';
 import { QuestionBankDashboardPage } from '@/features/question-bank/pages/QuestionBankDashboardPage';
 
 import { QuestionEditorPage } from '@/features/question-bank/pages/QuestionEditorPage';
 import { QuestionImportPage } from '@/features/question-bank/pages/QuestionImportPage';
 import { QuestionReviewQueuePage } from '@/features/question-bank/pages/QuestionReviewQueuePage';
 import { QuestionTaxonomyPage } from '@/features/question-bank/pages/QuestionTaxonomyPage';
-import { DueRevisionPage } from '@/features/revision/pages/DueRevisionPage';
-import { MistakeNotebookPage } from '@/features/revision/pages/MistakeNotebookPage';
 import { RevisionCalendarPage } from '@/features/revision/pages/RevisionCalendarPage';
 import { RevisionCentrePage } from '@/features/revision/pages/RevisionCentrePage';
-import { RevisionInsightsPage } from '@/features/revision/pages/RevisionInsightsPage';
 import { RevisionQuestionDetailPage } from '@/features/revision/pages/RevisionQuestionDetailPage';
-import { SavedQuestionsPage } from '@/features/revision/pages/SavedQuestionsPage';
 import { SubjectsPage } from '@/features/subjects/pages/SubjectsPage';
 import { SubjectWorkspacePage } from '@/features/subjects/pages/SubjectWorkspacePage';
 import { HelpCentrePage } from '@/features/help/pages/HelpCentrePage';
@@ -110,6 +106,11 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.planner, element: <StudyPlannerPage /> },
   { path: ROUTES.subjects, element: <SubjectsPage /> },
   { path: ROUTES.subjectDetail, element: <SubjectWorkspacePage /> },
+  { path: ROUTES.subjectPractice, element: <PracticeSubjectDiscoveryPage /> },
+  { path: ROUTES.subjectTopicPractice, element: <PracticeSubjectDiscoveryPage /> },
+  { path: ROUTES.subjectPracticeHistory, element: <Navigate to="/app/revision?tab=knockout" replace /> },
+  { path: ROUTES.subjectPracticeSession, element: <QuizSessionPage /> },
+  { path: ROUTES.subjectPracticeResults, element: <QuizResultsPage /> },
   { path: ROUTES.focus, element: <FocusPage /> },
   { path: ROUTES.focusHistory, element: <FocusHistoryPage /> },
   { path: '/app/goals', element: <Navigate to={ROUTES.dashboard} replace /> },
@@ -130,12 +131,13 @@ const applicationRoutes: RouteObject[] = [
       { path: ROUTES.adminQuestionReview, element: <QuestionReviewQueuePage /> },
       { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
       { path: ROUTES.adminNotifications, element: <AdminNotificationsPage /> },
+      { path: ROUTES.adminLeague, element: <AdminLeaguePage /> },
     ],
 
   },
   { path: ROUTES.practice, element: <PracticeArenaPage /> },
-  { path: ROUTES.practiceSetup, element: <PracticeArenaPage /> },
-  { path: ROUTES.practiceHistory, element: <PracticeHistoryPage /> },
+  { path: ROUTES.practiceSetup, element: <Navigate to={ROUTES.practice} replace /> },
+  { path: ROUTES.practiceHistory, element: <Navigate to="/app/revision?tab=knockout" replace /> },
   { path: ROUTES.practiceSubjectDiscovery, element: <PracticeSubjectDiscoveryPage /> },
   { path: ROUTES.practiceTopicDiscovery, element: <PracticeSubjectDiscoveryPage /> },
   { path: ROUTES.practiceSession, element: <QuizSessionPage /> },
@@ -145,11 +147,11 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.quiz, element: <QuizSessionPage /> },
   { path: ROUTES.results, element: <QuizResultsPage /> },
   { path: ROUTES.revision, element: <RevisionCentrePage /> },
-  { path: ROUTES.revisionNotebook, element: <MistakeNotebookPage /> },
-  { path: ROUTES.revisionSaved, element: <SavedQuestionsPage /> },
-  { path: ROUTES.revisionDue, element: <DueRevisionPage /> },
+  { path: ROUTES.revisionNotebook, element: <RevisionCentrePage /> },
+  { path: ROUTES.revisionSaved, element: <RevisionCentrePage /> },
+  { path: ROUTES.revisionDue, element: <Navigate to="/app/revision?tab=notebook" replace /> },
   { path: ROUTES.revisionCalendar, element: <RevisionCalendarPage /> },
-  { path: ROUTES.revisionInsights, element: <RevisionInsightsPage /> },
+  { path: ROUTES.revisionInsights, element: <RevisionCentrePage /> },
   { path: ROUTES.revisionQuestionDetail, element: <RevisionQuestionDetailPage /> },
   { path: ROUTES.analytics, element: <Navigate to={ROUTES.progress} replace /> },
   { path: ROUTES.progress, element: <ProgressDashboardPage /> },

@@ -69,26 +69,37 @@ export function getQuestionPaletteState(
 export function formatStudentResponseText(
   snapshot: QuizQuestionSnapshot,
   response: StudentQuestionResponseValue | null | undefined,
+  language?: string,
 ): string {
+  const isHi = language === 'hi';
   if (!response || !isQuestionResponseAttempted(response)) {
-    return 'Unanswered';
+    return isHi ? 'अनुत्तरित' : 'Unanswered';
   }
 
   switch (response.kind) {
     case 'single_choice': {
       const opt = snapshot.options.find((o) => o.id === response.selectedOptionId);
-      return opt ? opt.text : response.selectedOptionId ?? 'Unanswered';
+      if (opt) {
+        return isHi && opt.textHi ? opt.textHi : opt.text;
+      }
+      return response.selectedOptionId ?? (isHi ? 'अनुत्तरित' : 'Unanswered');
     }
     case 'multiple_select': {
       const selected = snapshot.options
         .filter((o) => response.selectedOptionIds.includes(o.id))
-        .map((o) => o.text);
+        .map((o) => (isHi && o.textHi ? o.textHi : o.text));
       return selected.length > 0
         ? selected.join(', ')
         : response.selectedOptionIds.join(', ');
     }
     case 'true_false':
-      return response.selectedBoolean === true ? 'True' : 'False';
+      return response.selectedBoolean === true
+        ? isHi
+          ? 'सही (True)'
+          : 'True'
+        : isHi
+          ? 'गलत (False)'
+          : 'False';
     case 'numerical': {
       const unitSuffix =
         snapshot.answerSnapshot.kind === 'numerical' && snapshot.answerSnapshot.unit
@@ -100,28 +111,41 @@ export function formatStudentResponseText(
     case 'short_answer':
       return response.textValue.trim();
     default:
-      return 'Unanswered';
+      return isHi ? 'अनुत्तरित' : 'Unanswered';
   }
 }
 
 /**
  * Formats the authoritative correct answer from a question snapshot for review.
  */
-export function formatCorrectAnswerText(snapshot: QuizQuestionSnapshot): string {
+export function formatCorrectAnswerText(
+  snapshot: QuizQuestionSnapshot,
+  language?: string,
+): string {
+  const isHi = language === 'hi';
   const ans = snapshot.answerSnapshot;
   switch (ans.kind) {
     case 'single_choice': {
       const opt = snapshot.options.find((o) => o.id === ans.correctOptionId);
-      return opt ? opt.text : ans.correctOptionId;
+      if (opt) {
+        return isHi && opt.textHi ? opt.textHi : opt.text;
+      }
+      return ans.correctOptionId;
     }
     case 'multiple_select': {
       const opts = snapshot.options
         .filter((o) => ans.correctOptionIds.includes(o.id))
-        .map((o) => o.text);
+        .map((o) => (isHi && o.textHi ? o.textHi : o.text));
       return opts.length > 0 ? opts.join(', ') : ans.correctOptionIds.join(', ');
     }
     case 'true_false':
-      return ans.correctBoolean ? 'True' : 'False';
+      return ans.correctBoolean
+        ? isHi
+          ? 'सही (True)'
+          : 'True'
+        : isHi
+          ? 'गलत (False)'
+          : 'False';
     case 'numerical': {
       const toleranceText =
         ans.tolerance && ans.tolerance > 0 ? ` (±${ans.tolerance})` : '';

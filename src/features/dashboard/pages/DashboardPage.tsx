@@ -12,6 +12,7 @@ import { DashboardPracticeOverview } from '@/features/dashboard/components/Dashb
 import { DashboardSubjectProgress } from '@/features/dashboard/components/DashboardSubjectProgress';
 import { DashboardTimetablePreview } from '@/features/dashboard/components/DashboardTimetablePreview';
 import { DashboardWelcomeBanner } from '@/features/dashboard/components/DashboardWelcomeBanner';
+import { LeagueProgressionCard } from '@/features/practice/components/league/LeagueProgressionCard';
 import { DashboardRevisionOverview } from '@/features/revision/components/DashboardRevisionOverview';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
@@ -152,7 +153,7 @@ export function DashboardPage() {
           {/* SECTION E: Weekly Progress */}
           <DashboardGoalsConsistency goalsSummary={snapshot.goalsAndConsistency} />
 
-          {/* SECTION F: Quick Practice & Revision */}
+          {/* SECTION F: Quick Practice, League Standing & Revision */}
           <section
             data-testid="dashboard-practice-revision-section"
             aria-label={t('dashboard.practiceAndRevision.title')}
@@ -162,6 +163,7 @@ export function DashboardPage() {
               title={t('dashboard.practiceAndRevision.title')}
               description={t('dashboard.practiceAndRevision.subtitle')}
             />
+            <LeagueProgressionCard />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <DashboardPracticeOverview />
               <DashboardRevisionOverview />

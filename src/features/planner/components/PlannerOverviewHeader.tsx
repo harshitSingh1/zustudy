@@ -1,10 +1,8 @@
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
   Calendar,
   CalendarDays,
   RefreshCw,
-  RotateCcw,
   Settings2,
   Sparkles,
   Wand2,
@@ -29,7 +27,7 @@ interface PlannerOverviewHeaderProps {
   activeSubjectsCount: number;
   generatedPreviewCount: number;
   warningsCount: number;
-  overdueCount: number;
+  overdueCount?: number;
   dailyTargetMinutes: number;
   weeklyTargetMinutes: number;
   hasActivePreview: boolean;
@@ -37,7 +35,7 @@ interface PlannerOverviewHeaderProps {
   onSelectTab: (tab: PlannerTabKey) => void;
   onGeneratePlanClick: () => void;
   onOptimizeClick: () => void;
-  onRecoverClick: () => void;
+  onRecoverClick?: () => void;
   onScrollToPreview?: () => void;
 }
 
@@ -58,12 +56,10 @@ export function PlannerOverviewHeader({
   startDate,
   endDate,
   plannedSessionsCount,
-  overdueCount,
   hasActivePreview,
   activeTab,
   onSelectTab,
   onGeneratePlanClick,
-  onRecoverClick,
   onScrollToPreview,
 }: PlannerOverviewHeaderProps) {
   const { t } = useTranslation();
@@ -247,35 +243,6 @@ export function PlannerOverviewHeader({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'recovery'}
-              data-testid="planner-tab-recovery"
-              onClick={() => onSelectTab('recovery')}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
-                activeTab === 'recovery'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
-              )}
-            >
-              <RotateCcw aria-hidden="true" className="size-3.5" />
-              <span>{t('planner.tabs.recovery')}</span>
-              {overdueCount > 0 ? (
-                <span
-                  className={cn(
-                    'rounded-full px-1.5 py-0.2 text-[10px] font-extrabold numeric-tabular',
-                    activeTab === 'recovery'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-warning/20 text-warning',
-                  )}
-                >
-                  {overdueCount}
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === 'settings'}
               data-testid="planner-tab-settings"
               onClick={() => onSelectTab('settings')}
@@ -292,38 +259,6 @@ export function PlannerOverviewHeader({
           </div>
         </div>
       </div>
-
-      {/* Conditional Missed-Session Banner (Only shown when missed sessions exist) */}
-      {overdueCount > 0 && activeTab !== 'recovery' ? (
-        <div
-          data-testid="planner-missed-sessions-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-warning/40 bg-warning/10 px-4 py-3 shadow-xs"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
-              <AlertCircle className="size-4" />
-            </span>
-            <p className="text-xs font-bold text-foreground sm:text-sm">
-              {t('planner.missedBanner.message').replace(
-                '{count}',
-                String(overdueCount),
-              )}
-            </p>
-          </div>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            data-testid="planner-primary-recover-btn"
-            leadingIcon={<RotateCcw className="size-3.5" />}
-            onClick={onRecoverClick}
-            className="border-warning/50 bg-surface text-foreground hover:bg-warning/15"
-          >
-            {t('planner.missedBanner.action')}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

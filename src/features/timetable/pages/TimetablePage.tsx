@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { notify } from '@/components/ui/notify';
+import { ProgressActivityCalendar } from '@/features/progress/components/ProgressActivityCalendar';
 import { DailyCalendarView } from '@/features/timetable/components/DailyCalendarView';
 import { MonthlyCalendarView } from '@/features/timetable/components/MonthlyCalendarView';
 import { RecurringScopeDialog } from '@/features/timetable/components/RecurringScopeDialog';
@@ -27,6 +28,7 @@ import {
   getWeekDaysMondayFirst,
 } from '@/services/timetable/recurrenceEngine';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { useProgressStore } from '@/store/useProgressStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
 import type { SubjectColorKey } from '@/types/onboarding';
@@ -60,6 +62,11 @@ export function TimetablePage() {
   );
   const migrateLegacySubjects = useSubjectStore((s) => s.migrateLegacySubjects);
 
+  const twelveMonthSummary = useProgressStore((s) => s.twelveMonthSummary);
+  const loadProgressAnalytics = useProgressStore(
+    (s) => s.loadProgressAnalytics,
+  );
+
   const masterBlocks = useTimetableStore((s) => s.masterBlocks);
   const viewMode = useTimetableStore((s) => s.viewMode);
   const selectedDate = useTimetableStore((s) => s.selectedDate);
@@ -84,13 +91,13 @@ export function TimetablePage() {
     (s) => s.updateOccurrenceStatus,
   );
 
-  // Hydrate timetable, consolidate legacy built-in subjects, and load subjects on mount
+  // Hydrate timetable, consolidate legacy built-in subjects, and load progress analytics on mount
   useEffect(() => {
     void (async () => {
       await migrateLegacySubjects({ ensureAllCoreSubjects: false });
-      await loadTimetable();
+      await Promise.all([loadTimetable(), loadProgressAnalytics()]);
     })();
-  }, [loadTimetable, migrateLegacySubjects]);
+  }, [loadTimetable, migrateLegacySubjects, loadProgressAnalytics]);
 
   // Active, deduplicated student subjects with 7 core built-in fallback
   const subjects = useMemo(
@@ -151,6 +158,15 @@ export function TimetablePage() {
     setSubjectFilter,
   ]);
 
+  const scrollToTimelineSection = () => {
+    setTimeout(() => {
+      const el = document.getElementById('timetable-timeline-section');
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
   const handleViewModeChange = (mode: TimetableViewMode) => {
     setViewMode(mode);
     const targetRoute =
@@ -165,6 +181,7 @@ export function TimetablePage() {
     ) {
       navigate(targetRoute, { replace: true });
     }
+    scrollToTimelineSection();
   };
 
   // Compute visible date range (always covering at least the current week so the 7-day strip has indicators)
@@ -440,18 +457,31 @@ export function TimetablePage() {
         occurrences={expandedOccurrences}
         subjects={subjects}
         onViewModeChange={handleViewModeChange}
-        onSelectDate={setSelectedDate}
-        onPrev={() => navigatePeriod('prev')}
-        onNext={() => navigatePeriod('next')}
-        onToday={() => navigatePeriod('today')}
+        onSelectDate={(dateKey) => {
+          setSelectedDate(dateKey);
+          scrollToTimelineSection();
+        }}
+        onPrev={() => {
+          navigatePeriod('prev');
+          scrollToTimelineSection();
+        }}
+        onNext={() => {
+          navigatePeriod('next');
+          scrollToTimelineSection();
+        }}
+        onToday={() => {
+          navigatePeriod('today');
+          scrollToTimelineSection();
+        }}
       />
 
-      {/* 3. Study Summary (Add Study Session, Planned Today, Completed, Daily Goal) */}
+      {/* 3. Study Summary (Study Time, Study Days vs Streak, Planned vs Daily Goal, Completed vs Subjects) */}
       <TimetableSummaryBar
         occurrences={expandedOccurrences}
         subjects={subjects}
         profile={profile}
         selectedDate={selectedDate}
+        twelveMonthSummary={twelveMonthSummary}
         onAddSession={() => handleOpenCreateAtSlot(selectedDate)}
       />
 
@@ -459,7 +489,10 @@ export function TimetablePage() {
       <TimetableSubjectGrid
         subjects={subjects}
         subjectFilter={subjectFilter}
-        onSelectSubjectFilter={setSubjectFilter}
+        onSelectSubjectFilter={(nextFilter) => {
+          setSubjectFilter(nextFilter);
+          scrollToTimelineSection();
+        }}
         onQuickScheduleSubject={(subjId) =>
           handleOpenCreateAtSlot(selectedDate, undefined, subjId)
         }
@@ -470,52 +503,59 @@ export function TimetablePage() {
         onGetDeleteImpact={getSubjectDeletionImpact}
       />
 
-      {/* 5. Today's / Selected View's Study Timeline */}
-      {viewMode === 'day' && (
-        <DailyCalendarView
-          dateKey={selectedDate}
-          occurrences={expandedOccurrences}
-          subjects={subjects}
-          profile={profile}
-          showFullDayHours={showFullDayHours}
-          onCreateAtSlot={(dateKey, startTime) =>
-            handleOpenCreateAtSlot(dateKey, startTime)
-          }
-          onSelectOccurrence={setSelectedOccurrence}
-          onMoveOccurrence={handleMoveOccurrence}
-        />
+      {/* 5. Daily Study Activity Calendar (merged from Progress page) */}
+      {twelveMonthSummary && (
+        <ProgressActivityCalendar summary={twelveMonthSummary} />
       )}
 
-      {viewMode === 'week' && (
-        <WeeklyCalendarView
-          selectedDate={selectedDate}
-          occurrences={expandedOccurrences}
-          subjects={subjects}
-          profile={profile}
-          showFullDayHours={showFullDayHours}
-          onSelectDate={(dateKey) => setSelectedDate(dateKey)}
-          onCreateAtSlot={(dateKey, startTime) =>
-            handleOpenCreateAtSlot(dateKey, startTime)
-          }
-          onSelectOccurrence={setSelectedOccurrence}
-          onMoveOccurrence={handleMoveOccurrence}
-        />
-      )}
-
-      {viewMode === 'month' && (
-        <MonthlyCalendarView
-          selectedDate={selectedDate}
-          occurrences={expandedOccurrences}
-          subjects={subjects}
-          onSelectDay={(dateKey, openDayView) => {
-            setSelectedDate(dateKey);
-            if (openDayView) {
-              handleViewModeChange('day');
+      {/* 6. Today's / Selected View's Study Timeline */}
+      <div id="timetable-timeline-section" className="scroll-mt-20">
+        {viewMode === 'day' && (
+          <DailyCalendarView
+            dateKey={selectedDate}
+            occurrences={expandedOccurrences}
+            subjects={subjects}
+            profile={profile}
+            showFullDayHours={showFullDayHours}
+            onCreateAtSlot={(dateKey, startTime) =>
+              handleOpenCreateAtSlot(dateKey, startTime)
             }
-          }}
-          onSelectOccurrence={setSelectedOccurrence}
-        />
-      )}
+            onSelectOccurrence={setSelectedOccurrence}
+            onMoveOccurrence={handleMoveOccurrence}
+          />
+        )}
+
+        {viewMode === 'week' && (
+          <WeeklyCalendarView
+            selectedDate={selectedDate}
+            occurrences={expandedOccurrences}
+            subjects={subjects}
+            profile={profile}
+            showFullDayHours={showFullDayHours}
+            onSelectDate={(dateKey) => setSelectedDate(dateKey)}
+            onCreateAtSlot={(dateKey, startTime) =>
+              handleOpenCreateAtSlot(dateKey, startTime)
+            }
+            onSelectOccurrence={setSelectedOccurrence}
+            onMoveOccurrence={handleMoveOccurrence}
+          />
+        )}
+
+        {viewMode === 'month' && (
+          <MonthlyCalendarView
+            selectedDate={selectedDate}
+            occurrences={expandedOccurrences}
+            subjects={subjects}
+            onSelectDay={(dateKey, openDayView) => {
+              setSelectedDate(dateKey);
+              if (openDayView) {
+                handleViewModeChange('day');
+              }
+            }}
+            onSelectOccurrence={setSelectedOccurrence}
+          />
+        )}
+      </div>
 
       {/* Create / Edit Study Session Modal */}
       <TimetableSessionDialog

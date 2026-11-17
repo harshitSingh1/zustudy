@@ -5,13 +5,22 @@ import type { TimetableRepository } from '@/services/repositories/interfaces/Tim
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import {
+  buildSyncedDailySubjectTargetsFromSchedule,
+  reconcileManualSessionCompletionRecords,
+} from '@/services/studyTracking/studyGoalEngine';
+import {
   applyScopedSessionDelete,
   applyScopedSessionUpdate,
   calculateDurationMinutes,
   expandBlocksForDateRange,
+  formatLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
 import type {
+  DailySubjectTarget,
   ExpandedTimetableOccurrence,
+  RecordedStudySession,
+  StudentOnboardingProfile,
+  StudyActivityRecord,
   SubjectRecord,
   TimetablePeriodSummary,
   TimetableSessionBlock,
@@ -163,10 +172,18 @@ function recoverPendingOutboxTimetableBlocks(
   }
 }
 
+export interface LocalTimetableTrackingStores {
+  onboardingProfileStore?: VersionedStore<StudentOnboardingProfile>;
+  recordedSessionsStore?: VersionedStore<RecordedStudySession[]>;
+  activityRecordsStore?: VersionedStore<StudyActivityRecord[]>;
+  dailySubjectTargetsStore?: VersionedStore<DailySubjectTarget[]>;
+}
+
 export function createLocalTimetableRepository(
   timetableBlocksStore: VersionedStore<TimetableSessionBlock[]>,
   subjectsStore: VersionedStore<SubjectRecord[]>,
   topicsStore: VersionedStore<TopicRecord[]>,
+  trackingStores?: LocalTimetableTrackingStores,
 ): TimetableRepository {
   function readUserSubjects(userId: string): SubjectRecord[] {
     const allSubjects = subjectsStore.read() ?? [];
@@ -282,6 +299,75 @@ export function createLocalTimetableRepository(
     return dedupedUserBlocks;
   }
 
+  function syncTargetsForDates(
+    userId: string,
+    dates: string[],
+    updatedUserBlocks: TimetableSessionBlock[],
+  ): void {
+    if (!trackingStores?.dailySubjectTargetsStore) return;
+    const todayKey = formatLocalDateKey(new Date());
+    const allSubjects = subjectsStore.read() ?? [];
+    const userSubjects = allSubjects.filter((s) =>
+      recordBelongsToLocalUser(s.userId, userId),
+    );
+    const otherSubjects = allSubjects.filter(
+      (s) => !recordBelongsToLocalUser(s.userId, userId),
+    );
+    const existingTargets = trackingStores.dailySubjectTargetsStore.read() ?? [];
+    const uniqueDates = Array.from(new Set(dates));
+
+    const synced = buildSyncedDailySubjectTargetsFromSchedule({
+      userId,
+      dates: uniqueDates,
+      referenceDateKey: todayKey,
+      masterBlocks: updatedUserBlocks,
+      subjects: userSubjects,
+      existingTargets,
+    });
+
+    if (synced.changedTargets.length > 0) {
+      trackingStores.dailySubjectTargetsStore.write(synced.dailyTargets);
+    }
+    if (synced.changedSubjects.length > 0) {
+      subjectsStore.write([...otherSubjects, ...synced.updatedSubjects]);
+    }
+  }
+
+  function reconcileOccurrenceCompletionCredit(
+    userId: string,
+    occurrence: ExpandedTimetableOccurrence,
+    nextStatus: TimetableSessionBlock['status'],
+    nextPlannedMinutes: number | undefined,
+    updatedUserBlocks: TimetableSessionBlock[],
+  ): void {
+    if (!trackingStores?.activityRecordsStore) return;
+    const timezone = trackingStores.onboardingProfileStore?.read()?.timezone;
+    const recordedSessions = (trackingStores.recordedSessionsStore?.read() ?? []).filter(
+      (s) => recordBelongsToLocalUser(s.userId, userId),
+    );
+    const allActivities = trackingStores.activityRecordsStore.read() ?? [];
+    const dayOccurrences = expandBlocksForDateRange(
+      updatedUserBlocks,
+      occurrence.date,
+      occurrence.date,
+    );
+
+    const res = reconcileManualSessionCompletionRecords({
+      occurrence,
+      nextStatus,
+      nextPlannedMinutes,
+      userId,
+      dayOccurrences,
+      recordedSessions,
+      activityRecords: allActivities,
+      timezone,
+    });
+
+    if (res.changedRecord !== null || res.removedRecordId !== null) {
+      trackingStores.activityRecordsStore.write(res.updatedActivityRecords);
+    }
+  }
+
   return {
     computePeriodSummary: computeTimetablePeriodSummary,
 
@@ -366,7 +452,8 @@ export function createLocalTimetableRepository(
         updatedAt: now,
       };
 
-      writeUserBlocks(userId, [...userBlocks, newBlock]);
+      const written = writeUserBlocks(userId, [...userBlocks, newBlock]);
+      syncTargetsForDates(userId, [newBlock.date], written);
       return newBlock;
     },
 
@@ -378,13 +465,62 @@ export function createLocalTimetableRepository(
     ) {
       const userBlocks = readUserBlocks(userId);
       const updated = applyScopedSessionUpdate(userBlocks, target, changes, scope);
-      return writeUserBlocks(userId, updated);
+      const written = writeUserBlocks(userId, updated);
+
+      const affectedDate = changes.date ?? target.date;
+      const expanded = expandBlocksForDateRange(written, affectedDate, affectedDate);
+      const refreshedOcc = expanded.find(
+        (o) =>
+          o.id === target.id ||
+          (o.masterBlockId === target.masterBlockId && o.date === affectedDate),
+      );
+      if (refreshedOcc) {
+        reconcileOccurrenceCompletionCredit(
+          userId,
+          refreshedOcc,
+          refreshedOcc.status,
+          refreshedOcc.plannedMinutes,
+          written,
+        );
+      } else if (changes.status && changes.status !== 'completed') {
+        reconcileOccurrenceCompletionCredit(
+          userId,
+          target,
+          changes.status,
+          changes.plannedMinutes ?? target.plannedMinutes,
+          written,
+        );
+      }
+      syncTargetsForDates(userId, [target.date, affectedDate], written);
+      return written;
     },
 
     async deleteSessionOccurrence(target, scope, userId = DEMO_USER_ID) {
       const userBlocks = readUserBlocks(userId);
       const updated = applyScopedSessionDelete(userBlocks, target, scope);
-      return writeUserBlocks(userId, updated);
+      const written = writeUserBlocks(userId, updated);
+
+      reconcileOccurrenceCompletionCredit(
+        userId,
+        target,
+        'skipped',
+        target.plannedMinutes,
+        written,
+      );
+      if (scope !== 'single' && trackingStores?.activityRecordsStore) {
+        const prefix = `manual_comp:${target.masterBlockId}_occ_`;
+        const allActivities = trackingStores.activityRecordsStore.read() ?? [];
+        const cleaned = allActivities.filter((act) => {
+          if (!act.idempotencyKey?.startsWith(prefix)) return true;
+          if (scope === 'all') return false;
+          return act.localDate < target.date;
+        });
+        if (cleaned.length !== allActivities.length) {
+          trackingStores.activityRecordsStore.write(cleaned);
+        }
+      }
+      syncTargetsForDates(userId, [target.date], written);
+      return written;
     },
 
     async duplicateSessionOccurrence(
@@ -425,7 +561,8 @@ export function createLocalTimetableRepository(
         updatedAt: now,
       };
 
-      writeUserBlocks(userId, [...userBlocks, duplicated]);
+      const written = writeUserBlocks(userId, [...userBlocks, duplicated]);
+      syncTargetsForDates(userId, [duplicated.date], written);
       return duplicated;
     },
 
@@ -438,7 +575,16 @@ export function createLocalTimetableRepository(
         { status },
         'single',
       );
-      return writeUserBlocks(userId, updated);
+      const written = writeUserBlocks(userId, updated);
+      reconcileOccurrenceCompletionCredit(
+        userId,
+        { ...target, status },
+        status,
+        target.plannedMinutes,
+        written,
+      );
+      syncTargetsForDates(userId, [target.date], written);
+      return written;
     },
   };
 }

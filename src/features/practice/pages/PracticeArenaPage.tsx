@@ -1,146 +1,66 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Link,
-  useLocation,
   useNavigate,
-  useSearchParams,
 } from 'react-router-dom';
 import {
   ArrowRight,
-  Award,
   BookOpen,
-  CheckCircle2,
-  Clock,
-  Compass,
-  Flame,
-  Layers,
-  Search,
-  Shuffle,
+  History,
   Sparkles,
-  Target,
-  Timer,
-  TrendingUp,
+  Swords,
+  Trophy,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Input } from '@/components/ui/input';
 import { notify } from '@/components/ui/notify';
-import { SectionHeading } from '@/components/ui/section-heading';
 import { Skeleton } from '@/components/ui/skeleton';
-import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
-import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
-import {
-  PracticeSetupDialog,
-  PracticeSetupPanel,
-} from '@/features/practice/components/PracticeSetupDialog';
+import { KnockoutArenaView } from '@/features/practice/components/league/KnockoutArenaView';
+import { ZustudyLeagueView } from '@/features/practice/components/league/ZustudyLeagueView';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
-import { formatDuration } from '@/lib/date/format';
 import { cn } from '@/lib/utils/cn';
+import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
-import type {
-  CompetitiveExamCategoryKey,
-  PracticeMode,
-} from '@/types/domain';
 
 export function PracticeArenaPage() {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const arenaExperienceRef = useRef<HTMLElement>(null);
 
-  const isSetupRoute = location.pathname.endsWith('/setup');
+  // Competitive League Store (Row 1 & Row 2)
+  const leagueInitialized = useLeagueStore((s) => s.isHydrated);
+  const initializeLeagueHub = useLeagueStore((s) => s.hydrateLeagueHub);
+  const activeCompetitiveTab = useLeagueStore((s) => s.modeTab);
+  const setActiveCompetitiveTab = useLeagueStore((s) => s.setModeTab);
 
+  // Practice Store
   const isLoading = usePracticeStore((s) => s.isLoading);
   const isHydrated = usePracticeStore((s) => s.isHydrated);
   const overview = usePracticeStore((s) => s.overview);
-  const subjectDiscovery = usePracticeStore((s) => s.subjectDiscovery);
-  const examDiscovery = usePracticeStore((s) => s.examDiscovery);
-  const attempts = usePracticeStore((s) => s.attempts);
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
   const seedStarterPracticeQuestions = usePracticeStore(
     (s) => s.seedStarterPracticeQuestions,
   );
-  const resetSetupConfig = usePracticeStore((s) => s.resetSetupConfig);
-  const startPracticeSession = usePracticeStore((s) => s.startPracticeSession);
-  const abandonAttempt = usePracticeStore((s) => s.abandonAttempt);
-
-  const [setupDialogOpen, setSetupDialogOpen] = useState(false);
-  const [selectedExamCategory, setSelectedExamCategory] = useState<
-    CompetitiveExamCategoryKey | 'all'
-  >('all');
-  const [subjectSearchQuery, setSubjectSearchQuery] = useState('');
 
   useEffect(() => {
+    if (!leagueInitialized) {
+      void initializeLeagueHub();
+    }
     void loadPracticeArena();
-  }, [loadPracticeArena]);
+  }, [leagueInitialized, initializeLeagueHub, loadPracticeArena]);
 
-  // Pre-populate setup config if query params are passed
-  useEffect(() => {
-    const modeParam = searchParams.get('mode') as PracticeMode | null;
-    const subjectIdParam = searchParams.get('subjectId');
-    const topicIdParam = searchParams.get('topicId');
-    const examIdParam = searchParams.get('examId');
-
-    if (modeParam || subjectIdParam || topicIdParam || examIdParam) {
-      resetSetupConfig({
-        mode: modeParam ?? 'quick_practice',
-        subjectIds: subjectIdParam ? [subjectIdParam] : [],
-        topicId: topicIdParam ?? 'all',
-        examId: examIdParam ?? 'all',
+  function handleSelectModeTab(tab: 'knockout' | 'zustudy_league') {
+    setActiveCompetitiveTab(tab);
+    setTimeout(() => {
+      arenaExperienceRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
       });
-      if (!isSetupRoute && searchParams.get('openSetup') === '1') {
-        setSetupDialogOpen(true);
-      }
-    }
-  }, [searchParams, isSetupRoute, resetSetupConfig]);
-
-  const inProgressAttempt = useMemo(
-    () =>
-      attempts.find(
-        (a) => a.status === 'in_progress' || a.status === 'paused',
-      ) ?? null,
-    [attempts],
-  );
-
-  const availableExams = useMemo(
-    () => examDiscovery.filter((e) => e.publishedQuestionCount > 0),
-    [examDiscovery],
-  );
-
-  const availableExamCategories = useMemo(() => {
-    const cats = new Set<CompetitiveExamCategoryKey>();
-    for (const exam of availableExams) {
-      cats.add(exam.category);
-    }
-    return Array.from(cats);
-  }, [availableExams]);
-
-  const filteredExams = useMemo(() => {
-    if (selectedExamCategory === 'all') return availableExams;
-    return availableExams.filter((e) => e.category === selectedExamCategory);
-  }, [availableExams, selectedExamCategory]);
-
-  const filteredSubjects = useMemo(() => {
-    const q = subjectSearchQuery.trim().toLowerCase();
-    return subjectDiscovery.filter((subj) => {
-      if (!q) return true;
-      const matchSubj =
-        subj.name.toLowerCase().includes(q) ||
-        (subj.nameHi && subj.nameHi.toLowerCase().includes(q));
-      const matchTopic = subj.topics.some(
-        (top) =>
-          top.name.toLowerCase().includes(q) ||
-          (top.nameHi && top.nameHi.toLowerCase().includes(q)),
-      );
-      return matchSubj || matchTopic;
-    });
-  }, [subjectDiscovery, subjectSearchQuery]);
-
-  const recentAttempts = useMemo(() => attempts.slice(0, 5), [attempts]);
+    }, 60);
+  }
 
   async function handleSeedStarterQuestions() {
     try {
@@ -156,99 +76,16 @@ export function PracticeArenaPage() {
     }
   }
 
-  function handleOpenSetupWithMode(
-    mode: PracticeMode,
-    overrides?: {
-      subjectIds?: string[];
-      topicId?: string;
-      examId?: string;
-      title?: string;
-    },
-  ) {
-    resetSetupConfig({
-      mode,
-      subjectIds: overrides?.subjectIds ?? [],
-      topicId: overrides?.topicId ?? 'all',
-      examId: overrides?.examId ?? 'all',
-      title: overrides?.title,
-    });
-    setSetupDialogOpen(true);
-  }
-
-  async function handleQuickStartWeakArea(
-    subjectId: string,
-    topicId?: string,
-    topicName?: string,
-  ) {
-    try {
-      const attempt = await startPracticeSession({
-        mode: 'weak_area_practice',
-        title: topicName
-          ? `Weak-Area Drill: ${topicName}`
-          : 'Weak-Area Practice',
-        subjectIds: [subjectId],
-        topicId: topicId ?? 'all',
-        difficulty: 'mixed',
-        requestedQuestionCount: 5,
-        timingMode: 'untimed',
-        feedbackMode: 'immediate',
-      });
-      navigate(`/app/practice/session/${attempt.id}`);
-    } catch (err) {
-      notify.error(
-        err instanceof Error ? err.message : t('errors.validation'),
-      );
-    }
-  }
-
   if (isLoading && !isHydrated) {
     return (
       <PageContainer className="flex flex-col gap-6">
-        <Skeleton className="h-44 w-full rounded-2xl" />
+        <Skeleton className="h-20 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Skeleton className="h-36 w-full rounded-2xl" />
           <Skeleton className="h-36 w-full rounded-2xl" />
           <Skeleton className="h-36 w-full rounded-2xl" />
         </div>
-      </PageContainer>
-    );
-  }
-
-  if (isSetupRoute) {
-    return (
-      <PageContainer
-        data-testid="practice-setup-page"
-        className="flex flex-col gap-6"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="font-heading text-2xl font-extrabold text-foreground">
-              {t('practice.setup.title')}
-            </h1>
-            <p className="text-sm text-foreground-soft">
-              {t('practice.setup.subtitle')}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => navigate(ROUTES.practice)}
-          >
-            {t('practice.discovery.backToArena')}
-          </Button>
-        </div>
-
-        <Card>
-          <CardContent className="p-5 sm:p-6">
-            <PracticeSetupPanel
-              onLaunchSuccess={(attemptId) =>
-                navigate(`/app/practice/session/${attemptId}`)
-              }
-              onCancel={() => navigate(ROUTES.practice)}
-            />
-          </CardContent>
-        </Card>
       </PageContainer>
     );
   }
@@ -259,67 +96,7 @@ export function PracticeArenaPage() {
       className="flex flex-col gap-8"
     >
       {/* Accessible route heading */}
-      <h1 className="sr-only">{t('practice.arena.title')}</h1>
-
-      {/* Active Unfinished Attempt Banner */}
-      {inProgressAttempt ? (
-        <Card
-          data-testid="practice-active-attempt-banner"
-          className="border-primary/40 bg-primary/5"
-        >
-          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
-            <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                <Clock className="size-5" />
-              </span>
-              <div>
-                <h2 className="font-heading text-sm font-bold text-foreground">
-                  {t('practice.activeBanner.title')}
-                </h2>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.activeBanner.subtitle')
-                    .replace('{title}', inProgressAttempt.config.title)
-                    .replace(
-                      '{answered}',
-                      String(
-                        Object.values(inProgressAttempt.itemStates).filter(
-                          (item) => item.response !== null,
-                        ).length,
-                      ),
-                    )
-                    .replace(
-                      '{total}',
-                      String(inProgressAttempt.questionSnapshots.length),
-                    )
-                    .replace('{status}', inProgressAttempt.status)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                data-testid="resume-active-attempt-button"
-                onClick={() =>
-                  navigate(`/app/practice/session/${inProgressAttempt.id}`)
-                }
-              >
-                {t('practice.activeBanner.resume')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                data-testid="abandon-active-attempt-button"
-                onClick={() => void abandonAttempt(inProgressAttempt.id)}
-              >
-                {t('practice.activeBanner.abandon')}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+      <h1 className="sr-only">ZUSTUDY League Competitive Learning & Practice Hub</h1>
 
       {/* Honest Empty State if Question Bank has 0 Published Questions */}
       {overview.totalPublishedQuestions === 0 ? (
@@ -353,680 +130,147 @@ export function PracticeArenaPage() {
         </div>
       ) : null}
 
-      {/* B. Practice Modes Section */}
+      {/* =====================================================================
+          ROW 1: COMPETITIVE MODE TOGGLE BUTTONS (1v1 Knockout vs ZUSTUDY League)
+          ===================================================================== */}
       <section
-        aria-label={t('practice.modes.sectionTitle')}
-        data-testid="practice-modes-section"
-        className="flex flex-col gap-4"
+        aria-label="Competitive Mode Selector"
+        data-testid="league-row-1-toggle"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2"
       >
-        <SectionHeading
-          title={t('practice.modes.sectionTitle')}
-          description={t('practice.modes.sectionSubtitle')}
-        />
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {/* 1. Quick Practice */}
-          <Card className="flex flex-col justify-between transition-colors hover:border-primary/40">
-            <CardContent className="flex flex-col justify-between gap-4 p-5">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                    <Flame className="size-5" />
-                  </span>
-                  <Badge variant="outline">5–15 Qs · Instant Feedback</Badge>
-                </div>
-                <h3 className="font-heading text-base font-bold text-foreground">
-                  {t('practice.mode.quick_practice.title')}
-                </h3>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.mode.quick_practice.desc')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={overview.totalPublishedQuestions === 0}
-                data-testid="mode-card-quick-practice-btn"
-                onClick={() => handleOpenSetupWithMode('quick_practice')}
-              >
-                {t('practice.mode.quick_practice.cta')}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 2. Topic-Wise Practice */}
-          <Card className="flex flex-col justify-between transition-colors hover:border-primary/40">
-            <CardContent className="flex flex-col justify-between gap-4 p-5">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-secondary/15 text-secondary">
-                    <Layers className="size-5" />
-                  </span>
-                  <Badge variant="outline">Syllabus Focused</Badge>
-                </div>
-                <h3 className="font-heading text-base font-bold text-foreground">
-                  {t('practice.mode.topic_practice.title')}
-                </h3>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.mode.topic_practice.desc')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={overview.totalPublishedQuestions === 0}
-                data-testid="mode-card-topic-practice-btn"
-                onClick={() => handleOpenSetupWithMode('topic_practice')}
-              >
-                {t('practice.mode.topic_practice.cta')}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 3. Exam-Wise Practice */}
-          <Card className="flex flex-col justify-between transition-colors hover:border-primary/40">
-            <CardContent className="flex flex-col justify-between gap-4 p-5">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-accent-mint/15 text-accent-mint">
-                    <Award className="size-5" />
-                  </span>
-                  <Badge variant="outline">
-                    {overview.availableExamsCount} Exams
-                  </Badge>
-                </div>
-                <h3 className="font-heading text-base font-bold text-foreground">
-                  {t('practice.mode.exam_practice.title')}
-                </h3>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.mode.exam_practice.desc')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={overview.totalPublishedQuestions === 0}
-                data-testid="mode-card-exam-practice-btn"
-                onClick={() => handleOpenSetupWithMode('exam_practice')}
-              >
-                {t('practice.mode.exam_practice.cta')}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 4. Timed Quiz */}
-          <Card className="flex flex-col justify-between transition-colors hover:border-primary/40">
-            <CardContent className="flex flex-col justify-between gap-4 p-5">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-warning/15 text-warning">
-                    <Timer className="size-5" />
-                  </span>
-                  <Badge variant="outline">Countdown · Exam Rules</Badge>
-                </div>
-                <h3 className="font-heading text-base font-bold text-foreground">
-                  {t('practice.mode.timed_quiz.title')}
-                </h3>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.mode.timed_quiz.desc')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={overview.totalPublishedQuestions === 0}
-                data-testid="mode-card-timed-quiz-btn"
-                onClick={() => handleOpenSetupWithMode('timed_quiz')}
-              >
-                {t('practice.mode.timed_quiz.cta')}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 5. Mixed Practice */}
-          <Card className="flex flex-col justify-between transition-colors hover:border-primary/40">
-            <CardContent className="flex flex-col justify-between gap-4 p-5">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                    <Shuffle className="size-5" />
-                  </span>
-                  <Badge variant="outline">Multi-Subject Balance</Badge>
-                </div>
-                <h3 className="font-heading text-base font-bold text-foreground">
-                  {t('practice.mode.mixed_practice.title')}
-                </h3>
-                <p className="text-xs text-foreground-soft">
-                  {t('practice.mode.mixed_practice.desc')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={overview.totalPublishedQuestions === 0}
-                data-testid="mode-card-mixed-practice-btn"
-                onClick={() => handleOpenSetupWithMode('mixed_practice')}
-              >
-                {t('practice.mode.mixed_practice.cta')}
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 6. Weak-Area Practice (Shown only when sufficient attempt history exists) */}
-          {overview.hasSufficientHistoryForWeakAreas ? (
-            <Card
-              data-testid="weak-area-practice-card"
-              className="flex flex-col justify-between border-warning/40 bg-warning/5"
-            >
-              <CardContent className="flex flex-col justify-between gap-4 p-5">
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-warning/20 text-warning">
-                      <Target className="size-5" />
-                    </span>
-                    <Badge variant="warning">
-                      {overview.weakAreas.length} Focus Topic(s)
-                    </Badge>
-                  </div>
-                  <h3 className="font-heading text-base font-bold text-foreground">
-                    {t('practice.mode.weak_area_practice.title')}
-                  </h3>
-                  <p className="text-xs text-foreground-soft">
-                    {t('practice.mode.weak_area_practice.desc')}
-                  </p>
-                  <div className="mt-1 flex flex-col gap-1.5">
-                    {overview.weakAreas.slice(0, 2).map((wa) => (
-                      <div
-                        key={wa.id}
-                        className="flex items-center justify-between rounded-lg border border-border bg-background/80 px-2.5 py-1.5 text-[11px]"
-                      >
-                        <span className="truncate font-semibold text-foreground">
-                          {wa.topicName || wa.subjectName} (
-                          {wa.accuracyPercentage}%)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleQuickStartWeakArea(
-                              wa.subjectId,
-                              wa.topicId,
-                              wa.topicName,
-                            )
-                          }
-                          className="font-bold text-primary hover:underline"
-                        >
-                          Practice
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  data-testid="mode-card-weak-area-btn"
-                  onClick={() => {
-                    const topWeak = overview.weakAreas[0];
-                    handleOpenSetupWithMode('weak_area_practice', {
-                      subjectIds: topWeak ? [topWeak.subjectId] : [],
-                      topicId: topWeak?.topicId ?? 'all',
-                      title: topWeak?.topicName
-                        ? `Weak-Area Drill: ${topWeak.topicName}`
-                        : undefined,
-                    });
-                  }}
-                >
-                  {t('practice.mode.weak_area_practice.cta')}
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
-        </div>
-      </section>
-
-      {/* 3.A Competitive Exam Discovery (Only categories and exams with published questions) */}
-      {availableExams.length > 0 ? (
-        <section
-          aria-label={t('practice.discovery.examsTitle')}
-          data-testid="practice-exam-discovery-section"
-          className="flex flex-col gap-4"
+        {/* Button 1: 1v1 Knockout (Default Selection) */}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeCompetitiveTab === 'knockout'}
+          onClick={() => handleSelectModeTab('knockout')}
+          data-testid="league-toggle-knockout"
+          className={cn(
+            'group relative flex items-center justify-between gap-4 rounded-2xl border-2 p-5 text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary/50',
+            activeCompetitiveTab === 'knockout'
+              ? 'border-indigo-500 bg-gradient-to-r from-indigo-500/15 via-sky-500/10 to-surface shadow-lg'
+              : 'border-border bg-surface hover:border-indigo-500/40 hover:bg-surface-muted/40',
+          )}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <SectionHeading
-              title={t('practice.discovery.examsTitle')}
-              description={t('practice.discovery.examsSubtitle')}
-            />
-
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedExamCategory('all')}
-                className={cn(
-                  'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
-                  selectedExamCategory === 'all'
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-background text-foreground-soft',
+          <div className="flex items-center gap-4">
+            <span
+              className={cn(
+                'flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border text-xl shadow-sm transition-transform group-hover:scale-105',
+                activeCompetitiveTab === 'knockout'
+                  ? 'border-indigo-400/50 bg-indigo-600 text-white'
+                  : 'border-border bg-surface-muted text-text-primary',
+              )}
+            >
+              <Swords className="h-6 w-6" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg sm:text-xl font-black tracking-tight text-text-primary">
+                  ⚔️ 1v1 Knockout
+                </span>
+                {activeCompetitiveTab === 'knockout' && (
+                  <Badge variant="primary" className="text-[10px] uppercase">
+                    Active
+                  </Badge>
                 )}
-              >
-                {t('practice.discovery.allCategories')}
-              </button>
-              {availableExamCategories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  data-testid={`exam-cat-filter-${cat}`}
-                  onClick={() => setSelectedExamCategory(cat)}
-                  className={cn(
-                    'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
-                    selectedExamCategory === cat
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-background text-foreground-soft',
-                  )}
-                >
-                  {t(
-                    `practice.discovery.category.${cat}` as Parameters<
-                      typeof t
-                    >[0],
-                  )}
-                </button>
-              ))}
+              </div>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-text-secondary">
+                Challenge an opponent
+              </p>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {filteredExams.map((exam) => (
-              <Card
-                key={exam.examId}
-                data-testid={`exam-discovery-card-${exam.examId}`}
-                className="flex flex-col justify-between"
-              >
-                <CardContent className="flex flex-col justify-between gap-4 p-4">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge variant="outline">
-                        {t(
-                          `practice.discovery.category.${exam.category}` as Parameters<
-                            typeof t
-                          >[0],
-                        )}
-                      </Badge>
-                      <Badge variant="primary">
-                        {t('practice.discovery.questionsCount').replace(
-                          '{count}',
-                          String(exam.publishedQuestionCount),
-                        )}
-                      </Badge>
-                    </div>
-                    <h3 className="font-heading text-base font-bold text-foreground">
-                      {language === 'hi' && exam.nameHi
-                        ? exam.nameHi
-                        : exam.name}
-                    </h3>
-                    {exam.description ? (
-                      <p className="line-clamp-2 text-xs text-foreground-soft">
-                        {exam.description}
-                      </p>
-                    ) : null}
-
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      {exam.availableSubjects.slice(0, 3).map((s) => (
-                        <Badge
-                          key={s.subjectId}
-                          variant="default"
-                          className="text-[10px]"
-                        >
-                          {language === 'hi' && s.nameHi ? s.nameHi : s.name} (
-                          {s.questionCount})
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-border pt-3">
-                    <span className="text-[11px] text-foreground-subtle numeric-tabular">
-                      {exam.accuracyPercentage !== null
-                        ? t('practice.discovery.accuracyLabel').replace(
-                            '{pct}',
-                            String(exam.accuracyPercentage),
-                          )
-                        : t('practice.discovery.attemptedLabel').replace(
-                            '{count}',
-                            String(exam.attemptedCount),
-                          )}
-                    </span>
-                    <Button
-                      type="button"
-                      size="xs"
-                      data-testid={`practice-exam-btn-${exam.examId}`}
-                      onClick={() =>
-                        handleOpenSetupWithMode('exam_practice', {
-                          examId: exam.examId,
-                          title: `${exam.name} Practice`,
-                        })
-                      }
-                    >
-                      {t('practice.discovery.practiceExam')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {/* 3.B Subject & Topic Discovery */}
-      <section
-        aria-label={t('practice.discovery.subjectsTitle')}
-        data-testid="practice-subject-discovery-section"
-        className="flex flex-col gap-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionHeading
-            title={t('practice.discovery.subjectsTitle')}
-            description={t('practice.discovery.subjectsSubtitle')}
+          <ArrowRight
+            className={cn(
+              'h-5 w-5 shrink-0 transition-transform',
+              activeCompetitiveTab === 'knockout'
+                ? 'translate-x-0.5 text-indigo-500'
+                : 'text-text-muted group-hover:translate-x-0.5',
+            )}
           />
+        </button>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
-            <Input
-              value={subjectSearchQuery}
-              onChange={(e) => setSubjectSearchQuery(e.target.value)}
-              placeholder={t('practice.discovery.searchPlaceholder')}
-              data-testid="practice-subject-search-input"
-              className="pl-9 text-xs"
-            />
+        {/* Button 2: ZUSTUDY League */}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeCompetitiveTab === 'zustudy_league'}
+          onClick={() => handleSelectModeTab('zustudy_league')}
+          data-testid="league-toggle-zustudy-league"
+          className={cn(
+            'group relative flex items-center justify-between gap-4 rounded-2xl border-2 p-5 text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary/50',
+            activeCompetitiveTab === 'zustudy_league'
+              ? 'border-amber-500 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-surface shadow-lg'
+              : 'border-border bg-surface hover:border-amber-500/40 hover:bg-surface-muted/40',
+          )}
+        >
+          <div className="flex items-center gap-4">
+            <span
+              className={cn(
+                'flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border text-xl shadow-sm transition-transform group-hover:scale-105',
+                activeCompetitiveTab === 'zustudy_league'
+                  ? 'border-amber-400/50 bg-amber-500 text-slate-950'
+                  : 'border-border bg-surface-muted text-text-primary',
+              )}
+            >
+              <Trophy className="h-6 w-6" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-lg sm:text-xl font-black tracking-tight text-text-primary">
+                  🏆 ZUSTUDY League
+                </span>
+                {activeCompetitiveTab === 'zustudy_league' && (
+                  <Badge variant="warning" className="text-[10px] uppercase">
+                    Active
+                  </Badge>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-text-secondary">
+                Compete for the top rank
+              </p>
+            </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredSubjects.map((subj) => {
-            const colorMeta =
-              SUBJECT_COLORS.find((c) => c.key === subj.colorKey) ??
-              SUBJECT_COLORS[0];
-            const hasQuestions = subj.publishedQuestionCount > 0;
-
-            return (
-              <Card
-                key={subj.subjectId}
-                data-testid={`subject-discovery-card-${subj.subjectId}`}
-                className="flex flex-col justify-between"
-              >
-                <CardContent className="flex flex-col justify-between gap-4 p-5">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={cn(
-                            'flex size-11 shrink-0 items-center justify-center rounded-xl border',
-                            colorMeta.badgeClass,
-                          )}
-                        >
-                          <OnboardingIcon
-                            iconKey={subj.iconKey}
-                            className="size-5"
-                          />
-                        </span>
-                        <div>
-                          <h3 className="font-heading text-base font-bold text-foreground">
-                            {language === 'hi' && subj.nameHi
-                              ? subj.nameHi
-                              : subj.name}
-                          </h3>
-                          <p className="text-xs text-foreground-soft">
-                            {t('practice.discovery.questionsCount').replace(
-                              '{count}',
-                              String(subj.publishedQuestionCount),
-                            )}{' '}
-                            ·{' '}
-                            {t('practice.discovery.topicsCount').replace(
-                              '{count}',
-                              String(subj.topicCount),
-                            )}
-                          </p>
-                        </div>
-                      </div>
-
-                      {subj.accuracyPercentage !== null ? (
-                        <Badge variant="success">
-                          {t('practice.discovery.accuracyLabel').replace(
-                            '{pct}',
-                            String(subj.accuracyPercentage),
-                          )}
-                        </Badge>
-                      ) : null}
-                    </div>
-
-                    {/* Difficulty Distribution */}
-                    {hasQuestions ? (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <Badge variant="outline">
-                          Easy: {subj.byDifficulty.easy}
-                        </Badge>
-                        <Badge variant="outline">
-                          Med: {subj.byDifficulty.medium}
-                        </Badge>
-                        <Badge variant="outline">
-                          Hard: {subj.byDifficulty.hard}
-                        </Badge>
-                        {subj.attemptedQuestionCount > 0 ? (
-                          <Badge variant="primary">
-                            {t('practice.discovery.attemptedLabel').replace(
-                              '{count}',
-                              String(subj.attemptedQuestionCount),
-                            )}
-                          </Badge>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className="rounded-lg border border-border bg-background/50 p-2 text-xs text-foreground-subtle">
-                        {t('practice.discovery.emptySubjectDesc')}
-                      </p>
-                    )}
-
-                    {/* Preview Top Topics */}
-                    {subj.topics.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {subj.topics.slice(0, 3).map((top) => (
-                          <button
-                            key={top.topicId}
-                            type="button"
-                            disabled={top.publishedQuestionCount === 0}
-                            onClick={() =>
-                              handleOpenSetupWithMode('topic_practice', {
-                                subjectIds: [subj.subjectId],
-                                topicId: top.topicId,
-                                title: `${subj.name}: ${top.name}`,
-                              })
-                            }
-                            className="rounded-lg border border-border bg-background px-2 py-1 text-[11px] font-medium text-foreground-soft hover:border-primary hover:text-primary disabled:opacity-50"
-                          >
-                            {language === 'hi' && top.nameHi
-                              ? top.nameHi
-                              : top.name}{' '}
-                            ({top.publishedQuestionCount})
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-                    <Link
-                      to={`/app/practice/subject/${subj.subjectId}`}
-                      data-testid={`explore-subject-topics-${subj.subjectId}`}
-                      className={buttonVariants({
-                        variant: 'ghost',
-                        size: 'xs',
-                      })}
-                    >
-                      <Compass className="size-3.5" />
-                      {t('practice.discovery.exploreTopics')}
-                    </Link>
-
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={!hasQuestions}
-                      data-testid={`practice-subject-btn-${subj.subjectId}`}
-                      onClick={() =>
-                        handleOpenSetupWithMode('quick_practice', {
-                          subjectIds: [subj.subjectId],
-                          title: `${subj.name} Practice`,
-                        })
-                      }
-                    >
-                      {t('practice.discovery.startSubjectPractice')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+          <ArrowRight
+            className={cn(
+              'h-5 w-5 shrink-0 transition-transform',
+              activeCompetitiveTab === 'zustudy_league'
+                ? 'translate-x-0.5 text-amber-500'
+                : 'text-text-muted group-hover:translate-x-0.5',
+            )}
+          />
+        </button>
       </section>
 
-      {/* 2.C Recent Practice Activity */}
+      {/* =====================================================================
+          ROW 2: ACTIVE COMPETITIVE EXPERIENCE
+          ===================================================================== */}
       <section
-        aria-label={t('practice.history.title')}
-        data-testid="practice-recent-activity-section"
-        className="flex flex-col gap-4"
+        ref={arenaExperienceRef}
+        aria-label="Active Competitive Arena"
+        data-testid="league-row-2-experience"
+        className="scroll-mt-20"
       >
-        <div className="flex items-center justify-between gap-2">
-          <SectionHeading
-            title={t('practice.history.title')}
-            description={t('practice.history.subtitle')}
-          />
-          <Link
-            to="/app/practice/history"
-            className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-          >
-            {t('practice.arena.historyButton')}
-            <ArrowRight className="size-4" />
-          </Link>
-        </div>
-
-        {recentAttempts.length === 0 ? (
-          <Card data-testid="practice-recent-empty">
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-              <TrendingUp className="size-6 text-foreground-subtle" />
-              <p className="font-heading text-sm font-bold text-foreground">
-                {t('practice.history.emptyTitle')}
-              </p>
-              <p className="max-w-md text-xs text-foreground-soft">
-                {t('practice.history.emptyDesc')}
-              </p>
-            </CardContent>
-          </Card>
+        {activeCompetitiveTab === 'knockout' ? (
+          <KnockoutArenaView />
         ) : (
-          <div className="grid grid-cols-1 gap-3">
-            {recentAttempts.map((att) => {
-              const isDone =
-                att.status === 'completed' || att.status === 'expired';
-              const summary = att.scoreSummary;
-
-              return (
-                <Card
-                  key={att.id}
-                  data-testid={`recent-attempt-row-${att.id}`}
-                >
-                  <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-heading text-sm font-bold text-foreground">
-                          {att.config.title}
-                        </span>
-                        <Badge
-                          variant={
-                            att.status === 'completed'
-                              ? 'success'
-                              : att.status === 'expired'
-                                ? 'warning'
-                                : 'primary'
-                          }
-                        >
-                          {att.status}
-                        </Badge>
-                        {summary?.isProvisionalScore ? (
-                          <Badge variant="outline">
-                            {t('practice.results.provisionalBadge')}
-                          </Badge>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-soft numeric-tabular">
-                        <span>{att.startedAt.slice(0, 10)}</span>
-                        <span>·</span>
-                        <span>
-                          {att.questionSnapshots.length} Qs
-                        </span>
-                        {summary ? (
-                          <>
-                            <span>·</span>
-                            <span>
-                              Score: {summary.netScore}/
-                              {summary.totalPossibleMarks}
-                            </span>
-                            <span>·</span>
-                            <span>Accuracy: {summary.accuracyPercentage}%</span>
-                            <span>·</span>
-                            <span>
-                              {formatDuration(
-                                Math.max(1000, summary.totalTimeTakenMs),
-                              )}
-                            </span>
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {isDone ? (
-                        <Link
-                          to={`/app/practice/results/${att.id}`}
-                          data-testid={`view-attempt-result-${att.id}`}
-                          className={buttonVariants({
-                            variant: 'outline',
-                            size: 'xs',
-                          })}
-                        >
-                          <CheckCircle2 className="size-3.5" />
-                          {t('practice.history.viewReport')}
-                        </Link>
-                      ) : att.status === 'in_progress' ||
-                        att.status === 'paused' ? (
-                        <Button
-                          type="button"
-                          size="xs"
-                          onClick={() =>
-                            navigate(`/app/practice/session/${att.id}`)
-                          }
-                        >
-                          {t('practice.history.resumeAttempt')}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+          <ZustudyLeagueView />
         )}
       </section>
 
-      {/* Setup Dialog */}
-      <PracticeSetupDialog
-        open={setupDialogOpen}
-        onOpenChange={setSetupDialogOpen}
-        onLaunchSuccess={(attemptId) =>
-          navigate(`/app/practice/session/${attemptId}`)
-        }
-      />
+      {/* Practice History Action -> Redirects to 1v1 Knockout History & Revision in Revision Page */}
+      <div
+        data-testid="league-utility-actions"
+        className="flex flex-wrap items-center justify-end gap-2.5"
+      >
+        <Link
+          to="/app/revision?tab=knockout"
+          data-testid="league-practice-history-link"
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          <History className="size-4 text-primary" />
+          {t('practice.arena.historyButton')}
+        </Link>
+      </div>
     </PageContainer>
   );
 }

@@ -305,16 +305,6 @@ export function PlannerSettingsSection({
             <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer">
               <input
                 type="checkbox"
-                checked={autoRefreshGenerated}
-                onChange={(e) => setAutoRefreshGenerated(e.target.checked)}
-                className="size-4 accent-primary"
-              />
-              <span>{t('planner.settings.autoRefreshLabel')}</span>
-            </label>
-
-            <label className="flex items-center gap-2.5 rounded-lg border border-border bg-background/50 p-3 text-xs font-medium text-foreground cursor-pointer sm:col-span-2">
-              <input
-                type="checkbox"
                 data-testid="settings-protect-manual-checkbox"
                 checked={protectManual}
                 onChange={(e) => setProtectManual(e.target.checked)}

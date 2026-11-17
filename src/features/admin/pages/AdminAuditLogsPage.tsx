@@ -99,7 +99,7 @@ export function AdminAuditLogsPage() {
                       {log.targetType}: {log.targetId}
                     </td>
                     <td className="px-4 py-3 font-sans text-foreground-soft max-w-[220px] truncate">
-                      {log.reason || '—'}
+                      {log.reason || '-'}
                     </td>
                     <td className="px-4 py-3 text-foreground-muted max-w-[240px] truncate">
                       {JSON.stringify(log.details)}

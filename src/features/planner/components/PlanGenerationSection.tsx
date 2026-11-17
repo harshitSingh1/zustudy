@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Calendar,
@@ -11,6 +11,7 @@ import {
   Lock,
   LockOpen,
   Pencil,
+  Play,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -27,10 +28,12 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
 import { listDateKeysInRange } from '@/services/planner/availabilityCalculator';
+import { calculateDurationMinutes } from '@/services/timetable/conflictDetector';
 import {
   addDaysToDateKey,
   parseLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
+import { useTimetableStore } from '@/store/useTimetableStore';
 import type {
   ExpandedTimetableOccurrence,
   PlanningHorizonPreset,
@@ -118,11 +121,26 @@ export function PlanGenerationSection({
   onRejectPlan,
 }: PlanGenerationSectionProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  const updateSessionOccurrence = useTimetableStore(
+    (s) => s.updateSessionOccurrence,
+  );
+  const deleteSessionOccurrence = useTimetableStore(
+    (s) => s.deleteSessionOccurrence,
+  );
 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
+  const [editingSavedOccId, setEditingSavedOccId] = useState<string | null>(
+    null,
+  );
+  const [savedEditSubjectId, setSavedEditSubjectId] = useState('');
+  const [savedEditDate, setSavedEditDate] = useState('');
+  const [savedEditStartTime, setSavedEditStartTime] = useState('');
+  const [savedEditEndTime, setSavedEditEndTime] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [justSavedSuccess, setJustSavedSuccess] = useState(false);
   const [expandedWhySessionId, setExpandedWhySessionId] = useState<string | null>(
@@ -204,6 +222,67 @@ export function PlanGenerationSection({
     if (!editDate || !editStartTime || !editEndTime) return;
     onUpdateSessionTime(sessionId, editDate, editStartTime, editEndTime);
     setEditingSessionId(null);
+  }
+
+  function startEditingSavedOccurrence(occ: ExpandedTimetableOccurrence) {
+    setEditingSavedOccId(occ.id);
+    setSavedEditSubjectId(occ.subjectId);
+    setSavedEditDate(occ.date);
+    setSavedEditStartTime(occ.startTime);
+    setSavedEditEndTime(occ.endTime);
+  }
+
+  async function saveEditingSavedOccurrence(occ: ExpandedTimetableOccurrence) {
+    if (!savedEditDate || !savedEditStartTime || !savedEditEndTime) return;
+    const duration = calculateDurationMinutes(
+      savedEditStartTime,
+      savedEditEndTime,
+    );
+    if (duration < 15) {
+      notify.error(t('timetable.validation.invalidTimeRange'));
+      return;
+    }
+
+    const matchedSub = activeSubjects.find(
+      (s) => s.subject.id === savedEditSubjectId,
+    )?.subject;
+
+    try {
+      await updateSessionOccurrence(
+        occ,
+        {
+          subjectId: matchedSub?.id ?? occ.subjectId,
+          subjectName: matchedSub?.name ?? occ.subjectName,
+          iconKey: matchedSub?.iconKey ?? occ.iconKey,
+          colorKey: matchedSub?.colorKey ?? occ.colorKey,
+          title:
+            matchedSub && matchedSub.id !== occ.subjectId
+              ? matchedSub.name
+              : occ.title,
+          date: savedEditDate,
+          startTime: savedEditStartTime,
+          endTime: savedEditEndTime,
+          plannedMinutes: duration,
+        },
+        occ.isRecurring ? 'single' : 'all',
+      );
+      setEditingSavedOccId(null);
+      notify.success(t('timetable.toast.updated'));
+    } catch {
+      notify.error(t('errors.storage'));
+    }
+  }
+
+  async function handleDeleteSavedOccurrence(occ: ExpandedTimetableOccurrence) {
+    try {
+      await deleteSessionOccurrence(occ, occ.isRecurring ? 'single' : 'all');
+      if (editingSavedOccId === occ.id) {
+        setEditingSavedOccId(null);
+      }
+      notify.success(t('timetable.toast.deleted'));
+    } catch {
+      notify.error(t('errors.storage'));
+    }
   }
 
   async function handleConfirmAccept() {
@@ -476,25 +555,142 @@ export function PlanGenerationSection({
                         </div>
                       </div>
 
-                      <Badge
-                        variant={
-                          occ.sessionType === 'revision' ? 'warning' : 'outline'
-                        }
-                        className="shrink-0 capitalize text-[10px]"
+                      <div
+                        className="flex shrink-0 items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {occ.sessionType}
-                      </Badge>
+                        <button
+                          type="button"
+                          data-testid={`edit-saved-session-${occ.id}`}
+                          title={t('common.edit')}
+                          aria-label={t('common.edit')}
+                          onClick={() => startEditingSavedOccurrence(occ)}
+                          className="rounded-lg p-1.5 text-foreground-subtle transition-colors hover:bg-background hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`delete-saved-session-${occ.id}`}
+                          title={t('common.delete')}
+                          aria-label={t('common.delete')}
+                          onClick={() => void handleDeleteSavedOccurrence(occ)}
+                          className="rounded-lg p-1.5 text-danger transition-colors hover:bg-danger/10"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-foreground-soft numeric-tabular">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-soft numeric-tabular">
                       <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
                         <Clock className="size-3.5 text-primary" />
                         {occ.startTime} – {occ.endTime}
                       </span>
-                      <span className="font-semibold">
-                        {formatMinutes(occ.plannedMinutes)}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold">
+                          {formatMinutes(occ.plannedMinutes)}
+                        </span>
+                        {occ.status !== 'completed' ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            data-testid={`planner-start-session-${occ.id}`}
+                            leadingIcon={<Play className="size-3" />}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const params = new URLSearchParams();
+                              params.set('subjectId', occ.subjectId);
+                              params.set('sessionId', occ.id);
+                              params.set('blockId', occ.id);
+                              params.set('mode', 'countdown');
+                              if (occ.plannedMinutes > 0) {
+                                params.set(
+                                  'plannedMinutes',
+                                  String(occ.plannedMinutes),
+                                );
+                              }
+                              if (occ.topicId) {
+                                params.set('topicId', occ.topicId);
+                              }
+                              navigate(`${ROUTES.focus}?${params.toString()}`);
+                            }}
+                          >
+                            {t('dashboard.timetable.startSession')}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
+
+                    {editingSavedOccId === occ.id ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-2.5 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-background p-2.5"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-foreground-soft">
+                            {t('timetable.dialog.subjectLabel')}
+                          </span>
+                          <select
+                            value={savedEditSubjectId}
+                            onChange={(e) =>
+                              setSavedEditSubjectId(e.target.value)
+                            }
+                            data-testid={`edit-saved-subject-${occ.id}`}
+                            className="h-9 rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {activeSubjects.map(({ subject }) => (
+                              <option key={subject.id} value={subject.id}>
+                                {subject.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <Input
+                          type="date"
+                          label={t('planner.generate.startDate')}
+                          value={savedEditDate}
+                          onChange={(e) => setSavedEditDate(e.target.value)}
+                          className="w-36"
+                        />
+                        <Input
+                          type="time"
+                          label="Start"
+                          value={savedEditStartTime}
+                          onChange={(e) =>
+                            setSavedEditStartTime(e.target.value)
+                          }
+                          className="w-28"
+                        />
+                        <Input
+                          type="time"
+                          label="End"
+                          value={savedEditEndTime}
+                          onChange={(e) => setSavedEditEndTime(e.target.value)}
+                          className="w-28"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            data-testid={`save-edit-saved-${occ.id}`}
+                            onClick={() =>
+                              void saveEditingSavedOccurrence(occ)
+                            }
+                          >
+                            {t('common.save')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setEditingSavedOccId(null)}
+                          >
+                            {t('common.cancel')}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
 
                     {isExpanded && occ.notes ? (
                       <p className="mt-2 border-t border-border/60 pt-2 text-xs text-foreground-soft">
@@ -742,6 +938,20 @@ export function PlanGenerationSection({
                   '{count}',
                   String(proposedPlan.replacedGeneratedOccurrences.length),
                 )}
+              </span>
+            </div>
+          ) : null}
+
+          {proposedPlan.isInsufficientTime ? (
+            <div
+              data-testid="preview-insufficient-time-warning"
+              className="flex items-center gap-2.5 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs font-semibold text-foreground"
+            >
+              <AlertTriangle className="size-4 shrink-0 text-warning" />
+              <span>
+                {proposedPlan.warnings.find((w) => w.kind === 'insufficient_time')
+                  ?.message ??
+                  'Daily study goal provides tight time per subject. Highest-priority subjects were prioritized.'}
               </span>
             </div>
           ) : null}
@@ -1029,16 +1239,6 @@ export function PlanGenerationSection({
                                         <span className="truncate font-heading text-sm font-extrabold text-foreground">
                                           {session.subjectName}
                                         </span>
-                                        <Badge
-                                          variant={
-                                            session.sessionType === 'revision'
-                                              ? 'warning'
-                                              : 'outline'
-                                          }
-                                          className="text-[10px] capitalize"
-                                        >
-                                          {session.sessionType}
-                                        </Badge>
                                         {session.isLocked ? (
                                           <Badge
                                             variant="warning"

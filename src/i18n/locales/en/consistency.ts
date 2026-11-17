@@ -159,7 +159,7 @@ export const enConsistency = {
   'consistency.missions.dailyHeader.allCompletedTitle':
     'Daily quests completed!',
   'consistency.missions.dailyHeader.allCompletedSubtitle':
-    'Great work today! Continue studying at your own pace—a fresh set of daily quests unlocks tomorrow.',
+    'Great work today! Continue studying at your own pace. A fresh set of daily quests unlocks tomorrow.',
   'consistency.missions.weeklyHeader.title': 'Weekly Adventure',
   'consistency.missions.weeklyHeader.daysRemaining':
     '{days} days left this week',
@@ -275,7 +275,7 @@ export const enConsistency = {
   'consistency.missions.action.studySubject': 'Study Subject',
   'consistency.missions.action.openSubject': 'Open Subject Workspace',
   'consistency.missions.action.openSubjects': 'View Subjects',
-  'consistency.missions.action.openTimetable': 'Open Timetable',
+  'consistency.missions.action.openTimetable': 'Open Progress',
   'consistency.missions.action.openConsistency': 'Consistency Calendar',
   'consistency.missions.action.startPractice': 'Open Practice Arena',
   'consistency.missions.action.startRevision': 'Open Revision Centre',
@@ -339,7 +339,7 @@ export const enConsistency = {
   'consistency.recovery.bannerDescription':
     'You missed {missedCount} eligible study day(s) recently. Take a small, manageable step today, consistency is built by returning calmly.',
   'consistency.recovery.startShortFocusCta': 'Start 25m Focus Session',
-  'consistency.recovery.reviewTimetableCta': "Review Today's Timetable",
+  'consistency.recovery.reviewTimetableCta': "Review Today's Progress",
   'consistency.recovery.openPlannerCta': 'Rebalance in Planner',
   'consistency.recovery.adjustGoalCta': 'Adjust Daily Target',
   'consistency.recovery.activateComebackCta':

@@ -502,7 +502,7 @@ export function AuthStudyUniverse() {
         </motion.g>
 
         {/* ======================================================== */}
-        {/* LAYER 2: The Focal Centerpiece — 3D Open Book of Learning */}
+        {/* LAYER 2: The Focal Centerpiece - 3D Open Book of Learning */}
         {/* ======================================================== */}
         <motion.g style={shouldReduceMotion ? undefined : { x: midParallaxX, y: midParallaxY }}>
           <motion.g

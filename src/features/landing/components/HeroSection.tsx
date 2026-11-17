@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { ArrowRight, CheckCircle2, Target } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
@@ -35,27 +35,39 @@ export function HeroSection() {
 
   return (
     <section className="relative overflow-hidden border-b border-border/60">
+      {/* Subtle architectural focal glow behind the workspace */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-40 mx-auto h-96 max-w-5xl bg-gradient-focus opacity-10 blur-3xl"
+        className="pointer-events-none absolute -top-36 right-0 h-[28rem] w-[42rem] rounded-full bg-gradient-focus opacity-[0.08] blur-3xl"
       />
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-20 pt-12 md:px-6 md:pb-24 md:pt-18 lg:grid-cols-[1.05fr_1fr] lg:gap-14">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
+      />
+
+      <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-16 pt-10 sm:px-6 md:pb-24 md:pt-16 lg:grid-cols-[0.88fr_1.12fr] lg:gap-12">
+        {/* Left Column: Focused Editorial Statement & Actions */}
         <MotionReveal className="space-y-6">
-          <p className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-primary">
-            <Target aria-hidden="true" className="size-3.5" />
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.hero.eyebrow')}
           </p>
-          <h1 className="text-4xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl lg:text-6xl">
-            {t('landing.hero.titleStart')}{' '}
-            <span className="bg-gradient-focus bg-clip-text text-transparent">
+
+          <h1 className="text-4xl font-extrabold leading-[1.06] tracking-tight text-foreground sm:text-5xl lg:text-[3.5rem]">
+            <span className="block">{t('landing.hero.titleStart')}</span>{' '}
+            <span className="mt-1 block bg-gradient-focus bg-clip-text text-transparent">
               {t('landing.hero.titleHighlight')}
             </span>
           </h1>
+
           <p className="max-w-xl text-base leading-relaxed text-foreground-soft sm:text-lg">
             {t('landing.hero.body')}
           </p>
-          <div className="flex flex-col gap-3 pt-1 sm:flex-row">
-            <Link to={primaryDestination} className={buttonVariants({ size: 'lg' })}>
+
+          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+            <Link
+              to={primaryDestination}
+              className={buttonVariants({ size: 'lg' })}
+            >
               {t('landing.hero.primaryCta')}
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
@@ -67,23 +79,25 @@ export function HeroSection() {
               {t('landing.hero.secondaryCta')}
             </a>
           </div>
-          <ul className="flex flex-wrap gap-x-6 gap-y-2.5 pt-2 text-sm font-medium text-foreground-soft">
-            <li className="inline-flex items-center gap-2">
-              <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
-              {t('landing.hero.benefit1')}
-            </li>
-            <li className="inline-flex items-center gap-2">
-              <CheckCircle2 aria-hidden="true" className="size-4 text-primary" />
-              {t('landing.hero.benefit2')}
-            </li>
-            <li className="inline-flex items-center gap-2">
-              <CheckCircle2 aria-hidden="true" className="size-4 text-secondary" />
-              {t('landing.hero.benefit3')}
-            </li>
-          </ul>
+
+          <div
+            aria-label={t('landing.hero.eyebrow')}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/60 pt-5 text-xs font-medium text-foreground-soft sm:text-sm"
+          >
+            <span>{t('landing.hero.benefit1')}</span>
+            <span aria-hidden="true" className="text-border-strong">
+              ·
+            </span>
+            <span>{t('landing.hero.benefit2')}</span>
+            <span aria-hidden="true" className="text-border-strong">
+              ·
+            </span>
+            <span>{t('landing.hero.benefit3')}</span>
+          </div>
         </MotionReveal>
 
-        <MotionReveal preset="scaleIn" className="hidden lg:block">
+        {/* Right Column (Desktop) & Below Copy (Mobile): Interactive Connected Study Workspace */}
+        <MotionReveal preset="scaleIn" className="w-full">
           <HeroLearningUniverse />
         </MotionReveal>
       </div>

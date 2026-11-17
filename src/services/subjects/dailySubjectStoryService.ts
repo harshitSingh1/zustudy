@@ -777,8 +777,20 @@ export function getDailyQuestionAnswerDistribution(
   const attempts = quizAttemptsStore.read() ?? [];
   for (const attempt of attempts) {
     if (recordedStoryAttemptIds.has(attempt.id)) continue;
-    if (!attempt.userAnswers) continue;
-    for (const ans of attempt.userAnswers) {
+    const itemState = attempt.itemStates?.[questionId];
+    if (
+      itemState?.response?.kind === 'single_choice' &&
+      itemState.response.selectedOptionId &&
+      counts[itemState.response.selectedOptionId] !== undefined
+    ) {
+      counts[itemState.response.selectedOptionId]++;
+      continue;
+    }
+    const legacyAnswers = (
+      attempt as { userAnswers?: Array<{ questionId: string; selectedOptionId?: string }> }
+    ).userAnswers;
+    if (!legacyAnswers) continue;
+    for (const ans of legacyAnswers) {
       if (
         ans.questionId === questionId &&
         ans.selectedOptionId &&

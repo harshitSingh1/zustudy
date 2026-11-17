@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, HelpCircle } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -38,21 +38,20 @@ export function FaqSection() {
     <section
       id="faq"
       aria-labelledby="faq-heading"
-      className="relative scroll-mt-20 border-b border-border/60 py-20 md:py-28"
+      className="relative scroll-mt-20 border-b border-border/60 bg-surface/20 py-20 md:py-28"
     >
-      <div className="mx-auto max-w-4xl px-4 md:px-6">
-        <MotionReveal className="text-center">
-          <p className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-primary">
-            <HelpCircle aria-hidden="true" className="size-3.5" />
+      <div className="mx-auto max-w-4xl px-4 sm:px-6">
+        <MotionReveal className="max-w-2xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.faq.eyebrow')}
           </p>
           <h2
             id="faq-heading"
-            className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl"
+            className="mt-3 text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
           >
             {t('landing.faq.title')}
           </h2>
-          <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-foreground-soft sm:text-lg">
+          <p className="mt-4 text-base leading-relaxed text-foreground-soft sm:text-lg">
             {t('landing.faq.subtitle')}
           </p>
         </MotionReveal>
@@ -69,8 +68,8 @@ export function FaqSection() {
                 className={cn(
                   'rounded-2xl border transition-colors duration-micro',
                   isOpen
-                    ? 'border-primary/40 bg-surface shadow-card'
-                    : 'border-border bg-surface/50 hover:border-border-strong hover:bg-surface/80',
+                    ? 'border-primary/40 bg-surface-elevated shadow-card'
+                    : 'border-border/80 bg-surface/50 hover:border-border-strong hover:bg-surface/80',
                 )}
               >
                 <h3>
@@ -82,8 +81,8 @@ export function FaqSection() {
                     onClick={() => toggleItem(item.id)}
                     className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-6 sm:py-5 sm:text-lg"
                   >
-                    <span className="flex items-start gap-3">
-                      <span className="mt-0.5 text-xs font-bold tabular-nums text-primary">
+                    <span className="flex items-start gap-3.5">
+                      <span className="mt-1 font-mono text-xs font-bold tabular-nums text-primary">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <span>{t(item.questionKey)}</span>

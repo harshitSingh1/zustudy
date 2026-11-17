@@ -239,7 +239,7 @@ export function NotificationSettingsPage() {
           <label className="flex items-center justify-between gap-4 cursor-pointer pt-3 border-t border-border">
             <div className="flex flex-col gap-0.5">
               <span className="text-sm font-semibold text-foreground">
-                Timetable Session Alerts
+                Progress Session Alerts
               </span>
               <span className="text-xs text-foreground-soft">
                 {t('settings.notifications.studyRemindersDesc')}

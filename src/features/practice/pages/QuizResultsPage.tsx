@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
@@ -27,6 +27,7 @@ import { ROUTES } from '@/lib/constants/routes';
 import { formatDuration } from '@/lib/date/format';
 import { cn } from '@/lib/utils/cn';
 import { buildQuizDetailedResultReport } from '@/services/practice/quizResultBuilder';
+import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
@@ -37,7 +38,23 @@ type ReviewFilter = 'all' | 'correct' | 'incorrect' | 'unanswered';
 export function QuizResultsPage() {
   const { t, language } = useTranslation();
   const navigate = useNavigate();
-  const { attemptId } = useParams<{ attemptId: string }>();
+  const location = useLocation();
+  const { attemptId, subjectId } = useParams<{
+    attemptId: string;
+    subjectId?: string;
+  }>();
+  const isSubjectsFlow =
+    location.pathname.startsWith('/app/subjects') && Boolean(subjectId);
+  const sessionBaseUrl = isSubjectsFlow
+    ? `/app/subjects/${encodeURIComponent(subjectId!)}/practice/session`
+    : '/app/practice/session';
+  const historyUrl = '/app/revision?tab=knockout';
+  const backUrl = isSubjectsFlow
+    ? `/app/subjects/${encodeURIComponent(subjectId!)}/practice`
+    : ROUTES.practice;
+  const backLabel = isSubjectsFlow
+    ? t('practice.discovery.backToSubject')
+    : t('practice.results.backToArena');
 
   const attempts = usePracticeStore((s) => s.attempts);
   const loadAttemptById = usePracticeStore((s) => s.loadAttemptById);
@@ -126,6 +143,39 @@ export function QuizResultsPage() {
     return matchedStudentSubj?.id ?? null;
   }, [report, subjectDiscovery, studentSubjects]);
 
+  const setEngagementContext = useEngagementContextStore(
+    (s) => s.setEngagementContext,
+  );
+  const clearEngagementContext = useEngagementContextStore(
+    (s) => s.clearEngagementContext,
+  );
+
+  useEffect(() => {
+    setEngagementContext({
+      route: location.pathname,
+      sourceType: 'practice',
+      subjectId: subjectId ?? linkedWorkspaceSubjectId,
+      taxonomySubjectId: report?.bySubject[0]?.id ?? null,
+      topicId: report?.byTopic[0]?.id ?? null,
+      questionId: null,
+      isLoading: isLoading && !report,
+      isPostSubmitSummary: true,
+    });
+  }, [
+    location.pathname,
+    subjectId,
+    linkedWorkspaceSubjectId,
+    report,
+    isLoading,
+    setEngagementContext,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearEngagementContext(location.pathname);
+    };
+  }, [clearEngagementContext, location.pathname]);
+
   if (isLoading && !report) {
     return (
       <PageContainer className="flex flex-col gap-6">
@@ -141,14 +191,20 @@ export function QuizResultsPage() {
         <EmptyState
           icon={<HelpCircle className="size-6" />}
           title={t('errors.notFound')}
-          description={t('practice.discovery.backToArena')}
+          description={
+            isSubjectsFlow
+              ? t('practice.discovery.backToSubject')
+              : t('practice.discovery.backToArena')
+          }
           primaryAction={
             <Button
               type="button"
               size="sm"
-              onClick={() => navigate(ROUTES.practice)}
+              onClick={() => navigate(backUrl)}
             >
-              {t('practice.discovery.backToArena')}
+              {isSubjectsFlow
+                ? t('practice.discovery.backToSubject')
+                : t('practice.discovery.backToArena')}
             </Button>
           }
         />
@@ -183,7 +239,7 @@ export function QuizResultsPage() {
       const next = await startPracticeSession({
         ...currentAttempt.config,
       });
-      navigate(`/app/practice/session/${next.id}`);
+      navigate(`${sessionBaseUrl}/${next.id}`);
     } catch (err) {
       notify.error(
         err instanceof Error ? err.message : t('errors.validation'),
@@ -198,7 +254,7 @@ export function QuizResultsPage() {
         currentAttempt.id,
         false,
       );
-      navigate(`/app/practice/session/${retryAttempt.id}`);
+      navigate(`${sessionBaseUrl}/${retryAttempt.id}`);
     } catch (err) {
       notify.error(
         err instanceof Error ? err.message : t('errors.validation'),
@@ -221,7 +277,7 @@ export function QuizResultsPage() {
         timingMode: 'untimed',
         feedbackMode: 'immediate',
       });
-      navigate(`/app/practice/session/${next.id}`);
+      navigate(`${sessionBaseUrl}/${next.id}`);
     } catch (err) {
       notify.error(
         err instanceof Error ? err.message : t('errors.validation'),
@@ -237,16 +293,16 @@ export function QuizResultsPage() {
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
-          to={ROUTES.practice}
+          to={backUrl}
           className={buttonVariants({ variant: 'ghost', size: 'sm' })}
         >
           <ArrowLeft className="size-4" />
-          {t('practice.results.backToArena')}
+          {backLabel}
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            to="/app/practice/history"
+            to={historyUrl}
             className={buttonVariants({ variant: 'outline', size: 'sm' })}
           >
             <History className="size-4" />

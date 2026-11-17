@@ -273,6 +273,63 @@ describe('Prompt 09 — Brand Assets, Light/Dark Theme, Subject Stories, Subject
 
       expect(screen.getByText('Showing 1 of 2 subjects')).toBeInTheDocument();
     });
+
+    it('redesigns search bar with icon toggle, places Focus Mode button next to it, and removes status filter and view mode switcher', async () => {
+      await subjectRepository.saveSubject({
+        name: 'Organic Chemistry',
+        category: 'competitive',
+        iconKey: 'brain',
+        colorKey: 'violet',
+        priority: 'high',
+        difficulty: 'medium',
+        dailyTargetMinutes: 60,
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/app/subjects']}>
+          <Routes>
+            <Route path="/app/subjects" element={<SubjectsPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getAllByText('Organic Chemistry').length).toBeGreaterThan(0);
+      });
+
+      // 1. "All Statuses" select filter must be removed
+      expect(screen.queryByTestId('subjects-status-filter')).not.toBeInTheDocument();
+
+      // 2. View mode switcher (grid/list toggle) must be removed
+      expect(screen.queryByRole('group', { name: /view mode/i })).not.toBeInTheDocument();
+
+      // 3. Search icon toggle button is initially visible instead of full text field
+      const searchToggleBtn = screen.getByTestId('subjects-search-toggle-btn');
+      expect(searchToggleBtn).toBeInTheDocument();
+
+      // 4. Focus Mode button is present directly after search
+      const focusBtn = screen.getByTestId('subjects-focus-mode-button');
+      expect(focusBtn).toBeInTheDocument();
+      expect(focusBtn).toHaveTextContent(/Focus Mode/i);
+      // Green dot must not be present
+      expect(focusBtn.querySelector('[title="Focus Flow"]')).toBeNull();
+      expect(focusBtn.querySelector('.animate-ping')).toBeNull();
+
+      // 5. Clicking search toggle button reveals the search input
+      fireEvent.click(searchToggleBtn);
+      const searchInput = await screen.findByRole('searchbox');
+      expect(searchInput).toBeInTheDocument();
+
+      // 6. Verify Focus Mode and Study Planner are adjacent in the same flex container with equal gap
+      const plannerBtn = screen.getByTestId('subjects-open-planner-button');
+      expect(plannerBtn).toBeInTheDocument();
+      const toolbar = focusBtn.parentElement;
+      expect(toolbar).toBeInTheDocument();
+      expect(toolbar?.className).toContain('gap-2.5');
+      expect(toolbar?.className).not.toContain('justify-between');
+      expect(toolbar?.contains(focusBtn)).toBe(true);
+      expect(toolbar?.contains(plannerBtn)).toBe(true);
+    });
   });
 
   describe('4. Topic Management & Subject Workspace', () => {

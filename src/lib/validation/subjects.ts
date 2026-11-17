@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { subjectTargetSourceSchema } from '@/lib/validation/studyTracking';
 
 const optionalDateYmdSchema = z
   .string()
@@ -107,6 +108,7 @@ export const subjectRecordSchema = z.object({
   priority: subjectPrioritySchema,
   difficulty: subjectDifficultySchema,
   dailyTargetMinutes: z.number().int().min(5).max(720),
+  targetSource: subjectTargetSourceSchema.optional(),
   examIds: z.array(z.string()),
   targetCompletionDate: z.string().optional(),
   isActive: z.boolean(),

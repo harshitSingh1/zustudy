@@ -210,6 +210,8 @@ export interface ProposedSchedulePlan {
   totalProposedNewMinutes: number;
   totalPlannedMinutesAfterSave: number;
   unallocatedTargetMinutes: number;
+  isInsufficientTime?: boolean;
+  profileAvailabilityChanged?: boolean;
   warnings: PlannerWarningItem[];
 }
 

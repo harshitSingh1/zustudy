@@ -15,23 +15,35 @@ import type { SubjectRepository } from '@/services/repositories/interfaces/Subje
 import { formatLocalDateKey } from '@/services/repositories/local/localDashboardRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
 import { reconcileAndValidateStudySession } from '@/services/analytics/studyTimeAggregator';
+import { PROVISIONAL_SUBJECT_TARGET_MINUTES } from '@/services/student/availabilityGoalCalculator';
 import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import {
+  buildMergedNormalizedStudySlices,
+  computeUnifiedDailySnapshot,
+} from '@/services/studyTracking/studyGoalEngine';
 import { reconcileSubjectCollection } from '@/services/subjects/subjectDeduplicator';
-import { buildCanonicalTopicsForSubject } from '@/services/subjects/topicProgressCalculator';
-import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
+import {
+  buildCanonicalTopicsForSubject,
+  computeSubjectQuestionSyllabusProgress,
+} from '@/services/subjects/topicProgressCalculator';
 import type {
   ActiveFocusTimerRecord,
+  DailyGoalSnapshot,
+  DailySubjectTarget,
   GoalRecord,
   MistakeNotebookEntry,
+  PlannerPreferences,
   QuizAttemptRecord,
   RecordedStudySession,
   SavedQuestionEntry,
   StudentOnboardingProfile,
   StudentPersonalizationProfile,
   StudentSubject,
+  StudyActivityRecord,
   SubjectDeletionImpact,
   SubjectMigrationResult,
   SubjectRecord,
+  SubjectTargetSource,
   SubjectUpsertInput,
   SubjectWithMetrics,
   TimetableSessionBlock,
@@ -134,7 +146,7 @@ export function studentSubjectToSubjectRecord(
   subject: StudentSubject,
   userId: string,
   displayOrder: number,
-  defaultDailyTargetMinutes = 60,
+  defaultDailyTargetMinutes = PROVISIONAL_SUBJECT_TARGET_MINUTES,
   existing?: SubjectRecord,
 ): SubjectRecord {
   const now = new Date().toISOString();
@@ -151,6 +163,7 @@ export function studentSubjectToSubjectRecord(
     difficulty: subject.difficulty,
     dailyTargetMinutes:
       subject.dailyTargetMinutes ?? existing?.dailyTargetMinutes ?? defaultDailyTargetMinutes,
+    targetSource: existing?.targetSource ?? 'provisional',
     examIds: subject.examIds ?? existing?.examIds ?? [],
     targetCompletionDate: subject.targetCompletionDate ?? existing?.targetCompletionDate,
     isActive: subject.isActive ?? existing?.isActive ?? true,
@@ -169,6 +182,9 @@ export interface LocalSubjectDependentStores {
   revisionSavedStore?: VersionedStore<SavedQuestionEntry[]>;
   focusActiveTimerStore?: VersionedStore<ActiveFocusTimerRecord | null>;
   gamificationProfileStore?: VersionedStore<StudentPersonalizationProfile>;
+  activityRecordsStore?: VersionedStore<StudyActivityRecord[]>;
+  dailySubjectTargetsStore?: VersionedStore<DailySubjectTarget[]>;
+  plannerPreferencesStore?: VersionedStore<PlannerPreferences>;
 }
 
 export function createLocalSubjectRepository(
@@ -456,6 +472,53 @@ export function createLocalSubjectRepository(
         }
       }
     }
+
+    // 9. Study Activity Records (engagement, practice, revision, manual plan completion)
+    if (dependentStores?.activityRecordsStore) {
+      const allActivities = dependentStores.activityRecordsStore.read() ?? [];
+      let activitiesChanged = false;
+      const updatedActivities = allActivities.map((act) => {
+        if (
+          !recordBelongsToLocalUser(act.userId, userId, profileUserId) ||
+          !act.subjectId
+        ) {
+          return act;
+        }
+        const target = mergedIdToTargetRecord.get(act.subjectId);
+        if (!target || target.id === act.subjectId) return act;
+        activitiesChanged = true;
+        return {
+          ...act,
+          subjectId: target.id,
+          updatedAt: now,
+        };
+      });
+      if (activitiesChanged) {
+        dependentStores.activityRecordsStore.write(updatedActivities);
+      }
+    }
+
+    // 10. Daily Subject Targets
+    if (dependentStores?.dailySubjectTargetsStore) {
+      const allTargets = dependentStores.dailySubjectTargetsStore.read() ?? [];
+      let targetsChanged = false;
+      const updatedTargets = allTargets.map((tgt) => {
+        if (!recordBelongsToLocalUser(tgt.userId, userId, profileUserId)) {
+          return tgt;
+        }
+        const target = mergedIdToTargetRecord.get(tgt.subjectId);
+        if (!target || target.id === tgt.subjectId) return tgt;
+        targetsChanged = true;
+        return {
+          ...tgt,
+          subjectId: target.id,
+          updatedAt: now,
+        };
+      });
+      if (targetsChanged) {
+        dependentStores.dailySubjectTargetsStore.write(updatedTargets);
+      }
+    }
   }
 
   /**
@@ -504,17 +567,13 @@ export function createLocalSubjectRepository(
       recordBelongsToLocalUser(onboardingProfile.userId, userId, onboardingProfile.userId) &&
       onboardingProfile.subjects.length > 0
     ) {
-      const dailyTarget =
-        onboardingProfile.goals.dailyStudyMinutes > 0
-          ? onboardingProfile.goals.dailyStudyMinutes
-          : onboardingProfile.availability.dailyAvailableMinutes || 240;
-      const defaultTarget = Math.max(
-        30,
-        Math.round(dailyTarget / Math.max(1, onboardingProfile.subjects.length)),
-      );
-
       userSubjects = onboardingProfile.subjects.map((sub, idx) =>
-        studentSubjectToSubjectRecord(sub, userId, idx, defaultTarget),
+        studentSubjectToSubjectRecord(
+          sub,
+          userId,
+          idx,
+          PROVISIONAL_SUBJECT_TARGET_MINUTES,
+        ),
       );
       initialOnboardingHydrated = true;
     }
@@ -719,11 +778,12 @@ export function createLocalSubjectRepository(
   function buildSubjectMetrics(
     subject: SubjectRecord,
     allTopics: TopicRecord[],
-    allBlocks: TimetableSessionBlock[],
     allSessions: RecordedStudySession[],
     todayKey: string,
     quizAttempts: QuizAttemptRecord[] = [],
     userId: string = DEMO_USER_ID,
+    unifiedToday?: DailyGoalSnapshot,
+    historicalExtraMinutesBySubject?: Map<string, number>,
   ): SubjectWithMetrics {
     const subjectTopics = buildCanonicalTopicsForSubject({
       subject,
@@ -734,14 +794,15 @@ export function createLocalSubjectRepository(
 
     const topicProgress = computeTopicProgressSummary(subjectTopics);
 
-    const todayExpandedBlocks = expandBlocksForDateRange(allBlocks, todayKey, todayKey);
-    const todaySubjectBlocks = todayExpandedBlocks.filter(
-      (b) => b.subjectId === subject.id && b.date === todayKey && b.status !== 'skipped',
-    );
-    const plannedMinutesToday = todaySubjectBlocks.reduce(
-      (acc, b) => acc + b.plannedMinutes,
-      0,
-    );
+    const subSnap = unifiedToday?.bySubject[subject.id];
+    const effectiveTargetMinutes =
+      subSnap !== undefined
+        ? subSnap.targetMinutes
+        : subject.dailyTargetMinutes ?? PROVISIONAL_SUBJECT_TARGET_MINUTES;
+    const effectiveTargetSource: SubjectTargetSource =
+      subSnap?.targetSource ?? subject.targetSource ?? 'provisional';
+
+    const plannedMinutesToday = subSnap?.plannedMinutes ?? 0;
 
     const completedSubjectSessions = allSessions
       .filter(
@@ -754,17 +815,33 @@ export function createLocalSubjectRepository(
       (s) => s.localDate === todayKey,
     );
 
-    const timerMinutesToday = Math.round(
-      todayCompletedSessions
-        .filter((s) => s.recordingMethod === 'timer')
-        .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
-    );
-    const manualMinutesToday = Math.round(
-      todayCompletedSessions
-        .filter((s) => s.recordingMethod === 'manual')
-        .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
-    );
-    const actualMinutesToday = timerMinutesToday + manualMinutesToday;
+    const timerMinutesToday =
+      subSnap !== undefined
+        ? subSnap.focusMinutes
+        : Math.round(
+            todayCompletedSessions
+              .filter((s) => s.recordingMethod === 'timer')
+              .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
+          );
+    const engagementMinutesToday = subSnap?.engagementMinutes ?? 0;
+    const manualMinutesToday =
+      subSnap !== undefined
+        ? subSnap.manualLogMinutes
+        : Math.round(
+            todayCompletedSessions
+              .filter((s) => s.recordingMethod === 'manual')
+              .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
+          );
+    const manualCompletionCreditMinutesToday =
+      subSnap?.manualCompletionCreditMinutes ?? 0;
+    const measuredMinutesToday =
+      subSnap !== undefined
+        ? subSnap.measuredStudyMinutes
+        : timerMinutesToday + engagementMinutesToday + manualMinutesToday;
+    const actualMinutesToday =
+      subSnap !== undefined
+        ? subSnap.rawTotalMinutes
+        : measuredMinutesToday + manualCompletionCreditMinutesToday;
 
     const totalTimerMinutes = Math.round(
       completedSubjectSessions
@@ -776,20 +853,45 @@ export function createLocalSubjectRepository(
         .filter((s) => s.recordingMethod === 'manual')
         .reduce((acc, s) => acc + s.activeMs, 0) / 60_000,
     );
-    const totalActualMinutes = totalTimerMinutes + totalManualMinutes;
+    const historicalExtraMinutes =
+      historicalExtraMinutesBySubject?.get(subject.id) ?? 0;
+    const totalActualMinutes =
+      totalTimerMinutes + totalManualMinutes + historicalExtraMinutes;
 
     const dailyCompletionPercentage =
-      subject.dailyTargetMinutes > 0
-        ? Math.min(100, Math.round((actualMinutesToday / subject.dailyTargetMinutes) * 100))
-        : 0;
+      subSnap !== undefined
+        ? subSnap.completionPercentage
+        : effectiveTargetMinutes > 0
+          ? Math.min(100, Math.round((actualMinutesToday / effectiveTargetMinutes) * 100))
+          : 0;
 
-    // Syllabus progress strictly reflects genuine topic completion records.
-    // Never mix daily study time or question attempts into syllabus progress.
+    const onboardingProfile = onboardingProfileStore.read();
+    const studentExamKeys = (onboardingProfile?.examinations ?? []).flatMap((e) => [
+      e.id,
+      e.examKey,
+      e.name,
+      e.category,
+    ]);
+    const questionSyllabusProgress = computeSubjectQuestionSyllabusProgress({
+      subject,
+      storedTopics: allTopics,
+      quizAttempts,
+      userId,
+      studentExamKeys,
+    });
+
+    // Syllabus progress is calculated as total questions correctly done / total questions available in that subject.
     const storyProgressPercentage =
-      topicProgress.totalTopics > 0 ? topicProgress.completionPercentage : 0;
+      questionSyllabusProgress.totalQuestions > 0
+        ? questionSyllabusProgress.percentage
+        : topicProgress.totalTopics > 0
+          ? topicProgress.completionPercentage
+          : 0;
 
     const hasRecordedActivity =
       totalActualMinutes > 0 ||
+      actualMinutesToday > 0 ||
+      questionSyllabusProgress.correctQuestions > 0 ||
       topicProgress.completedTopics > 0 ||
       topicProgress.inProgressTopics > 0;
 
@@ -797,19 +899,32 @@ export function createLocalSubjectRepository(
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
       .slice(0, 5);
 
+    const hydratedSubject: SubjectRecord = {
+      ...subject,
+      dailyTargetMinutes:
+        effectiveTargetMinutes > 0 ? effectiveTargetMinutes : subject.dailyTargetMinutes,
+      targetSource: effectiveTargetSource,
+    };
+
     return {
-      subject,
+      subject: hydratedSubject,
       topics: subjectTopics,
       topicProgress,
       plannedMinutesToday,
       timerMinutesToday,
+      engagementMinutesToday,
       manualMinutesToday,
+      manualCompletionCreditMinutesToday,
+      measuredMinutesToday,
       actualMinutesToday,
       totalTimerMinutes,
       totalManualMinutes,
       totalActualMinutes,
       dailyCompletionPercentage,
       storyProgressPercentage,
+      syllabusCorrectQuestions: questionSyllabusProgress.correctQuestions,
+      syllabusTotalQuestions: questionSyllabusProgress.totalQuestions,
+      targetSource: effectiveTargetSource,
       hasRecordedActivity,
       recentSessions,
     };
@@ -940,6 +1055,49 @@ export function createLocalSubjectRepository(
           ? input.targetCompletionDate.trim()
           : undefined;
 
+      const todayKey = formatLocalDateKey(new Date());
+      const allBlocksForUser = (timetableBlocksStore.read() ?? []).filter((b) =>
+        recordBelongsToLocalUser(b.userId, userId, onboardingProfile?.userId),
+      );
+      const dailyTargetsForUser = (
+        dependentStores?.dailySubjectTargetsStore?.read() ?? []
+      ).filter((t) =>
+        recordBelongsToLocalUser(t.userId, userId, onboardingProfile?.userId),
+      );
+      const hasActivePlanToday =
+        allBlocksForUser.some(
+          (b) =>
+            b.date === todayKey &&
+            b.status !== 'skipped' &&
+            (b.generationSource === 'generated' || b.generationSource === 'optimized'),
+        ) ||
+        dailyTargetsForUser.some(
+          (t) => t.localDate === todayKey && t.targetSource === 'planner',
+        );
+
+      const nextTargetMinutes =
+        input.dailyTargetMinutes ??
+        existing?.dailyTargetMinutes ??
+        PROVISIONAL_SUBJECT_TARGET_MINUTES;
+      let nextTargetSource: SubjectTargetSource =
+        existing?.targetSource ?? 'provisional';
+
+      if (
+        existing &&
+        input.dailyTargetMinutes !== undefined &&
+        input.dailyTargetMinutes !== existing.dailyTargetMinutes &&
+        !hasActivePlanToday
+      ) {
+        nextTargetSource = 'manual_override';
+      } else if (!existing) {
+        nextTargetSource =
+          input.dailyTargetMinutes !== undefined &&
+          input.dailyTargetMinutes !== PROVISIONAL_SUBJECT_TARGET_MINUTES &&
+          !hasActivePlanToday
+            ? 'manual_override'
+            : 'provisional';
+      }
+
       const record: SubjectRecord = {
         id: existing?.id ?? input.id ?? createUniqueId('subj'),
         userId,
@@ -951,7 +1109,12 @@ export function createLocalSubjectRepository(
         colorKey: input.colorKey,
         priority: input.priority,
         difficulty: input.difficulty,
-        dailyTargetMinutes: input.dailyTargetMinutes ?? existing?.dailyTargetMinutes ?? 45,
+        dailyTargetMinutes: hasActivePlanToday && existing?.targetSource === 'planner'
+          ? existing.dailyTargetMinutes
+          : nextTargetMinutes,
+        targetSource: hasActivePlanToday && existing?.targetSource === 'planner'
+          ? 'planner'
+          : nextTargetSource,
         examIds: input.examIds ?? existing?.examIds ?? [],
         targetCompletionDate: cleanTargetDate,
         isActive: input.isActive ?? existing?.isActive ?? true,
@@ -961,6 +1124,39 @@ export function createLocalSubjectRepository(
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
+
+      // Update DailySubjectTarget for today only when no planner schedule is active
+      if (
+        dependentStores?.dailySubjectTargetsStore &&
+        !hasActivePlanToday &&
+        nextTargetSource === 'manual_override'
+      ) {
+        const allDailyTargets = dependentStores.dailySubjectTargetsStore.read() ?? [];
+        const existingDailyTarget = allDailyTargets.find(
+          (t) =>
+            recordBelongsToLocalUser(t.userId, userId, onboardingProfile?.userId) &&
+            t.localDate === todayKey &&
+            t.subjectId === record.id,
+        );
+        const updatedDailyTarget: DailySubjectTarget = {
+          id: existingDailyTarget?.id ?? `dst_${todayKey}_${record.id}`,
+          userId,
+          localDate: todayKey,
+          subjectId: record.id,
+          targetMinutes: record.dailyTargetMinutes,
+          targetSource: 'manual_override',
+          source: 'user',
+          createdAt: existingDailyTarget?.createdAt ?? now,
+          updatedAt: now,
+        };
+        const remainingTargets = allDailyTargets.filter(
+          (t) => t.id !== updatedDailyTarget.id,
+        );
+        dependentStores.dailySubjectTargetsStore.write([
+          ...remainingTargets,
+          updatedDailyTarget,
+        ]);
+      }
 
       const nextUserSubjects = existing
         ? existingUserSubjects.map((s) => (s.id === record.id ? record : s))
@@ -1201,7 +1397,7 @@ export function createLocalSubjectRepository(
     async syncFromOnboardingSubjects(
       userId,
       onboardingSubjects,
-      defaultDailyTargetMinutes = 60,
+      defaultDailyTargetMinutes = PROVISIONAL_SUBJECT_TARGET_MINUTES,
     ) {
       const onboardingProfile = onboardingProfileStore.read();
       const allSubjects = subjectsStore.read() ?? [];
@@ -1323,7 +1519,8 @@ export function createLocalSubjectRepository(
         colorKey: opt.colorKey,
         priority: opt.priority,
         difficulty: opt.difficulty,
-        dailyTargetMinutes: opt.dailyTargetMinutes,
+        dailyTargetMinutes: PROVISIONAL_SUBJECT_TARGET_MINUTES,
+        targetSource: 'provisional',
         examIds:
           examIds.length > 0
             ? examIds
@@ -1352,18 +1549,73 @@ export function createLocalSubjectRepository(
       const allSessions = (recordedSessionsStore.read() ?? []).filter((s) =>
         recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
       );
+      const allActivities = (dependentStores?.activityRecordsStore?.read() ?? []).filter((a) =>
+        recordBelongsToLocalUser(a.userId, userId, onboardingProfile?.userId),
+      );
+      const dailySubjectTargets = (dependentStores?.dailySubjectTargetsStore?.read() ?? []).filter((t) =>
+        recordBelongsToLocalUser(t.userId, userId, onboardingProfile?.userId),
+      );
+      const storedGoals = (dependentStores?.goalsStore?.read() ?? []).filter((g) =>
+        recordBelongsToLocalUser(g.userId, userId, onboardingProfile?.userId),
+      );
+      const rawPlannerPrefs = dependentStores?.plannerPreferencesStore?.read();
+      const plannerPreferences =
+        rawPlannerPrefs &&
+        recordBelongsToLocalUser(rawPlannerPrefs.userId, userId, onboardingProfile?.userId)
+          ? rawPlannerPrefs
+          : null;
+
       const quizAttempts = dependentStores?.quizAttemptsStore?.read() ?? [];
       const todayKey = formatLocalDateKey(referenceDate);
+
+      const unifiedToday = computeUnifiedDailySnapshot({
+        date: todayKey,
+        userId,
+        profile: onboardingProfile,
+        subjects: userSubjects,
+        masterBlocks: allBlocks,
+        recordedSessions: allSessions,
+        activityRecords: allActivities,
+        dailySubjectTargets,
+        goals: storedGoals,
+        plannerPreferences,
+        timezone: onboardingProfile?.timezone,
+      });
+
+      const historicalExtraMinutesBySubject = new Map<string, number>();
+      if (allActivities.length > 0) {
+        const { combinedSlices } = buildMergedNormalizedStudySlices({
+          recordedSessions: allSessions,
+          activityRecords: allActivities,
+          subjects: userSubjects,
+          profile: onboardingProfile,
+          referenceDateKey: todayKey,
+          userId,
+        });
+        const baseSessionIds = new Set(allSessions.map((s) => s.id));
+        const extraMsBySub = new Map<string, number>();
+        for (const sl of combinedSlices) {
+          if (baseSessionIds.has(sl.sessionId)) continue;
+          extraMsBySub.set(
+            sl.subjectId,
+            (extraMsBySub.get(sl.subjectId) ?? 0) + sl.activeMs,
+          );
+        }
+        for (const [sid, ms] of extraMsBySub.entries()) {
+          historicalExtraMinutesBySubject.set(sid, Math.round(ms / 60_000));
+        }
+      }
 
       return userSubjects.map((subject) =>
         buildSubjectMetrics(
           subject,
           allTopics,
-          allBlocks,
           allSessions,
           todayKey,
           quizAttempts,
           userId,
+          unifiedToday,
+          historicalExtraMinutesBySubject,
         ),
       );
     },
@@ -1387,17 +1639,68 @@ export function createLocalSubjectRepository(
       const allSessions = (recordedSessionsStore.read() ?? []).filter((s) =>
         recordBelongsToLocalUser(s.userId, userId, onboardingProfile?.userId),
       );
+      const allActivities = (dependentStores?.activityRecordsStore?.read() ?? []).filter((a) =>
+        recordBelongsToLocalUser(a.userId, userId, onboardingProfile?.userId),
+      );
+      const dailySubjectTargets = (dependentStores?.dailySubjectTargetsStore?.read() ?? []).filter((t) =>
+        recordBelongsToLocalUser(t.userId, userId, onboardingProfile?.userId),
+      );
+      const storedGoals = (dependentStores?.goalsStore?.read() ?? []).filter((g) =>
+        recordBelongsToLocalUser(g.userId, userId, onboardingProfile?.userId),
+      );
+      const rawPlannerPrefs = dependentStores?.plannerPreferencesStore?.read();
+      const plannerPreferences =
+        rawPlannerPrefs &&
+        recordBelongsToLocalUser(rawPlannerPrefs.userId, userId, onboardingProfile?.userId)
+          ? rawPlannerPrefs
+          : null;
+
       const quizAttempts = dependentStores?.quizAttemptsStore?.read() ?? [];
       const todayKey = formatLocalDateKey(referenceDate);
+
+      const unifiedToday = computeUnifiedDailySnapshot({
+        date: todayKey,
+        userId,
+        profile: onboardingProfile,
+        subjects: userSubjects,
+        masterBlocks: allBlocks,
+        recordedSessions: allSessions,
+        activityRecords: allActivities,
+        dailySubjectTargets,
+        goals: storedGoals,
+        plannerPreferences,
+        timezone: onboardingProfile?.timezone,
+      });
+
+      const historicalExtraMinutesBySubject = new Map<string, number>();
+      if (allActivities.length > 0) {
+        const { combinedSlices } = buildMergedNormalizedStudySlices({
+          recordedSessions: allSessions,
+          activityRecords: allActivities,
+          subjects: userSubjects,
+          profile: onboardingProfile,
+          referenceDateKey: todayKey,
+          userId,
+        });
+        const baseSessionIds = new Set(allSessions.map((s) => s.id));
+        let extraMs = 0;
+        for (const sl of combinedSlices) {
+          if (sl.subjectId === subjectId && !baseSessionIds.has(sl.sessionId)) {
+            extraMs += sl.activeMs;
+          }
+        }
+        historicalExtraMinutesBySubject.set(subjectId, Math.round(extraMs / 60_000));
+      }
 
       return buildSubjectMetrics(
         subject,
         allTopics,
-        allBlocks,
         allSessions,
         todayKey,
         quizAttempts,
         userId,
+        unifiedToday,
+        historicalExtraMinutesBySubject,
       );
     },
   };

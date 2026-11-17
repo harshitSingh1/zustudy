@@ -261,10 +261,24 @@ export interface RevisionWeakTopicItem {
   whySuggested: string;
 }
 
+export interface RevisionDifficultyBreakdown {
+  easy: number;
+  medium: number;
+  hard: number;
+  totalEasy: number;
+  totalMedium: number;
+  totalHard: number;
+}
+
 export interface RevisionAnalyticsSummary {
   totalUniqueMistakes: number;
   activeMistakesCount: number;
   archivedMistakesCount: number;
+  weeklyMistakesCount: number;
+  monthlyMistakesCount: number;
+  solvedMistakesCount: number;
+  mistakesLeftCount: number;
+  difficultyCounts: RevisionDifficultyBreakdown;
   dueTodayCount: number;
   overdueCount: number;
   dueTomorrowCount: number;

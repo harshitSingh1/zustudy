@@ -5,7 +5,6 @@ import { PageContainer } from '@/components/layout/PageContainer';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
-import { MissedSessionRecoverySection } from '@/features/planner/components/MissedSessionRecoverySection';
 import { PlanGenerationSection } from '@/features/planner/components/PlanGenerationSection';
 import { PlannerOverviewHeader } from '@/features/planner/components/PlannerOverviewHeader';
 import { PlannerSettingsSection } from '@/features/planner/components/PlannerSettingsSection';
@@ -14,7 +13,6 @@ import { PlannerRevisionSection } from '@/features/revision/components/PlannerRe
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { calculateRangeAvailability } from '@/services/planner/availabilityCalculator';
-import { computeMissedSessionRecoveryOverview } from '@/services/planner/missedSessionRecovery';
 import { scoreSubjectsForPlanning } from '@/services/planner/subjectPriorityScorer';
 import {
   addDaysToDateKey,
@@ -39,8 +37,8 @@ export function StudyPlannerPage() {
   const requestDraft = usePlannerStore((s) => s.requestDraft);
   const proposedPlan = usePlannerStore((s) => s.proposedPlan);
   const optimizationResult = usePlannerStore((s) => s.optimizationResult);
-  const recoveryProposalsPreview = usePlannerStore(
-    (s) => s.recoveryProposalsPreview,
+  const profileAvailabilityChange = usePlannerStore(
+    (s) => s.profileAvailabilityChange,
   );
 
   const loadPlanner = usePlannerStore((s) => s.loadPlanner);
@@ -78,18 +76,6 @@ export function StudyPlannerPage() {
     (s) => s.rejectOptimizationChanges,
   );
 
-  const proposeSingleRecovery = usePlannerStore((s) => s.proposeSingleRecovery);
-  const generateBulkRecovery = usePlannerStore((s) => s.generateBulkRecovery);
-  const toggleRecoveryProposalSelection = usePlannerStore(
-    (s) => s.toggleRecoveryProposalSelection,
-  );
-  const confirmRecoveryProposals = usePlannerStore(
-    (s) => s.confirmRecoveryProposals,
-  );
-  const clearRecoveryPreview = usePlannerStore((s) => s.clearRecoveryPreview);
-  const skipMissedSession = usePlannerStore((s) => s.skipMissedSession);
-  const dismissMissedSession = usePlannerStore((s) => s.dismissMissedSession);
-
   const profile = useOnboardingStore((s) => s.profile);
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
   const masterBlocks = useTimetableStore((s) => s.masterBlocks);
@@ -107,13 +93,16 @@ export function StudyPlannerPage() {
     const queryTab = searchParams.get('tab') as PlannerTabKey | null;
     const querySubjectId = searchParams.get('subjectId');
 
-    if (
-      queryTab &&
-      (['generate', 'optimize', 'recovery', 'settings'] as string[]).includes(
-        queryTab,
-      )
-    ) {
-      setActiveTab(queryTab);
+    if (queryTab) {
+      if (
+        (['generate', 'optimize', 'settings'] as string[]).includes(queryTab)
+      ) {
+        setActiveTab(queryTab);
+      } else if (queryTab === 'recovery') {
+        setActiveTab('generate');
+      }
+    } else if (activeTab === 'recovery') {
+      setActiveTab('generate');
     }
 
     if (querySubjectId) {
@@ -128,6 +117,7 @@ export function StudyPlannerPage() {
     }
   }, [
     status,
+    activeTab,
     searchParams,
     setSearchParams,
     setActiveTab,
@@ -151,7 +141,7 @@ export function StudyPlannerPage() {
           todayKey,
           preferredPeriods: requestDraft.preferredPeriods,
           minimumGapMinutes: requestDraft.minimumGapMinutes,
-          replaceExistingGenerated: requestDraft.replaceExistingGenerated,
+          replaceExistingGenerated: false,
           protectManualSessions: requestDraft.protectManualSessions,
           dailyTargetMinutesOverride: requestDraft.dailyStudyTargetMinutes,
         },
@@ -161,7 +151,6 @@ export function StudyPlannerPage() {
       requestDraft.endDate,
       requestDraft.preferredPeriods,
       requestDraft.minimumGapMinutes,
-      requestDraft.replaceExistingGenerated,
       requestDraft.protectManualSessions,
       requestDraft.dailyStudyTargetMinutes,
       profile,
@@ -216,17 +205,6 @@ export function StudyPlannerPage() {
     periodOccurrences,
   ]);
 
-  const recoveryOverview = useMemo(
-    () =>
-      computeMissedSessionRecoveryOverview(
-        masterBlocks,
-        subjectsWithMetrics,
-        profile,
-        todayKey,
-      ),
-    [masterBlocks, subjectsWithMetrics, profile, todayKey],
-  );
-
   const totalAvailableMinutes = useMemo(
     () => rangeAvailability.reduce((sum, d) => sum + d.freeStudyMinutes, 0),
     [rangeAvailability],
@@ -256,6 +234,15 @@ export function StudyPlannerPage() {
   const dailyTargetMinutes = authoritativeTargets.dailyTargetMinutes;
   const weeklyTargetMinutes = authoritativeTargets.weeklyTargetMinutes;
 
+  function scrollToMainTabSection() {
+    setTimeout(() => {
+      const el = document.getElementById('planner-main-tab-section');
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  }
+
   function handlePrimaryGenerateAction() {
     setActiveTab('generate');
     generatePreviewPlan();
@@ -267,10 +254,7 @@ export function StudyPlannerPage() {
   function handlePrimaryOptimizeAction() {
     setActiveTab('optimize');
     runScheduleOptimization();
-  }
-
-  function handlePrimaryRecoverAction() {
-    setActiveTab('recovery');
+    scrollToMainTabSection();
   }
 
   function handleScrollToPreview() {
@@ -305,106 +289,116 @@ export function StudyPlannerPage() {
                 : 0
             }
             warningsCount={proposedPlan?.warnings.length ?? 0}
-            overdueCount={recoveryOverview.totalOverdueCount}
             dailyTargetMinutes={dailyTargetMinutes}
             weeklyTargetMinutes={weeklyTargetMinutes}
-            hasActivePreview={Boolean(
-              proposedPlan || optimizationResult || recoveryProposalsPreview,
-            )}
+            hasActivePreview={Boolean(proposedPlan || optimizationResult)}
             activeTab={activeTab}
-            onSelectTab={(tab) => setActiveTab(tab)}
+            onSelectTab={(tab) => {
+              setActiveTab(tab);
+              scrollToMainTabSection();
+            }}
             onGeneratePlanClick={handlePrimaryGenerateAction}
             onOptimizeClick={handlePrimaryOptimizeAction}
-            onRecoverClick={handlePrimaryRecoverAction}
             onScrollToPreview={handleScrollToPreview}
           />
+
+          {profileAvailabilityChange?.hasDivergence && (
+            <div
+              data-testid="planner-profile-divergence-banner"
+              className="flex flex-col justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 sm:flex-row sm:items-center"
+            >
+              <div className="flex flex-col gap-0.5">
+                <p className="text-xs font-bold text-foreground">
+                  Academic Profile Updated ({profileAvailabilityChange.profileDailyGoalMinutes}m daily goal)
+                </p>
+                <p className="text-xs text-foreground-soft">
+                  Your daily study availability or active subjects changed since your last study plan ({profileAvailabilityChange.plannedDailyMinutesToday}m). Regenerate your plan to rebalance subject targets.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                data-testid="planner-regenerate-from-divergence"
+                onClick={handlePrimaryGenerateAction}
+              >
+                Regenerate Plan
+              </Button>
+            </div>
+          )}
 
           {/* Smart Revision & Spaced-Repetition Planner Recommendations (Only shown when due/overdue items exist) */}
           <PlannerRevisionSection />
 
           {/* Main Tab Content */}
-          {activeTab === 'generate' ? (
-            activeSubjects.length === 0 ? (
-              <EmptyState
-                icon={<BookOpen className="size-6" />}
-                title={t('planner.empty.noSubjectsTitle')}
-                description={t('planner.empty.noSubjectsDesc')}
-                primaryAction={
-                  <Button
-                    type="button"
-                    size="sm"
-                    data-testid="planner-empty-go-subjects"
-                    leadingIcon={<BookOpen className="size-4" />}
-                    onClick={() => navigate(ROUTES.subjects)}
-                  >
-                    {t('planner.empty.goToSubjects')}
-                  </Button>
+          <div id="planner-main-tab-section" className="scroll-mt-20">
+            {activeTab === 'generate' ? (
+              activeSubjects.length === 0 ? (
+                <EmptyState
+                  icon={<BookOpen className="size-6" />}
+                  title={t('planner.empty.noSubjectsTitle')}
+                  description={t('planner.empty.noSubjectsDesc')}
+                  primaryAction={
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-testid="planner-empty-go-subjects"
+                      leadingIcon={<BookOpen className="size-4" />}
+                      onClick={() => navigate(ROUTES.subjects)}
+                    >
+                      {t('planner.empty.goToSubjects')}
+                    </Button>
+                  }
+                  secondaryAction={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      leadingIcon={<UserCheck className="size-4" />}
+                      onClick={() => navigate(`${ROUTES.onboarding}?mode=edit`)}
+                    >
+                      {t('planner.empty.goToOnboarding')}
+                    </Button>
+                  }
+                />
+              ) : (
+                <PlanGenerationSection
+                  requestDraft={requestDraft}
+                  subjectsWithMetrics={subjectsWithMetrics}
+                  priorityBreakdowns={priorityBreakdowns}
+                  savedOccurrences={weeklyOccurrences}
+                  proposedPlan={proposedPlan}
+                  onUpdateDraft={updateRequestDraft}
+                  onSelectHorizonPreset={(preset) => setHorizonPreset(preset)}
+                  onGeneratePreview={() => generatePreviewPlan()}
+                  onToggleSessionSelection={toggleProposedSessionSelection}
+                  onRemoveSession={removeProposedSession}
+                  onToggleSessionLock={toggleProposedSessionLock}
+                  onUpdateSessionTime={updateProposedSessionTime}
+                  onExcludeSubjectFromPreview={(subId) =>
+                    excludeSubjectFromPreview(subId)
+                  }
+                  onAcceptPlan={() => acceptProposedPlan()}
+                  onRejectPlan={rejectProposedPlan}
+                />
+              )
+            ) : activeTab === 'optimize' ? (
+              <ScheduleOptimizationSection
+                optimizationResult={optimizationResult}
+                protectManualDefault={preferences.protectManualSessions}
+                onRunOptimization={(protectManualOverride) =>
+                  runScheduleOptimization(protectManualOverride)
                 }
-                secondaryAction={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    leadingIcon={<UserCheck className="size-4" />}
-                    onClick={() => navigate(`${ROUTES.onboarding}?mode=edit`)}
-                  >
-                    {t('planner.empty.goToOnboarding')}
-                  </Button>
-                }
+                onToggleChangeSelection={toggleOptimizationChangeSelection}
+                onAcceptOptimization={() => acceptOptimizationChanges()}
+                onDiscardOptimization={rejectOptimizationChanges}
               />
             ) : (
-              <PlanGenerationSection
-                requestDraft={requestDraft}
-                subjectsWithMetrics={subjectsWithMetrics}
-                priorityBreakdowns={priorityBreakdowns}
-                savedOccurrences={weeklyOccurrences}
-                proposedPlan={proposedPlan}
-                onUpdateDraft={updateRequestDraft}
-                onSelectHorizonPreset={(preset) => setHorizonPreset(preset)}
-                onGeneratePreview={() => generatePreviewPlan()}
-                onToggleSessionSelection={toggleProposedSessionSelection}
-                onRemoveSession={removeProposedSession}
-                onToggleSessionLock={toggleProposedSessionLock}
-                onUpdateSessionTime={updateProposedSessionTime}
-                onExcludeSubjectFromPreview={(subId) =>
-                  excludeSubjectFromPreview(subId)
-                }
-                onAcceptPlan={() => acceptProposedPlan()}
-                onRejectPlan={rejectProposedPlan}
+              <PlannerSettingsSection
+                preferences={preferences}
+                onSavePreferences={savePreferences}
               />
-            )
-          ) : activeTab === 'optimize' ? (
-            <ScheduleOptimizationSection
-              optimizationResult={optimizationResult}
-              protectManualDefault={preferences.protectManualSessions}
-              onRunOptimization={(protectManualOverride) =>
-                runScheduleOptimization(protectManualOverride)
-              }
-              onToggleChangeSelection={toggleOptimizationChangeSelection}
-              onAcceptOptimization={() => acceptOptimizationChanges()}
-              onDiscardOptimization={rejectOptimizationChanges}
-            />
-          ) : activeTab === 'recovery' ? (
-            <MissedSessionRecoverySection
-              recoveryOverview={recoveryOverview}
-              recoveryProposalsPreview={recoveryProposalsPreview}
-              todayKey={todayKey}
-              onProposeSingleRecovery={(candidate, strategy, targetDate) =>
-                proposeSingleRecovery(candidate, strategy, targetDate)
-              }
-              onGenerateBulkRecovery={() => generateBulkRecovery()}
-              onToggleProposalSelection={toggleRecoveryProposalSelection}
-              onConfirmRecoveryProposals={() => confirmRecoveryProposals()}
-              onClearRecoveryPreview={clearRecoveryPreview}
-              onSkipMissedSession={skipMissedSession}
-              onDismissMissedSession={dismissMissedSession}
-            />
-          ) : (
-            <PlannerSettingsSection
-              preferences={preferences}
-              onSavePreferences={savePreferences}
-            />
-          )}
+            )}
+          </div>
         </>
       )}
     </PageContainer>

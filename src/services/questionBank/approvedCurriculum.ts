@@ -24,7 +24,7 @@ export const APPROVED_SUBJECT_CODE_BY_ID: Record<string, ApprovedSubjectCode> = 
  * Format: <SUBJECT_CODE>-<CHAPTER_CODE>-<SEQUENCE>
  */
 export const APPROVED_TOPIC_CODE_BY_ID: Record<string, string> = {
-  // 1. Quantitative Aptitude (QA) — 30 Core Topics + 1 Subtopic
+  // 1. Quantitative Aptitude (QA) - 30 Core Topics + 1 Subtopic
   tax_topic_math_number_system: 'QA-ARI-001',
   tax_subtopic_math_divisibility: 'QA-ARI-001-S01',
   tax_topic_math_simplification: 'QA-ARI-002',
@@ -57,7 +57,7 @@ export const APPROVED_TOPIC_CODE_BY_ID: Record<string, string> = {
   tax_topic_math_heights_distances: 'QA-TRI-003',
   tax_topic_math_di: 'QA-DI-001',
 
-  // 2. Verbal Reasoning (VR) — 10 Core Topics (Strictly Text-Based)
+  // 2. Verbal Reasoning (VR) - 10 Core Topics (Strictly Text-Based)
   tax_topic_reas_analogy: 'VR-VER-001',
   tax_topic_reas_coding: 'VR-VER-002',
   tax_topic_reas_series: 'VR-VER-003',
@@ -69,7 +69,7 @@ export const APPROVED_TOPIC_CODE_BY_ID: Record<string, string> = {
   tax_topic_reas_critical_reasoning: 'VR-LOG-004',
   tax_topic_reas_seating: 'VR-PUZ-001',
 
-  // 3. English (EN) — 6 Core Topics
+  // 3. English (EN) - 6 Core Topics
   tax_topic_eng_grammar: 'EN-GRM-001',
   tax_topic_eng_subject_verb: 'EN-GRM-002',
   tax_topic_eng_voice_narration: 'EN-GRM-003',
@@ -77,7 +77,7 @@ export const APPROVED_TOPIC_CODE_BY_ID: Record<string, string> = {
   tax_topic_eng_idioms_phrases: 'EN-VOC-002',
   tax_topic_eng_comprehension: 'EN-REA-001',
 
-  // 4. General Awareness (GA) — 6 Core Topics
+  // 4. General Awareness (GA) - 6 Core Topics
   tax_topic_ga_polity: 'GA-POL-001',
   tax_topic_ga_history_geography: 'GA-HGE-001',
   tax_topic_ga_economy: 'GA-ECO-001',
@@ -85,20 +85,20 @@ export const APPROVED_TOPIC_CODE_BY_ID: Record<string, string> = {
   tax_topic_ga_physical_geography: 'GA-GEO-001',
   tax_topic_ga_static_gk: 'GA-STA-001',
 
-  // 5. Professional Knowledge (PK) — 2 Approved Active IT Officer Topics + 3 Retired Historical Records
+  // 5. Professional Knowledge (PK) - 2 Approved Active IT Officer Topics + 3 Retired Historical Records
   tax_topic_prof_it_so: 'PK-IT-001',
   tax_topic_pk_os_networks: 'PK-IT-002',
   tax_topic_prof_pedagogy: 'PK-TED-001',
   tax_topic_pk_marketing_management: 'PK-MKT-001',
   tax_topic_pk_agriculture_sciences: 'PK-AGR-001',
 
-  // 6. Speed Maths (SM) — 4 Core Topics
+  // 6. Speed Maths (SM) - 4 Core Topics
   tax_topic_speed_approx: 'SM-CAL-001',
   tax_topic_sm_percentage_fractions_speed: 'SM-CAL-002',
   tax_topic_speed_series_quad: 'SM-SER-001',
   tax_topic_sm_squares_cubes_tricks: 'SM-ROOT-001',
 
-  // 7. Computer Knowledge (CK) — 4 Core Topics
+  // 7. Computer Knowledge (CK) - 4 Core Topics
   tax_topic_comp_fundamentals: 'CK-HW-001',
   tax_topic_comp_networking: 'CK-NET-001',
   tax_topic_comp_office_productivity: 'CK-OFF-001',
@@ -156,7 +156,7 @@ export const APPROVED_TOPIC_DISPLAY_ORDER_BY_ID: Record<string, number> = {
   tax_topic_ga_physical_geography: 5,
   tax_topic_ga_static_gk: 6,
 
-  // Professional Knowledge (PK) — 2 Active IT Officer Topics + 3 Archived Historical Records
+  // Professional Knowledge (PK) - 2 Active IT Officer Topics + 3 Archived Historical Records
   tax_topic_prof_it_so: 1,
   tax_topic_pk_os_networks: 2,
   tax_topic_prof_pedagogy: 3,
@@ -473,7 +473,7 @@ export function enrichStarterTopicLearningContent(
     titleHi:
       f.titleHi && f.titleHi.trim().length > 0
         ? f.titleHi
-        : `${hiTitle} — सूत्र एवं नियम ${idx + 1}: ${f.title}`,
+        : `${hiTitle} : सूत्र एवं नियम ${idx + 1}: ${f.title}`,
     noteHi:
       f.noteHi && f.noteHi.trim().length > 0
         ? f.noteHi

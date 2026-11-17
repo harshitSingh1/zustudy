@@ -20,8 +20,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { notify } from '@/components/ui/notify';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
 import { resolveSubjectVisualTheme } from '@/features/timetable/components/TimetableSubjectGrid';
@@ -29,10 +27,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { formatDuration } from '@/lib/date/format';
 import { cn } from '@/lib/utils/cn';
-import {
-  addMinutesToTimeString,
-  detectSessionConflicts,
-} from '@/services/timetable/conflictDetector';
+import { detectSessionConflicts } from '@/services/timetable/conflictDetector';
 import { expandBlocksForDateRange } from '@/services/timetable/recurrenceEngine';
 import type {
   ExpandedTimetableOccurrence,
@@ -53,7 +48,7 @@ interface TimetableSessionDetailDialogProps {
     occurrence: ExpandedTimetableOccurrence,
     status: TimetableSessionStatus,
   ) => Promise<void>;
-  onUpdateOccurrence: (
+  onUpdateOccurrence?: (
     occurrence: ExpandedTimetableOccurrence,
     changes: Partial<TimetableSessionBlock>,
     scope: RecurrenceModificationScope,
@@ -73,24 +68,17 @@ export function TimetableSessionDetailDialog({
   profile,
   onEdit,
   onUpdateStatus,
-  onUpdateOccurrence,
   onDelete,
 }: TimetableSessionDetailDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
   const [scope, setScope] = useState<RecurrenceModificationScope>('single');
-  const [isRescheduling, setIsRescheduling] = useState(false);
-  const [rescheduleDate, setRescheduleDate] = useState('');
-  const [rescheduleStartTime, setRescheduleStartTime] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     if (occurrence) {
       setScope('single');
-      setIsRescheduling(false);
-      setRescheduleDate(occurrence.date);
-      setRescheduleStartTime(occurrence.startTime);
       setConfirmingDelete(false);
     }
   }, [occurrence]);
@@ -147,28 +135,6 @@ export function TimetableSessionDetailDialog({
     if (!occurrence) return;
     await onUpdateStatus(occurrence, nextStatus);
     notify.success(t('timetable.toast.statusUpdated'));
-    onOpenChange(false);
-  }
-
-  async function handleRescheduleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!occurrence || !rescheduleDate || !rescheduleStartTime) return;
-
-    const nextEndTime = addMinutesToTimeString(
-      rescheduleStartTime,
-      Math.max(15, occurrence.plannedMinutes || 60),
-    );
-
-    await onUpdateOccurrence(
-      occurrence,
-      {
-        date: rescheduleDate,
-        startTime: rescheduleStartTime,
-        endTime: nextEndTime,
-      },
-      occurrence.isRecurring ? scope : 'all',
-    );
-    notify.success(t('timetable.toast.updated'));
     onOpenChange(false);
   }
 
@@ -327,7 +293,7 @@ export function TimetableSessionDetailDialog({
               type="button"
               size="sm"
               data-testid="detail-start-focus-button"
-              leadingIcon={<Flame className="size-4" />}
+              leadingIcon={<Flame className="size-4 text-sky-400 fill-sky-300" />}
               className="w-full rounded-xl font-semibold"
               onClick={() => {
                 onOpenChange(false);
@@ -335,6 +301,10 @@ export function TimetableSessionDetailDialog({
                 params.set('subjectId', occurrence.subjectId);
                 params.set('sessionId', occurrence.id);
                 params.set('blockId', occurrence.id);
+                params.set('mode', 'countdown');
+                if (occurrence.plannedMinutes > 0) {
+                  params.set('plannedMinutes', String(occurrence.plannedMinutes));
+                }
                 if (occurrence.topicId) {
                   params.set('topicId', occurrence.topicId);
                 }
@@ -370,8 +340,8 @@ export function TimetableSessionDetailDialog({
             )}
           </div>
 
-          {/* Recurring Scope Selector when rescheduling or deleting a repeating session */}
-          {occurrence.isRecurring && (isRescheduling || confirmingDelete) ? (
+          {/* Recurring Scope Selector when deleting a repeating session */}
+          {occurrence.isRecurring && confirmingDelete ? (
             <div
               data-testid="detail-recurring-scope-selector"
               className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3"
@@ -399,72 +369,6 @@ export function TimetableSessionDetailDialog({
                 ))}
               </div>
             </div>
-          ) : null}
-
-          {/* Inline Reschedule Form (opened when user clicks Reschedule) */}
-          {isRescheduling ? (
-            <form
-              onSubmit={handleRescheduleSubmit}
-              data-testid="detail-reschedule-form"
-              className="space-y-3 rounded-xl border border-primary/30 bg-surface-muted/80 p-3.5 dark:bg-[#0B1222]"
-            >
-              <p className="text-xs font-bold text-foreground">
-                {t('timetable.detail.rescheduleTitle')}
-              </p>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="detail-reschedule-date"
-                    className="text-xs font-semibold text-foreground"
-                  >
-                    {t('timetable.dialog.dateLabel')}
-                  </Label>
-                  <Input
-                    id="detail-reschedule-date"
-                    data-testid="detail-reschedule-date-input"
-                    type="date"
-                    value={rescheduleDate}
-                    onChange={(e) => setRescheduleDate(e.target.value)}
-                    className="h-9 rounded-xl text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="detail-reschedule-start"
-                    className="text-xs font-semibold text-foreground"
-                  >
-                    {t('timetable.dialog.startTimeLabel')}
-                  </Label>
-                  <Input
-                    id="detail-reschedule-start"
-                    data-testid="detail-reschedule-start-input"
-                    type="time"
-                    step={900}
-                    value={rescheduleStartTime}
-                    onChange={(e) => setRescheduleStartTime(e.target.value)}
-                    className="h-9 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setIsRescheduling(false)}
-                >
-                  {t('timetable.form.cancel')}
-                </Button>
-                <Button
-                  type="submit"
-                  size="xs"
-                  data-testid="detail-reschedule-save-button"
-                  className="rounded-lg px-3 font-semibold"
-                >
-                  {t('timetable.detail.rescheduleSave')}
-                </Button>
-              </div>
-            </form>
           ) : null}
 
           {/* Delete Confirmation Prompt */}
@@ -502,7 +406,7 @@ export function TimetableSessionDetailDialog({
           ) : null}
         </div>
 
-        {/* 3. Secondary Actions: Edit Session, Reschedule, Delete Session */}
+        {/* 3. Secondary Actions: Edit Session, Delete Session */}
         <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -518,20 +422,6 @@ export function TimetableSessionDetailDialog({
             >
               {t('timetable.detail.editSession')}
             </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="detail-reschedule-button"
-              leadingIcon={<Calendar className="size-3.5" />}
-              onClick={() => {
-                setConfirmingDelete(false);
-                setIsRescheduling((prev) => !prev);
-              }}
-            >
-              {t('timetable.detail.reschedule')}
-            </Button>
           </div>
 
           <Button
@@ -541,7 +431,6 @@ export function TimetableSessionDetailDialog({
             data-testid="detail-delete-button"
             leadingIcon={<Trash2 className="size-3.5" />}
             onClick={() => {
-              setIsRescheduling(false);
               setConfirmingDelete(true);
             }}
           >

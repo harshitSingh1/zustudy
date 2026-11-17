@@ -79,16 +79,24 @@ export function MobileMoreMenu() {
       </DrawerTrigger>
       <DrawerContent
         id="mobile-more-drawer"
-        side="bottom"
+        side="right"
         aria-describedby={undefined}
-        className="max-h-[82dvh] overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]"
+        className="w-64 max-w-[76vw] gap-3 overflow-y-auto rounded-l-2xl p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:w-72 sm:p-5"
       >
-        <DrawerTitle className="heading-card">{t('shell.mobile.more')}</DrawerTitle>
-        <Separator />
-        <nav aria-label={t('shell.mobile.more')} className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 pr-8">
+          <DrawerTitle className="px-3 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
+            {t('shell.sidebar.mainSection')}
+          </DrawerTitle>
+        </div>
+
+        <nav aria-label={t('shell.sidebar.mainSection')} className="flex flex-col gap-1">
           {renderNavList(primaryNavItems)}
 
           <Separator className="my-2" />
+
+          <span className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
+            {t('shell.sidebar.secondarySection')}
+          </span>
 
           {renderNavList(secondaryItems)}
 
@@ -96,7 +104,7 @@ export function MobileMoreMenu() {
 
           {renderNavList(footerNavItems)}
         </nav>
-        <PWAInstallButton variant="outline" className="w-full justify-center sm:hidden" />
+        <PWAInstallButton variant="outline" className="mt-auto w-full justify-center sm:hidden" />
       </DrawerContent>
     </Drawer>
   );

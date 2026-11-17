@@ -10,6 +10,7 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { FocusModeButton } from '@/components/ui/FocusModeButton';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { SUBJECT_COLORS } from '@/features/onboarding/constants/onboardingCatalog';
 import { OnboardingIcon } from '@/features/onboarding/components/OnboardingSubjectIcon';
@@ -83,15 +84,10 @@ export function DashboardTimetablePreview({ blocks }: DashboardTimetablePreviewP
             </Button>
           }
           secondaryAction={
-            <Button
-              type="button"
-              variant="secondary"
+            <FocusModeButton
               size="sm"
-              onClick={() => navigate(ROUTES.focus)}
-              leadingIcon={<Play className="size-4" />}
-            >
-              {t('dashboard.timetable.quickFocusCta')}
-            </Button>
+              dataTestId="dashboard-timetable-quick-focus-btn"
+            />
           }
         />
       ) : (
@@ -166,14 +162,25 @@ export function DashboardTimetablePreview({ blocks }: DashboardTimetablePreviewP
                       <Button
                         type="button"
                         size="sm"
+                        data-testid={`dashboard-start-session-${block.id}`}
                         leadingIcon={<Play className="size-3.5" />}
-                        onClick={() =>
-                          navigate(
-                            `${ROUTES.focus}?subjectId=${encodeURIComponent(
-                              block.subjectId,
-                            )}&blockId=${encodeURIComponent(block.id)}`,
-                          )
-                        }
+                        onClick={() => {
+                          const params = new URLSearchParams();
+                          params.set('subjectId', block.subjectId);
+                          params.set('sessionId', block.id);
+                          params.set('blockId', block.id);
+                          params.set('mode', 'countdown');
+                          if (block.plannedMinutes > 0) {
+                            params.set(
+                              'plannedMinutes',
+                              String(block.plannedMinutes),
+                            );
+                          }
+                          if (block.topicId) {
+                            params.set('topicId', block.topicId);
+                          }
+                          navigate(`${ROUTES.focus}?${params.toString()}`);
+                        }}
                       >
                         {t('dashboard.timetable.startSession')}
                       </Button>

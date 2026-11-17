@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { listDateKeysInRange } from '@/services/planner/availabilityCalculator';
 import {
   computeMissedSessionRecoveryOverview,
   generateBulkRecoveryPreview,
@@ -11,16 +12,20 @@ import {
   computeOptimizedPreviewOccurrences,
 } from '@/services/planner/scheduleOptimizer';
 import {
+  dailySubjectTargetsStore,
   goalsStore,
   onboardingProfileStore,
   plannerPreferencesStore,
   plannerRepository,
+  subjectsStore,
 } from '@/services/repositories';
 import { buildDefaultPlannerPreferences } from '@/services/repositories/local/localPlannerRepository';
+import { detectProfileAvailabilityChangeForPlan } from '@/services/student/availabilityGoalCalculator';
 import {
   resolveAuthoritativeStudyTargets,
   synchronizeStudyTargetsInStores,
 } from '@/services/student/canonicalStudentService';
+import { buildSyncedDailySubjectTargetsFromSchedule } from '@/services/studyTracking/studyGoalEngine';
 import { syncEngine } from '@/services/sync/syncEngine';
 import {
   addDaysToDateKey,
@@ -37,11 +42,13 @@ import type {
   PlannerPreferences,
   PlanningHorizonPreset,
   PlanningRequest,
+  ProfileAvailabilityChangeState,
   ProposedSchedulePlan,
   ProposedStudySession,
   RecoverySessionProposal,
   RecoveryStrategy,
   ScheduleOptimizationResult,
+  TimetableSessionBlock,
 } from '@/types/domain';
 
 export type PlannerTabKey = 'generate' | 'optimize' | 'recovery' | 'settings';
@@ -125,11 +132,71 @@ export function resolveHorizonDates(
 
 async function syncAllStoresAfterPlannerSave() {
   await useTimetableStore.getState().loadTimetable();
+  await useSubjectStore.getState().loadSubjects();
   if (useDashboardStore.getState().status !== 'idle') {
     await useDashboardStore.getState().loadDashboard();
   }
-  if (useSubjectStore.getState().status !== 'idle') {
-    await useSubjectStore.getState().loadSubjects();
+  await useProgressStore.getState().refreshAnalytics();
+}
+
+async function persistScheduleSyncedTargets(params: {
+  userId: string;
+  dates: string[];
+  referenceDateKey: string;
+  updatedBlocks: TimetableSessionBlock[];
+  planBatchId?: string;
+}) {
+  const { userId, dates, referenceDateKey, updatedBlocks, planBatchId } = params;
+  const allSubjects = subjectsStore.read() ?? [];
+  const userSubjects = allSubjects.filter((s) => s.userId === userId);
+  const existingTargets = dailySubjectTargetsStore.read() ?? [];
+
+  const synced = buildSyncedDailySubjectTargetsFromSchedule({
+    userId,
+    dates,
+    referenceDateKey,
+    masterBlocks: updatedBlocks,
+    subjects: userSubjects,
+    existingTargets,
+    planBatchId,
+  });
+
+  dailySubjectTargetsStore.write(synced.dailyTargets);
+
+  if (synced.changedSubjects.length > 0) {
+    const otherSubjects = allSubjects.filter((s) => s.userId !== userId);
+    subjectsStore.write([...otherSubjects, ...synced.updatedSubjects]);
+  }
+
+  try {
+    for (const target of synced.changedTargets) {
+      await syncEngine.trackMutation(
+        'daily_subject_target',
+        target.id,
+        'UPDATE',
+        target as unknown as Record<string, unknown>,
+      );
+    }
+    for (const subj of synced.changedSubjects) {
+      await syncEngine.trackMutation(
+        'subject',
+        subj.id,
+        'UPDATE',
+        subj as unknown as Record<string, unknown>,
+      );
+    }
+    for (const block of updatedBlocks) {
+      if (block.generationBatchId && (!planBatchId || block.generationBatchId === planBatchId)) {
+        await syncEngine.trackMutation(
+          'timetable',
+          block.id,
+          'UPDATE',
+          block as unknown as Record<string, unknown>,
+        );
+      }
+    }
+  } catch {
+    // Non-fatal offline sync queue enqueue
   }
 }
 
@@ -141,6 +208,7 @@ interface PlannerStoreState {
   proposedPlan: ProposedSchedulePlan | null;
   optimizationResult: ScheduleOptimizationResult | null;
   recoveryProposalsPreview: RecoverySessionProposal[] | null;
+  profileAvailabilityChange: ProfileAvailabilityChangeState | null;
   error: string | null;
 
   loadPlanner: (referenceDate?: Date) => Promise<void>;
@@ -214,7 +282,7 @@ function buildInitialRequestDraft(
     preferredPeriods: [...prefs.preferredPeriods],
     maxSubjectsPerDay: prefs.maxSubjectsPerDay,
     revisionFrequency: prefs.revisionFrequency,
-    replaceExistingGenerated: prefs.autoRefreshGeneratedInPreview,
+    replaceExistingGenerated: false,
     protectManualSessions: prefs.protectManualSessions,
   };
 }
@@ -230,6 +298,7 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
   proposedPlan: null,
   optimizationResult: null,
   recoveryProposalsPreview: null,
+  profileAvailabilityChange: null,
   error: null,
 
   async loadPlanner(referenceDate = new Date()) {
@@ -292,9 +361,18 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
         currentDraft.endDate,
       );
 
+      const divergence = detectProfileAvailabilityChangeForPlan({
+        profile,
+        subjects: subjectsWithMetrics.map((s) => s.subject),
+        masterBlocks: useTimetableStore.getState().masterBlocks,
+        plannerPreferences: prefs,
+        referenceDateKey: todayKey,
+      });
+
       set({
         status: 'ready',
         preferences: prefs,
+        profileAvailabilityChange: divergence,
         requestDraft: {
           ...buildInitialRequestDraft(prefs, activeSubjectIds, todayKey),
           startDate,
@@ -372,7 +450,7 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
         maxSubjectsPerDay: saved.maxSubjectsPerDay,
         revisionFrequency: saved.revisionFrequency,
         includeNeedsRevisionTopics: saved.includeNeedsRevisionTopics,
-        replaceExistingGenerated: saved.autoRefreshGeneratedInPreview,
+        replaceExistingGenerated: false,
         protectManualSessions: saved.protectManualSessions,
       },
     });
@@ -441,14 +519,17 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     const { requestDraft } = get();
 
     const plan = generateStudyPlan({
-      request: requestDraft,
+      request: {
+        ...requestDraft,
+        replaceExistingGenerated: false,
+      },
       profile,
       subjectsWithMetrics,
       masterBlocks,
       referenceDate,
     });
 
-    set({ proposedPlan: plan });
+    set({ proposedPlan: plan, profileAvailabilityChange: null });
     return plan;
   },
 
@@ -536,12 +617,45 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     if (!proposedPlan) return;
 
     const todayKey = formatLocalDateKey(referenceDate);
-    await plannerRepository.applyProposedPlan(
+    const updatedBlocks = await plannerRepository.applyProposedPlan(
       proposedPlan,
       todayKey,
       DEMO_USER_ID,
     );
-    set({ proposedPlan: null });
+
+    const planDates = listDateKeysInRange(
+      proposedPlan.startDate,
+      proposedPlan.endDate,
+    );
+    await persistScheduleSyncedTargets({
+      userId: DEMO_USER_ID,
+      dates: planDates.includes(todayKey) ? planDates : [todayKey, ...planDates],
+      referenceDateKey: todayKey,
+      updatedBlocks,
+      planBatchId: proposedPlan.batchId,
+    });
+
+    const profile = useOnboardingStore.getState().profile;
+    const savedPrefs = await plannerRepository.savePreferences(
+      {
+        defaultDailyTargetMinutes: Math.max(
+          30,
+          Math.min(
+            960,
+            proposedPlan.request.dailyStudyTargetMinutes ||
+              get().preferences.defaultDailyTargetMinutes,
+          ),
+        ),
+      },
+      DEMO_USER_ID,
+      profile,
+    );
+
+    set({
+      proposedPlan: null,
+      preferences: savedPrefs,
+      profileAvailabilityChange: null,
+    });
     await syncAllStoresAfterPlannerSave();
   },
 
@@ -595,10 +709,22 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     const { optimizationResult } = get();
     if (!optimizationResult) return;
 
-    await plannerRepository.applyOptimizationResult(
+    const updatedBlocks = await plannerRepository.applyOptimizationResult(
       optimizationResult,
       DEMO_USER_ID,
     );
+    const todayKey = formatLocalDateKey(new Date());
+    const optDates = listDateKeysInRange(
+      optimizationResult.startDate,
+      optimizationResult.endDate,
+    );
+    await persistScheduleSyncedTargets({
+      userId: DEMO_USER_ID,
+      dates: optDates.includes(todayKey) ? optDates : [todayKey, ...optDates],
+      referenceDateKey: todayKey,
+      updatedBlocks,
+      planBatchId: optimizationResult.batchId,
+    });
     set({ optimizationResult: null });
     await syncAllStoresAfterPlannerSave();
   },
@@ -703,6 +829,7 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
       proposedPlan: null,
       optimizationResult: null,
       recoveryProposalsPreview: null,
+      profileAvailabilityChange: null,
       error: null,
     });
   },

@@ -15,8 +15,8 @@ type DrawerSide = 'left' | 'right' | 'bottom';
 
 const sideClass: Record<DrawerSide, string> = {
   right:
-    'inset-y-0 right-0 h-full w-full max-w-md border-l data-[state=open]:animate-sheet-in-right data-[state=closed]:animate-sheet-out-right',
-  left: 'inset-y-0 left-0 h-full w-full max-w-md border-r data-[state=open]:animate-sheet-in-left data-[state=closed]:animate-sheet-out-left',
+    'inset-y-0 right-0 h-full w-64 max-w-[78vw] sm:w-72 border-l data-[state=open]:animate-sheet-in-right data-[state=closed]:animate-sheet-out-right',
+  left: 'inset-y-0 left-0 h-full w-64 max-w-[78vw] sm:w-72 border-r data-[state=open]:animate-sheet-in-left data-[state=closed]:animate-sheet-out-left',
   bottom:
     'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-xl border-t data-[state=open]:animate-sheet-in-bottom data-[state=closed]:animate-sheet-out-bottom',
 };
@@ -29,7 +29,7 @@ export function DrawerContent({ side = 'right', className, children, ...rest }: 
   const { t } = useTranslation();
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className="bg-black/30 backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
           'fixed z-50 flex flex-col gap-5 overflow-y-auto border-border-strong bg-surface-elevated p-6 text-foreground shadow-raised outline-none',

@@ -6,7 +6,6 @@ import {
   formatLocalDateKey,
   getIsoWeekBounds,
 } from '@/services/analytics/dateRangeUtils';
-import { normalizeAndSplitSessions } from '@/services/analytics/studyTimeAggregator';
 import {
   buildActivatedComebackState,
   evaluateComebackModeProgress,
@@ -39,10 +38,13 @@ import {
   plannerPreferencesStore,
   quizAttemptRepository,
   revisionRepository,
+  studyActivityRecordsStore,
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
 import { synchronizeStudyTargetsInStores } from '@/services/student/canonicalStudentService';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import { buildMergedNormalizedStudySlices } from '@/services/studyTracking/studyGoalEngine';
 import { syncEngine } from '@/services/sync/syncEngine';
 import type { SaveGoalInput } from '@/services/repositories/interfaces/GoalRepository';
 import { useDashboardStore } from '@/store/useDashboardStore';
@@ -245,7 +247,17 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         }
       }
 
-      const allValidSlices = normalizeAndSplitSessions(rawSessions, refKey);
+      const activityRecords = (studyActivityRecordsStore.read() ?? []).filter(
+        (rec) => recordBelongsToLocalUser(rec.userId, DEMO_USER_ID),
+      );
+      const allValidSlices = buildMergedNormalizedStudySlices({
+        recordedSessions: rawSessions,
+        activityRecords,
+        subjects,
+        profile,
+        referenceDateKey: refKey,
+        userId: DEMO_USER_ID,
+      }).combinedSlices;
       const dailyStatsMap = aggregateDailyStudyStatsByDate(
         allValidSlices,
         refKey,

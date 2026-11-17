@@ -228,7 +228,7 @@ export const enGamification = {
   'gamification.rewards.passiveEntitlementActive':
     'Active Entitlement (6 Showcase Slots Unlocked)',
   'gamification.rewards.passiveEntitlementLocked':
-    'Passive Entitlement — Unlocks automatically at 500 Total XP',
+    'Passive Entitlement: Unlocks automatically at 500 Total XP',
   'gamification.rewards.showcaseExpansionExplain':
     'Increases your pinned Achievement Showcase capacity from 3 slots to 6 slots automatically once unlocked.',
   'gamification.rewards.openShowcaseCta': 'Open Badges & Showcase',

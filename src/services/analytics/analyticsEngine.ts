@@ -17,10 +17,10 @@ import {
   computeStudyStreaks,
   computeWeekdayProductivity,
   filterSlicesForDateRange,
-  normalizeAndSplitSessions,
   sumSlicesMinutes,
 } from '@/services/analytics/studyTimeAggregator';
 import { computeSubjectAnalytics } from '@/services/analytics/subjectAnalytics';
+import { buildMergedNormalizedStudySlices } from '@/services/studyTracking/studyGoalEngine';
 import type {
   AnalyticsPeriodPreset,
   ComebackModeState,
@@ -36,6 +36,7 @@ import type {
   ProgressAnalyticsSnapshot,
   RecordedStudySession,
   StudentOnboardingProfile,
+  StudyActivityRecord,
   SubjectAnalyticsItem,
   SubjectColorKey,
   SubjectRecord,
@@ -53,6 +54,7 @@ export interface AnalyticsEngineInput {
   reportWeekDateKey?: string;
   reportMonthKey?: string;
   sessions: RecordedStudySession[];
+  activityRecords?: StudyActivityRecord[];
   masterBlocks: TimetableSessionBlock[];
   subjects: SubjectRecord[];
   topics: TopicRecord[];
@@ -728,11 +730,14 @@ export function computeProgressAnalyticsSnapshot(
     input.customEndDate,
   );
 
-  // Normalize, deduplicate, and split sessions across local midnight (rejecting future sessions beyond referenceDateKey)
-  const allValidSlices = normalizeAndSplitSessions(
-    input.sessions,
+  // Normalize, deduplicate, and split sessions + activity records across local midnight
+  const { combinedSlices: allValidSlices } = buildMergedNormalizedStudySlices({
+    recordedSessions: input.sessions,
+    activityRecords: input.activityRecords ?? [],
+    subjects: input.subjects,
+    profile: input.profile,
     referenceDateKey,
-  );
+  });
 
   const periodSlices = filterSlicesForDateRange(
     allValidSlices,
@@ -805,7 +810,10 @@ export function computeProgressAnalyticsSnapshot(
     totalActualMinutes: periodTotals.totalActualMinutes,
     totalActualMs: periodTotals.totalActualMs,
     timerMinutes: periodTotals.timerMinutes,
+    engagementMinutes: periodTotals.engagementMinutes,
     manualMinutes: periodTotals.manualMinutes,
+    manualCompletionCreditMinutes: periodTotals.manualCompletionCreditMinutes,
+    measuredStudyMinutes: periodTotals.measuredStudyMinutes,
     totalBreakMinutes: periodTotals.totalBreakMinutes,
     totalPausedMinutes: periodTotals.totalPausedMinutes,
     dailyAverageMinutes,

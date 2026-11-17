@@ -8,10 +8,10 @@ export const enPlanner = {
   'planner.page.subtitle': 'Your study week, sorted.',
   'planner.page.greeting': 'Ready to plan your study routine, {name}?',
   'planner.page.greetingDefault': 'Ready to plan your study routine?',
-  'planner.page.viewTimetable': 'View My Timetable',
+  'planner.page.viewTimetable': 'View My Progress',
   'planner.page.generateCta': 'Create My Study Plan',
   'planner.page.refreshCta': 'Refresh My Plan',
-  'planner.page.optimizeCta': 'Optimize Existing Timetable',
+  'planner.page.optimizeCta': 'Optimize Existing Progress Plan',
   'planner.page.recoverCta': 'Recover Missed Sessions',
   'planner.page.previewCta': 'Review Plan Preview',
 
@@ -105,7 +105,7 @@ export const enPlanner = {
   'planner.preview.title': 'Your study plan is ready!',
   'planner.preview.subtitle':
     'Review your daily sessions below and add them to your timetable when ready.',
-  'planner.preview.acceptButton': 'Add to My Timetable',
+  'planner.preview.acceptButton': 'Add to My Progress',
   'planner.preview.rejectButton': 'Discard Preview',
   'planner.preview.regenerateButton': 'Refresh Preview',
   'planner.preview.comparisonTitle': 'Plan Summary',

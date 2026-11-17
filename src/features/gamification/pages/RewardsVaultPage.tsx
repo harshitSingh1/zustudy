@@ -265,7 +265,7 @@ export const RewardsVaultPage: React.FC = () => {
     <PageContainer className="space-y-6 pb-12" data-testid="rewards-vault-page">
       <GamificationHeaderNav hideBanner />
 
-      {/* 1. REWARDS VAULT HERO — 3D Treasure Chest + Earned-Only Promise */}
+      {/* 1. REWARDS VAULT HERO - 3D Treasure Chest + Earned-Only Promise */}
       <section
         data-testid="rewards-vault-hero"
         className="relative overflow-hidden rounded-3xl border-2 border-slate-900/15 dark:border-white/15 bg-gradient-to-br from-violet-50 via-fuchsia-50/70 to-amber-50/80 dark:from-slate-900 dark:via-violet-950/60 dark:to-slate-900 p-5 sm:p-7 shadow-[0_14px_36px_rgba(15,23,42,0.08)]"

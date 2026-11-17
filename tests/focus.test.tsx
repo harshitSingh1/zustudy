@@ -544,4 +544,123 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
       ).status,
     ).toBe('completed');
   });
+
+  it('8. displays "Keep Timer Paused" when exiting while paused and "Keep Timer Running" when exiting while active', async () => {
+    // 1. Exit while timer is running
+    render(
+      <MemoryRouter initialEntries={[ROUTES.focus]}>
+        <Routes>
+          <Route path={ROUTES.focus} element={<FocusPage />} />
+          <Route path={ROUTES.dashboard} element={<div data-testid="dashboard-view" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-start-button')).toBeInTheDocument();
+    });
+
+    // Start timer (status = 'running')
+    fireEvent.click(screen.getByTestId('focus-start-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-pause-button')).toBeInTheDocument();
+    });
+
+    // Click exit button
+    fireEvent.click(screen.getByTestId('focus-exit-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-exit-confirm-dialog')).toBeInTheDocument();
+    });
+
+    // When running, button should say "Keep Timer Running"
+    const keepRunningBtn = screen.getByTestId('focus-exit-keep-running-button');
+    expect(keepRunningBtn).toHaveTextContent('Keep Timer Running');
+    expect(screen.getByText('You can finish and save your progress now, or keep the timer running in the background.')).toBeInTheDocument();
+
+    // Stay here to close modal
+    fireEvent.click(screen.getByText('Stay Here'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('focus-exit-confirm-dialog')).toBeNull();
+    });
+
+    // 2. Pause the timer (status = 'paused')
+    fireEvent.click(screen.getByTestId('focus-pause-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-resume-button')).toBeInTheDocument();
+    });
+
+    // Click exit button while paused
+    fireEvent.click(screen.getByTestId('focus-exit-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-exit-confirm-dialog')).toBeInTheDocument();
+    });
+
+    // When paused, button should say "Keep Timer Paused"
+    const keepPausedBtn = screen.getByTestId('focus-exit-keep-running-button');
+    expect(keepPausedBtn).toHaveTextContent('Keep Timer Paused');
+    expect(screen.getByText('You can finish and save your progress now, or keep the timer paused in the background.')).toBeInTheDocument();
+
+    // 3. Verify Hindi localization for exit modal
+    await usePreferenceStore.getState().setInterfaceLanguage('hi');
+    expect(keepPausedBtn).toHaveTextContent('टाइमर रुका रहने दें');
+    expect(screen.getByText('आप अभी सेशन समाप्त करके सेव कर सकते हैं, या टाइमर को बैकग्राउंड में रुका रख सकते हैं।')).toBeInTheDocument();
+
+    // Reset language
+    await usePreferenceStore.getState().setInterfaceLanguage('en');
+    await useFocusStore.getState().discardActiveSession();
+  });
+
+  it('9. allows "Resume Session" in Unfinished Focus Session recovery banner to work seamlessly when session was running', async () => {
+    const prefs = createDefaultFocusPreferences(createSeededProfile());
+    const t0 = Date.now() - 110_000;
+
+    // Simulate an active timer that was left running
+    const runningTimer = createActiveFocusTimer({
+      mode: 'stopwatch',
+      subjectId: 'subj-maths',
+      subjectName: 'Mathematics',
+      subjectColorKey: 'violet',
+      subjectIconKey: 'Calculator',
+      preferences: prefs,
+      ownerTabId: 'other-tab',
+      nowMs: t0,
+    });
+
+    await focusSessionRepository.saveActiveTimer(runningTimer);
+    // Reload focus store to simulate returning to the page
+    await useFocusStore.getState().loadFocusModule();
+
+    expect(useFocusStore.getState().recoveredBannerVisible).toBe(true);
+    expect(useFocusStore.getState().activeTimer?.status).toBe('running');
+
+    render(
+      <MemoryRouter initialEntries={[ROUTES.focus]}>
+        <Routes>
+          <Route path={ROUTES.focus} element={<FocusPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // Verify recovery banner is shown with Resume button
+    await waitFor(() => {
+      expect(screen.getByTestId('focus-recovery-banner')).toBeInTheDocument();
+    });
+
+    const resumeBtn = screen.getByTestId('focus-recovery-resume-button');
+    expect(resumeBtn).toBeInTheDocument();
+
+    // Click "Resume Session" on running session
+    fireEvent.click(resumeBtn);
+
+    // Recovery banner must dismiss and session must remain active
+    await waitFor(() => {
+      expect(screen.queryByTestId('focus-recovery-banner')).toBeNull();
+    });
+    expect(useFocusStore.getState().recoveredBannerVisible).toBe(false);
+    expect(useFocusStore.getState().activeTimer?.status).toBe('running');
+
+    // Clean up
+    await useFocusStore.getState().discardActiveSession();
+  });
 });
+

@@ -92,22 +92,11 @@ export function isReplacableGeneratedOccurrence(
   replaceExistingGenerated: boolean,
   protectManualSessions: boolean,
 ): boolean {
-  if (!replaceExistingGenerated) return false;
-  if (occ.date < todayKey) return false; // Never replace historical sessions
-  if (occ.status === 'completed' || occ.status === 'skipped') return false;
-  if (occ.isLocked) return false;
-  if (occ.isRecurring) return false; // Never overwrite recurring series silently
-  if (occ.generationSource === 'recovered') return false;
-
-  const isGenerated = occ.generationSource === 'generated';
-  if (isGenerated) {
-    return true;
-  }
-
-  if (!protectManualSessions && occ.generationSource === 'manual') {
-    return true;
-  }
-
+  // Never replace or overlap existing sessions in the current plan
+  void occ;
+  void todayKey;
+  void replaceExistingGenerated;
+  void protectManualSessions;
   return false;
 }
 
@@ -141,7 +130,7 @@ export function calculateDailyAvailability(
   const minimumGap = Math.max(0, options.minimumGapMinutes ?? 10);
   const minSlotMinutes = Math.max(15, options.minSlotMinutes ?? 15);
   const todayKey = options.todayKey ?? dateKey;
-  const replaceExistingGenerated = options.replaceExistingGenerated ?? true;
+  const replaceExistingGenerated = false;
   const protectManualSessions = options.protectManualSessions ?? true;
 
   const dailyTargetMinutes = resolveAuthoritativeStudyTargets({
@@ -207,11 +196,12 @@ export function calculateDailyAvailability(
 
     protectedSessionMinutes += occ.plannedMinutes;
     const oStart = timeToMinutes(occ.startTime);
-    const oEnd = timeToMinutes(occ.endTime);
+    const oEnd = Math.max(oStart + 5, timeToMinutes(occ.endTime));
+    const trailingBuffer = Math.max(minimumGap, occ.breakMinutes ?? 0);
     workingIntervals = subtractIntervalFromList(
       workingIntervals,
       oStart - minimumGap,
-      oEnd + minimumGap,
+      oEnd + trailingBuffer,
     );
   }
 

@@ -170,16 +170,16 @@ describe('ZUSTUDY 4-step student-first onboarding wizard', () => {
     expect(screen.getByRole('radio', { name: /7-8 hours/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /8\+ hours/i })).toBeInTheDocument();
 
-    // Select 5-6 hours (300 minutes = 5h / day)
+    // Select 5-6 hours (330 minutes = 5.5h / day midpoint)
     fireEvent.click(screen.getByRole('radio', { name: /5-6 hours/i }));
 
     await waitFor(() => {
       expect(
         useOnboardingStore.getState().profile.availability.dailyAvailableMinutes,
-      ).toBe(300);
+      ).toBe(330);
       expect(
         useOnboardingStore.getState().profile.goals.dailyStudyMinutes,
-      ).toBe(300);
+      ).toBe(330);
     });
   });
 

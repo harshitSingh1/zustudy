@@ -1,4 +1,5 @@
 import { differenceInCalendarDays } from 'date-fns';
+import { PROVISIONAL_SUBJECT_TARGET_MINUTES } from '@/services/student/availabilityGoalCalculator';
 import { parseLocalDateKey } from '@/services/timetable/recurrenceEngine';
 import type {
   ExpandedTimetableOccurrence,
@@ -227,7 +228,10 @@ export function scoreSubjectsForPlanning(
           : weights.difficultyEasyWeight;
 
     // 6. Target progress / deficit in planning period
-    const dailyTarget = Math.max(30, subject.dailyTargetMinutes || 60);
+    const dailyTarget = Math.max(
+      15,
+      subject.dailyTargetMinutes || PROVISIONAL_SUBJECT_TARGET_MINUTES,
+    );
     const periodTargetMinutes = dailyTarget * daysMultiplier;
     const existingPlannedMinutes = existingKeptOccurrences
       .filter((o) => o.subjectId === subject.id && o.status !== 'skipped')

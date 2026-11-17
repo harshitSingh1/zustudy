@@ -19,7 +19,7 @@ export function SidebarNavigation({ items, sectionLabelKey, collapsed, className
   return (
     <nav className={cn('flex flex-col gap-1', className)} aria-label={t(sectionLabelKey)}>
       {!collapsed && (
-        <span className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
+        <span className="truncate px-3 pr-5 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
           {t(sectionLabelKey)}
         </span>
       )}

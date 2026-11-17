@@ -450,7 +450,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
 
             <p className="text-xs text-foreground-soft">
               {t('community.workspace.host') || 'Host'}: <span className="font-bold text-foreground">{room.hostDisplayName}</span>
-              {room.description && <span> — {room.description}</span>}
+              {room.description && <span> · {room.description}</span>}
             </p>
           </div>
 

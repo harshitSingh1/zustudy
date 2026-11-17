@@ -131,7 +131,7 @@ export const enFocus = {
   'focus.completion.continueSameSubject': 'Save & Study {subject} Again',
   'focus.completion.startAnotherSubject': 'Save & Switch Subject',
   'focus.completion.returnDashboard': 'Save & Go to Dashboard',
-  'focus.completion.returnTimetable': 'Save & Go to Timetable',
+  'focus.completion.returnTimetable': 'Save & Go to Progress',
   'focus.completion.toastSaved': 'Focus session saved ({min}m recorded).',
 
   // Sound & Audio popover
@@ -147,7 +147,10 @@ export const enFocus = {
   // Exit confirmation
   'focus.exitConfirm.title': 'Leave active focus session?',
   'focus.exitConfirm.desc': 'You can finish and save your progress now, or keep the timer running in the background.',
+  'focus.exitConfirm.descRunning': 'You can finish and save your progress now, or keep the timer running in the background.',
+  'focus.exitConfirm.descPaused': 'You can finish and save your progress now, or keep the timer paused in the background.',
   'focus.exitConfirm.keepRunning': 'Keep Timer Running',
+  'focus.exitConfirm.keepPaused': 'Keep Timer Paused',
   'focus.exitConfirm.finishAndExit': 'Finish & Save',
   'focus.exitConfirm.stay': 'Stay Here',
 
