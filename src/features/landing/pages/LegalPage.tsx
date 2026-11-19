@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
 import { LandingFooter } from '@/features/landing/components/LandingFooter';
 import { LandingHeader } from '@/features/landing/components/LandingHeader';
+import { useDocumentHeadSeo } from '@/hooks/useDocumentHeadSeo';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
@@ -39,6 +40,7 @@ function LegalDocumentLayout({
   icon: 'privacy' | 'terms';
 }) {
   const { t } = useTranslation();
+  useDocumentHeadSeo(icon === 'privacy' ? 'Privacy Policy' : 'Terms of Service');
 
   useEffect(() => {
     try {
@@ -111,7 +113,7 @@ function LegalDocumentLayout({
                   <h2 className="text-base font-extrabold text-foreground sm:text-lg">
                     {icon === 'terms'
                       ? 'Draft Terms: ZUSTUDY Pro Membership, One-Time Payments, Refunds & Z-Coins'
-                      : 'Draft Notice: Billing, Payment Metadata & Fraud Prevention'}
+                      : 'Draft Notice: Billing, DPDP Readiness, Student Safety & Data Rights'}
                   </h2>
                   <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
                     DRAFT - PENDING LEGAL & TAX APPROVAL
@@ -163,7 +165,19 @@ function LegalDocumentLayout({
                       never sold for money, have zero cash or monetary value,
                       cannot be transferred between users, cannot be withdrawn,
                       and do not expire. Cosmetics unlocked with Z-Coins remain
-                      permanently owned on the student account.
+                      permanently owned on the student account. Pro subscription
+                      redemption with Z-Coins remains disabled by default until
+                      legal and tax review is completed.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        5. Community Safety & Fair Competition:
+                      </strong>{' '}
+                      Students participating in Study Rooms, 1v1 Knockouts, and
+                      ZUSTUDY Leagues must uphold respectful conduct and honest
+                      academic effort. Harassment, impersonation, automated
+                      answer scripts, or multi-account referral abuse may result
+                      in moderation action or account suspension.
                     </p>
                   </div>
                 ) : (
@@ -187,8 +201,58 @@ function LegalDocumentLayout({
                       ledgers to prevent duplicate payouts and ensure fair
                       competition across all Leagues.
                     </p>
+                    <p>
+                      <strong className="text-foreground">
+                        3. Under-18 Students & DPDP Act 2023 Readiness:
+                      </strong>{' '}
+                      ZUSTUDY serves Indian students including minors preparing
+                      for school and competitive exams. ZUSTUDY avoids third-party
+                      behavioral ad tracking and profiles students strictly for
+                      their chosen study schedule and revision insights.
+                      Verifiable parental consent workflows aligned with the
+                      Digital Personal Data Protection Act, 2023 and DPDP Rules,
+                      2025 are tracked prior to mandatory May 2027 enforcement.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        4. Cookies, Local Storage & Data Portability:
+                      </strong>{' '}
+                      ZUSTUDY uses browser localStorage, IndexedDB, and PWA cache
+                      storage strictly for offline study functionality, theme and
+                      language preferences, and Supabase authentication sessions.
+                      Students can export a complete JSON backup of their study
+                      records from Settings at any time. Permanent cloud account
+                      deletion workflows are being finalized via dedicated
+                      server-side deletion services.
+                    </p>
                   </div>
                 )}
+              </section>
+
+              {/* Legal Entity & Grievance Officer Placeholders (must be completed by operator before live payments) */}
+              <section
+                data-testid="legal-operator-disclosure-placeholders"
+                className="space-y-2 rounded-2xl border border-border bg-background/70 p-5 text-xs leading-relaxed text-foreground-soft sm:text-sm"
+              >
+                <h2 className="text-sm font-bold text-foreground sm:text-base">
+                  Operator Disclosure & Grievance Redressal (To Be Completed Before Live Launch)
+                </h2>
+                <p>
+                  <strong className="text-foreground">Platform Operator:</strong>{' '}
+                  [LEGAL_ENTITY_NAME_PENDING_CONFIRMATION]
+                </p>
+                <p>
+                  <strong className="text-foreground">Registered Address:</strong>{' '}
+                  [REGISTERED_BUSINESS_ADDRESS_PENDING_CONFIRMATION]
+                </p>
+                <p>
+                  <strong className="text-foreground">Support & Grievance Officer:</strong>{' '}
+                  [GRIEVANCE_OFFICER_NAME_PENDING] | Email: [SUPPORT_AND_GRIEVANCE_EMAIL_PENDING]
+                </p>
+                <p>
+                  <strong className="text-foreground">Tax / GST Registration:</strong>{' '}
+                  [GSTIN_PENDING_CA_CONFIRMATION_IF_APPLICABLE]
+                </p>
               </section>
             </div>
           </div>

@@ -3,8 +3,11 @@
 // minor-unit pricing, promotions, optional coupon discount, tax breakdown, and gateway status.
 
 import {
-  corsHeaders,
+  buildCorsHeaders,
+  computeAuthoritativePlanPricing,
+  computeServerTaxBreakdown,
   detectCountryFromRequest,
+  evaluateServerCoupon,
   getAuthenticatedUser,
   getServiceSupabase,
   jsonResponse,
@@ -18,131 +21,117 @@ declare const Deno: {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: buildCorsHeaders(req) });
+  }
+  if (req.method !== 'POST' && req.method !== 'GET') {
+    return jsonResponse({ error: 'Method not allowed.' }, 405, req);
   }
 
   try {
     const body = req.method === 'POST' ? await req.json() : {};
-    const planCode = String(body.planCode || 'pro_annual');
+    const planCode = String(body.planCode || 'pro_annual').trim();
     const detectedCountry = detectCountryFromRequest(req);
-    const billingCountry = String(body.billingCountry || detectedCountry).toUpperCase();
+    const billingCountry = String(body.billingCountry || detectedCountry)
+      .trim()
+      .toUpperCase()
+      .slice(0, 12);
+    const rawCouponCode =
+      typeof body.couponCode === 'string' && body.couponCode.trim().length > 0
+        ? body.couponCode.trim()
+        : null;
     const { regionCode, currency } = resolveRegionFromCountry(billingCountry);
 
     const supabase = getServiceSupabase();
-    const flags = await loadCommerceFlags(supabase);
-    const user = await getAuthenticatedUser(req);
+    const [flags, user, pricing] = await Promise.all([
+      loadCommerceFlags(supabase),
+      getAuthenticatedUser(req),
+      computeAuthoritativePlanPricing(supabase, planCode, regionCode, currency),
+    ]);
 
-    const { data: plan, error: planError } = await supabase
-      .from('membership_plans')
-      .select('*')
-      .eq('code', planCode)
-      .eq('is_active', true)
-      .single();
-
-    if (planError || !plan) {
-      return jsonResponse({ error: 'Selected membership plan not found.' }, 404);
+    if (!pricing) {
+      return jsonResponse(
+        { error: 'Selected membership plan or regional pricing not found.' },
+        404,
+        req,
+      );
     }
 
-    const { data: price, error: priceError } = await supabase
-      .from('membership_prices')
-      .select('*')
-      .eq('plan_code', planCode)
-      .eq('region_code', regionCode)
-      .eq('currency', currency)
-      .eq('is_active', true)
-      .single();
-
-    if (priceError || !price) {
-      return jsonResponse({ error: 'Regional pricing unavailable for this plan.' }, 404);
+    let couponEval: Awaited<ReturnType<typeof evaluateServerCoupon>> | null = null;
+    if (rawCouponCode && user) {
+      couponEval = await evaluateServerCoupon({
+        supabase,
+        rawCouponCode,
+        userId: user.id,
+        planCode,
+        regionCode,
+        currency,
+        authoritativeSubtotalMinor: pricing.effectiveSubtotalMinor,
+      });
     }
 
-    const nowIso = new Date().toISOString();
-    const { data: promos } = await supabase
-      .from('membership_promotions')
-      .select('*')
-      .in('status', ['active', 'scheduled'])
-      .lte('starts_at', nowIso)
-      .gte('ends_at', nowIso)
-      .order('priority', { ascending: false });
-
-    const activePromo = (promos ?? []).find(
-      (p: { region_code: string; plan_codes: string[] }) =>
-        (p.region_code === 'ALL' || p.region_code === regionCode) &&
-        Array.isArray(p.plan_codes) &&
-        p.plan_codes.includes(planCode),
+    const couponDiscountMinor = couponEval?.valid
+      ? couponEval.discountAmountMinor
+      : 0;
+    const discountedAmountMinor = Math.max(
+      0,
+      pricing.effectiveSubtotalMinor - couponDiscountMinor,
     );
 
-    let effectiveMinor = Number(price.offer_amount_minor);
-    let promotionDiscountMinor = 0;
-    if (activePromo) {
-      if (activePromo.discount_type === 'percentage') {
-        promotionDiscountMinor = Math.floor(
-          (effectiveMinor * Math.min(100, Number(activePromo.discount_value))) / 100,
-        );
-        effectiveMinor = Math.max(0, effectiveMinor - promotionDiscountMinor);
-      } else if (activePromo.discount_type === 'fixed_minor') {
-        promotionDiscountMinor = Math.min(effectiveMinor, Number(activePromo.discount_value));
-        effectiveMinor = Math.max(0, effectiveMinor - promotionDiscountMinor);
-      } else if (activePromo.discount_type === 'override_minor') {
-        const overrideVal = Number(activePromo.discount_value);
-        if (overrideVal >= 0 && overrideVal < effectiveMinor) {
-          promotionDiscountMinor = effectiveMinor - overrideVal;
-          effectiveMinor = overrideVal;
-        }
-      }
-    }
+    const tax = computeServerTaxBreakdown({
+      discountedAmountMinor,
+      currency,
+      gstEnabled: flags.gstEnabled,
+      gstRateBps: flags.gstRateBps,
+      gstPricesInclusive: flags.gstPricesInclusive,
+    });
 
     let gatewayAvailable = true;
     let gatewayNotice: string | null = null;
-    if (regionCode === 'INTL' && !flags.razorpayInternationalEnabled) {
-      gatewayAvailable = false;
-      gatewayNotice =
-        'International USD checkout is not yet enabled on Razorpay. International pricing is displayed in USD and will never silently charge INR.';
-    } else if (!flags.commerceLiveEnabled && effectiveMinor > 0) {
-      gatewayAvailable = false;
-      gatewayNotice =
-        'Live checkout is disabled (COMMERCE_LIVE_ENABLED=false) until payment credentials and legal approvals are finalized.';
-    }
-
-    let taxAmountMinor = 0;
-    let subtotalMinor = effectiveMinor;
-    let finalAmountMinor = effectiveMinor;
-    const taxRateBps = flags.gstEnabled && currency === 'INR' ? flags.gstRateBps : 0;
-
-    if (taxRateBps > 0 && effectiveMinor > 0) {
-      if (flags.gstPricesInclusive) {
-        subtotalMinor = Math.round((effectiveMinor * 10000) / (10000 + taxRateBps));
-        taxAmountMinor = effectiveMinor - subtotalMinor;
-      } else {
-        taxAmountMinor = Math.round((effectiveMinor * taxRateBps) / 10000);
-        finalAmountMinor = subtotalMinor + taxAmountMinor;
+    if (tax.finalAmountMinor > 0) {
+      if (regionCode === 'INTL' && !flags.razorpayInternationalEnabled) {
+        gatewayAvailable = false;
+        gatewayNotice =
+          'International USD checkout is not yet enabled on Razorpay. International pricing is displayed in USD and will never silently charge INR.';
+      } else if (!flags.commerceLiveEnabled) {
+        gatewayAvailable = false;
+        gatewayNotice =
+          'Live checkout is disabled (COMMERCE_LIVE_ENABLED=false) until payment credentials and legal approvals are finalized.';
       }
     }
 
-    return jsonResponse({
-      userId: user?.id ?? null,
-      planCode,
-      detectedCountry,
-      billingCountry,
-      regionCode,
-      currency,
-      gatewayAvailable,
-      gatewayNotice,
-      listAmountMinor: Number(price.reference_amount_minor),
-      baseOfferAmountMinor: Number(price.offer_amount_minor),
-      promotionId: activePromo?.id ?? null,
-      promotionName: activePromo?.name ?? null,
-      promotionDiscountMinor,
-      subtotalMinor,
-      taxAmountMinor,
-      taxRateBps,
-      taxInclusive: flags.gstPricesInclusive,
-      finalAmountMinor,
-    });
-  } catch (err) {
     return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Unable to calculate checkout summary.' },
+      {
+        userId: user?.id ?? null,
+        planCode,
+        detectedCountry,
+        billingCountry,
+        regionCode,
+        currency,
+        gatewayAvailable,
+        gatewayNotice,
+        listAmountMinor: pricing.listAmountMinor,
+        baseOfferAmountMinor: pricing.baseOfferAmountMinor,
+        promotionId: pricing.activePromotion?.id ?? null,
+        promotionName: pricing.activePromotion?.name ?? null,
+        promotionDiscountMinor: pricing.promotionDiscountMinor,
+        appliedCouponCode: couponEval?.valid ? couponEval.normalizedCode ?? null : null,
+        couponDiscountMinor,
+        subtotalMinor: tax.subtotalMinor,
+        taxAmountMinor: tax.taxAmountMinor,
+        taxRateBps: tax.taxRateBps,
+        taxInclusive: flags.gstPricesInclusive,
+        finalAmountMinor: tax.finalAmountMinor,
+        enableSubscriptionCoinRedemption: flags.enableSubscriptionCoinRedemption,
+      },
+      200,
+      req,
+    );
+  } catch (err) {
+    console.error('[get-checkout-summary] Unhandled error:', err);
+    return jsonResponse(
+      { error: 'Unable to calculate checkout summary.' },
       500,
+      req,
     );
   }
 });

@@ -4,8 +4,10 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { AuthBrandPanel } from '@/features/auth/components/AuthBrandPanel';
 import { AuthFormContainer } from '@/features/auth/components/AuthFormContainer';
 import { ROUTES } from '@/lib/constants/routes';
+import { useDocumentHeadSeo } from '@/hooks/useDocumentHeadSeo';
 
 export function AuthLayout() {
+  useDocumentHeadSeo();
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-background lg:grid-cols-[45fr_55fr]">
       {/* Left brand panel - hidden on mobile */}

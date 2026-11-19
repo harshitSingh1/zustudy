@@ -511,7 +511,7 @@ export function computePlannerRevisionSuggestions(params: {
       if (b.id.startsWith(deterministicPrefix)) {
         return true;
       }
-      if (b.title.trim().toLowerCase() === normTitle) {
+      if ((b.title ?? '').trim().toLowerCase() === normTitle) {
         return true;
       }
       const isActiveDate =
@@ -530,7 +530,7 @@ export function computePlannerRevisionSuggestions(params: {
       if (
         normTopicName.length > 0 &&
         b.sessionType === 'revision' &&
-        b.title.trim().toLowerCase().includes(normTopicName)
+        (b.title ?? '').trim().toLowerCase().includes(normTopicName)
       ) {
         return true;
       }

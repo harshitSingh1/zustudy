@@ -23,15 +23,16 @@ import {
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
+import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useTourStore } from '@/store/useTourStore';
 import type { TourCategory, TourModuleDefinition, TourStatus } from '@/types/tour';
 
 const STATUS_BADGE_VARIANT: Record<
   TourStatus,
-  'neutral' | 'primary' | 'success' | 'warning'
+  'outline' | 'primary' | 'success' | 'warning'
 > = {
-  not_started: 'neutral',
+  not_started: 'outline',
   in_progress: 'primary',
   completed: 'success',
   skipped: 'warning',
@@ -41,8 +42,7 @@ export function ProductTourPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const authUser = useAuthStore((s) => s.user);
-  const isAdmin =
-    authUser?.role === 'admin' || authUser?.role === 'super_admin';
+  const isAdmin = useAdminStore((s) => s.isAdmin);
 
   const {
     startTour,

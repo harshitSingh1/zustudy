@@ -90,7 +90,20 @@ export function createLocalTourRepository(params: {
         );
       }
 
-      for (const row of data) {
+      const remoteRows = data as Array<{
+        id: string;
+        user_id: string;
+        tour_key: string;
+        tour_version: number | null;
+        status: string;
+        current_step_id: string | null;
+        started_at: string | null;
+        completed_at: string | null;
+        skipped_at: string | null;
+        updated_at: string | null;
+      }>;
+
+      for (const row of remoteRows) {
         const remoteRec: TourProgressRecord = {
           id: row.id,
           userId: row.user_id,
@@ -130,7 +143,13 @@ export function createLocalTourRepository(params: {
     if (!client) return;
 
     try {
-      await client.from('user_tour_progress').upsert(
+      const table = client.from('user_tour_progress') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: unknown }>;
+      };
+      await table.upsert(
         {
           id: record.id,
           user_id: record.userId,

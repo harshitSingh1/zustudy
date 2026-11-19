@@ -1,0 +1,1587 @@
+# ZUSTUDY 2.0 — COMPLETE PRODUCTION READINESS, SECURITY HARDENING & NATIONAL LAUNCH PREPARATION
+
+## ROLE
+
+Act as a senior principal software architect, application security engineer, Supabase/PostgreSQL specialist, payment integration engineer, privacy and compliance reviewer, QA automation engineer, performance engineer, and DevOps engineer.
+
+You are responsible for taking the existing ZUSTUDY application from its current development state to a thoroughly audited, secure, reliable, production-ready application suitable for a nationwide launch in India.
+
+This is an existing, substantial application. You are NOT building a new application.
+
+Your job is to inspect the complete existing repository, understand its architecture, identify weaknesses, fix them without breaking existing functionality, and prepare a reliable production deployment to:
+
+**Production domain: https://zustudy.xyz**
+
+The domain has already been purchased through gen.xyz.
+
+Do not migrate the application to another technology stack or rebuild existing features.
+
+---
+
+# PART 1: UNDERSTAND THE CURRENT PROJECT BEFORE CHANGING ANYTHING
+
+Read the complete relevant documentation and inspect the actual implementation.
+
+Mandatory documentation:
+
+1. Project.md
+2. README.md
+3. MONETIZATION.md
+4. IMPLEMENTATION_ROADMAP.md
+5. Any existing DESIGN_SYSTEM.md
+6. Any existing USER_GUIDE.md
+7. .env.example
+8. Supabase configuration and database migration documentation
+9. Existing deployment and hosting configuration
+
+Do not assume the documentation is accurate. Compare it with the actual source code.
+
+Inspect the entire project structure, including:
+
+- package.json and lockfile
+- Vite configuration
+- TypeScript configuration
+- Tailwind configuration
+- Application entry points
+- Routing and protected routes
+- Authentication services
+- All Zustand stores
+- Repository and service layers
+- Supabase clients and configuration
+- All SQL migrations
+- All Supabase Edge Functions
+- Shared Edge Function utilities
+- RLS policies
+- Database triggers and RPC functions
+- Storage buckets and access policies
+- Payment and commerce modules
+- Membership and entitlement services
+- Coupon validation and redemption
+- Z-Coin wallet and transaction ledger
+- League reward distribution
+- Rewards Shop
+- Referral functionality
+- User onboarding and product tours
+- Localization dictionaries
+- PWA and service worker
+- Offline storage and synchronization
+- Admin Center
+- All public and authenticated routes
+- Existing tests and CI/CD workflows
+- Error handling and logging
+- Hosting configuration
+
+Inspect all relevant files rather than relying on a few documentation summaries.
+
+Use targeted searches across the repository for:
+- Secrets and API keys
+- Direct database access
+- Unprotected administrative operations
+- Hardcoded prices and permissions
+- Client-side payment verification
+- Client-side coin modifications
+- Unsafe HTML rendering
+- Debug logging
+- TODO/FIXME security gaps
+- Disabled or partially implemented features
+- Mock data and placeholder services
+- Inconsistent production/development configuration
+
+For sensitive files, report the file path and issue without printing actual secret values.
+
+## CURRENT IMPLEMENTATION CONTEXT
+
+The application is documented as using:
+
+- React 19
+- TypeScript
+- Vite
+- Tailwind CSS v4
+- Supabase Authentication
+- PostgreSQL
+- Supabase Edge Functions
+- Zustand state management
+- IndexedDB offline persistence
+- PWA functionality
+- Trilingual localization: English, Hindi and Hinglish
+- Light and Dark themes
+- Gamification and competitive leagues
+- Study planning, practice and revision features
+- ZUSTUDY Pro membership
+- Razorpay payments
+- Coupons
+- Z-Coins
+- Rewards Shop
+- Admin Commerce Center
+
+The latest development report states:
+
+- The ZUSTUDY 2.0 design system has been implemented.
+- Global ZUSTUDY Rewards navigation is implemented.
+- Membership, wallet and rewards storefronts are implemented.
+- Z-Coin to Pro subscription redemption is enabled by default.
+- Admin commerce controls are implemented.
+- Three-language commerce localization is implemented.
+- Six commerce-related Edge Functions exist.
+- Razorpay checkout and payment verification are implemented.
+- Razorpay test credentials have been configured for development.
+- `COMMERCE_LIVE_ENABLED=false`.
+- `RAZORPAY_INTERNATIONAL_ENABLED=false`.
+- Production migrations and Edge Functions still require deployment.
+- Some repository-wide TypeScript errors remain in older modules.
+- Recurring auto-debit subscriptions have not been implemented.
+
+Treat these statements as things to verify, not as unquestionable facts.
+
+Preserve existing working functionality.
+
+Do not remove features simply because they are complicated.
+
+---
+
+# PART 2: EXECUTION STRATEGY
+
+Work in the following order.
+
+### Stage A: Complete audit
+
+Before making substantial code changes:
+
+1. Inspect the complete repository.
+2. Inspect all relevant database migrations.
+3. Inspect every Edge Function.
+4. Inspect authentication and authorization.
+5. Inspect payment and commerce flows.
+6. Inspect all routes and responsive layouts.
+7. Run existing tests, build, lint and TypeScript checks.
+8. Identify existing failures.
+9. Produce a detailed production-readiness report.
+
+Classify findings into:
+
+- P0: Critical security or data-loss risk.
+- P1: Must fix before public launch.
+- P2: Important reliability, performance or usability improvement.
+- P3: Non-blocking future improvement.
+
+Every finding must contain:
+
+- Severity.
+- Description.
+- Affected file or database object.
+- Why it matters.
+- How to reproduce or verify it.
+- Recommended correction.
+- Test required to establish that it is fixed.
+
+Do not fabricate successful test results.
+
+### Stage B: Controlled remediation
+
+After the audit, fix the identified issues in dependency order.
+
+Make changes incrementally.
+
+After each logical group:
+
+- Run relevant tests.
+- Run TypeScript checks.
+- Run lint.
+- Build the production application.
+- Check for regressions.
+- Update documentation.
+
+Do not modify unrelated features unnecessarily.
+
+### Stage C: Production deployment preparation
+
+Prepare all necessary production configuration, deployment instructions, migrations, DNS instructions and verification procedures.
+
+Do not independently activate production payments, deploy destructive migrations, change live database data, or publish the website without explicit authorization.
+
+---
+
+# PART 3: APPLICATION SECURITY AUDIT
+
+This is one of the highest-priority sections.
+
+Conduct a complete security review of the frontend, backend, database, Edge Functions, authentication, storage and administrative functionality.
+
+## 3.1 Authentication security
+
+Verify:
+
+- Signup and account creation.
+- Email verification.
+- OTP verification.
+- Login and logout.
+- Google authentication if enabled.
+- Password reset.
+- Session persistence.
+- Session expiry.
+- Token refresh.
+- Account deletion.
+- Authentication state restoration.
+- Protected route behavior.
+- Simultaneous sessions.
+- Account switching.
+- Expired session handling.
+
+Ensure:
+
+1. Sensitive routes are inaccessible without authentication.
+2. Authentication checks are enforced by the backend, not just React route guards.
+3. Students cannot access another student's personal information.
+4. Password reset tokens and OTPs cannot be reused improperly.
+5. Authentication errors do not reveal unnecessary account information.
+6. Logout clears sensitive local application state.
+7. Account deletion removes or appropriately anonymizes associated personal data according to retention obligations.
+8. Suspended or deleted users cannot continue using privileged operations.
+
+Inspect Supabase Auth configuration and identify any production settings that need attention.
+
+## 3.2 PostgreSQL and Row-Level Security
+
+Inspect every existing database table.
+
+For each table, determine:
+
+- Is RLS enabled?
+- Are SELECT permissions correct?
+- Are INSERT permissions correct?
+- Are UPDATE permissions correct?
+- Are DELETE permissions correct?
+- Are policies restricted to the authenticated user's own records where appropriate?
+- Can anonymous users access anything they should not?
+- Can one student access another student's data?
+- Can a normal student modify administrator data?
+- Can users alter their own roles or subscription status?
+- Can students modify their own Z-Coin balance?
+- Can students manufacture XP, league rewards or achievements?
+- Can students edit their payment status?
+- Can students bypass coupon redemption limits?
+
+Test these cases with actual authenticated accounts.
+
+Review SECURITY DEFINER functions carefully.
+
+For every privileged SQL function:
+
+- Verify its execution permissions.
+- Set a safe search_path.
+- Avoid unintended privilege escalation.
+- Validate all input parameters.
+- Prevent arbitrary cross-user operations.
+- Restrict execution to authorized roles.
+
+Review database triggers and ensure they cannot be bypassed through alternative write paths.
+
+Verify that service-role credentials are never exposed to the frontend.
+
+## 3.3 Administrative security
+
+Audit the complete Admin Center.
+
+Verify that:
+
+- Admin access is determined through a trusted backend role.
+- Users cannot make themselves administrators.
+- Admin permissions are not based on editable localStorage or Zustand state.
+- Admin Edge Functions independently validate authorization.
+- Admin database operations are protected by RLS and server-side checks.
+- Sensitive changes are audit-logged.
+- Audit logs cannot be edited by ordinary administrators or students.
+- Coupon changes are authorized.
+- Membership plan changes are authorized.
+- Z-Coin reward configuration changes are authorized.
+- Subscription redemption controls are authorized.
+- User suspensions and account modifications are authorized.
+
+If the existing project has multiple administrative roles, preserve their permission boundaries.
+
+Test direct API requests that attempt to bypass the UI.
+
+## 3.4 Edge Function security
+
+Inspect every Supabase Edge Function individually.
+
+For each function:
+
+- Validate the caller.
+- Validate input schema and data types.
+- Reject malformed requests.
+- Check user authorization.
+- Enforce ownership.
+- Validate financial values on the server.
+- Prevent duplicate operations.
+- Add appropriate rate limits.
+- Use safe error responses.
+- Avoid exposing stack traces or secrets.
+- Validate external webhook signatures.
+- Handle retries safely.
+- Ensure sensitive operations are transactional.
+
+Review CORS configuration.
+
+Never use unrestricted wildcard CORS for sensitive authenticated endpoints unless there is a clearly justified and safe reason.
+
+Remember that CORS is not authentication.
+
+Implement appropriate protections against:
+
+- Replay attacks.
+- Brute-force attempts.
+- Request flooding.
+- Parameter manipulation.
+- Unauthorized resource access.
+- Duplicate financial transactions.
+- IDOR vulnerabilities.
+- Race conditions.
+
+Do not introduce arbitrary rate limits that make normal student usage unreliable. Use limits appropriate to each operation.
+
+## 3.5 Common application vulnerabilities
+
+Review the application for:
+
+- XSS.
+- CSRF where relevant to the authentication model.
+- SQL injection.
+- Unsafe HTML rendering.
+- Open redirects.
+- Insecure URL handling.
+- SSRF risks in server-side external requests.
+- Path traversal.
+- Dependency vulnerabilities.
+- Insecure file uploads.
+- Exposed source maps or debugging information.
+- Weak security headers.
+- Insecure local storage of sensitive information.
+- Information leakage through errors.
+
+Use appropriate Content Security Policy, HSTS, X-Content-Type-Options, Referrer-Policy and frame protections compatible with the existing application.
+
+Do not introduce a restrictive CSP that breaks Razorpay Checkout, Google authentication or necessary application resources.
+
+Test the final policy.
+
+---
+
+# PART 4: RAZORPAY PAYMENT SECURITY AND RELIABILITY
+
+Razorpay test credentials have already been added.
+
+Keep the complete payment system in TEST MODE throughout this task.
+
+Never assume that having test credentials means production payments are ready.
+
+Do not request, display, copy into source code or commit actual secrets.
+
+## 4.1 Secret management
+
+Inspect all environment files:
+
+- .env
+- .env.local
+- .env.development
+- .env.production
+- .env.example
+- CI/CD environment configuration
+- Supabase secrets configuration
+
+Identify:
+
+- Razorpay key ID.
+- Razorpay key secret.
+- Razorpay webhook secret.
+- Supabase URL.
+- Supabase anon/publishable key.
+- Supabase service-role key.
+- Any other privileged API credentials.
+
+Rules:
+
+1. Razorpay secret keys must exist only on trusted backend infrastructure.
+2. Webhook secrets must never be exposed to the browser.
+3. Supabase service-role keys must never be included in frontend bundles.
+4. Only explicitly public environment variables may use the Vite public prefix.
+5. Verify the actual production bundle for accidentally embedded secrets.
+6. Add sensitive environment files to .gitignore.
+7. Check Git history for previously committed credentials.
+8. If any real credential has been exposed, recommend immediate rotation.
+9. Do not print secret values in audit reports.
+10. Update .env.example with placeholder values only.
+
+If existing test credentials were committed, identify the exposure and recommend rotating them even if they are currently test credentials.
+
+## 4.2 Payment creation
+
+Verify the entire order creation process.
+
+The backend must:
+
+1. Authenticate the user.
+2. Validate the selected membership plan.
+3. Retrieve the authoritative price from the backend.
+4. Validate coupon eligibility.
+5. Calculate discounts server-side.
+6. Calculate the final payable amount server-side.
+7. Apply applicable taxes correctly.
+8. Create a Razorpay order using trusted credentials.
+9. Store an internal payment record.
+10. Associate the payment with the correct user and plan.
+
+Never trust:
+
+- Browser-submitted prices.
+- Browser-submitted discount values.
+- Browser-submitted membership duration.
+- Browser-submitted payment status.
+- Browser-submitted subscription expiry.
+- Browser-submitted currency conversion.
+
+The browser should only receive the information necessary to launch checkout.
+
+## 4.3 Payment signature verification
+
+Verify the official Razorpay payment signature implementation.
+
+Ensure:
+
+- HMAC-SHA256 is implemented correctly.
+- Correct order ID and payment ID are used.
+- The expected signature is calculated on the backend.
+- Comparison is performed safely.
+- Invalid signatures are rejected.
+- Missing values are rejected.
+- Replayed verification requests do not grant duplicate entitlements.
+
+Test both valid and invalid signatures.
+
+## 4.4 Webhook reliability
+
+Inspect the webhook implementation.
+
+Verify:
+
+- Signature validation uses the exact original request body.
+- The webhook secret is server-only.
+- Invalid signatures are rejected.
+- Duplicate webhook events are handled idempotently.
+- Event IDs are stored and deduplicated.
+- Payment state transitions are validated.
+- Delayed webhooks are handled.
+- Out-of-order webhook events cannot incorrectly downgrade or upgrade membership.
+- Failed payments do not activate Pro.
+- Refund events are handled correctly.
+- Webhook retries do not create duplicate subscriptions.
+- Database failures can be safely retried.
+
+Test:
+
+1. Successful payment.
+2. Failed payment.
+3. Invalid signature.
+4. Duplicate webhook.
+5. Delayed webhook.
+6. Webhook arriving before frontend verification.
+7. Frontend closing before payment confirmation.
+8. Payment success followed by a network interruption.
+9. Duplicate order verification.
+10. Refund or reversal where supported.
+
+A student must not lose a successful payment because they close the browser immediately after checkout.
+
+## 4.5 Membership entitlement integrity
+
+Membership access must be determined by trusted backend entitlement records.
+
+Verify:
+
+- Free membership defaults.
+- Pro activation.
+- Pro expiry.
+- Plan duration.
+- Time-zone correctness.
+- UTC calendar-month calculations.
+- Stacking an existing active membership.
+- Duplicate activation prevention.
+- Refund and chargeback handling.
+- Expired membership transitions.
+- User-facing membership status.
+
+Do not use local storage as the source of truth for paid membership.
+
+A local cached entitlement can improve the experience, but the backend must remain authoritative.
+
+## 4.6 Payment testing
+
+Create a proper Razorpay test-mode test suite.
+
+Include:
+
+- Successful test payments.
+- Failed payments.
+- Cancelled checkout.
+- Incorrect signature.
+- Duplicate requests.
+- Invalid coupon.
+- Expired coupon.
+- Fully redeemed coupon.
+- Payment amount manipulation.
+- Membership duration manipulation.
+- Duplicate webhook.
+- Network interruption.
+- Reconciliation between Razorpay and internal payment records.
+
+Create a payment reconciliation procedure that administrators can use to identify payments that exist at Razorpay but have not been correctly reflected in ZUSTUDY.
+
+Never simulate a successful payment by directly changing a student's membership in production.
+
+---
+
+# PART 5: Z-COIN ECONOMY AND REWARDS SECURITY
+
+The existing implementation enables Z-Coin to Pro membership redemption by default.
+
+For the production-readiness stage, change the default production behavior to:
+
+ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false
+
+Keep cosmetic rewards operational where their existing security and legal requirements are satisfied.
+
+Subscription redemption must remain disabled until the relevant legal, tax and financial review has been completed.
+
+Do not silently delete the feature or its database structures.
+
+Verify:
+
+- Wallet balance is derived from trusted ledger transactions.
+- Users cannot modify their own balances.
+- Only verified league results can grant league coins.
+- Weekly league rewards are issued once.
+- Biweekly league rewards are issued once.
+- Replaying a completed season cannot grant extra coins.
+- Duplicate reward jobs are idempotent.
+- Redemption is atomic.
+- Concurrent redemptions cannot create negative balances.
+- Ownership is correctly recorded.
+- Previously purchased cosmetics remain accessible.
+- Transaction history is immutable.
+- Administrative changes are logged.
+- Referral rewards cannot be abused through self-referrals or fake accounts.
+
+Review Z-Coin subscription redemption for:
+
+- Financial liability.
+- Revenue impact.
+- Expiry stacking.
+- Refund behavior.
+- Membership cancellation.
+- Reversal of incorrectly granted entitlements.
+
+Do not introduce new coin earning mechanisms outside the existing business rules.
+
+Do not introduce coin purchasing, cash withdrawal or transfers.
+
+---
+
+# PART 6: COUPON SYSTEM SECURITY
+
+Audit coupon creation, validation and redemption.
+
+Verify:
+
+- Coupon codes are normalized consistently.
+- Expiry dates use the correct timezone.
+- Start dates are enforced.
+- Total redemption limits are enforced.
+- Per-user redemption limits are enforced.
+- Eligible plans are checked.
+- Minimum purchase amounts are checked.
+- Public and user-specific coupons work correctly.
+- Inactive coupons are rejected.
+- Coupon stacking follows explicit business rules.
+- Discounts cannot exceed the payable amount.
+- Discounts are calculated on the server.
+- Concurrent redemption cannot exceed limits.
+
+Coupon redemption should use an atomic database transaction or equivalent safe reservation mechanism.
+
+Ensure abandoned checkout sessions do not permanently consume a coupon unless that behavior is explicitly intended.
+
+Create automated tests for concurrent redemption attempts.
+
+---
+
+# PART 7: PRIVACY AND INDIAN LEGAL COMPLIANCE READINESS
+
+ZUSTUDY is intended for students throughout India.
+
+Some users may be minors, including students in Classes 9–12.
+
+Treat privacy and child safety as core production requirements.
+
+Do not assume that publishing a generic privacy policy is sufficient.
+
+## 7.1 Data inventory
+
+Create a complete inventory of personal information collected by the application.
+
+Inspect:
+
+- Name.
+- Email address.
+- Phone number if collected.
+- Date of birth or age if collected.
+- Academic information.
+- Examination preferences.
+- Study schedules.
+- Study activity.
+- Focus sessions.
+- Quiz performance.
+- Mistake history.
+- Achievements.
+- League participation.
+- Friends and social connections.
+- Community messages.
+- Profile pictures and uploaded files.
+- Device information.
+- IP and security logs.
+- Payment references.
+- Referral data.
+- Analytics and telemetry.
+- Support requests.
+
+For every data category, document:
+
+- Why it is collected.
+- Where it is stored.
+- Who can access it.
+- Whether it is shared with a third party.
+- How long it is retained.
+- How deletion works.
+
+Do not collect additional personal information without a clear product requirement.
+
+## 7.2 Indian DPDP requirements
+
+Review the Digital Personal Data Protection Act, 2023, and the Digital Personal Data Protection Rules, 2025, including their commencement and phased implementation provisions as of the actual launch date.
+
+Use official Indian government sources.
+
+Do not assume every provision has the same effective date.
+
+Identify applicable obligations for:
+
+- Notice and transparency.
+- Consent.
+- Purpose limitation.
+- Data minimization.
+- Security safeguards.
+- Data retention.
+- Erasure.
+- User rights.
+- Grievance handling.
+- Personal data breaches.
+- Data processors.
+- Children and verifiable parental consent.
+- Any applicable exemptions or transitional provisions.
+
+Clearly separate legal obligations already in force from provisions whose commencement is scheduled for a future date.
+
+Do not represent the application as legally compliant merely because technical features have been implemented.
+
+Flag matters requiring qualified Indian legal advice.
+
+## 7.3 Children and age-appropriate experience
+
+Because ZUSTUDY may be used by students under 18:
+
+- Determine the appropriate age and consent workflow.
+- Identify whether verifiable parental consent is required under the applicable law.
+- Avoid unnecessary profiling of children.
+- Review targeted advertising and tracking implications.
+- Review third-party analytics and SDKs.
+- Provide appropriate account deletion procedures.
+- Protect student identities in community features.
+- Prevent unauthorized exposure of minors' profiles and contact details.
+- Review direct messaging and friend discovery.
+- Avoid exposing precise student activity publicly.
+- Provide reporting and blocking mechanisms where applicable.
+
+Do not collect date of birth simply to display a birthday or personalize the interface.
+
+## 7.4 Privacy policy and legal documents
+
+Inspect the current legal pages.
+
+Prepare or improve:
+
+1. Privacy Policy.
+2. Terms of Service.
+3. Membership Terms.
+4. Refund and Cancellation Policy.
+5. Cookie and Tracking Notice where applicable.
+6. Community Guidelines.
+7. Child Safety and Parental Consent information.
+8. Grievance Redressal information.
+9. Account Deletion and Data Export information.
+
+The documents must accurately describe the actual implementation.
+
+Do not invent:
+
+- Company registration details.
+- Legal entity names.
+- Business addresses.
+- GSTIN.
+- Grievance Officer identity.
+- Contact details.
+- Refund guarantees.
+- Regulatory approvals.
+
+Use clearly identified placeholders for information that the owner must provide.
+
+Do not claim legal certification.
+
+## 7.5 Data deletion and export
+
+Verify that a user can:
+
+- Request an account export.
+- Request account deletion.
+- Understand which data is deleted.
+- Understand which records may be retained for legal or financial obligations.
+- Have personal data erased or anonymized where required.
+- Have related personal data in social and community systems handled appropriately.
+
+Ensure deletion does not corrupt payment accounting or immutable financial records.
+
+---
+
+# PART 8: BACKEND RELIABILITY AND DATA INTEGRITY
+
+ZUSTUDY already has offline-first functionality.
+
+Preserve this architecture.
+
+Inspect all repository implementations, synchronization queues, IndexedDB stores and conflict-resolution logic.
+
+Verify:
+
+- Offline study sessions are retained.
+- Reconnection synchronizes pending work.
+- Failed requests retry safely.
+- Duplicate synchronization does not duplicate records.
+- Concurrent updates are resolved predictably.
+- Deleted records do not reappear unexpectedly.
+- Account switching cannot expose previous users' local data.
+- Sign-out does not leave private data accessible.
+- Database outages do not crash the complete application.
+- Network failures provide clear retry options.
+
+Separate offline-friendly features from server-authoritative features.
+
+The following must remain server-authoritative:
+
+- Payments.
+- Membership entitlements.
+- Coupon redemptions.
+- Z-Coin balances.
+- League rewards.
+- Administrative permissions.
+- Reward ownership transactions.
+
+## Database migration safety
+
+Review all migrations in order.
+
+Verify:
+
+- No migration is missing.
+- Migration numbering and dependencies are valid.
+- Existing data is preserved.
+- Foreign keys are correct.
+- Appropriate indexes exist.
+- Unique constraints prevent duplicate financial operations.
+- RLS policies are present after migration.
+- Triggers are correctly configured.
+- Rollback or recovery procedures are documented where feasible.
+
+Test the complete migration sequence against a fresh staging database and a representative copy of the existing schema/data.
+
+Never assume a migration is safe simply because it executes successfully on a fresh database.
+
+---
+
+# PART 9: NATIONWIDE MOBILE USABILITY AND PERFORMANCE
+
+This is a critical requirement.
+
+ZUSTUDY is intended for Indian students, many of whom will primarily access the website through Android smartphones.
+
+Do not optimize only for a high-end desktop or fast Wi-Fi.
+
+The application should remain comfortable and functional on inexpensive phones, small displays, limited memory and inconsistent mobile networks.
+
+## 9.1 Device and browser testing
+
+Test representative viewport sizes:
+
+- 320px width.
+- 360px width.
+- 375px width.
+- 390px width.
+- 412px width.
+- 430px width.
+- 768px tablet.
+- 1024px tablet/laptop.
+- 1366px desktop.
+- 1920px desktop.
+
+Test:
+
+- Android Chrome.
+- Android browsers based on Chromium.
+- iOS Safari.
+- Desktop Chrome.
+- Desktop Edge.
+- Firefox where practical.
+
+Pay particular attention to:
+
+- Navigation.
+- Sidebar and More menu.
+- Dashboard.
+- Study Planner.
+- Timetable.
+- Focus Mode.
+- Quiz interface.
+- IQ Arena.
+- Revision Centre.
+- League.
+- Membership.
+- Wallet.
+- Rewards Shop.
+- Checkout.
+- Admin Center.
+
+## 9.2 Mobile usability requirements
+
+Verify:
+
+- No accidental horizontal scrolling.
+- No clipped text.
+- No overlapping controls.
+- No inaccessible dropdowns.
+- No dialogs extending beyond the screen.
+- No tiny touch targets.
+- No keyboard-covered form buttons.
+- No broken sticky headers.
+- No incorrect viewport scaling.
+- No unreadable Hindi text.
+- No excessive scrolling to reach primary actions.
+
+Minimum touch target should generally be 44x44 CSS pixels.
+
+Use mobile-friendly bottom sheets where appropriate.
+
+Do not simply shrink desktop layouts to fit a phone.
+
+Design mobile interactions intentionally.
+
+## 9.3 Network performance
+
+Test with simulated:
+
+- Fast 4G.
+- Slow 4G.
+- 3G-like connectivity.
+- High latency.
+- Packet loss.
+- Intermittent connectivity.
+- Temporary backend unavailability.
+
+Optimize:
+
+- Initial JavaScript bundle.
+- Route-based code splitting.
+- Image loading.
+- SVG assets.
+- Font loading.
+- API requests.
+- Database query patterns.
+- Repeated requests.
+- Large question-bank payloads.
+- Unnecessary polling.
+- Animation overhead.
+
+Self-hosted fonts should be loaded efficiently.
+
+Use appropriate font-display behavior and avoid downloading unnecessary font weights.
+
+Lazy-load nonessential content and large illustrations.
+
+Ensure the website remains usable before all decorative assets have loaded.
+
+## 9.4 Performance measurements
+
+Use Lighthouse and real-browser profiling.
+
+Target:
+
+| Metric | Target |
+|---|---:|
+| Lighthouse Performance | 90+ |
+| Accessibility | 95+ |
+| Best Practices | 95+ |
+| SEO for public pages | 95+ |
+| Largest Contentful Paint | Under 2.5s |
+| Interaction to Next Paint | Under 200ms |
+| Cumulative Layout Shift | Under 0.1 |
+
+These are targets, not fabricated results.
+
+Measure both mobile and desktop.
+
+If a target cannot be achieved, document the measured value and the bottleneck.
+
+## 9.5 PWA and offline experience
+
+Verify:
+
+- Manifest validity.
+- Icons.
+- Installation prompts.
+- Service worker lifecycle.
+- Update behavior.
+- Offline fallback.
+- Cached assets.
+- Cache invalidation.
+- Version changes.
+- Authentication transitions.
+- Logout behavior.
+- Sensitive response caching.
+
+Never cache private API responses or payment information in a way that exposes one student's information to another.
+
+Ensure new deployments do not leave returning users trapped on an outdated service worker version.
+
+Test an upgrade from the previously installed application.
+
+---
+
+# PART 10: DESIGN, ACCESSIBILITY AND LOCALIZATION QUALITY CONTROL
+
+Phases 0–3 are already completed according to the development report.
+
+Do not redesign the application from scratch.
+
+Conduct a final consistency audit.
+
+Verify:
+
+- One shared design system.
+- Consistent page margins.
+- Consistent typography.
+- Correct Light Mode.
+- Correct Dark Mode.
+- Correct semantic colours.
+- Correct gradients.
+- Consistent button styles.
+- Consistent dialogs.
+- Consistent tooltips.
+- Consistent navigation.
+- Responsive 3D artwork.
+- SVG quality.
+- Avatar layer alignment.
+- Achievement and badge artwork.
+- Proper animation behavior.
+- Reduced-motion support.
+
+Check all three locales:
+
+- English.
+- Hindi.
+- Hinglish.
+
+The interface supports all three.
+
+Quizzes and examination questions must remain available only in English and Hindi.
+
+Verify:
+
+- No missing translation keys.
+- No mixed-language strings caused by missing fallbacks.
+- No untranslated commerce text.
+- No broken Devanagari rendering.
+- No text overflow.
+- Correct date and number formatting.
+- Correct currency formatting for INR.
+
+Maintain consistent key parity across all locale dictionaries.
+
+Check that user-selected language persists across refreshes and login sessions.
+
+---
+
+# PART 11: SEO, DOMAIN AND PUBLIC WEBSITE CONFIGURATION
+
+The production domain is:
+
+https://zustudy.xyz
+
+It was purchased through gen.xyz.
+
+Inspect the existing hosting provider and deployment configuration before recommending DNS changes.
+
+Do not assume that purchasing a domain automatically configures hosting.
+
+## 11.1 Domain and DNS preparation
+
+Prepare a domain connection guide.
+
+Check:
+
+- Domain ownership.
+- Nameservers.
+- DNS records.
+- Hosting provider's required records.
+- Apex domain configuration.
+- www subdomain configuration.
+- SSL certificate.
+- HTTPS redirect.
+- Canonical domain.
+- DNS propagation.
+- Certificate renewal.
+
+Decide whether the primary canonical address should be:
+
+https://zustudy.xyz
+
+Redirect www to the canonical version unless the hosting provider requires another supported configuration.
+
+Do not invent A, AAAA or CNAME records.
+
+Use the exact records supplied by the chosen hosting provider.
+
+The owner will perform DNS changes through the domain registrar.
+
+## 11.2 SPA routing and deployment
+
+Verify:
+
+- Deep links work.
+- Refreshing an authenticated route does not return a 404.
+- Unknown routes show an appropriate 404 page.
+- Authentication redirects preserve intended destinations.
+- Static assets load correctly.
+- Cache headers are appropriate.
+- Hashed assets can be cached efficiently.
+- HTML is not cached indefinitely.
+- Service worker updates are reliable.
+
+Configure SPA fallback behavior according to the actual hosting provider.
+
+## 11.3 Public SEO
+
+Inspect:
+
+- index.html.
+- Page titles.
+- Meta descriptions.
+- Canonical URLs.
+- Open Graph tags.
+- Social preview images.
+- robots.txt.
+- sitemap.xml.
+- Favicon.
+- Structured data where appropriate.
+- Public page indexing.
+
+Public pages should include:
+
+- Homepage.
+- About.
+- Features.
+- Pricing.
+- Contact.
+- Privacy Policy.
+- Terms.
+- Other genuinely public information pages.
+
+Authenticated student dashboards, private profiles, admin pages, and internal application routes should not be indexed.
+
+Ensure sensitive data never appears in page metadata or public social previews.
+
+Do not expose student information through dynamically generated public URLs.
+
+---
+
+# PART 12: MONITORING, LOGGING AND DISASTER RECOVERY
+
+A national student platform needs more than a successful deployment.
+
+Implement or configure appropriate production observability.
+
+## 12.1 Error monitoring
+
+Review the availability of:
+
+- Frontend error monitoring.
+- Backend function error monitoring.
+- Database monitoring.
+- Authentication error monitoring.
+- Payment failure monitoring.
+- Webhook failure monitoring.
+- Synchronization error monitoring.
+- Performance monitoring.
+
+If an external monitoring service is needed, identify suitable options and explain the privacy implications before integrating it.
+
+Do not introduce analytics that collect excessive student data.
+
+## 12.2 Logging
+
+Logs should contain useful operational information without exposing:
+
+- Passwords.
+- OTPs.
+- Authentication tokens.
+- API secrets.
+- Payment secrets.
+- Full payment credentials.
+- Unnecessary personal information.
+- Private student conversations.
+
+Use request IDs and internal transaction IDs for debugging.
+
+## 12.3 Backups
+
+Document:
+
+- Database backup frequency.
+- Point-in-time recovery availability.
+- Storage backup strategy.
+- Recovery time objective.
+- Recovery point objective.
+- Backup retention.
+- Restore procedures.
+
+Perform a restore test in staging.
+
+A backup that has never been restored is not a proven recovery strategy.
+
+## 12.4 Incident response
+
+Prepare procedures for:
+
+- Suspected account compromise.
+- Payment system outage.
+- Exposed API credentials.
+- Database corruption.
+- Data breach.
+- Unauthorized administrative access.
+- Abuse of referral rewards.
+- Coin balance manipulation.
+- Major application outage.
+
+Include who needs to be notified and which credentials or services should be disabled.
+
+---
+
+# PART 13: AUTOMATED TESTING AND QUALITY ASSURANCE
+
+Run the complete test suite, not just recently edited commerce tests.
+
+Inspect the existing testing setup.
+
+Create or improve tests for:
+
+### Authentication
+- Signup.
+- Login.
+- Logout.
+- Session expiry.
+- Protected routes.
+- Account isolation.
+
+### Database
+- RLS policies.
+- Cross-user access prevention.
+- Unauthorized writes.
+- Administrative permissions.
+- Migration correctness.
+
+### Commerce
+- Plan pricing.
+- Coupon validation.
+- Order creation.
+- Payment signature verification.
+- Webhook verification.
+- Duplicate event handling.
+- Entitlement activation.
+- Membership expiry.
+- Z-Coin redemption.
+- Concurrent wallet operations.
+
+### User experience
+- First-time tour.
+- Returning-user tour behavior.
+- Schedule creation.
+- Mobile navigation.
+- Theme switching.
+- Language switching.
+- PWA installation and updates.
+
+### Regression testing
+Verify that existing core functionality still works:
+
+- Dashboard.
+- Study Planner.
+- Subjects.
+- Focus Mode.
+- Quizzes.
+- IQ Arena.
+- Revision Centre.
+- Timetable.
+- League.
+- Achievements.
+- Avatar Studio.
+- Community.
+- Notifications.
+- Admin Center.
+
+Run:
+
+- Full TypeScript check.
+- ESLint.
+- Unit tests.
+- Integration tests.
+- Production build.
+- End-to-end tests.
+- Dependency vulnerability audit.
+- Lighthouse mobile audit.
+
+Investigate the previously reported TypeScript errors in:
+
+- ProductTourOverlay.
+- RevisionCentrePage.
+- TimetablePage.
+- localIqArenaRepository.
+- localTourRepository.
+- entitlementService.
+
+Fix them where possible without changing intended behavior.
+
+Do not hide errors by broadly disabling TypeScript checks, adding excessive `any`, or suppressing lint rules.
+
+If a genuine external dependency prevents completion, document it accurately.
+
+---
+
+# PART 14: PRODUCTION CONFIGURATION AND FEATURE FLAGS
+
+Review all existing feature flags.
+
+The following must remain the default safe configuration throughout this audit:
+
+COMMERCE_LIVE_ENABLED=false
+
+RAZORPAY_INTERNATIONAL_ENABLED=false
+
+ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false
+
+Razorpay must remain in test mode.
+
+Review the actual server-side and frontend configuration independently.
+
+Ensure frontend flags cannot override server-side safety controls.
+
+The application must not accidentally enter live payment mode because of an incorrectly configured environment variable.
+
+Prepare separate configuration for:
+
+1. Local development.
+2. Staging.
+3. Production.
+
+Production should fail safely if mandatory secrets or configuration are missing.
+
+Do not silently fall back to development credentials.
+
+Document exactly which environment variables belong in:
+
+- Frontend build configuration.
+- Supabase Edge Function secrets.
+- Hosting provider environment settings.
+- CI/CD secrets.
+
+---
+
+# PART 15: DEPLOYMENT PLAN FOR ZUSTUDY.XYZ
+
+After all audits and fixes, prepare a production deployment guide.
+
+The guide must include the exact sequence.
+
+### Step 1: Final repository preparation
+
+- Clean production branch.
+- Verified dependency lockfile.
+- No committed secrets.
+- No debug-only code.
+- Updated documentation.
+- Successful production build.
+- Successful automated tests.
+
+### Step 2: Supabase staging
+
+- Create or verify staging project.
+- Configure Auth.
+- Configure URL allowlists and redirect URLs.
+- Apply migrations.
+- Configure RLS.
+- Deploy Edge Functions.
+- Configure secrets.
+- Configure storage.
+- Run backend security tests.
+
+### Step 3: Supabase production
+
+Prepare the equivalent production configuration.
+
+Do not execute destructive production operations without approval.
+
+Verify migrations, backups, authentication settings and function deployments.
+
+### Step 4: Razorpay production preparation
+
+Create a checklist for:
+
+- Razorpay account KYC.
+- Merchant approval.
+- Production API credentials.
+- Production webhook registration.
+- Webhook secret configuration.
+- Allowed payment methods.
+- Payment failure handling.
+- Refund handling.
+- Reconciliation.
+- Tax and invoice details.
+
+Do not activate live payments until the owner confirms that the required legal and merchant approvals are complete.
+
+### Step 5: Hosting and domain
+
+- Identify the existing hosting provider.
+- Configure production environment variables.
+- Connect zustudy.xyz.
+- Connect www.zustudy.xyz.
+- Apply exact DNS records from the hosting provider.
+- Verify SSL.
+- Verify HTTPS.
+- Verify canonical redirects.
+- Verify SPA routing.
+- Verify PWA behavior.
+
+### Step 6: Final production verification
+
+Run a full smoke test on the production domain.
+
+Use test accounts and non-live payment paths only.
+
+Verify:
+
+- Homepage.
+- Signup and login.
+- Dashboard.
+- Study schedule creation.
+- Subject navigation.
+- Quizzes.
+- Focus Mode.
+- League.
+- Rewards.
+- Wallet.
+- Membership.
+- Coupon validation.
+- Test-mode checkout where supported.
+- Admin access.
+- Theme switching.
+- Language switching.
+- Mobile layouts.
+- Offline functionality.
+
+Never make a real financial transaction during this verification without explicit owner approval.
+
+### Step 7: Controlled launch
+
+Recommend a staged rollout:
+
+1. Private internal testing.
+2. Closed beta with 30–50 students.
+3. Limited public release.
+4. Nationwide launch.
+
+Document rollback procedures for each stage.
+
+---
+
+# PART 16: FINAL DELIVERABLES
+
+Do not finish with a generic statement that everything is ready.
+
+Produce the following documents in the repository.
+
+## 1. PRODUCTION_READINESS_AUDIT.md
+
+Complete findings with severity, affected files, evidence, fixes and test results.
+
+## 2. SECURITY_AUDIT.md
+
+Authentication, authorization, RLS, Edge Functions, secrets, application vulnerabilities and remediation.
+
+## 3. PRIVACY_AND_COMPLIANCE.md
+
+Data inventory, privacy controls, applicable Indian requirements, child-safety considerations, outstanding legal decisions and required owner actions.
+
+## 4. PAYMENT_AUDIT.md
+
+Razorpay configuration, payment lifecycle, signature verification, webhooks, coupons, reconciliation, refund behavior and test results.
+
+## 5. DEPLOYMENT_GUIDE.md
+
+Exact deployment instructions for Supabase, hosting, environment variables, gen.xyz DNS configuration, SSL, production verification and rollback.
+
+## 6. LAUNCH_CHECKLIST.md
+
+An actionable checklist separating:
+
+- Completed and verified.
+- Implemented but awaiting configuration.
+- Requires owner action.
+- Requires legal review.
+- Blocked.
+- Not implemented.
+
+## 7. UPDATED IMPLEMENTATION_ROADMAP.md
+
+Reflect actual completed work, remaining work and new launch-readiness findings.
+
+## 8. UPDATED README.md
+
+Keep it useful for public users and developers. Do not put private secrets or internal deployment credentials in it.
+
+Update Project.md only where the actual architecture or product behavior has changed.
+
+---
+
+# PART 17: STRICT ACCEPTANCE CRITERIA
+
+ZUSTUDY must not be declared production-ready unless all critical conditions are satisfied.
+
+### Security
+- No known critical or high-severity unresolved security vulnerability.
+- No exposed privileged credentials.
+- RLS and authorization have been tested.
+- Students cannot manipulate payments, coins, memberships or admin privileges.
+- Administrative operations are protected.
+
+### Payments
+- Razorpay signature verification passes.
+- Webhook verification passes.
+- Duplicate events cannot duplicate entitlements.
+- Payment failures cannot grant membership.
+- Payment reconciliation is documented.
+- Production credentials and merchant configuration are explicitly identified as owner prerequisites.
+
+### Privacy
+- Data inventory exists.
+- Privacy policy matches actual behavior.
+- Applicable child-safety and consent requirements are reviewed.
+- Deletion and retention procedures are documented.
+- Outstanding legal approvals are clearly identified.
+
+### Reliability
+- Database migrations are verified.
+- Backup restoration has been tested.
+- Offline synchronization works.
+- Error handling is reliable.
+- Critical automated tests pass.
+
+### User experience
+- Core routes work on mobile.
+- No major horizontal overflow.
+- Light and Dark themes work.
+- English, Hindi and Hinglish work.
+- Quiz content remains English/Hindi only.
+- PWA and offline behavior are verified.
+
+### Deployment
+- Production configuration is separated from staging.
+- DNS and SSL instructions are verified.
+- Deep-link routing works.
+- Rollback procedure exists.
+- Production smoke tests pass.
+
+---
+
+# PART 18: IMPORTANT RULES FOR THE CODING AGENT
+
+These rules are mandatory.
+
+1. Never rebuild the application.
+2. Never migrate the existing application to Lovable or another framework.
+3. Never replace Supabase with a different backend.
+4. Never delete working functionality to simplify implementation.
+5. Never remove existing migrations or rewrite migration history.
+6. Never introduce duplicate services, tables or stores when existing equivalents are available.
+7. Never expose private API keys or service-role credentials.
+8. Never enable live Razorpay payments automatically.
+9. Never make actual production payments.
+10. Never enable Z-Coin subscription redemption before the required review.
+11. Never bypass RLS for convenience.
+12. Never trust frontend prices, permissions or transaction results.
+13. Never fabricate security or performance test results.
+14. Never mark a feature complete simply because its UI exists.
+15. Never claim legal compliance without appropriate review.
+16. Never deploy destructive database changes without approval.
+17. Never change the production DNS configuration automatically.
+18. Preserve English, Hindi and Hinglish localization.
+19. Preserve the existing design system and mobile-first visual identity.
+20. Keep documentation synchronized with actual implementation.
+
+If a requirement is already implemented correctly, verify it rather than rebuilding it.
+
+If something cannot be verified, label it unverified.
+
+If something depends on an external account, merchant approval, legal decision or owner-supplied information, clearly identify that dependency.
+
+If you discover a critical security vulnerability, prioritize fixing it before lower-priority visual or performance work.
+
+---
+
+# FINAL EXPECTATION
+
+I want ZUSTUDY to become a reliable national-level student learning platform, not merely a website that works on my development machine.
+
+Think about the real students who will use it:
+
+- Students using inexpensive Android phones.
+- Students with slow or unstable internet.
+- Students who have never used a complex study website.
+- Students preparing for competitive examinations.
+- Students who may be minors.
+- Students who trust us with their academic progress and personal information.
+- Students who may pay for ZUSTUDY Pro.
+
+Every decision must protect their data, their money, their learning progress and their trust.
+
+Begin with the complete repository audit.
+
+Do not rush into changes before understanding the existing system.
+
+Work methodically, provide evidence for every important claim, and distinguish between what has been implemented, what has been tested, what has been externally configured and what still requires owner approval.
+
+**The ultimate objective is to prepare ZUSTUDY for a safe, reliable and successful national launch at https://zustudy.xyz.**

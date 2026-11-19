@@ -21,6 +21,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { getTourModule } from '@/features/tour/tourSteps';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
+import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFocusStore } from '@/store/useFocusStore';
 import { usePlannerStore } from '@/store/usePlannerStore';
@@ -56,10 +57,11 @@ export function ProductTourOverlay() {
   const location = useLocation();
 
   const authUser = useAuthStore((s) => s.user);
+  const isAdmin = useAdminStore((s) => s.isAdmin);
   const activeTimer = useFocusStore((s) => s.activeTimer);
-  const activePracticeSession = usePracticeStore((s) => s.activeSession);
+  const activePracticeSession = usePracticeStore((s) => s.activeAttempt);
   const proposedPlan = usePlannerStore((s) => s.proposedPlan);
-  const generateProposedPlan = usePlannerStore((s) => s.generateProposedPlan);
+  const generateProposedPlan = usePlannerStore((s) => s.generatePreviewPlan);
   const acceptProposedPlan = usePlannerStore((s) => s.acceptProposedPlan);
 
   const {
@@ -78,8 +80,7 @@ export function ProductTourOverlay() {
     maybeTriggerFirstVisitTour,
   } = useTourStore();
 
-  const isAdmin =
-    authUser?.role === 'admin' || authUser?.role === 'super_admin';
+  // Admin role comes from authoritative useAdminStore
 
   // Defer automatic tours when a Focus timer or timed Quiz is actively running
   const isDeferred =
@@ -214,12 +215,9 @@ export function ProductTourOverlay() {
         if (!proposedPlan) {
           await generateProposedPlan();
         }
-        const saved = await acceptProposedPlan();
-        if (saved && saved.length > 0) {
-          markScheduleSavedToTimetable(saved.length);
-        } else {
-          markScheduleSavedToTimetable(7);
-        }
+        const planSessionCount = proposedPlan?.proposedSessions.length ?? 7;
+        await acceptProposedPlan();
+        markScheduleSavedToTimetable(planSessionCount > 0 ? planSessionCount : 7);
       }
       nextStep();
       return;

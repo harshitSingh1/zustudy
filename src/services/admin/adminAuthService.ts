@@ -344,8 +344,13 @@ export async function verifyAdminStatus(options?: {
       }
     }
 
-    // Local / offline / test mode check when no live Supabase session token is active
-    if (clientUser && clientUser.email) {
+    // Security hardening: In production builds or whenever Supabase is configured,
+    // NEVER authorize admin access from client-side store state alone.
+    const allowLocalDevFallback =
+      !isSupabaseConfigured() &&
+      !(typeof import.meta !== 'undefined' && import.meta.env?.PROD === true);
+
+    if (allowLocalDevFallback && clientUser && clientUser.email) {
       const normalized = normalizeEmail(clientUser.email);
       const verified = clientUser.emailVerified !== false;
       if (isAllowlistedAdminEmail(normalized) && verified) {

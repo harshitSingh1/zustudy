@@ -620,10 +620,10 @@ describe('ZUSTUDY 2.0 Part 2 - Complete Monetization, Pricing, Razorpay, Coupons
   });
 
   // ---------------------------------------------------------------------------
-  // F. REWARDS SHOP, ENABLED Z-COINS PRO REDEMPTION, ADMIN TOGGLE & OWNERSHIP
+  // F. REWARDS SHOP, POLICY-GATED Z-COINS PRO REDEMPTION, ADMIN TOGGLE & OWNERSHIP
   // ---------------------------------------------------------------------------
   describe('F. Rewards Shop, Z-Coins to Pro Redemption, Admin Control & Permanent Ownership', () => {
-    it('enables Z-Coins to Pro redemption by default, stacks calendar months accurately, enforces idempotency, and respects the admin disable/enable toggle', async () => {
+    it('keeps Z-Coins to Pro redemption disabled by default for national launch safety, unlocks cleanly via admin toggle, stacks calendar months accurately, enforces idempotency, and blocks again when paused', async () => {
       const userId = 'student-rich';
       await commerceRepository.applyZCoinTransaction({
         userId,
@@ -635,12 +635,29 @@ describe('ZUSTUDY 2.0 Part 2 - Complete Monetization, Pricing, Razorpay, Coupons
         description: 'Earned study balance',
       });
 
-      // Enabled by default as closed-loop loyalty redemption
+      const baseNow = new Date('2026-11-19T00:00:00.000Z');
+
+      // Disabled by default under national launch policy (closed-loop cosmetics only until admin opts in)
       expect(
         commerceRepository.getSnapshot().flags.enableSubscriptionCoinRedemption,
-      ).toBe(true);
+      ).toBe(false);
 
-      const baseNow = new Date('2026-11-19T00:00:00.000Z');
+      await expect(
+        commerceRepository.redeemShopReward({
+          userId,
+          rewardItemId: 'shop_pro_1m',
+          idempotencyKey: 'pro-redeem-blocked-default',
+          now: baseNow,
+        }),
+      ).rejects.toThrow(/currently paused by the administrator/i);
+
+      // Admin explicitly enables Z-Coins to Pro redemption
+      const enabledFlags = await commerceRepository.adminUpdateCommerceFlags({
+        patch: { enableSubscriptionCoinRedemption: true },
+        admin: TEST_ADMIN,
+        reason: 'Enable closed-loop loyalty Pro redemption after review',
+      });
+      expect(enabledFlags.enableSubscriptionCoinRedemption).toBe(true);
 
       // 1. Redeem 1 Month Pro (2,000 Z-Coins)
       const first = await commerceRepository.redeemShopReward({

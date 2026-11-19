@@ -3,7 +3,7 @@
 // membership periods history, and purchase orders snapshot.
 
 import {
-  corsHeaders,
+  buildCorsHeaders,
   getAuthenticatedUser,
   getServiceSupabase,
   jsonResponse,
@@ -15,13 +15,16 @@ declare const Deno: {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: buildCorsHeaders(req) });
+  }
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed.' }, 405, req);
   }
 
   try {
     const user = await getAuthenticatedUser(req);
     if (!user) {
-      return jsonResponse({ error: 'Authentication required.' }, 401);
+      return jsonResponse({ error: 'Authentication required.' }, 401, req);
     }
 
     const supabase = getServiceSupabase();
@@ -46,21 +49,27 @@ Deno.serve(async (req: Request) => {
           .limit(20),
       ]);
 
-    return jsonResponse({
-      userId: user.id,
-      entitlement: entitlement ?? {
-        user_id: user.id,
-        tier: 'free',
-        status: 'active',
-        source: 'default_free',
-      },
-      periods: periods ?? [],
-      orders: orders ?? [],
-    });
-  } catch (err) {
     return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Unable to fetch membership status.' },
+      {
+        userId: user.id,
+        entitlement: entitlement ?? {
+          user_id: user.id,
+          tier: 'free',
+          status: 'active',
+          source: 'default_free',
+        },
+        periods: periods ?? [],
+        orders: orders ?? [],
+      },
+      200,
+      req,
+    );
+  } catch (err) {
+    console.error('[get-membership-status] Unhandled error:', err);
+    return jsonResponse(
+      { error: 'Unable to fetch membership status.' },
       500,
+      req,
     );
   }
 });

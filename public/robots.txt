@@ -1,0 +1,21 @@
+# ZUSTUDY Robots Policy (https://zustudy.xyz)
+User-agent: *
+Allow: /
+Allow: /features
+Allow: /how-it-works
+Allow: /help
+Allow: /privacy
+Allow: /terms
+
+# Never index authenticated student workspaces, admin panels, or auth endpoints
+Disallow: /app/
+Disallow: /admin/
+Disallow: /onboarding
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /verify
+Disallow: /reset-password
+Disallow: /auth/
+
+Sitemap: https://zustudy.xyz/sitemap.xml

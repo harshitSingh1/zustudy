@@ -67,8 +67,34 @@ ZUSTUDY 2.0 introduces a sustainable, student-friendly freemium and reward archi
 5. **Trilingual Parity & Automated Verification**:
    - Completed 100% key parity across `en`, `hi`, and `hinglish` commerce dictionaries with zero em-dashes.
 
-### Production Launch Prerequisites (External / Legal)
-- Live money checkout flags remain safely off by default (`COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`), while closed-loop Z-Coins to Pro loyalty redemption is enabled by default (`ENABLE_SUBSCRIPTION_COIN_REDEMPTION=true`, admin-togglable).
-- Requires Razorpay KYC, production API keys and webhook secret, legal/tax approval of Terms/Refund/GST policies, and Supabase migration (`20261119000001` through `20261119000003`) + Edge Function deployment before accepting real payments.
+---
+
+## Part 4: Production Readiness, Security Hardening & National Launch Preparation (Completed)
+
+### Scope Delivered
+1. **Additive PostgreSQL Security Hardening (`supabase/migrations/20261119000004_production_security_hardening.sql`)**:
+   - Fixed broken SQL references from `20261119000003` (`public.is_admin()`, `public.coin_wallets`, `public.admin_audit_logs`).
+   - Enforced national launch safety defaults (`COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`, `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false` with `is_server_locked = true`).
+   - Added append-only immutability trigger (`trg_prevent_coin_ledger_mutation`) on `public.coin_ledger`, explicit `REVOKE INSERT, UPDATE, DELETE` across all 23 commerce tables, `service_role` RPC execution locks, and admin `SELECT` policies.
+   - Added partial unique index `idx_membership_periods_order_id_unique`, atomic `revoke_membership_period_for_refund(UUID, TEXT)`, and `FOR UPDATE` row-locked `reserve_coupon_hold_atomic` / `convert_coupon_hold_to_redemption` RPCs.
+2. **Edge Function Hardening (`supabase/functions/`)**:
+   - Enforced raw-body HMAC-SHA256 verification before `JSON.parse()` or DB writes in `razorpay-webhook` (eliminating webhook event-ID poisoning and unauthenticated DB DoS).
+   - Fixed cross-user order idempotency IDOR, moved authoritative plan/promo/coupon/GST calculation to `_shared/commerce.ts`, enforced strict `&&` server environment flag ceiling, and replaced wildcard CORS with `https://zustudy.xyz` origin allowlisting.
+3. **Frontend Security, Domain (`https://zustudy.xyz`), SEO & Legal Hardening**:
+   - Locked `adminAuthService.ts` to prohibit local admin allowlist fallback when Supabase is configured or in production builds.
+   - Fixed `public/_redirects` for `https://zustudy.xyz`, added `public/_headers` (CSP, HSTS, `X-Frame-Options: DENY`, immutable `/assets/*`, `no-cache` on `/index.html` and `/sw.js`), created `public/robots.txt` and `public/sitemap.xml`, added `useDocumentHeadSeo.ts` (`noindex` on private `/app/*` and `/admin/*`), and updated `index.html` and `LegalPage.tsx` (DPDP Act 2023 / DPDP Rules 2025 student safety disclosures & explicit operator placeholders).
+4. **TypeScript Zero-Error Cleanup & Security Regression Suite**:
+   - Resolved all pre-existing `npm run typecheck` errors (now **0 errors**) and added `tests/productionSecurity.test.tsx` (47/47 passing across security, auth, membership, and commerce suites).
+5. **Production Documentation Suite**:
+   - Published `/PRODUCTION_READINESS_AUDIT.md`, `/SECURITY_AUDIT.md`, `/PRIVACY_AND_COMPLIANCE.md`, `/PAYMENT_AUDIT.md`, `/DEPLOYMENT_GUIDE.md`, and `/LAUNCH_CHECKLIST.md`.
+
+### Remaining Pre-Paid-Launch & Post-Launch Milestones
+- **Pre-Soft-Launch (External Ops)**: Configure `gen.xyz` DNS -> Cloudflare Pages/Netlify (`https://zustudy.xyz`), push migration `20261119000004` + Edge Functions + secrets, configure custom SMTP & Google OAuth production URIs, run `bun audit`, and replace legal placeholders in `LegalPage.tsx`.
+- **Pre-Paid-Launch (External Legal/Gateway)**: Complete Razorpay KYC, pass all 8 TEST-mode scenarios in `PAYMENT_AUDIT.md`, obtain legal/CA GST sign-off, and integrate Sentry APM + Cloudflare WAF rate limits before setting `COMMERCE_LIVE_ENABLED=true`.
+- **Post-Soft-Launch Engineering Backlog**:
+  - Implement server-side `delete-user-account` Edge Function (`auth.admin.deleteUser()`) for full cloud account erasure.
+  - Reconcile legacy UI/navigation Vitest tests (18 older test files) and replace `/about` placeholder route.
+  - Implement DPDP Rules 2025 Rule 10 age-gate & verifiable parental consent workflow well ahead of the **May 13, 2027** mandatory Phase 3 enforcement deadline.
+
 
 

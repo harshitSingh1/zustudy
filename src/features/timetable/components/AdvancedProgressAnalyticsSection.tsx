@@ -15,15 +15,18 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { canAccessAdvancedProgressAnalytics } from '@/services/membership/membershipGates';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
-import type {
-  ExpandedTimetableOccurrence,
-  SubjectRecord,
-  TwelveMonthActivitySummary,
-} from '@/types/domain';
+import type { TwelveMonthActivitySummary } from '@/services/analytics/studyTimeAggregator';
+import type { ExpandedTimetableOccurrence } from '@/types/domain';
 
 export interface AdvancedProgressAnalyticsSectionProps {
   occurrences: ExpandedTimetableOccurrence[];
-  subjects: SubjectRecord[];
+  subjects: ReadonlyArray<{
+    id: string;
+    name: string;
+    color?: string;
+    isActive?: boolean;
+    dailyTargetMinutes?: number;
+  }>;
   twelveMonthSummary: TwelveMonthActivitySummary | null;
 }
 
@@ -64,7 +67,7 @@ export const AdvancedProgressAnalyticsSection: React.FC<
       const diffDays = Math.floor((todayMs - dateMs) / dayMs);
       const mins =
         occ.status === 'completed'
-          ? occ.actualMinutes || occ.plannedMinutes
+          ? occ.manualCompletionCreditMinutes || occ.plannedMinutes
           : occ.plannedMinutes;
 
       if (diffDays >= 0 && diffDays < 7) {
@@ -107,7 +110,7 @@ export const AdvancedProgressAnalyticsSection: React.FC<
 
     // Accuracy progression from submitted quiz attempts
     const submittedAttempts = attempts.filter(
-      (a) => a.status === 'submitted' || a.status === 'expired',
+      (a) => a.status === 'completed' || a.status === 'expired',
     );
     const recentAttempts = submittedAttempts.slice(0, 5);
     const olderAttempts = submittedAttempts.slice(5, 10);
@@ -137,7 +140,7 @@ export const AdvancedProgressAnalyticsSection: React.FC<
       Array.from(subjectMinutesMap.values()).reduce((a, b) => a + b, 0) || 1;
 
     const subjectDistribution = subjects
-      .filter((s) => s.isActive)
+      .filter((s) => s.isActive !== false)
       .map((s) => {
         const mins = subjectMinutesMap.get(s.id) ?? 0;
         const sharePct = Math.round((mins / totalSubjectMinutes) * 100);
@@ -146,13 +149,13 @@ export const AdvancedProgressAnalyticsSection: React.FC<
           name: s.name,
           minutes: mins,
           sharePct,
-          dailyTargetMinutes: s.dailyTargetMinutes,
+          dailyTargetMinutes: s.dailyTargetMinutes ?? 0,
         };
       })
       .sort((a, b) => b.minutes - a.minutes)
       .slice(0, 6);
 
-    const activeDaysCount = twelveMonthSummary?.totalActiveDays ?? 0;
+    const activeDaysCount = twelveMonthSummary?.qualifyingStudyDaysCount ?? 0;
     const consistencyScore = Math.min(
       100,
       Math.round((activeDaysCount / Math.max(1, 30)) * 100),

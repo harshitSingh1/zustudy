@@ -1,5 +1,7 @@
-import type { Question } from '../../types/learning';
 import type { PlanningHorizonPreset } from '../../types/planner';
+
+type DifficultyLevel = 'easy' | 'medium' | 'hard';
+type Question = { id: string; difficulty: DifficultyLevel };
 import {
   evaluateFeatureGate,
   evaluatePlannerHorizonAccess,

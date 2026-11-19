@@ -139,7 +139,21 @@ export function createLocalIqArenaRepository(
         );
       }
 
-      for (const row of data) {
+      const remoteRows = data as Array<{
+        id: string;
+        user_id: string;
+        game_key: IqArenaPersonalBestRecord['gameKey'];
+        mode_key: IqArenaPersonalBestRecord['modeKey'];
+        configuration_key: string;
+        best_score: number;
+        best_streak: number;
+        best_accuracy: number | null;
+        best_time_ms: number | null;
+        best_level: number | null;
+        updated_at: string;
+      }>;
+
+      for (const row of remoteRows) {
         const remoteRecord: IqArenaPersonalBestRecord = {
           id: row.id,
           userId: row.user_id,
@@ -148,9 +162,9 @@ export function createLocalIqArenaRepository(
           configurationKey: row.configuration_key,
           bestScore: row.best_score,
           bestStreak: row.best_streak,
-          bestAccuracy: row.best_accuracy,
-          bestTimeMs: row.best_time_ms,
-          bestLevel: row.best_level,
+          bestAccuracy: row.best_accuracy ?? undefined,
+          bestTimeMs: row.best_time_ms ?? undefined,
+          bestLevel: row.best_level ?? undefined,
           updatedAt: row.updated_at,
         };
         const key = buildRecordCompositeKey({
@@ -196,7 +210,13 @@ export function createLocalIqArenaRepository(
     if (!client) return;
 
     try {
-      await client.from('iq_arena_personal_bests').upsert(
+      const table = client.from('iq_arena_personal_bests') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: unknown }>;
+      };
+      await table.upsert(
         {
           id: record.id,
           user_id: record.userId,

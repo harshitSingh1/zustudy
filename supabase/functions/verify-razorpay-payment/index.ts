@@ -1,11 +1,12 @@
 // Edge Function: verify-razorpay-payment
 // Verifies Razorpay HMAC-SHA256 signature on razorpay_order_id|razorpay_payment_id,
-// fetches live payment status from Razorpay API to confirm capture, and atomically
-// activates/extends Pro membership in public.user_membership_entitlements.
+// fetches live payment status from Razorpay API to confirm capture + exact amount/currency match,
+// atomically transitions order status (preventing concurrent double-activation with webhook),
+// converts coupon holds, and activates/extends Pro membership in public.user_membership_entitlements.
 
 import {
+  buildCorsHeaders,
   computeHmacSha256Hex,
-  corsHeaders,
   getAuthenticatedUser,
   getServiceSupabase,
   jsonResponse,
@@ -19,41 +20,52 @@ declare const Deno: {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: buildCorsHeaders(req) });
+  }
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed.' }, 405, req);
   }
 
   try {
     const user = await getAuthenticatedUser(req);
     if (!user) {
-      return jsonResponse({ error: 'Authentication required.' }, 401);
+      return jsonResponse({ error: 'Authentication required.' }, 401, req);
     }
 
     const body = await req.json();
-    const razorpayOrderId = String(body.razorpay_order_id || '');
-    const razorpayPaymentId = String(body.razorpay_payment_id || '');
-    const razorpaySignature = String(body.razorpay_signature || '');
+    const razorpayOrderId = String(body.razorpay_order_id || '').trim();
+    const razorpayPaymentId = String(body.razorpay_payment_id || '').trim();
+    const razorpaySignature = String(body.razorpay_signature || '').trim();
 
     if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
-      return jsonResponse({ error: 'Missing required Razorpay payment parameters.' }, 400);
+      return jsonResponse(
+        { error: 'Missing required payment verification parameters.' },
+        400,
+        req,
+      );
     }
 
     const keyId = Deno.env.get('RAZORPAY_KEY_ID');
     const keySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
     if (!keyId || !keySecret) {
-      return jsonResponse({ error: 'Razorpay credentials not configured on server.' }, 503);
+      return jsonResponse(
+        { error: 'Payment gateway credentials are not configured on the server.' },
+        503,
+        req,
+      );
     }
 
-    // 1. Verify HMAC-SHA256 signature
+    // 1. Verify HMAC-SHA256 signature in constant time
     const expectedSignature = await computeHmacSha256Hex(
       keySecret,
       `${razorpayOrderId}|${razorpayPaymentId}`,
     );
     const sigValid = timingSafeEqual(
       expectedSignature.toLowerCase(),
-      razorpaySignature.trim().toLowerCase(),
+      razorpaySignature.toLowerCase(),
     );
     if (!sigValid) {
-      return jsonResponse({ error: 'Invalid payment signature.' }, 400);
+      return jsonResponse({ error: 'Invalid payment signature.' }, 400, req);
     }
 
     const supabase = getServiceSupabase();
@@ -65,41 +77,60 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (!order) {
-      return jsonResponse({ error: 'Purchase order not found for current user.' }, 404);
+      return jsonResponse(
+        { error: 'Purchase order not found for current user.' },
+        404,
+        req,
+      );
     }
 
-    // Idempotency: if order already paid, return existing entitlement safely
+    // Fast-path idempotency check
     if (order.status === 'paid') {
       const { data: entitlement } = await supabase
         .from('user_membership_entitlements')
         .select('*')
         .eq('user_id', user.id)
         .maybeSingle();
-      return jsonResponse({ verified: true, alreadyProcessed: true, order, entitlement });
+      return jsonResponse(
+        { verified: true, alreadyProcessed: true, orderId: order.id, entitlement },
+        200,
+        req,
+      );
     }
 
-    // 2. Confirm payment capture status directly with Razorpay Payments API
+    // 2. Confirm payment capture status, order_id, amount, and currency directly with Razorpay
     const authToken = btoa(`${keyId}:${keySecret}`);
-    const payRes = await fetch(`https://api.razorpay.com/v1/payments/${razorpayPaymentId}`, {
-      headers: { Authorization: `Basic ${authToken}` },
-    });
+    const payRes = await fetch(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpayPaymentId)}`,
+      {
+        headers: { Authorization: `Basic ${authToken}` },
+      },
+    );
     if (!payRes.ok) {
-      return jsonResponse({ error: 'Unable to verify payment status with Razorpay.' }, 502);
+      console.error('[verify-razorpay-payment] Razorpay lookup failed:', payRes.status);
+      return jsonResponse(
+        { error: 'Unable to confirm payment status with gateway.' },
+        502,
+        req,
+      );
     }
+
     const paymentObj = await payRes.json();
     if (
       paymentObj.status !== 'captured' ||
       paymentObj.order_id !== razorpayOrderId ||
       Number(paymentObj.amount) !== Number(order.final_amount_minor) ||
-      String(paymentObj.currency).toUpperCase() !== String(order.currency).toUpperCase()
+      String(paymentObj.currency).toUpperCase() !==
+        String(order.currency).toUpperCase()
     ) {
       return jsonResponse(
-        { error: 'Payment is not captured or amount/currency does not match order.' },
+        { error: 'Payment is not captured or does not match order amount/currency.' },
         400,
+        req,
       );
     }
 
-    // 3. Record payment & activate Pro period transactionally
+    // 3. Record payment idempotently
     const nowIso = new Date().toISOString();
     await supabase.from('membership_payment_records').upsert(
       {
@@ -119,7 +150,8 @@ Deno.serve(async (req: Request) => {
       { onConflict: 'razorpay_payment_id' },
     );
 
-    await supabase
+    // 4. Atomic conditional order transition (prevents race with simultaneous webhook)
+    const { data: transitionedOrder } = await supabase
       .from('membership_purchase_orders')
       .update({
         status: 'paid',
@@ -127,8 +159,32 @@ Deno.serve(async (req: Request) => {
         completed_at: nowIso,
         updated_at: nowIso,
       })
-      .eq('id', order.id);
+      .eq('id', order.id)
+      .neq('status', 'paid')
+      .select('id')
+      .maybeSingle();
 
+    if (!transitionedOrder) {
+      const { data: entitlement } = await supabase
+        .from('user_membership_entitlements')
+        .select('*')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      return jsonResponse(
+        { verified: true, alreadyProcessed: true, orderId: order.id, entitlement },
+        200,
+        req,
+      );
+    }
+
+    // 5. Convert coupon reservation hold to finalized redemption
+    if (order.coupon_code_id) {
+      await supabase.rpc('convert_coupon_hold_to_redemption', {
+        p_order_id: order.id,
+      });
+    }
+
+    // 6. Activate/extend Pro period idempotently in PostgreSQL
     const durationMonths = Number(order.membership_plans?.duration_months ?? 1);
     const { data: entitlement, error: rpcError } = await supabase.rpc(
       'activate_pro_membership_period',
@@ -144,19 +200,26 @@ Deno.serve(async (req: Request) => {
     );
 
     if (rpcError) {
-      return jsonResponse({ error: rpcError.message }, 500);
+      console.error('[verify-razorpay-payment] Activation RPC error:', rpcError.code);
+      return jsonResponse(
+        { error: 'Payment was verified, but membership activation encountered a server error. Please contact support.' },
+        500,
+        req,
+      );
     }
 
-    return jsonResponse({
-      verified: true,
-      alreadyProcessed: false,
-      orderId: order.id,
-      entitlement,
-    });
-  } catch (err) {
     return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Payment verification failed.' },
-      500,
+      {
+        verified: true,
+        alreadyProcessed: Boolean(entitlement?.already_processed),
+        orderId: order.id,
+        entitlement,
+      },
+      200,
+      req,
     );
+  } catch (err) {
+    console.error('[verify-razorpay-payment] Unhandled error:', err);
+    return jsonResponse({ error: 'Payment verification failed.' }, 500, req);
   }
 });

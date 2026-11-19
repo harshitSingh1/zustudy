@@ -15,7 +15,7 @@ import type {
 export const DEFAULT_COMMERCE_FLAGS: CommerceFeatureFlags = {
   commerceLiveEnabled: false,
   razorpayInternationalEnabled: false,
-  enableSubscriptionCoinRedemption: true,
+  enableSubscriptionCoinRedemption: false,
   gstEnabled: false,
   gstRateBps: 1800,
   gstPricesInclusive: true,

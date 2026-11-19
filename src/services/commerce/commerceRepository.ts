@@ -90,6 +90,7 @@ export interface LocalCommerceDatabase {
   userInventory: UserRewardInventoryRecord[];
   redemptionTransactions: RewardRedemptionTransactionRecord[];
   subscriptionCoinRedemptionMigrated?: boolean;
+  productionLaunchPolicyMigrated?: boolean;
 }
 
 export const SUPPORTED_COSMETIC_ASSET_KEYS = [
@@ -141,6 +142,7 @@ function createInitialCommerceDb(): LocalCommerceDatabase {
     userInventory: [],
     redemptionTransactions: [],
     subscriptionCoinRedemptionMigrated: true,
+    productionLaunchPolicyMigrated: true,
   };
 }
 
@@ -155,17 +157,20 @@ function readDb(): LocalCommerceDatabase {
     ...DEFAULT_COMMERCE_FLAGS,
     ...(existing.flags ?? {}),
   };
-  const needsPolicyMigration = !existing.subscriptionCoinRedemptionMigrated;
-  if (needsPolicyMigration) {
-    mergedFlags.enableSubscriptionCoinRedemption = true;
+  const needsProductionPolicyReset = !existing.productionLaunchPolicyMigrated;
+  if (needsProductionPolicyReset) {
+    mergedFlags.commerceLiveEnabled = false;
+    mergedFlags.razorpayInternationalEnabled = false;
+    mergedFlags.enableSubscriptionCoinRedemption = false;
   }
   const merged: LocalCommerceDatabase = {
     ...createInitialCommerceDb(),
     ...existing,
     flags: mergedFlags,
     subscriptionCoinRedemptionMigrated: true,
+    productionLaunchPolicyMigrated: true,
   };
-  if (needsPolicyMigration) {
+  if (needsProductionPolicyReset) {
     commerceDbStore.write(merged);
   }
   return merged;
@@ -336,7 +341,9 @@ export const commerceRepository = {
     const idemKey =
       params.idempotencyKey ||
       `ord_${params.userId}_${params.planCode}_${Date.now()}`;
-    const existingOrder = db.orders.find((o) => o.idempotencyKey === idemKey);
+    const existingOrder = db.orders.find(
+      (o) => o.idempotencyKey === idemKey && o.userId === params.userId,
+    );
     const { summary, couponValidation } = await this.getCheckoutSummary({
       userId: params.userId,
       planCode: params.planCode,
@@ -636,6 +643,11 @@ export const commerceRepository = {
     const nowIso = now.toISOString();
     const db = readDb();
 
+    // Reject invalid signatures BEFORE recording eventId so forged requests cannot poison deduplication
+    if (!params.signatureValid) {
+      return { deduplicated: false, processed: false };
+    }
+
     const existingEvent = db.webhookEvents.find((e) => e.eventId === params.eventId);
     if (existingEvent) {
       return { deduplicated: true, processed: existingEvent.processed };
@@ -646,19 +658,12 @@ export const commerceRepository = {
       provider: 'razorpay',
       eventId: params.eventId,
       eventType: params.eventType,
-      signatureValid: params.signatureValid,
+      signatureValid: true,
       processed: false,
       processingError: null,
       receivedAt: nowIso,
       processedAt: null,
     };
-
-    if (!params.signatureValid) {
-      record.processingError = 'Invalid webhook signature';
-      db.webhookEvents.unshift(record);
-      writeDb(db);
-      return { deduplicated: false, processed: false };
-    }
 
     db.webhookEvents.unshift(record);
     writeDb(db);
@@ -698,6 +703,38 @@ export const commerceRepository = {
         const targetPayment = nextDb.payments.find((p) => p.orderId === order.id);
         if (targetPayment) {
           targetPayment.status = 'refunded';
+        }
+        // Revoke membership periods created by this refunded order and recompute active entitlement
+        for (const period of nextDb.membershipPeriods) {
+          if (period.orderId === order.id && period.status !== 'revoked') {
+            period.status = 'revoked';
+            period.reason = `Revoked via refund webhook (${params.eventId})`;
+          }
+        }
+        const remainingActivePeriods = nextDb.membershipPeriods
+          .filter(
+            (p) =>
+              p.userId === order.userId &&
+              (p.status === 'active' || p.status === 'extended') &&
+              new Date(p.endsAt).getTime() > now.getTime(),
+          )
+          .sort((a, b) => new Date(b.endsAt).getTime() - new Date(a.endsAt).getTime());
+
+        const existingEnt = nextDb.entitlementsByUser[order.userId];
+        if (existingEnt) {
+          if (remainingActivePeriods.length > 0) {
+            existingEnt.tier = 'pro';
+            existingEnt.status = 'active';
+            existingEnt.expiresAt = remainingActivePeriods[0]!.endsAt;
+            existingEnt.updatedAt = nowIso;
+          } else {
+            existingEnt.tier = 'free';
+            existingEnt.status = 'cancelled';
+            existingEnt.expiresAt = nowIso;
+            existingEnt.cancelledAt = nowIso;
+            existingEnt.notes = `Refund processed (${params.eventId})`;
+            existingEnt.updatedAt = nowIso;
+          }
         }
         writeDb(nextDb);
       }
@@ -1664,6 +1701,7 @@ export const commerceRepository = {
       ...params.patch,
     };
     db.subscriptionCoinRedemptionMigrated = true;
+    db.productionLaunchPolicyMigrated = true;
     writeDb(db);
 
     await logAdminAction({
@@ -1685,6 +1723,7 @@ export const commerceRepository = {
     const db = readDb();
     db.flags.enableSubscriptionCoinRedemption = enabled;
     db.subscriptionCoinRedemptionMigrated = true;
+    db.productionLaunchPolicyMigrated = true;
     writeDb(db);
   },
 };

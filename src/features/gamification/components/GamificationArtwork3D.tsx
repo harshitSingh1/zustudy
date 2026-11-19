@@ -1111,7 +1111,7 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           : 'opacity-65 grayscale-[55%] contrast-95'
       } ${className}`}
     >
-      {isUnlocked && (rarity === 'gold' || rarity === 'platinum' || rarity === 'diamond') && (
+      {isUnlocked && (rarity === 'gold' || rarity === 'diamond') && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-full blur-md opacity-60"
@@ -1160,7 +1160,7 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
         />
 
         {/* Faceted Shield / Octagonal Rim */}
-        {rarity === 'diamond' || rarity === 'platinum' ? (
+        {rarity === 'diamond' ? (
           <g>
             <polygon
               points="50,5 85,21 93,52 77,83 50,91 23,83 7,52 15,21"
@@ -1213,10 +1213,10 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
         />
 
         {/* Top Crown / Gem Rivet for Gold, Platinum & Diamond */}
-        {(rarity === 'gold' || rarity === 'platinum' || rarity === 'diamond') && (
+        {(rarity === 'gold' || rarity === 'diamond') && (
           <polygon
             points="50,8 55,14 50,20 45,14"
-            fill={material.gemCore}
+            fill={material.accentGlow}
             stroke="#0F172A"
             strokeWidth="1.6"
           />

@@ -55,10 +55,12 @@ export function PracticeArenaPage() {
   function handleSelectModeTab(tab: 'knockout' | 'zustudy_league') {
     setActiveCompetitiveTab(tab);
     setTimeout(() => {
-      arenaExperienceRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
+      if (typeof arenaExperienceRef.current?.scrollIntoView === 'function') {
+        arenaExperienceRef.current.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }
     }, 60);
   }
 

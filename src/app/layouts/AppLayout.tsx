@@ -10,6 +10,7 @@ import { LevelUpCelebrationDialog } from '@/features/gamification/components/Lev
 import { ProductTourOverlay } from '@/features/tour/components/ProductTourOverlay';
 import { ProFeatureDialog } from '@/components/membership/ProFeatureDialog';
 import { useStudyEngagementTracker } from '@/hooks/useStudyEngagementTracker';
+import { useDocumentHeadSeo } from '@/hooks/useDocumentHeadSeo';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
@@ -18,6 +19,7 @@ import { useCommerceStore } from '@/store/useCommerceStore';
 
 export function AppLayout() {
   useStudyEngagementTracker();
+  useDocumentHeadSeo();
 
   const status = useGamificationStore((s) => s.status);
   const hydrateAndSync = useGamificationStore((s) => s.hydrateAndSync);

@@ -622,7 +622,22 @@ ZUSTUDY 2.0 Part 2 extends Part 1 without duplicating membership entitlements (`
 1. **Unified Typography & Palette (`src/styles/globals.css`, `src/main.tsx`, `index.html`)**: Upgraded display and body typography to self-hosted `Plus Jakarta Sans`, `Manrope`, and `Noto Sans Devanagari` with semantic Midnight Indigo, Electric Purple, Vivid Blue, Cyan, Coral, and Warm Gold tokens across Light and Dark themes, plus semantic token alignment on Revision Centre pages.
 2. **Global `ZUSTUDY Rewards` 2x2 Navigation (`ZustudyRewardsMenu.tsx`, `AppHeader.tsx`, `MobileMoreMenu.tsx`)**: Consolidated commerce and discovery links into an animated 2x2 header popover (and 2x2 mobile quick hub) linking directly to **ZUSTUDY Pro**, **Z-Coin Wallet** (live balance), **Rewards Shop**, and **Explore ZUSTUDY** (Website Tour).
 3. **Bespoke Collectible SVG Artwork & Live Avatar Preview Studio**: Built custom layered SVG artwork (`ZCoinIcon.tsx`, `CosmeticArtworkPreview.tsx`, upgraded `StudentAvatarRenderer.tsx`) for every Pro pass and cosmetic item, paired with an interactive multi-slot Live Avatar Preview Studio, balance-math confirmation modal, instant `Equip Now`, and animated unlock celebration modal on `RewardsShopPage.tsx`.
-4. **Enabled Z-Coins to Pro Closed-Loop Loyalty Redemption (`20261119000003_enable_zcoin_pro_redemption_and_admin_controls.sql`)**: Enabled `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=true` by default with atomic idempotent ledger debit + Pro activation/stacking, while giving admins a live toggle (`admin_set_subscription_coin_redemption` and `AdminPlansPricingTab.tsx`) with audit logging. External payment flags (`COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`) remain safely off until Razorpay KYC, production secrets, and legal/tax sign-off are complete.
+4. **Z-Coins to Pro Closed-Loop Loyalty Redemption & Admin Controls (`20261119000003` -> Hardened in `20261119000004`)**: Implemented atomic idempotent ledger debit + Pro activation/stacking with an admin-controlled toggle (`admin_set_subscription_coin_redemption` and `AdminPlansPricingTab.tsx`) and audit logging.
+
+---
+
+## 22. Production Readiness, Security Hardening & National Launch Preparation (`https://zustudy.xyz`)
+
+1. **Additive Production Security Migration (`supabase/migrations/20261119000004_production_security_hardening.sql`)**:
+   - Repaired `admin_set_subscription_coin_redemption` and `redeem_zcoin_reward_atomic` to reference `public.is_admin()`, `public.coin_wallets`, and `public.admin_audit_logs`.
+   - Locked national launch commerce flags to `false` by default (`COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`, `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false`, `is_server_locked = true`).
+   - Installed append-only `coin_ledger` immutability trigger (`trg_prevent_coin_ledger_mutation`), explicit `REVOKE INSERT, UPDATE, DELETE` across all 23 commerce tables, `idx_membership_periods_order_id_unique`, `revoke_membership_period_for_refund(UUID, TEXT)`, and `FOR UPDATE` row-locked coupon hold RPCs.
+2. **Hardened Edge Functions (`supabase/functions/`)**:
+   - Enforced raw-body HMAC-SHA256 validation before JSON parsing or DB writes in `razorpay-webhook`, scoped order idempotency by `user_id` (IDOR prevention), centralized authoritative server pricing/coupon/GST calculation in `_shared/commerce.ts`, enforced strict `&&` server environment flag ceiling, and restricted CORS to `https://zustudy.xyz` / `https://www.zustudy.xyz` (`ALLOWED_ORIGINS`).
+3. **Hosting, SEO, Headers & Legal Readiness (`https://zustudy.xyz`)**:
+   - Fixed `public/_redirects` for `www.zustudy.xyz` -> `zustudy.xyz` `301` + SPA fallback; created `public/_headers` (CSP, HSTS, `X-Frame-Options: DENY`, immutable `/assets/*`, `no-cache` on `/index.html` and `/sw.js`), `public/robots.txt`, `public/sitemap.xml`, and `src/hooks/useDocumentHeadSeo.ts` (`noindex` on `/app/*` and `/admin/*`); disabled production local-mode admin fallback in `adminAuthService.ts`; updated `LegalPage.tsx` with DPDP Act 2023 / DPDP Rules 2025 student disclosures and explicit non-fabricated operator placeholders.
+4. **Production Audit & Deployment Suite**: See `/PRODUCTION_READINESS_AUDIT.md`, `/SECURITY_AUDIT.md`, `/PRIVACY_AND_COMPLIANCE.md`, `/PAYMENT_AUDIT.md`, `/DEPLOYMENT_GUIDE.md`, and `/LAUNCH_CHECKLIST.md`.
+
 
 
 

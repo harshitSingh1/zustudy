@@ -89,7 +89,7 @@ ZUSTUDY's gamification is designed to reward **genuine learning and daily consis
 - **School, College & Placement Learners**: Board exam students, campus aptitude aspirants, and independent self-study learners.
 
 ### ZUSTUDY Free, ZUSTUDY Pro & Z-Coins Ecosystem
-Every student on **ZUSTUDY Free** gets the complete daily habit workspace: Focus Mode, 7-day Study Planner, 25 deterministic difficulty-balanced MCQs per topic across all 62 topics, Mistake Notebook, 1v1 Academic Knockout (100% fair and free), IQ Arena cognitive training, 1 Public Study Room, and full XP/Level/Achievement progression. **ZUSTUDY Pro** expands access to all 50 MCQs per topic, 14-day/30-day/custom planning horizons, Speed Math Sprint Endless Survival, up to 5 Public/Private Study Rooms, Advanced Performance Analytics, and the Pro Cosmetic Collection, without ever granting pay-to-win advantages. Students also earn closed-loop **Z-Coins** through onboarding, League participation/rankings, and qualified referrals, redeemable via the global **ZUSTUDY Rewards** 2x2 navigation hub for permanent cosmetics or ZUSTUDY Pro passes. Live Razorpay checkout remains safely behind `COMMERCE_LIVE_ENABLED=false` pending external KYC and production credentials.
+Every student on **ZUSTUDY Free** gets the complete daily habit workspace: Focus Mode, 7-day Study Planner, 25 deterministic difficulty-balanced MCQs per topic across all 62 topics, Mistake Notebook, 1v1 Academic Knockout (100% fair and free), IQ Arena cognitive training, 1 Public Study Room, and full XP/Level/Achievement progression. **ZUSTUDY Pro** expands access to all 50 MCQs per topic, 14-day/30-day/custom planning horizons, Speed Math Sprint Endless Survival, up to 5 Public/Private Study Rooms, Advanced Performance Analytics, and the Pro Cosmetic Collection, without ever granting pay-to-win advantages. Students also earn closed-loop **Z-Coins** through onboarding, League participation/rankings, and qualified referrals, redeemable via the global **ZUSTUDY Rewards** 2x2 navigation hub for permanent cosmetics. For national launch safety on `https://zustudy.xyz`, `COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`, and `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false` remain off by default pending Razorpay KYC, TEST-mode verification, and legal/tax sign-off.
 
 ---
 
@@ -227,11 +227,22 @@ Contributions, bug reports, and curriculum improvements are welcome:
 
 ---
 
-## Privacy and Security
+## Production Readiness, Security & Deployment Documentation
 
-- **Row-Level Security (RLS)**: All cloud tables in `supabase/migrations/` enforce strict `auth.uid() = user_id` policies so students can only access their own records.
-- **Offline Ownership**: Local study data is isolated per user account and can be exported or restored anytime as a portable JSON backup from **Settings**.
-- **No Secret Exposure**: Only public client keys (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) are used in the browser; administrative and database credentials must never be committed to version control.
+Target Production Domain: **`https://zustudy.xyz`**
+
+- **Row-Level Security (RLS) & Immutability**: All 86 PostgreSQL tables across 18 migrations (`supabase/migrations/`) enforce strict RLS, explicit write revocations on commerce tables, `service_role`-locked financial RPCs, and an append-only immutability trigger on `public.coin_ledger`.
+- **Hardened Razorpay & Webhook Integrity**: Raw-body HMAC-SHA256 verification executes before JSON parsing or database writes, paired with atomic order transitions, row-locked coupon holds, and automatic refund period revocation.
+- **Offline Ownership & Privacy**: Local study data is isolated per user account and exportable as a portable JSON backup from **Settings**. Only public client keys (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) are exposed to the browser.
+
+### Audit & Launch Runbooks
+- [`PRODUCTION_READINESS_AUDIT.md`](./PRODUCTION_READINESS_AUDIT.md) — Executive verdict, verification metrics, and severity-ranked findings
+- [`SECURITY_AUDIT.md`](./SECURITY_AUDIT.md) — Threat model, RLS/Edge Function audit, CSP/headers, and remediations
+- [`PRIVACY_AND_COMPLIANCE.md`](./PRIVACY_AND_COMPLIANCE.md) — Data inventory, DPDP Act 2023 / DPDP Rules 2025 timeline, and student compliance
+- [`PAYMENT_AUDIT.md`](./PAYMENT_AUDIT.md) — Razorpay prepaid checkout, concurrency locks, TEST-mode runbook, and go-live gates
+- [`DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md) — Step-by-step deployment guide for `https://zustudy.xyz` (`gen.xyz`, Cloudflare Pages/Netlify, Supabase)
+- [`LAUNCH_CHECKLIST.md`](./LAUNCH_CHECKLIST.md) — Actionable Soft Launch and Paid Launch Go/No-Go checklist
+- [`IMPLEMENTATION_ROADMAP.md`](./IMPLEMENTATION_ROADMAP.md) — Delivered phases and post-launch engineering roadmap
 
 ---
 

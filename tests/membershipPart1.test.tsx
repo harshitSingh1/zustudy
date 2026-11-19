@@ -1,4 +1,3 @@
-import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -23,11 +22,29 @@ import { useGamificationStore } from '@/store/useGamificationStore';
 import { useIqArenaStore } from '@/store/useIqArenaStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { usePlannerStore } from '@/store/usePlannerStore';
-import type { TopicBankQuestion } from '@/types/domain';
+interface MockTopicQuestion {
+  id: string;
+  subjectKey: string;
+  topicKey: string;
+  subjectId: string;
+  topicId: string;
+  questionNumber: number;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: string;
+  version: number;
+  stem: { en: string; hi: string; hinglish: string };
+  options: Array<{ id: string; text: { en: string; hi: string; hinglish: string } }>;
+  correctOptionId: string;
+  explanation: { en: string; hi: string; hinglish: string };
+  conceptTag: string;
+  numericHighlight: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 function createFiftyMockTopicQuestions(
   topicId = 'topic-electrostatics',
-): TopicBankQuestion[] {
+): MockTopicQuestion[] {
   const difficulties: Array<'easy' | 'medium' | 'hard'> = [
     ...Array<'easy'>(15).fill('easy'),
     ...Array<'medium'>(20).fill('medium'),
@@ -245,7 +262,7 @@ describe('ZUSTUDY 2.0 Part 1 - Free vs Pro Membership Architecture & Access Cont
             onUpdateSessionTime={state.updateProposedSessionTime}
             onExcludeSubjectFromPreview={() => {}}
             onAcceptPlan={async () => {}}
-            onRejectPlan={state.discardPreviewPlan}
+            onRejectPlan={state.rejectProposedPlan}
           />
         </MemoryRouter>,
       );
@@ -274,13 +291,13 @@ describe('ZUSTUDY 2.0 Part 1 - Free vs Pro Membership Architecture & Access Cont
     it('blocks Endless Survival for Free users and opens ProFeatureDialog while keeping Time Attack free', () => {
       useMembershipStore.getState().setDevOverrideTier('free');
       useIqArenaStore.setState({
-        selectedSpeedMathMode: 'time_attack_120',
-        activeActivity: null,
+        selectedSpeedMathMode: 'time_attack',
+        activeActivity: undefined,
       });
 
       useIqArenaStore.getState().setSelectedSpeedMathMode('endless_survival');
       expect(useIqArenaStore.getState().selectedSpeedMathMode).toBe(
-        'time_attack_120',
+        'time_attack',
       );
       expect(useMembershipStore.getState().activeDialogFeature).toBe(
         'endless_survival',

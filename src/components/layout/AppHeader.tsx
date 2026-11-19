@@ -11,6 +11,7 @@ import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 import { Separator } from '@/components/ui/separator';
 import { resolveRouteTourKey } from '@/features/tour/tourSteps';
 import { ROUTES } from '@/lib/constants/routes';
+import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useTourStore } from '@/store/useTourStore';
 
@@ -18,10 +19,8 @@ export function AppHeader() {
   const location = useLocation();
   const navigate = useNavigate();
   const authUser = useAuthStore((s) => s.user);
+  const isAdmin = useAdminStore((s) => s.isAdmin);
   const startModuleTour = useTourStore((s) => s.startModuleTour);
-
-  const isAdmin =
-    authUser?.role === 'admin' || authUser?.role === 'super_admin';
 
   function handleOpenPageTour() {
     const matchedTour = resolveRouteTourKey(location.pathname, isAdmin, true);

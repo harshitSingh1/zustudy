@@ -108,7 +108,7 @@ export function HelpCentrePage() {
           type="button"
           size="sm"
           data-testid="help-start-tour-btn"
-          onClick={startTour}
+          onClick={() => startTour()}
           leadingIcon={<Compass className="size-4" />}
         >
           {t('help.takeTourCta')}

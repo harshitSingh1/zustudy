@@ -123,7 +123,7 @@ function buildEnrichedItemFromKnockoutWrong(
       globalSubjectId: wrong.snapshot.subjectId || 'mathematics',
       topicId: wrong.snapshot.topicId || 'speed-maths',
       subtopicId: wrong.snapshot.subtopicId || null,
-      examIds: [...(wrong.snapshot.examIds ?? [])],
+      examIds: [],
       difficulty: wrong.snapshot.difficulty,
       questionType: wrong.snapshot.type,
       captureSource: 'auto_incorrect',
@@ -291,7 +291,7 @@ export function RevisionCentrePage() {
           wrongList.push({
             matchId: match.id,
             matchDate: match.endedAt ?? match.createdAt,
-            opponentName: match.participantTwoDisplayName,
+            opponentName: match.participantTwoStudentId,
             questionIndex: idx,
             snapshot: snap,
             selectedOptionId: ans?.selectedOptionId ?? null,
@@ -1156,7 +1156,7 @@ export function RevisionCentrePage() {
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-sm font-black text-foreground sm:text-base">
-                                    vs {match.participantTwoDisplayName}
+                                    vs {match.participantTwoStudentId}
                                   </span>
                                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
                                     {match.participantTwoTier} (
@@ -1188,8 +1188,8 @@ export function RevisionCentrePage() {
                                   <span>•</span>
                                   <span>
                                     {t('revision.knockout.accuracy')}{' '}
-                                    {p1
-                                      ? `${Math.round(p1.accuracy * 100)}%`
+                                    {p1 && p1.attemptedCount > 0
+                                      ? `${Math.round((p1.correctCount / p1.attemptedCount) * 100)}%`
                                       : '0%'}
                                   </span>
                                   <span>•</span>
@@ -1219,7 +1219,7 @@ export function RevisionCentrePage() {
                                           existingEnrichedByQuestionId,
                                         ),
                                       ),
-                                      `vs ${match.participantTwoDisplayName}`,
+                                      `vs ${match.participantTwoStudentId}`,
                                     )
                                   }
                                   className="bg-amber-500 font-bold text-white hover:bg-amber-600"
