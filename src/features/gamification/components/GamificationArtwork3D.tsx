@@ -1111,10 +1111,10 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           : 'opacity-65 grayscale-[55%] contrast-95'
       } ${className}`}
     >
-      {isUnlocked && (rarity === 'gold' || rarity === 'diamond') && (
+      {isUnlocked && (rarity === 'gold' || rarity === 'platinum' || rarity === 'diamond') && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-full blur-md opacity-55"
+          className="pointer-events-none absolute inset-0 rounded-full blur-md opacity-60"
           style={{
             background: `radial-gradient(circle, ${material.accentGlow} 0%, transparent 72%)`,
           }}
@@ -1123,7 +1123,7 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
 
       <svg
         viewBox="0 0 100 100"
-        className="h-full w-full overflow-visible drop-shadow-[0_5px_10px_rgba(15,23,42,0.28)]"
+        className="h-full w-full overflow-visible drop-shadow-[0_6px_12px_rgba(15,23,42,0.3)]"
         aria-hidden="true"
       >
         <defs>
@@ -1143,6 +1143,7 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           </linearGradient>
         </defs>
 
+        {/* Ceremonial Twin Ribbons */}
         <polygon
           points="32,82 24,96 36,92 42,98 45,84"
           fill={catColor.secondary}
@@ -1158,24 +1159,40 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           strokeLinejoin="round"
         />
 
-        {rarity === 'diamond' ? (
-          <polygon
-            points="50,6 84,22 92,52 76,82 50,90 24,82 8,52 16,22"
-            fill={`url(#ach-rim-${uid})`}
-            stroke="#0F172A"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
+        {/* Faceted Shield / Octagonal Rim */}
+        {rarity === 'diamond' || rarity === 'platinum' ? (
+          <g>
+            <polygon
+              points="50,5 85,21 93,52 77,83 50,91 23,83 7,52 15,21"
+              fill={`url(#ach-rim-${uid})`}
+              stroke="#0F172A"
+              strokeWidth="3.2"
+              strokeLinejoin="round"
+            />
+            <polygon
+              points="50,5 85,21 50,50 15,21"
+              fill="#FFFFFF"
+              fillOpacity="0.24"
+            />
+          </g>
         ) : (
-          <polygon
-            points="50,8 82,22 90,52 76,80 50,88 24,80 10,52 18,22"
-            fill={`url(#ach-rim-${uid})`}
-            stroke="#0F172A"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
+          <g>
+            <polygon
+              points="50,8 82,22 90,52 76,80 50,88 24,80 10,52 18,22"
+              fill={`url(#ach-rim-${uid})`}
+              stroke="#0F172A"
+              strokeWidth="3.2"
+              strokeLinejoin="round"
+            />
+            <polygon
+              points="50,8 82,22 50,50 18,22"
+              fill="#FFFFFF"
+              fillOpacity="0.18"
+            />
+          </g>
         )}
 
+        {/* Inner Medallion Plate */}
         <circle
           cx="50"
           cy="50"
@@ -1184,6 +1201,26 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           stroke="#0F172A"
           strokeWidth="2.4"
         />
+        <circle
+          cx="50"
+          cy="50"
+          r="27"
+          fill="none"
+          stroke={material.rimMid}
+          strokeWidth="1.2"
+          strokeDasharray="3 2"
+          strokeOpacity="0.55"
+        />
+
+        {/* Top Crown / Gem Rivet for Gold, Platinum & Diamond */}
+        {(rarity === 'gold' || rarity === 'platinum' || rarity === 'diamond') && (
+          <polygon
+            points="50,8 55,14 50,20 45,14"
+            fill={material.gemCore}
+            stroke="#0F172A"
+            strokeWidth="1.6"
+          />
+        )}
 
         <path
           d="M 24 40 A 28 28 0 0 1 76 40"
@@ -1191,7 +1228,7 @@ export const AchievementBadge3D: React.FC<AchievementBadge3DProps> = ({
           stroke="#FFFFFF"
           strokeWidth="3"
           strokeLinecap="round"
-          strokeOpacity="0.7"
+          strokeOpacity="0.75"
         />
 
         {renderCategoryMotif()}
@@ -1458,7 +1495,7 @@ export const RewardArtwork3D: React.FC<RewardArtwork3DProps> = ({
       }
 
       case 'avatar_frame': {
-        // 3D Dimensional Circular Avatar Frame with Gem/Laurel Details
+        // 3D Dimensional Circular Avatar Frame with Gem/Laurel/Halo Details
         const strokeColor =
           reward.assetKey === 'frame_grandmaster_halo'
             ? '#22D3EE'
@@ -1474,16 +1511,16 @@ export const RewardArtwork3D: React.FC<RewardArtwork3DProps> = ({
             <circle
               cx="50"
               cy="50"
-              r="27"
+              r="26"
               fill="#0F172A"
-              fillOpacity="0.82"
+              fillOpacity="0.86"
               stroke={strokeColor}
               strokeWidth="6"
             />
             <circle
               cx="50"
               cy="50"
-              r="31"
+              r="30"
               fill="none"
               stroke="#0F172A"
               strokeWidth="2.5"
@@ -1491,18 +1528,21 @@ export const RewardArtwork3D: React.FC<RewardArtwork3DProps> = ({
             <circle
               cx="50"
               cy="50"
-              r="21"
+              r="20"
               fill="none"
               stroke="#FFFFFF"
               strokeWidth="1.5"
-              strokeOpacity="0.5"
+              strokeOpacity="0.55"
               strokeDasharray={
                 reward.assetKey === 'frame_grandmaster_halo' ? '4 2' : undefined
               }
             />
+            {/* Cardinal Compass or Laurel Accents */}
+            <circle cx="20" cy="50" r="3" fill="#FEF08A" stroke="#0F172A" strokeWidth="1.2" />
+            <circle cx="80" cy="50" r="3" fill="#FEF08A" stroke="#0F172A" strokeWidth="1.2" />
             {/* Top Crown / Gem Accent */}
             <polygon
-              points="50,15 56,23 50,29 44,23"
+              points="50,14 57,23 50,30 43,23"
               fill="#FEF08A"
               stroke="#0F172A"
               strokeWidth="1.8"

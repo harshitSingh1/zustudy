@@ -5,8 +5,8 @@ import { cn } from '@/lib/utils/cn';
 
 export const buttonVariants = cva(
   [
-    'relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-semibold',
-    'transition-[background-color,color,border-color,box-shadow,transform] duration-micro ease-standard',
+    'relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold',
+    'transition-[background-color,color,border-color,box-shadow,transform,filter] duration-micro ease-standard',
     'active:scale-[0.98] motion-reduce:active:scale-100',
     'disabled:pointer-events-none disabled:opacity-50',
     'aria-disabled:pointer-events-none aria-disabled:opacity-50',
@@ -14,16 +14,19 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-background shadow-card hover:bg-primary/90',
-        secondary: 'border border-primary bg-transparent text-primary hover:bg-primary/10',
-        outline: 'border border-border-input bg-transparent text-foreground hover:bg-surface-hover',
+        primary: 'bg-primary text-primary-foreground shadow-card hover:bg-primary/90',
+        gradient:
+          'border border-primary/30 bg-gradient-brand text-white shadow-arcade hover:-translate-y-0.5 hover:brightness-105 hover:shadow-arcade-hover',
+        secondary: 'border border-primary/60 bg-primary/10 text-primary hover:bg-primary/15',
+        outline: 'border border-border-input bg-surface/60 text-foreground hover:border-border-strong hover:bg-surface-hover',
         ghost: 'bg-transparent text-foreground-soft hover:bg-surface-hover hover:text-foreground',
-        destructive: 'border border-danger/60 bg-transparent text-danger hover:bg-danger/10',
+        destructive: 'border border-danger/60 bg-danger/10 text-danger hover:bg-danger/20',
         link: 'h-auto px-0 text-primary underline-offset-4 hover:underline active:scale-100',
-        gaming: 'border border-secondary bg-secondary/20 text-foreground shadow-glow-primary hover:bg-secondary/30',
+        gaming: 'border border-secondary/60 bg-secondary/20 text-foreground shadow-glow-primary hover:bg-secondary/30',
         achievement: 'bg-achievement text-background shadow-glow-achievement hover:bg-achievement/90',
       },
       size: {
+        compact: 'h-8 px-2.5 text-xs',
         xs: 'h-8 px-3 text-sm',
         sm: 'h-9 px-3.5 text-sm',
         md: 'h-10 px-4 text-sm',

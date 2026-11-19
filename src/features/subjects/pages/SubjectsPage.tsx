@@ -88,10 +88,12 @@ export function SubjectsPage() {
       <h1 className="sr-only">{t('nav.subjects')}</h1>
 
       {/* Subject Stories Strip at the top of /app/subjects */}
-      <SubjectStoriesStrip subjectsWithMetrics={subjectsWithMetrics} />
+      <div data-tour-target="subjects.stories">
+        <SubjectStoriesStrip subjectsWithMetrics={subjectsWithMetrics} />
+      </div>
 
       {/* Search, Focus Mode, Filter & Sort Controls */}
-      <Card>
+      <Card data-tour-target="subjects.controls">
         <CardContent className="flex flex-col gap-4 p-4">
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             {/* Variable Length Search Bar: Icon on small screens, fluid proper search bar on larger screens */}
@@ -252,7 +254,10 @@ export function SubjectsPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          data-tour-target="subjects.subject-card"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {filteredSubjects.map((item) => (
             <SubjectCard
               key={item.subject.id}

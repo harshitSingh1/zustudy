@@ -255,7 +255,10 @@ export function DashboardWelcomeBanner({
           </div>
 
           {/* MIDDLE ZONE - Welcome message */}
-          <div className="flex flex-1 flex-col justify-center gap-1.5 p-4 sm:p-5 lg:p-6 min-w-0">
+          <div
+            data-tour-target="dashboard.welcome"
+            className="flex flex-1 flex-col justify-center gap-1.5 p-4 sm:p-5 lg:p-6 min-w-0"
+          >
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-soft">
               <span className="inline-flex items-center gap-1.5">
                 <Calendar aria-hidden="true" className="size-3.5 text-primary" />
@@ -307,7 +310,10 @@ export function DashboardWelcomeBanner({
           </div>
 
           {/* RIGHT ZONE - Daily study goal */}
-          <div className="flex flex-col sm:flex-row items-center gap-4 border-t md:border-t-0 md:border-l border-border/60 bg-surface-subtle/50 p-4 sm:p-5 lg:p-6 md:w-[48%] lg:w-[44%] xl:w-[40%] dark:border-slate-800/80 dark:bg-slate-900/60 shrink-0">
+          <div
+            data-tour-target="dashboard.daily-goal"
+            className="flex flex-col sm:flex-row items-center gap-4 border-t md:border-t-0 md:border-l border-border/60 bg-surface-subtle/50 p-4 sm:p-5 lg:p-6 md:w-[48%] lg:w-[44%] xl:w-[40%] dark:border-slate-800/80 dark:bg-slate-900/60 shrink-0"
+          >
             <div className="flex shrink-0 items-center justify-center">
               <CircularProgress
                 value={overview.completionPercentage}
@@ -346,7 +352,10 @@ export function DashboardWelcomeBanner({
               </div>
 
               {/* Start Studying button positioned directly beneath Planned Duration */}
-              <div className="pt-2 flex items-center justify-center sm:justify-start w-full">
+              <div
+                data-tour-target="dashboard.focus-mode"
+                className="pt-2 flex items-center justify-center sm:justify-start w-full"
+              >
                 <button
                   type="button"
                   onClick={() => setGoalsDialogOpen(true)}

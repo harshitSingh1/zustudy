@@ -119,8 +119,8 @@ export function RevisionQuestionDetailPage() {
           notebookCount={notebookEntries.filter((e) => !e.archivedAt).length}
           savedCount={savedQuestions.filter((s) => !s.archivedAt).length}
         />
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <div className="rounded-2xl border border-border bg-surface p-8 text-center ">
+          <h2 className="text-base font-bold text-foreground">
             Revision Question Entry Not Found
           </h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -250,7 +250,7 @@ export function RevisionQuestionDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Main Question Snapshot & Solution (2 cols) */}
         <div className="space-y-6 lg:col-span-2">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs ">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                 {snap.subjectName} • {snap.topicName}
@@ -266,7 +266,7 @@ export function RevisionQuestionDetailPage() {
               </span>
             </div>
 
-            <h2 className="mt-3 text-base font-semibold leading-relaxed text-slate-900 dark:text-slate-100">
+            <h2 className="mt-3 text-base font-semibold leading-relaxed text-foreground">
               {snap.statement}
             </h2>
 
@@ -350,8 +350,8 @@ export function RevisionQuestionDetailPage() {
 
         {/* Right Column: Schedule Status, Revision History & Mistake History */}
         <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs ">
+            <h3 className="text-sm font-bold text-foreground">
               Spaced-Repetition Schedule
             </h3>
             <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
@@ -359,7 +359,7 @@ export function RevisionQuestionDetailPage() {
                 <div className="text-slate-500">Status</div>
                 <div
                   data-testid="detail-schedule-status"
-                  className="mt-0.5 font-bold capitalize text-slate-900 dark:text-slate-100"
+                  className="mt-0.5 font-bold capitalize text-foreground"
                 >
                   {effectiveStatus}
                 </div>
@@ -368,7 +368,7 @@ export function RevisionQuestionDetailPage() {
                 <div className="text-slate-500">Next Due Date</div>
                 <div
                   data-testid="detail-schedule-due-date"
-                  className="mt-0.5 font-bold text-slate-900 dark:text-slate-100"
+                  className="mt-0.5 font-bold text-foreground"
                 >
                   {schedule.dueDate}
                 </div>
@@ -377,14 +377,14 @@ export function RevisionQuestionDetailPage() {
                 <div className="text-slate-500">Current Interval</div>
                 <div
                   data-testid="detail-schedule-interval"
-                  className="mt-0.5 font-bold text-slate-900 dark:text-slate-100"
+                  className="mt-0.5 font-bold text-foreground"
                 >
                   {schedule.intervalDays} day(s)
                 </div>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
                 <div className="text-slate-500">Reviews Completed</div>
-                <div className="mt-0.5 font-bold text-slate-900 dark:text-slate-100">
+                <div className="mt-0.5 font-bold text-foreground">
                   {schedule.reviewCount}
                 </div>
               </div>
@@ -392,10 +392,10 @@ export function RevisionQuestionDetailPage() {
           </div>
 
           {/* Revision Review History */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs ">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 text-indigo-500" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-bold text-foreground">
                 Revision History Log ({schedule.reviewHistory.length})
               </h3>
             </div>
@@ -414,7 +414,7 @@ export function RevisionQuestionDetailPage() {
                     className="rounded-xl border border-slate-200/70 p-2.5 text-xs dark:border-slate-800"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold capitalize text-slate-900 dark:text-slate-100">
+                      <span className="font-semibold capitalize text-foreground">
                         {ev.outcome.replace(/_/g, ' ')}
                       </span>
                       <span className="text-[11px] text-slate-500">
@@ -432,8 +432,8 @@ export function RevisionQuestionDetailPage() {
           </div>
 
           {/* Mistake Occurrences across Quiz Attempts */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs ">
+            <h3 className="text-sm font-bold text-foreground">
               Captured Attempt Occurrences ({entry.mistakeHistory.length})
             </h3>
             <div className="mt-3 space-y-2">
@@ -442,7 +442,7 @@ export function RevisionQuestionDetailPage() {
                   key={`${occ.attemptId}-${occ.occurredAt}`}
                   className="rounded-xl border border-slate-200/70 p-2.5 text-xs dark:border-slate-800"
                 >
-                  <div className="font-medium text-slate-900 dark:text-slate-100">
+                  <div className="font-medium text-foreground">
                     {occ.attemptTitle}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500">

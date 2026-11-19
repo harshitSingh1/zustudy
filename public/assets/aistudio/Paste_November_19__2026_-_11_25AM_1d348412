@@ -1,0 +1,2445 @@
+# ZUSTUDY 2.0 — PART 2
+# Complete Monetization System: Pro Subscriptions, Regional Pricing, Razorpay Payments, Admin Promotions, Coupons, Z-Coins, Referrals and Rewards Shop
+
+Act as a Principal Software Architect, Fintech Engineer, Supabase/PostgreSQL Database Architect, Security Engineer, Product Designer, and Senior React/TypeScript Developer.
+
+You are working on the existing ZUSTUDY application.
+
+Part 1 has introduced the centralized Free/Pro membership architecture, entitlement service, membership policy, feature gates, membership UI components and all agreed Free/Pro restrictions.
+
+Now implement Part 2: the complete commercial, subscription and virtual rewards ecosystem.
+
+This is a production-oriented implementation task.
+
+**Do not merely create attractive pricing screens or a fake wallet. Every important operation must be backed by secure database transactions and server-side validation.**
+
+The final system must support:
+
+1. Monthly, quarterly and yearly ZUSTUDY Pro subscriptions.
+2. Indian INR pricing and international USD pricing.
+3. Admin-controlled prices and promotional campaigns.
+4. Automatically calculated and transparently displayed discounts.
+5. A complete configurable coupon engine.
+6. Razorpay payment gateway integration.
+7. Secure payment confirmation and membership activation.
+8. Subscription expiry and prepaid renewal.
+9. A Z-Coins wallet and immutable coin transaction ledger.
+10. Signup bonuses.
+11. Referral system and referral bonuses.
+12. Weekly and Biweekly League coin rewards.
+13. First-time League participation rewards.
+14. Z-Coins redemption for cosmetics.
+15. Z-Coins redemption for Pro membership, implemented behind the required legal-compliance feature flag.
+16. A Rewards Shop.
+17. A complete Admin Monetization & Commerce Center.
+18. Membership, payment, referral and rewards history.
+19. Trilingual localization.
+20. Full security, testing and documentation.
+
+---
+
+# PART 1 — VERIFY THE EXISTING PART 1 IMPLEMENTATION FIRST
+
+The previous implementation was completed through several AI Studio execution attempts, each containing timeouts.
+
+Do not assume that every reported change has been correctly persisted or deployed.
+
+Before implementing Part 2, audit the actual repository.
+
+Verify these existing files and components:
+
+- `src/services/membership/membershipTypes.ts`
+- `src/services/membership/membershipPolicy.ts`
+- `src/services/membership/entitlementService.ts`
+- `src/services/membership/membershipRepository.ts`
+- `src/services/membership/membershipGates.ts`
+- `src/store/useMembershipStore.ts`
+- `src/components/membership/ProBadge.tsx`
+- `src/components/membership/UsageLimitIndicator.tsx`
+- `src/components/membership/ProLockOverlay.tsx`
+- `src/components/membership/ProFeatureCard.tsx`
+- `src/components/membership/UpgradePrompt.tsx`
+- Existing Pro comparison dialog.
+- `src/features/community/repositories/communityRepository.ts`
+- Existing Avatar Studio and cosmetic catalog.
+- Existing Admin Center.
+- Existing Supabase migrations.
+- `MONETIZATION.md`.
+- `Project.md`.
+- `IMPLEMENTATION_ROADMAP.md`.
+
+Verify the Part 1 migration:
+
+`20261119000001_user_membership_entitlements.sql`
+
+Check:
+- Whether the migration exists.
+- Whether it is syntactically valid.
+- Whether the migration has been applied to the target database.
+- Whether RLS policies work.
+- Whether membership functions work.
+- Whether default Free access works.
+- Whether legitimate Pro access works.
+- Whether expired and revoked entitlements fall back to Free.
+- Whether development/QA membership override is disabled in production.
+
+The development Pro override must never provide a production security bypass.
+
+If any Part 1 component is incomplete, fix the necessary issue before proceeding, but do not rewrite working membership architecture unnecessarily.
+
+Reuse the existing entitlement system throughout Part 2.
+
+**Never create a second membership table, membership store, entitlement service or competing Free/Pro policy.**
+
+---
+
+# PART 2 — FINAL BUSINESS AND PRICING CONFIGURATION
+
+Introduce these two membership states only:
+
+- ZUSTUDY Free.
+- ZUSTUDY Pro.
+
+Part 1 already determines what each membership can access.
+
+Part 2 adds the commercial ability to purchase or earn Pro access.
+
+## 2.1 Indian pricing catalogue
+
+Seed the following proposed launch prices into the database.
+
+| Plan | Reference price | Proposed offer price | Duration |
+|---|---:|---:|---|
+| Monthly | ₹199 | ₹99 | 1 month |
+| Quarterly | ₹499 | ₹249 | 3 months |
+| Annual | ₹1,249 | ₹499 | 12 months |
+
+## 2.2 International pricing catalogue
+
+| Plan | Reference price | Proposed offer price | Duration |
+|---|---:|---:|---|
+| Monthly | $7.99 | $3.99 | 1 month |
+| Quarterly | $19.99 | $9.99 | 3 months |
+| Annual | $49.99 | $19.99 | 12 months |
+
+These are initial configurable catalogue values.
+
+They are not permanent prices and must never be hardcoded throughout the frontend.
+
+## 2.3 Pricing architecture
+
+All pricing must come from a trusted backend catalogue.
+
+Support:
+- India: INR.
+- International markets: USD.
+
+The database should store prices in minor currency units.
+
+Examples:
+- ₹99 = 9900 paise.
+- $3.99 = 399 cents.
+
+Never store money using floating-point arithmetic.
+
+Use integer minor units for payment calculations.
+
+An administrator must be able to change prices without modifying React source code.
+
+## 2.4 Membership durations
+
+Use actual calendar periods rather than approximating each month as 30 days.
+
+- Monthly: calendar month.
+- Quarterly: calendar 3 months.
+- Annual: calendar 12 months.
+
+Handle month-end dates correctly, including leap years and different month lengths.
+
+Store timestamps in UTC and render them in the user's locale.
+
+## 2.5 Discount calculations and price-history compliance
+
+The application must calculate discount percentages automatically.
+
+Example:
+
+- Reference: ₹199.
+- Offer: ₹99.
+- Displayed saving: approximately 50%.
+
+However, do not fabricate reference prices or discount claims.
+
+Create a complete price-history system.
+
+The promotional price card may display:
+- Original price.
+- Current offer price.
+- Calculated percentage discount.
+- Offer validity.
+
+Only display a crossed-out comparison price and percentage-off claim when the reference price is supported by actual pricing history and satisfies the applicable consumer-protection requirements.
+
+India's Consumer Protection (E-Commerce) Amendment Rules, 2026 are scheduled to take effect on January 1, 2027. Implement pricing history and the lowest-price-in-the-previous-30-days validation needed for applicable discount announcements.
+
+Until an eligible reference price is established, display the offer as an introductory or launch price without making an unsupported discount claim.
+
+Do not generate fake countdown timers, false scarcity, fake previous prices or misleading savings.
+
+---
+
+# PART 3 — REGIONAL PRICING AND COUNTRY DETECTION
+
+Implement country-aware pricing.
+
+## 3.1 Initial display behavior
+
+- Indian visitor: display INR prices.
+- Non-Indian visitor: display USD prices.
+
+Use server-side IP geolocation as the initial region-detection mechanism.
+
+Do not rely exclusively on browser language, browser timezone or user-editable frontend variables.
+
+## 3.2 Country confirmation
+
+IP detection is not proof of a customer's billing country.
+
+Allow the user to confirm or select their country where necessary.
+
+At checkout:
+- Validate the selected region.
+- Validate the billing country.
+- Verify that the selected regional price is eligible.
+- Show the final amount and currency before payment.
+- Reject unauthorized regional price manipulation.
+
+If the selected billing country does not match the displayed region, explain the change before creating the payment order.
+
+## 3.3 International gateway support
+
+Use Razorpay as the primary payment integration.
+
+Razorpay supports international payment processing, subject to merchant eligibility, account configuration and supported currency/payment-method restrictions.
+
+Do not assume that international USD collection has been automatically activated on the merchant account.
+
+Implement a server-side payment-provider configuration that checks whether the necessary international payment capabilities are enabled.
+
+If international payment acceptance is not enabled:
+- Continue displaying configured USD prices.
+- Clearly indicate that international checkout is not yet available.
+- Do not silently charge the visitor in INR instead.
+- Do not falsely report a successful international payment.
+
+Keep regional prices independently configurable rather than dynamically converting INR to USD using an unreliable browser-side exchange rate.
+
+---
+
+# PART 4 — ZUSTUDY PRO PRICING AND MEMBERSHIP PAGE
+
+Create a complete and polished membership page.
+
+Suggested route:
+
+`/app/membership`
+
+If there is an existing membership or upgrade route, reuse it where appropriate.
+
+Do not create duplicate membership pages.
+
+## 4.1 Page design
+
+The page must match ZUSTUDY's established design language:
+
+**Friendly Neo-Brutalist Learning Arcade + Premium Gaming Aesthetics + Student-First UX.**
+
+Design requirements:
+
+- Modern Gen Z styling.
+- Attractive blue-violet gradients.
+- Clean, readable surfaces.
+- Compact layouts.
+- Premium but approachable presentation.
+- Beautiful membership cards.
+- Smooth animations.
+- Mobile-first responsive design.
+- Consistent typography.
+- Correct Light and Dark themes.
+- Proper English, Hindi and Hinglish translations.
+
+Use the existing:
+- Manrope headings.
+- Inter body text.
+- Noto Sans Devanagari Hindi typography.
+- Semantic design tokens.
+- Existing button and card components.
+- Existing Pro badges and membership gates.
+
+Do not introduce a different theme for this page.
+
+## 4.2 Page structure
+
+### Section 1: Hero
+
+Suggested headline:
+
+"Your preparation. Your progress. Your full potential."
+
+Supporting text:
+
+"Take your study experience further with ZUSTUDY Pro."
+
+Keep the introduction short.
+
+Do not use lengthy marketing paragraphs.
+
+### Section 2: Free vs Pro
+
+Create a clear comparison based on the actual Part 1 implementation.
+
+Feature groups:
+
+**Study Management**
+- Study Planner.
+- Timetable.
+- Focus Mode.
+- Study Tracking.
+
+**Practice and Learning**
+- 25 versus 50 MCQs per topic.
+- Complete topic practice.
+- Endless Survival access.
+
+**Progress and Revision**
+- Basic versus Advanced Analytics.
+- Basic versus Advanced Weak Area Insights.
+- Detailed performance reports.
+
+**Gamification**
+- XP and achievements.
+- Avatar cosmetics.
+- Premium themes and decorations.
+
+**Community**
+- Free room limit.
+- Pro room limit.
+
+Preserve these exact competitive fairness rules:
+
+- 1v1 Knockout is completely free for everyone.
+- Speed Math Sprint Time Attack remains free and unlimited.
+- Weekly and Biweekly League participation remains equal.
+- No paid League advantages.
+- No purchased League Rating.
+- No extra competitive scoring bonuses.
+
+Do not list features that are not actually implemented.
+
+### Section 3: Pricing selector
+
+Display three plan cards:
+
+- Monthly.
+- Quarterly.
+- Annual.
+
+The annual plan should receive a tasteful highlighted treatment.
+
+Display:
+- Current price.
+- Valid reference price where compliant.
+- Percentage saving where valid.
+- Duration.
+- Main benefits.
+- Select Plan action.
+
+Never fabricate discounts.
+
+### Section 4: Coupon entry
+
+Include a field:
+
+"Have a coupon code?"
+
+Support:
+- Enter code.
+- Apply.
+- Loading state.
+- Valid code.
+- Invalid code.
+- Expired code.
+- Usage limit reached.
+- Region mismatch.
+- Plan not eligible.
+
+After application, update the final checkout summary using the backend-validated discount.
+
+### Section 5: Payment and security information
+
+Clearly explain:
+- One-time prepaid payment.
+- Membership duration.
+- Expiration date.
+- No automatic recurring charges in the initial release.
+- Payment processing through the enabled payment gateway.
+- Applicable tax treatment.
+
+### Section 6: FAQ
+
+Include concise answers covering:
+- What is Pro?
+- What remains free?
+- Does Pro auto-renew?
+- How long does Pro last?
+- Can existing Free users upgrade?
+- Can a Pro user extend an active plan?
+- What happens when Pro expires?
+- Can Z-Coins unlock Pro?
+- What happens after a failed payment?
+
+Use localized content.
+
+---
+
+# PART 5 — PAYMENT PAGE AND RAZORPAY INTEGRATION
+
+Implement secure Razorpay Standard Checkout using the existing Supabase Edge Function architecture.
+
+The initial version must use prepaid one-time payments.
+
+Do not introduce automatic recurring billing.
+
+The monthly, quarterly and annual durations represent the period of entitlement granted after a successful one-time purchase.
+
+## 5.1 Secure payment architecture
+
+Never create a Razorpay order directly from the browser.
+
+Implement the backend workflow:
+
+1. User selects a Pro plan.
+2. User optionally applies a coupon.
+3. Backend validates membership and regional eligibility.
+4. Backend retrieves the current active plan price.
+5. Backend verifies the coupon.
+6. Backend calculates the correct discount.
+7. Backend calculates applicable tax using an approved tax configuration.
+8. Backend creates a Razorpay order.
+9. Backend stores an immutable checkout and order snapshot.
+10. Frontend opens Razorpay Checkout.
+11. Payment completes or fails.
+12. Frontend submits the returned payment identifiers to the verification function.
+13. Backend verifies the payment signature.
+14. Backend verifies the actual order and payment status.
+15. Verified captured payment triggers entitlement activation.
+16. A secure webhook provides an additional authoritative payment event.
+17. User sees the final membership confirmation.
+
+Never trust:
+- Browser-submitted amount.
+- Browser-submitted discount.
+- Browser-submitted currency.
+- Browser-submitted membership status.
+- Browser-submitted successful payment status.
+
+The backend must calculate the final payable amount independently.
+
+## 5.2 Supabase Edge Functions
+
+Implement functions using the existing Supabase Edge Function conventions.
+
+Suggested functions:
+
+- `create-razorpay-order`
+- `verify-razorpay-payment`
+- `razorpay-webhook`
+- `get-checkout-summary`
+- `validate-coupon`
+- `get-membership-status`
+
+Use the existing project architecture and avoid duplicating shared validation logic.
+
+Store secrets in Supabase Edge Function secrets, never in frontend environment variables.
+
+Required secret names may include:
+
+- `RAZORPAY_KEY_ID`
+- `RAZORPAY_KEY_SECRET`
+- `RAZORPAY_WEBHOOK_SECRET`
+
+Other deployment configuration should be documented separately.
+
+Do not use `VITE_` prefixes for private credentials.
+
+Do not invent payment secrets or credentials.
+
+## 5.3 Signature verification
+
+Implement the mandatory server-side Razorpay payment signature verification.
+
+Use:
+- Server-created order ID.
+- Payment ID returned from Checkout.
+- Server-side Razorpay secret.
+
+Validate the cryptographic signature using HMAC-SHA256 according to the official Razorpay integration specification.
+
+Also retrieve or verify the payment's actual captured status where required.
+
+A successful frontend callback is not sufficient to grant Pro membership.
+
+## 5.4 Webhook security
+
+The webhook must:
+
+- Receive the original raw request body.
+- Validate `X-Razorpay-Signature`.
+- Use HMAC-SHA256.
+- Reject invalid signatures.
+- Use the unique Razorpay event identifier for deduplication.
+- Handle duplicate events.
+- Handle out-of-order events.
+- Avoid activating an order twice.
+- Avoid regressing captured payments to earlier states.
+- Record webhook processing outcomes.
+
+Create a durable webhook event record.
+
+Process critical membership activation operations transactionally.
+
+Never activate membership merely because the browser navigated to a success URL.
+
+## 5.5 Payment states
+
+Support:
+
+- Created.
+- Pending.
+- Authorized.
+- Captured.
+- Failed.
+- Cancelled.
+- Refunded.
+- Partially refunded.
+- Under review, if relevant.
+
+Only verified successful captured payments activate a paid membership.
+
+Show appropriate pending states without claiming success prematurely.
+
+## 5.6 Idempotency and duplicate protection
+
+Every payment order must be linked to a unique checkout attempt.
+
+Enforce database uniqueness for appropriate:
+- Checkout attempts.
+- Razorpay order IDs.
+- Razorpay payment IDs.
+- Webhook event IDs.
+
+If the same payment webhook is received multiple times, membership must still be activated only once.
+
+Use database transactions to ensure:
+- Payment status update.
+- Membership period creation.
+- Entitlement activation.
+- Coupon redemption confirmation.
+
+These operations must not produce duplicate entitlements.
+
+## 5.7 No automatic recurring payments
+
+For this initial implementation:
+
+- Each Pro purchase is a one-time prepaid transaction.
+- No automatic billing mandate.
+- No silent renewal.
+- No automatic debit after expiry.
+- No recurring subscription creation.
+
+Show the expiration date clearly.
+
+Provide a manual renewal action.
+
+---
+
+# PART 6 — MEMBERSHIP ENTITLEMENT ACTIVATION AND EXPIRY
+
+Reuse the Part 1 entitlement architecture.
+
+Do not create another independent Pro-status system.
+
+## 6.1 Payment-based activation
+
+On successful verified payment:
+
+- Create the membership period.
+- Grant the Pro entitlement.
+- Record the source as `payment`.
+- Link the relevant order and transaction.
+- Record the plan.
+- Store start and expiry timestamps.
+- Refresh the existing membership store.
+
+## 6.2 Extending active Pro membership
+
+Do not discard unused time.
+
+If a student buys another Pro plan while an existing valid Pro period is active:
+
+New start time = existing entitlement expiry.
+
+New expiry = existing expiry plus the new plan's calendar duration.
+
+If the student is Free or the old membership expired:
+
+New start time = current time.
+
+This ensures that purchasing an additional period does not waste remaining membership time.
+
+## 6.3 Membership expiry
+
+At expiration:
+
+- Membership automatically becomes Free.
+- Pro-only new access is denied.
+- Historical data remains preserved.
+- Saved questions remain preserved.
+- Earned XP and achievements remain.
+- Existing schedules remain available.
+- Existing rooms and memberships remain.
+- Coin wallet remains unchanged.
+- Purchased cosmetics remain owned.
+- Pro-only features become locked again.
+
+Never delete a student's information when membership expires.
+
+## 6.4 Membership history
+
+Display:
+
+- Current membership.
+- Plan name.
+- Payment or redemption source.
+- Start date.
+- Expiry date.
+- Previous membership periods.
+- Successful purchases.
+- Failed or cancelled payment attempts where relevant.
+
+---
+
+# PART 7 — COMPLETE COUPON MANAGEMENT SYSTEM
+
+Build a powerful coupon engine.
+
+The administrator must be able to create coupon codes with arbitrary valid durations and arbitrary redemption limits.
+
+Do not impose hardcoded campaign periods or redemption counts.
+
+## 7.1 Coupon types
+
+Support:
+
+1. Percentage discount.
+2. Fixed amount discount.
+3. Region-specific discounts.
+4. Plan-specific discounts.
+5. New-customer discounts.
+6. Returning-customer discounts.
+7. Targeted user discounts.
+8. Campaign-generated unique codes.
+
+Examples:
+- `DIWALI60`
+- `WELCOME30`
+- `STUDENT25`
+- `FOUNDERS50`
+- `NEWYEAR40`
+
+These are examples, not hardcoded valid coupons.
+
+## 7.2 Coupon configuration fields
+
+Every coupon should support:
+
+| Field | Purpose |
+|---|---|
+| Campaign name | Internal admin description |
+| Coupon code | Student-entered code |
+| Discount type | Percentage or fixed amount |
+| Discount value | Configurable |
+| Currency | INR or USD where fixed |
+| Eligible plans | Monthly, quarterly, annual |
+| Eligible regions | India, International, or selected |
+| Valid from | Any selected datetime |
+| Valid until | Any selected datetime |
+| Maximum total redemptions | Any integer or unlimited |
+| Maximum per user | Configurable |
+| Minimum purchase | Optional |
+| Maximum discount amount | Optional |
+| New users only | Optional |
+| Selected users only | Optional |
+| Stackable | Disabled by default |
+| Status | Draft, Scheduled, Active, Paused, Expired |
+
+Use UTC for stored timestamps and show the administrator's local timezone.
+
+An empty total-redemption limit means unlimited.
+
+## 7.3 Shared and unique coupon codes
+
+Support both:
+
+### Shared code
+
+One code can be used by multiple eligible students.
+
+Example:
+
+`DIWALI60`
+
+Admin can set the total permitted uses to:
+- 1.
+- 10.
+- 100.
+- 1,000.
+- Any custom number.
+- Unlimited.
+
+### Unique codes
+
+Allow generating batches of individual codes for selected recipients or campaigns.
+
+Support export where needed.
+
+Every unique code must have its own validation and redemption status.
+
+## 7.4 Coupon lifecycle
+
+Provide actions for:
+
+- Create.
+- Edit.
+- Schedule.
+- Activate.
+- Pause.
+- Resume.
+- Expire.
+- Duplicate.
+- Export.
+- View redemptions.
+
+If a coupon is modified while checkouts are in progress, the final checkout must respect a valid, immutable snapshot of its approved terms.
+
+Do not retrospectively change successful payments.
+
+## 7.5 Secure coupon validation
+
+Coupon validation must occur on the server.
+
+Validate:
+
+- Code existence.
+- Normalized code.
+- Active status.
+- Start and expiry.
+- Total redemption limit.
+- Per-user redemption limit.
+- Plan eligibility.
+- Country eligibility.
+- Minimum purchase.
+- New-user restrictions.
+- Selected-user restrictions.
+- Duplicate usage.
+- Stacking rules.
+
+Do not trust frontend-calculated discounts.
+
+Implement an atomic coupon reservation/redemption mechanism to prevent the last available redemption from being consumed by multiple concurrent checkout requests.
+
+A pending checkout may temporarily reserve a coupon for a short configured period.
+
+Release reservations when payment fails or the reservation expires.
+
+Only count a successful redemption after verified captured payment.
+
+## 7.6 Coupon administration analytics
+
+Show:
+
+- Coupon.
+- Campaign.
+- Discount value.
+- Total allowed uses.
+- Remaining uses.
+- Successful redemptions.
+- Failed attempts.
+- Active dates.
+- Revenue associated with campaign.
+- Eligible regions.
+- Associated plans.
+
+Provide export functionality.
+
+---
+
+# PART 8 — Z-COINS VIRTUAL CURRENCY SYSTEM
+
+Introduce **Z-Coins**, ZUSTUDY's non-cash virtual reward currency.
+
+Z-Coins must be completely separate from XP.
+
+## 8.1 XP and Z-Coins
+
+XP:
+- Earned through studying and learning.
+- Advances levels.
+- Unlocks achievement progression.
+- Is not spendable.
+
+Z-Coins:
+- Earned through approved reward events.
+- Stored in a secure user wallet.
+- Used for eligible reward redemption.
+- Never directly purchased.
+- Never transferred between students.
+- Never withdrawn as cash.
+
+Do not merge Z-Coins into the existing XP ledger.
+
+## 8.2 Initial Z-Coin reward configuration
+
+Use these initial reward amounts:
+
+| Event | Z-Coins |
+|---|---:|
+| Verified new account signup | +200 |
+| Successful referral to the inviter | +300 |
+| First-ever successful League participation | +50 |
+| Valid League submission | +10 |
+| First position | +700 |
+| Second position | +300 |
+| Third through tenth positions | +100 |
+
+The 200 signup reward and 50 first-League-participation bonus are separate events.
+
+A student receives the first-League-participation bonus only once across Weekly and Biweekly Leagues.
+
+The 300 referral bonus goes to the referring student after the invited account satisfies the referral qualification requirements.
+
+The invited student receives their standard 200 signup reward.
+
+Do not give a second 300 coin bonus to the invitee by default.
+
+## 8.3 Reward calculation examples
+
+The valid-submission reward is additive to the final rank reward.
+
+Assuming no first-time participation bonus:
+
+| Result | Total |
+|---|---:|
+| 1st place | 710 |
+| 2nd place | 310 |
+| 3rd place | 110 |
+| 10th place | 110 |
+| Other valid submission | 10 |
+
+A student completing their first-ever eligible League participation also gets an additional 50 coins.
+
+For example, a first-time participant who wins their first season receives:
+
+- 700 rank reward.
+- 10 valid submission reward.
+- 50 first-time participation reward.
+
+Total: 760 Z-Coins.
+
+Apply the same initial default reward schedule to Weekly and Biweekly Leagues, while keeping both reward configurations independently manageable by the administrator.
+
+## 8.4 Signup reward
+
+Grant 200 Z-Coins after:
+- Successful account creation.
+- Required email/account verification.
+- Confirmation that the account qualifies for the reward.
+
+Local demo accounts should not receive production wallet credits.
+
+The reward must be issued once per real account.
+
+Do not issue another welcome bonus when:
+- A student logs in.
+- A student changes their email.
+- A student refreshes the page.
+- A student switches devices.
+- An existing account is migrated.
+
+Provide an optional future one-time launch-credit mechanism for existing users, but do not automatically grant duplicate signup bonuses to all existing accounts.
+
+## 8.5 First-time League registration reward
+
+Interpret the requested +50 first-time registration bonus as a separate one-time reward for the student's first successful participation in any Weekly or Biweekly League.
+
+Grant it only after the student has made a valid submission.
+
+Do not reward repeated registration attempts.
+
+Record the event with a unique key tied to the user.
+
+---
+
+# PART 9 — WEEKLY AND BIWEEKLY LEAGUE REWARD INTEGRATION
+
+This must integrate directly with the existing ZUSTUDY League architecture.
+
+Inspect:
+
+- Existing League season tables.
+- League attempts.
+- Existing 40-question balanced examination workflow.
+- Single-submission enforcement.
+- Score calculations.
+- Leaderboard ranking.
+- Tie-breaking logic.
+- Admin season management.
+- Existing League finalization services.
+
+Do not create a replacement League system.
+
+## 9.1 Valid submission bonus
+
+Grant +10 Z-Coins for one successfully validated submission per valid season attempt.
+
+Do not award coins for:
+
+- Opening the competition.
+- Registering without completing.
+- Abandoning a test.
+- Invalid or corrupted submissions.
+- Replaying an already submitted season.
+- Repeated browser requests.
+
+## 9.2 Ranking bonus
+
+After the season closes and final results are validated:
+
+- 1st place: +700.
+- 2nd place: +300.
+- 3rd–10th: +100.
+- Remaining eligible students: no additional rank bonus.
+
+Every qualifying participant still receives the separate +10 valid submission bonus.
+
+The existing score and earliest-submission tie-breaking logic must be preserved.
+
+## 9.3 Season freezing
+
+At season creation, store a versioned snapshot of the relevant coin reward configuration.
+
+After students begin participating:
+- Do not retroactively change the season's reward values.
+- Do not allow an admin edit to affect an ongoing season.
+- Use the frozen configuration for final distribution.
+
+New configuration changes apply to future seasons.
+
+## 9.4 One-time bonus
+
+The first-time League participation reward of +50 must be applied once per student globally, across both League types.
+
+Do not award it again when the student enters another type of League.
+
+## 9.5 Fraud protection
+
+All final reward issuance must be server-authoritative.
+
+Do not grant rank rewards based on browser-submitted scores.
+
+Use final verified competition results.
+
+Prevent:
+- Duplicate award requests.
+- Duplicate season credits.
+- Multiple claims for one valid submission.
+- Recalculation of already-finalized rewards.
+- Coin inflation through replay or refresh.
+
+Do not modify League ratings or competitive rules to increase coin earnings.
+
+---
+
+# PART 10 — REFERRAL SYSTEM
+
+Create a student referral system.
+
+Each eligible student should have a unique referral code and shareable referral link.
+
+Suggested location:
+- Student Profile.
+- Dedicated referral card.
+- Wallet/referral area.
+
+## 10.1 Referral workflow
+
+1. Student opens the referral section.
+2. The platform displays their unique referral code.
+3. Student copies or shares their referral link.
+4. A new student registers through that link.
+5. The referral attribution is recorded.
+6. New student verifies their account.
+7. New student completes academic onboarding.
+8. New student completes at least one qualifying study activity.
+9. Referral becomes eligible.
+10. The referring student receives 300 Z-Coins.
+11. Both parties can see the relevant referral status.
+
+The referred student receives the normal 200 signup coins.
+
+Do not automatically provide an additional 300 referral bonus to both parties.
+
+## 10.2 Referral status
+
+Support:
+
+- Pending.
+- Qualified.
+- Rewarded.
+- Rejected.
+- Under review.
+
+Provide clear explanations.
+
+## 10.3 Referral integrity
+
+Enforce:
+
+- One inviter per referred account.
+- No self-referrals.
+- No referral after an existing account has already registered.
+- No duplicate reward.
+- One-time reward per qualified referral.
+- Email verification.
+- Account activation.
+- Server-side referral attribution.
+
+Use reasonable fraud protection and rate limits.
+
+Do not collect unnecessary invasive device fingerprints.
+
+Referral ownership must not be changeable by the browser after attribution.
+
+## 10.4 Referral page design
+
+Create a compact, attractive page or card.
+
+Suggested heading:
+
+"Study together. Earn rewards together."
+
+Show:
+
+- Referral code.
+- Copy link.
+- Share action.
+- Qualified referrals.
+- Pending referrals.
+- Coins earned from referrals.
+
+Display the +300 reward clearly.
+
+Do not promise rewards for invalid or incomplete accounts.
+
+Use the existing ZUSTUDY brand design.
+
+---
+
+# PART 11 — Z-COINS WALLET
+
+Create a dedicated Z-Coins wallet.
+
+Suggested route:
+
+`/app/wallet`
+
+Use the existing application navigation conventions. Do not create unnecessary top-level navigation buttons if wallet access can be integrated naturally into the Gamification Hub or Rewards section.
+
+## 11.1 Wallet layout
+
+The wallet should feel like a premium, playful digital rewards area.
+
+Include:
+
+### Wallet header
+
+- Attractive Z-Coins illustration.
+- Available balance.
+- Brief explanation of how coins are earned.
+- View transaction history.
+
+### Reward opportunities
+
+Show the ways to earn coins:
+
+- Signup reward.
+- Successful referrals.
+- Weekly League.
+- Biweekly League.
+- First-time League participation.
+
+### Transaction history
+
+Display:
+- Date.
+- Reward type.
+- Description.
+- Coins earned.
+- Coins spent.
+- Resulting balance.
+
+Examples:
+- Welcome bonus +200.
+- Referral reward +300.
+- Weekly League valid submission +10.
+- Weekly League first place +700.
+- Cosmic Frame redemption -500.
+
+## 11.2 Wallet design
+
+Use premium but friendly visual elements.
+
+Suggested artwork direction:
+
+- Distinctive gold and violet coin.
+- Dimensional 3D-style illustration.
+- Clean balance card.
+- Subtle gradient glow.
+- Smooth count-up animation when balance changes.
+- Clear transaction labels.
+
+Do not make it look like a gambling, trading or cryptocurrency platform.
+
+Avoid charts that add no value.
+
+Z-Coins are not a cryptocurrency or financial asset.
+
+## 11.3 Wallet balance integrity
+
+The wallet must never be controlled by frontend calculations.
+
+Store an immutable ledger.
+
+Use a cached balance only as a performance optimization, and keep it reconciled with ledger transactions.
+
+Every earn/spend event must have:
+- User ID.
+- Amount.
+- Transaction type.
+- Source.
+- Unique event ID.
+- Description.
+- Creation timestamp.
+- Related season, referral, signup or redemption reference.
+
+All coin transactions must use integer values.
+
+No direct client-side balance updates.
+
+No direct client-side insertion into the ledger.
+
+---
+
+# PART 12 — REWARDS SHOP AND Z-COIN REDEMPTION
+
+Create a beautiful Rewards Shop.
+
+Suggested route:
+
+`/app/rewards-shop`
+
+If a similar Rewards Vault already exists, integrate the shop into the existing experience without duplicating the reward catalog or avatar ownership system.
+
+The current Rewards Vault is achievement-based. Preserve that system.
+
+Extend it with an additional Z-Coins redemption category.
+
+## 12.1 Store categories
+
+Create these categories:
+
+1. Pro Membership.
+2. Profile Themes.
+3. Avatar Frames.
+4. Avatar Auras.
+5. Decorations and Effects.
+6. Outfits and Accessories.
+
+## 12.2 Cosmetic items
+
+Seed an initial illustrative catalog.
+
+| Item | Suggested price |
+|---|---:|
+| Community Profile Theme | 500 |
+| Cosmic Frame | 400 |
+| Diamond Frame | 1,000 |
+| Golden Elite Frame | 1,200 |
+| Avatar Aura | 600 |
+| Cosmic Aura | 900 |
+| Premium Particle Effect | 750 |
+| Exclusive Profile Decoration | 500 |
+
+These prices are initial configurable defaults, not permanent values.
+
+For the Community Profile Theme, create an original forum/community-inspired design. Do not copy Reddit branding, proprietary logos or exact protected interface elements.
+
+## 12.3 Cosmetic preview
+
+Every reward should have a proper visual preview.
+
+For avatar-related cosmetics:
+- Show the actual StudentAvatarRenderer.
+- Apply the proposed cosmetic temporarily in preview mode.
+- Allow the student to inspect the result.
+- Do not save or equip it automatically.
+- Clearly display its Z-Coins cost.
+
+Avoid placeholder images and empty squares.
+
+Use the existing avatar layering architecture.
+
+## 12.4 Redemption workflow
+
+1. Student selects an item.
+2. Show the cost.
+3. Check ownership.
+4. Check wallet balance.
+5. Student confirms redemption.
+6. Backend validates eligibility.
+7. Database transaction deducts the exact amount.
+8. Reward ownership is created.
+9. Wallet balance and ledger update.
+10. Student receives an attractive confirmation.
+
+Prevent double-clicks and duplicate transactions.
+
+If a transaction fails, the coin balance and reward ownership must remain unchanged.
+
+## 12.5 Cosmetic ownership
+
+A reward purchased using Z-Coins becomes permanently owned.
+
+Do not remove coin-purchased cosmetics after membership expiry.
+
+Distinguish:
+
+- Achievement-earned items.
+- Active Pro access cosmetics.
+- Permanently coin-purchased cosmetics.
+
+A permanently purchased item should remain usable even when the student returns to Free, unless its catalog record explicitly defines another rule that was clearly communicated before purchase.
+
+Never allow duplicate purchases of permanently owned items.
+
+---
+
+# PART 13 — PRO MEMBERSHIP REDEMPTION USING Z-COINS
+
+This is an important intended feature.
+
+The proposed redemption costs are:
+
+| Pro duration | Z-Coins |
+|---|---:|
+| 1 month | 2,000 |
+| 3 months | 5,000 |
+| 12 months | 15,000 |
+
+The Pro redemption experience should be displayed in the Rewards Shop.
+
+Students should understand:
+- Which plan they are claiming.
+- The required coin balance.
+- The membership duration.
+- The resulting expiry date.
+- Whether their existing active Pro period will be extended.
+
+## 13.1 Secure entitlement redemption
+
+When enabled:
+
+1. Student chooses a Pro redemption option.
+2. Backend retrieves the configured coin cost.
+3. Backend checks the authoritative wallet balance.
+4. Backend locks the wallet row within a transaction.
+5. Backend deducts the correct amount.
+6. Backend creates the Pro membership entitlement using the existing Part 1 entitlement system.
+7. Backend records the redemption.
+8. Transaction commits atomically.
+
+If any operation fails, the complete transaction must roll back.
+
+An active Pro subscription must be extended rather than overwritten.
+
+Use calendar month/quarter/year calculations.
+
+Do not create a fake payment or Razorpay order for coin redemption.
+
+The membership source should be correctly recorded as `coin_redemption`.
+
+## 13.2 Mandatory legal-compliance safeguard
+
+The Indian Promotion and Regulation of Online Gaming Act, 2025 and the 2026 Rules are relevant to the proposed competition-earned reward model.
+
+The Act distinguishes an online money game from an online social game based on matters including stakes, payments and the expectation of gains. Coin conversion into a Pro subscription creates a question of economic benefit that requires specific legal review.
+
+Therefore:
+
+- Implement the complete redemption architecture.
+- Seed the three requested Pro redemption options.
+- Implement backend transaction logic.
+- Add a dedicated server-side feature flag:
+
+`ENABLE_SUBSCRIPTION_COIN_REDEMPTION`
+
+- Default it to `false`.
+- Keep it impossible to activate through normal client-side settings.
+- Require explicit deployment-level activation after qualified Indian legal review.
+- Document the legal review requirement.
+- Do not claim the redemption feature is legally approved.
+
+For development testing, permit controlled non-production simulation.
+
+Cosmetic rewards can be implemented separately, but the coin system as a whole must not become a paid-entry, purchased-coin, wagering or cash-out system.
+
+Non-negotiable restrictions:
+
+- Never sell Z-Coins.
+- Never allow cash withdrawal.
+- Never permit student-to-student coin transfers.
+- Never allow paid League entry.
+- Never allow purchased competition attempts.
+- Never make Pro users more competitive.
+- Never convert coins into real-money refunds.
+
+---
+
+# PART 14 — COMPLETE ADMIN MONETIZATION & COMMERCE CENTER
+
+Extend the existing Admin Center.
+
+Do not create a completely separate admin application.
+
+Suggested navigation section:
+
+**Monetization & Commerce**
+
+Create the following subsections:
+
+1. Overview.
+2. Plans & Pricing.
+3. Promotions & Coupons.
+4. Subscriptions & Customers.
+5. Payments & Transactions.
+6. Z-Coins Configuration.
+7. League Rewards.
+8. Referrals.
+9. Rewards Catalog.
+10. Coin Transactions.
+11. Audit Logs.
+
+Every administrative page must be protected by the existing RequireAdmin architecture.
+
+All writes must be authorized server-side.
+
+Never trust a frontend role check alone.
+
+## 14.1 Commerce Overview
+
+Show concise business KPIs:
+
+- Active Pro subscribers.
+- Total Pro purchases.
+- Monthly revenue.
+- Annualized revenue where meaningful.
+- New subscriptions.
+- Expiring subscriptions.
+- Regional sales.
+- Plan distribution.
+- Coupon redemptions.
+- Referral performance.
+- Z-Coins issued.
+- Z-Coins redeemed.
+
+Do not expose students' private academic data unnecessarily.
+
+Provide date filters for business reporting.
+
+## 14.2 Plans & Pricing Management
+
+Give administrators complete price management.
+
+Admin should be able to:
+
+- Edit monthly price.
+- Edit quarterly price.
+- Edit annual price.
+- Edit INR prices.
+- Edit USD prices.
+- Enable/disable a plan.
+- Schedule a price change.
+- Create new promotional prices.
+- Pause a promotion.
+- End a promotion.
+- View price history.
+- View the currently active catalogue.
+
+Every change must be versioned.
+
+A price change must affect future purchases only.
+
+Existing membership records and transactions must keep the original purchased plan and amount.
+
+### Example: Festival campaign
+
+An administrator may create:
+
+"Diwali Pro Festival Sale"
+
+Configure:
+- Eligible region: India.
+- Eligible plans: Annual.
+- Start: Selected date.
+- End: Selected date.
+- Offer price: Admin-selected value.
+- Status: Scheduled.
+
+After the configured start time, the pricing page automatically displays the eligible offer.
+
+After expiry, the normal active price returns.
+
+No code modification should be necessary.
+
+The same capability must work for:
+- Holi.
+- New Year.
+- Independence Day.
+- Republic Day.
+- College admission seasons.
+- Exam preparation campaigns.
+- Any custom campaign.
+
+Do not hardcode festival names or dates.
+
+## 14.3 Coupon Management
+
+Create and manage custom coupons with:
+- Any valid duration.
+- Any configured total usage limit.
+- Unlimited uses where selected.
+- Per-user usage limits.
+- Region restrictions.
+- Plan restrictions.
+- Percentage discounts.
+- Fixed discounts.
+- New-user eligibility.
+- Targeted user eligibility.
+- Bulk unique code generation.
+
+Admin can pause, reactivate, duplicate, export and audit coupons.
+
+Show campaign analytics.
+
+## 14.4 Subscription Management
+
+Allow authorized administrators to:
+
+- Find a student.
+- View membership tier.
+- View membership history.
+- View active expiry date.
+- View source of entitlement.
+- View related payments.
+- Grant a promotional Pro entitlement.
+- Revoke an entitlement with a required reason.
+- Extend Pro access through a recorded manual grant.
+- Review failed or disputed transactions.
+
+Do not fabricate payment records for administrative grants.
+
+Manual promotional grants must have their own distinct entitlement source.
+
+All manual membership changes require audit logs.
+
+## 14.5 Z-Coins administration
+
+Provide configurable reward rules.
+
+Admin should be able to edit:
+
+- Signup bonus.
+- Referral bonus.
+- First-time League participation bonus.
+- Weekly League submission reward.
+- Weekly League ranking rewards.
+- Biweekly League submission reward.
+- Biweekly League ranking rewards.
+
+Initial defaults must match the specified amounts.
+
+Admin should also be able to:
+- View issued coins.
+- View spent coins.
+- Search student wallets.
+- Review suspicious transactions.
+- Make authorized correction transactions with a mandatory reason.
+- Export the ledger.
+
+Do not allow administrators to edit or delete past ledger entries.
+
+Corrections must create a new compensating transaction.
+
+## 14.6 Season reward configuration
+
+Within existing League season administration:
+
+Provide separate settings for:
+- Weekly League.
+- Biweekly League.
+
+An administrator can change the coin rewards for future seasons.
+
+Once a season becomes active and students can participate, its reward configuration must be frozen.
+
+Show the reward breakdown before activating a season.
+
+Example:
+
+Weekly League:
+- First: 700.
+- Second: 300.
+- Third–Tenth: 100.
+- Valid submission: 10.
+
+Biweekly League:
+- Same initial defaults, independently configurable.
+
+The reward table must be transparent to participants before they begin.
+
+## 14.7 Referral administration
+
+Show:
+- Referral code.
+- Referring student.
+- Invited student.
+- Referral creation time.
+- Qualification status.
+- Reward amount.
+- Reward status.
+- Fraud review status.
+
+Allow authorized administrators to investigate referral abuse.
+
+Do not expose private student data beyond what is necessary for authorized administrative operations.
+
+## 14.8 Rewards Catalog Management
+
+Admin should be able to:
+- Create reward item.
+- Edit name and description.
+- Upload/select artwork using existing storage infrastructure.
+- Set item category.
+- Set Z-Coins redemption price.
+- Set visibility.
+- Enable/disable availability.
+- Configure permanent ownership.
+- Configure Pro-only eligibility.
+- Configure unlock methods.
+- Preview avatar cosmetics.
+- View redemptions.
+
+Do not modify existing achievement unlock conditions accidentally.
+
+## 14.9 Audit logs
+
+Record:
+- Admin identity.
+- Action.
+- Entity.
+- Previous configuration.
+- Updated configuration.
+- Timestamp.
+- Reason where applicable.
+
+Price modifications, coupon changes, reward adjustments, coin grants and membership revocations must be auditable.
+
+Reuse existing Admin Audit Log infrastructure where possible.
+
+---
+
+# PART 15 — DATABASE ARCHITECTURE
+
+Inspect the existing schema and reuse the Part 1 membership infrastructure.
+
+Do not duplicate tables already present.
+
+Create versioned migrations for additional functionality.
+
+Suggested data model:
+
+### Membership commerce
+
+- `membership_plans`
+- `membership_prices`
+- `membership_price_history`
+- `membership_promotions`
+- `membership_purchase_orders`
+- `membership_payment_records`
+- `payment_webhook_events`
+
+Reuse:
+- `user_membership_entitlements`
+
+### Coupons
+
+- `coupon_campaigns`
+- `coupon_codes`
+- `coupon_redemptions`
+- `coupon_reservation_holds`
+
+### Wallet and Z-Coins
+
+- `coin_wallets`
+- `coin_ledger`
+- `coin_reward_configurations`
+- Season-specific snapshots or references to existing League season configuration.
+
+### Referral
+
+- `user_referral_codes`
+- `referral_attributions`
+- `referral_rewards`
+
+### Rewards
+
+- `zcoin_reward_catalog`
+- `user_reward_inventory`
+- `reward_redemption_transactions`
+
+### Administrative configuration
+
+- Regional price settings.
+- Payment-provider availability.
+- Commerce feature flags.
+- Referral settings.
+- Reward configuration.
+- Subscription-redemption compliance status.
+
+These are proposed logical entities.
+
+Inspect current tables and migration history first. Reuse suitable existing tables.
+
+Do not introduce redundant tables simply to follow the suggested names.
+
+## 15.1 Database security requirements
+
+All relevant user-owned records must enforce appropriate RLS.
+
+Important rules:
+
+- Wallet owner can read their wallet.
+- Wallet owner can read their transactions.
+- Students cannot write arbitrary coin balances.
+- Students cannot issue themselves rewards.
+- Students cannot create their own Pro entitlements.
+- Students cannot modify successful payment records.
+- Students cannot alter coupon campaign settings.
+- Students cannot update League reward configurations.
+- Students cannot manipulate referrals.
+- Students cannot issue themselves ownership of locked items.
+
+Trusted backend operations must perform all critical writes.
+
+Use transactional database functions where appropriate.
+
+Apply safe `SECURITY DEFINER` patterns, fixed `search_path` and least-privilege permissions.
+
+Never expose Supabase service-role credentials.
+
+---
+
+# PART 16 — IMMUTABLE Z-COIN TRANSACTION LEDGER
+
+This is one of the most important systems.
+
+Do not implement a wallet by storing only:
+
+`user.coins = 2000`
+
+That is unsafe.
+
+Every coin balance must be derived from an auditable transaction ledger.
+
+## 16.1 Ledger transaction types
+
+Support:
+
+- `signup_bonus`
+- `referral_reward`
+- `first_league_participation`
+- `league_submission_reward`
+- `league_rank_reward`
+- `cosmetic_redemption`
+- `pro_subscription_redemption`
+- `admin_adjustment`
+- `reversal`
+
+Use integer coin amounts.
+
+Each transaction must have:
+- Unique transaction ID.
+- User ID.
+- Signed amount.
+- Transaction type.
+- Source type.
+- Source record ID.
+- Idempotency key.
+- Description.
+- Timestamp.
+- Relevant season/campaign reference.
+
+Never directly edit historical transactions.
+
+To correct an incorrect award, append a reversing or compensating transaction.
+
+## 16.2 Atomic wallet operations
+
+A wallet purchase or reward issuance must be atomic.
+
+For example, cosmetic redemption should:
+
+1. Lock the wallet row.
+2. Read the authoritative balance.
+3. Verify sufficient balance.
+4. Verify item availability.
+5. Verify the student does not already own the item.
+6. Insert the negative ledger entry.
+7. Record permanent item ownership.
+8. Update the cached balance if used.
+9. Commit everything in one database transaction.
+
+If any operation fails, roll back everything.
+
+Use unique idempotency keys and appropriate constraints.
+
+Do not allow concurrent redemptions to spend the same coins.
+
+## 16.3 Coin expiry
+
+For the initial implementation:
+
+- Z-Coins do not expire.
+- Do not silently delete balances.
+- Do not introduce inactivity-based expiration.
+- Clearly communicate the no-expiry policy.
+
+Any future change to this policy must be announced and legally reviewed.
+
+---
+
+# PART 17 — REFERRAL AND BONUS INTEGRITY
+
+Prevent:
+- Self-referrals.
+- Duplicate referrals.
+- Existing users registering through their own referral link.
+- Repeated signup bonuses.
+- Multiple referral rewards for one referred account.
+- Repeated first-time League bonuses.
+- Duplicate seasonal competition rewards.
+
+Use database uniqueness constraints and server-side transactions.
+
+Referral bonus amounts should be configurable by an authorized administrator.
+
+Default inviter reward: 300 Z-Coins.
+
+Qualification:
+- New account.
+- Valid email/account verification.
+- Completed onboarding.
+- At least one genuine qualifying study activity.
+
+New user signup bonus: 200 Z-Coins.
+
+Do not make the referral reward depend on a payment purchase.
+
+Do not introduce paid referrals or multilevel referral commissions.
+
+One referred account has exactly one valid inviter.
+
+---
+
+# PART 18 — DESIGN SYSTEM AND VISUAL QUALITY
+
+The monetization features are important user-facing pages.
+
+Do not build generic payment forms or admin templates that feel disconnected from ZUSTUDY.
+
+Use the existing visual design system.
+
+## 18.1 Design identity
+
+**Friendly Neo-Brutalist Learning Arcade + Premium Gaming Aesthetics + Student-First UX.**
+
+Requirements:
+- Beautiful brand gradients.
+- Sky blue and violet accents.
+- Premium gold elements for achievement and Z-Coins artwork.
+- Compact layouts.
+- Clear typography.
+- Clean card hierarchy.
+- Distinctive membership cards.
+- Meaningful 3D-inspired illustrations.
+- Smooth animations.
+- Consistent Light and Dark themes.
+- Mobile-first interaction design.
+
+Do not redesign the entire website.
+
+Only improve the membership, wallet, Rewards Shop, checkout, referral and Admin Commerce components while reusing existing global styles.
+
+## 18.2 Membership illustrations
+
+Create polished visual representations of:
+- Free learning.
+- Pro membership.
+- Complete practice.
+- Advanced analytics.
+- Premium cosmetics.
+
+Avoid arbitrary external image links or generic stock imagery.
+
+Prefer the existing SVG/vector artwork architecture.
+
+## 18.3 Z-Coins visual identity
+
+Create a unique Z-Coins visual mark.
+
+The coin should look:
+- Premium.
+- Gold-toned.
+- Slightly dimensional.
+- Modern.
+- Consistent with ZUSTUDY.
+- Recognizable at small sizes.
+
+Use the coin mark consistently in:
+- Wallet balance.
+- Reward cards.
+- Transaction history.
+- League rewards.
+- Signup celebration.
+- Referral confirmation.
+- Redemption confirmation.
+
+Do not use inconsistent emoji coin icons throughout the application.
+
+## 18.4 Reward Shop artwork
+
+Each cosmetic should have a properly designed illustration.
+
+Examples:
+- Cosmic Frame.
+- Diamond Frame.
+- Avatar Aura.
+- Community Profile Theme.
+- Golden Elite Frame.
+- Premium Particle Effects.
+
+Use consistent proportions and layered SVG-compatible artwork.
+
+The Avatar Studio must preview actual assets through StudentAvatarRenderer.
+
+## 18.5 Responsive design
+
+Test:
+- Small Android screens.
+- Large phones.
+- Tablets.
+- Desktop.
+- Light Mode.
+- Dark Mode.
+
+Ensure no horizontal overflow.
+
+Make forms, pricing selection, coupon entry and redemption controls comfortable to use on touch screens.
+
+Keep admin tables responsive with sensible column hiding or mobile card alternatives.
+
+---
+
+# PART 19 — TRILINGUAL LOCALIZATION
+
+Support all interface languages:
+
+- English.
+- Hindi.
+- Hinglish.
+
+Translate:
+- Pricing page.
+- Membership comparisons.
+- Checkout.
+- Tax summary.
+- Coupon errors.
+- Payment statuses.
+- Wallet.
+- Referral experience.
+- Rewards Shop.
+- Coin transaction types.
+- Admin interface.
+- Confirmation messages.
+- Expiry notifications.
+- Upgrade prompts.
+
+Use existing locale dictionaries.
+
+Never hardcode the language to English.
+
+Use proper Noto Sans Devanagari rendering.
+
+Currency values, dates and durations should be formatted according to the relevant region.
+
+English/Hindi are the only languages for MCQ question content.
+
+Do not introduce Hinglish questions.
+
+Maintain the no-em-dash punctuation policy.
+
+---
+
+# PART 20 — PRIVACY, CHILD SAFETY AND COMMERCIAL COMPLIANCE
+
+ZUSTUDY serves students, including school-level learners.
+
+Do not treat payment and referral features as ordinary UI additions.
+
+Implement:
+- Clear membership terms.
+- Clear payment terms.
+- Accurate pricing.
+- Transparent coupon conditions.
+- Clear subscription expiry.
+- Manual prepaid billing in the initial version.
+- Clear refund and support information.
+- Data minimization.
+- Secure deletion and data-export compatibility.
+- Appropriate privacy notices.
+- Age-appropriate safeguards and parental-consent workflows where applicable.
+- Appropriate access control over referral data.
+- No sale of personal student information.
+
+Do not invent legal terms or refund promises.
+
+Update Terms of Service, Privacy Policy and membership terms only with carefully labelled draft language requiring owner/legal approval.
+
+Do not claim to be legally compliant just because the application contains a consent checkbox.
+
+## 20.1 Gaming-law safeguard for Z-Coins
+
+The Z-Coins model must remain a free-participation educational rewards model.
+
+Do not introduce:
+
+- Paid League entry.
+- Cash prizes.
+- Purchased coins.
+- Coin transfers.
+- Coin resale.
+- Cash withdrawal.
+- Pay-to-win competition features.
+- Coin-staked competitions.
+
+Implement subscription redemption behind the server-side feature flag:
+
+`ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false`
+
+Default: disabled.
+
+Keep it disabled until qualified Indian legal review confirms that the complete competition, reward and redemption structure is appropriate.
+
+A normal Admin Center action must not bypass this deployment-level safeguard.
+
+Maintain a documented legal-review status.
+
+---
+
+# PART 21 — CONFIGURATION AND DEPLOYMENT
+
+Inspect existing configuration before adding more environment variables.
+
+Never expose payment secrets in client bundles.
+
+Suggested Supabase secrets:
+
+```text
+RAZORPAY_KEY_ID
+RAZORPAY_KEY_SECRET
+RAZORPAY_WEBHOOK_SECRET
+```
+
+Suggested deployment-level flags:
+
+```text
+COMMERCE_LIVE_ENABLED=false
+RAZORPAY_INTERNATIONAL_ENABLED=false
+ENABLE_SUBSCRIPTION_COIN_REDEMPTION=false
+```
+
+Use the exact naming conventions of the existing deployment system where appropriate.
+
+## Environment behavior
+
+### Development
+- Permit sandbox payment testing.
+- Permit development test entitlements.
+- Permit safe test wallet simulations.
+- Never generate real successful-payment claims without a real test-mode payment confirmation.
+- Keep test balances separate from production.
+
+### Staging
+- Use Razorpay test credentials.
+- Verify complete payment callbacks and webhooks.
+- Test coin issuance and redemption with disposable test accounts.
+- Test all feature flags.
+
+### Production
+Do not activate live commerce unless:
+- Real Razorpay credentials have been provisioned.
+- Webhook endpoint is configured.
+- Webhook secret is provisioned.
+- Database migrations are applied.
+- Pricing is configured.
+- Tax policy is approved.
+- Terms and refund policy are approved.
+- Payment verification is tested.
+- Legal review requirements are completed.
+- Administrative access has been verified.
+
+If credentials or external approvals are missing, implement the integration code and document the required configuration. Do not fake successful production payments.
+
+---
+
+# PART 22 — ADMINISTRATOR SECURITY
+
+Use the existing `RequireAdmin` architecture.
+
+Every administrative operation must be authorized server-side.
+
+Check authorization for:
+
+- Price updates.
+- Campaign creation.
+- Coupon creation.
+- Coupon modifications.
+- Reward amount changes.
+- League season reward updates.
+- Manual coin adjustments.
+- Subscription grants and revocations.
+- Catalog modifications.
+- Commerce feature settings.
+
+If the current admin implementation relies partly on frontend role conditions, verify and strengthen the server-side enforcement.
+
+Do not allow a student to call administrative RPCs through direct database requests.
+
+Use the existing Admin Audit Log infrastructure.
+
+Every high-impact change should record:
+- Admin ID.
+- Action.
+- Affected entity.
+- Previous values.
+- Updated values.
+- Timestamp.
+- Reason.
+
+---
+
+# PART 23 — TESTING AND QUALITY ASSURANCE
+
+Create comprehensive automated tests.
+
+Do not rely solely on visual inspection.
+
+## A. Pricing tests
+
+- India receives INR prices.
+- International users receive USD prices.
+- Prices come from backend configuration.
+- Scheduled promotions activate correctly.
+- Expired promotions stop automatically.
+- Reference prices are validated.
+- Discount percentage is calculated correctly.
+- Price changes do not alter past transactions.
+- Currency manipulation is rejected.
+- Month, quarter and year calculations handle date boundaries.
+
+## B. Coupon tests
+
+- Valid coupon.
+- Invalid coupon.
+- Expired coupon.
+- Not-yet-active coupon.
+- Redemption limit reached.
+- Per-user limit reached.
+- Wrong region.
+- Wrong plan.
+- New-user-only eligibility.
+- Selected-user eligibility.
+- Percentage discount.
+- Fixed discount.
+- Concurrent final redemption.
+- Failed checkout releases reserved usage.
+- Duplicate payment does not consume a coupon twice.
+
+## C. Payment tests
+
+- Order created securely.
+- Order amount calculated by backend.
+- Invalid payment signature rejected.
+- Wrong amount rejected.
+- Wrong currency rejected.
+- Wrong order rejected.
+- Failed payment does not activate Pro.
+- Pending payment does not activate Pro.
+- Captured payment activates Pro.
+- Duplicate webhook does not duplicate activation.
+- Out-of-order webhook is handled.
+- Refunded payment is recorded.
+- Membership expiry works.
+
+## D. Subscription tests
+
+- Monthly purchase grants one calendar month.
+- Quarterly purchase grants three calendar months.
+- Annual purchase grants twelve calendar months.
+- Active Pro purchase extends expiry.
+- Expired Pro can renew.
+- Coin redemption extends correctly when enabled.
+- Expired entitlement becomes Free.
+- Expired Pro does not lose historical data.
+
+## E. Coin wallet tests
+
+- Verified signup receives exactly 200 once.
+- Existing account does not receive duplicate signup reward.
+- Referral inviter receives 300 after qualification.
+- Duplicate referral cannot generate multiple credits.
+- First League participation gives 50 once.
+- Valid submission gives 10 once.
+- First place gets 700 plus 10.
+- Second place gets 300 plus 10.
+- Third through tenth receive 100 plus 10.
+- Remaining valid participants receive 10.
+- Weekly and Biweekly seasons are independently processed.
+- Season reward configuration cannot be retroactively changed.
+- Balance always matches the immutable ledger.
+- Concurrent spending cannot create a negative wallet balance.
+- Failed redemption rolls back every write.
+- Admin corrections create compensating records.
+
+## F. Rewards Shop tests
+
+- Available item can be redeemed.
+- Insufficient balance prevents redemption.
+- Already-owned item cannot be purchased again.
+- Cosmetic ownership persists.
+- Owned cosmetics equip correctly.
+- Existing achievement items remain intact.
+- Pro expiration does not remove purchased cosmetics.
+- Subscription coin redemption stays disabled unless the deployment flag is approved and enabled.
+
+## G. Referral tests
+
+- Unique referral codes.
+- Correct inviter attribution.
+- Self-referral rejection.
+- Existing accounts cannot become new referrals.
+- Email verification required.
+- Onboarding required.
+- Qualifying study activity required.
+- Referral award once only.
+- No multilevel commissions.
+- Admin audit available.
+
+## H. Part 1 regression
+
+Verify that all previously completed Part 1 functionality remains intact:
+
+- Free/Pro membership.
+- 25/50 MCQ limits.
+- Planner horizons.
+- Study Room quotas.
+- Endless Survival lock.
+- Free Time Attack.
+- Free 1v1 Knockout.
+- Free basic Progress metrics.
+- Basic/Advanced Weak Area Insights.
+- Pro avatar cosmetics.
+
+Run all existing tests.
+
+## I. Project verification
+
+Execute the existing scripts:
+
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test`
+- `npm run build`
+
+Do not claim success for checks that were not run.
+
+Fix all newly introduced critical errors.
+
+---
+
+# PART 24 — DOCUMENTATION
+
+Update the project documentation:
+
+### `MONETIZATION.md`
+Include:
+- Final Free/Pro model.
+- Pricing catalogue.
+- Regional pricing logic.
+- Discount rules.
+- Coupon system.
+- Payment flow.
+- Coin economy.
+- Referral system.
+- League reward rules.
+- Redemption rules.
+- Membership lifecycle.
+- Security model.
+- Legal feature flags.
+
+### `Project.md`
+Update:
+- Product capabilities.
+- Membership system.
+- Revenue strategy.
+- Wallet and rewards ecosystem.
+- Admin commerce functionality.
+
+### `IMPLEMENTATION_ROADMAP.md`
+Mark:
+- Part 1 completed where actually verified.
+- Part 2 implementation status.
+- Outstanding payment-provider requirements.
+- Legal-review blockers.
+- Production deployment requirements.
+
+### `.env.example`
+Document only non-sensitive variable names and safe placeholders.
+
+Never include actual credentials.
+
+---
+
+# PART 25 — EXECUTION ORDER
+
+This is a substantial implementation.
+
+Do not make hundreds of uncontrolled edits in a single pass.
+
+Execute in logical stages, preserving working code between stages.
+
+## Stage 0: Preflight and recovery
+
+Verify Part 1.
+
+Fix existing incomplete areas.
+
+Take a safe code/database backup.
+
+## Stage 1: Commerce database foundation
+
+Implement:
+- Regional price catalogue.
+- Price history.
+- Promotion records.
+- Orders.
+- Payment records.
+- Coupon tables.
+- Referral tables.
+- Coin wallet and ledger.
+- Reward catalog.
+- Redemption records.
+- Commerce configuration.
+
+Reuse existing membership entitlement and League tables.
+
+## Stage 2: Pricing and Pro checkout experience
+
+Build:
+- Membership page.
+- Regional pricing.
+- Plan selection.
+- Pricing summaries.
+- Coupon application.
+- Checkout summary.
+
+## Stage 3: Razorpay integration
+
+Implement:
+- Backend order creation.
+- Checkout initialization.
+- Payment signature verification.
+- Webhook verification.
+- Idempotent processing.
+- Membership activation.
+
+Test fully in Razorpay sandbox mode.
+
+## Stage 4: Admin pricing and coupon management
+
+Implement:
+- Membership pricing management.
+- Price history.
+- Festival promotion scheduler.
+- Coupon creation.
+- Coupon eligibility.
+- Usage limits.
+- Coupon analytics.
+
+## Stage 5: Z-Coins wallet
+
+Implement:
+- Welcome credits.
+- Wallet.
+- Immutable transaction ledger.
+- Balance integrity.
+- Transaction history.
+
+## Stage 6: Referral system
+
+Implement:
+- Unique referral codes.
+- Referral links.
+- Referral attribution.
+- Qualification.
+- 300-coin award.
+- Referral tracking.
+
+## Stage 7: League rewards
+
+Integrate:
+- +10 valid submission reward.
+- +50 first-time League participation.
+- Rank rewards.
+- Weekly/biweekly season snapshots.
+- Final reward distribution.
+- Fraud protection.
+
+## Stage 8: Rewards Shop and coin redemption
+
+Implement:
+- Cosmetic catalog.
+- Preview.
+- Permanent ownership.
+- Coin transactions.
+- Pro subscription redemption with the legal feature flag disabled by default.
+
+## Stage 9: Admin commerce center
+
+Integrate all administrative capabilities into the existing Admin Center.
+
+## Stage 10: Complete verification
+
+Run end-to-end tests and review every major flow.
+
+Do not mark all stages complete if actual implementation remains incomplete.
+
+---
+
+# FINAL NON-NEGOTIABLE PRODUCT RULES
+
+1. Keep exactly Free and Pro membership tiers.
+2. Do not remove essential study functionality from Free.
+3. 1v1 Knockout remains completely free.
+4. Speed Math Sprint Time Attack remains unlimited and free.
+5. Weekly and Biweekly League competition remains fair.
+6. No paid competition advantages.
+7. No purchased Z-Coins.
+8. No coin withdrawals or transfers.
+9. No duplicate coin rewards.
+10. No duplicate subscription activations.
+11. Never modify historical successful payments.
+12. Never delete student progress after membership expiry.
+13. Never trust browser-submitted money or coin balances.
+14. Never expose private payment secrets.
+15. Admin can manage future pricing and promotions without modifying source code.
+16. Coupons support custom validity periods and custom redemption limits.
+17. Every important commerce operation has an audit trail.
+18. International users receive correct USD display and appropriate payment eligibility checks.
+19. Subscription coin redemption remains disabled until appropriate legal approval.
+20. Existing ZUSTUDY functionality must remain intact.
+
+# FINAL PRODUCT VISION
+
+When this implementation is complete, ZUSTUDY should have a complete commercial and rewards ecosystem.
+
+A student can:
+
+- Start studying for free.
+- Understand the Free versus Pro difference.
+- Purchase Pro using a secure one-time payment.
+- Apply an eligible coupon.
+- See their membership expiry.
+- Earn Z-Coins from legitimate reward activities.
+- Earn referral rewards.
+- Receive League participation and rank rewards.
+- Inspect a transparent wallet history.
+- Redeem coins for exclusive avatar cosmetics and themes.
+- Access eligible Pro rewards through coins when the necessary legal approval has been obtained.
+- Retain their learning progress and earned achievements permanently.
+
+An administrator can:
+
+- Change regional prices.
+- Launch festival offers.
+- Create coupons with arbitrary durations.
+- Set any valid redemption limit or unlimited usage.
+- Manage membership entitlements.
+- Configure coin rewards.
+- Manage Weekly and Biweekly League rewards.
+- Monitor referrals.
+- Manage the Rewards Shop.
+- Review payment and transaction records.
+- Audit all important changes.
+
+The entire experience should feel like a premium, modern, student-first ZUSTUDY ecosystem.
+
+**Do not build a fake demo. Build the actual system with secure backend operations, database integrity, beautiful interfaces and tested business rules.**
+
+Start by auditing the existing Part 1 implementation, then execute the stages in order.
+
+After each stage, ensure the actual source changes are persisted and the project remains buildable.
+
+At completion, provide:
+1. Files created and modified.
+2. Database migrations added.
+3. Edge Functions implemented.
+4. Features fully working.
+5. Tests executed and results.
+6. Required external credentials.
+7. Required legal and tax approvals.
+8. Features still disabled or incomplete.
+9. Exact steps needed to activate production payments.
+
+Do not claim the system is production-ready until all required secrets, payment verification, database migrations, legal requirements and end-to-end checks have actually been completed.

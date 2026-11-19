@@ -1,0 +1,1497 @@
+# ZUSTUDY 2.0 — FINAL DESIGN SYSTEM, MONETIZATION ECOSYSTEM & PRODUCTION LAUNCH IMPLEMENTATION
+
+You are working on ZUSTUDY, an existing, fully developed gamified learning platform for students in India, with plans to launch it to a national and eventually international audience.
+
+This is NOT a request to create a demo, redesign a few isolated pages, or add another collection of generic dashboard components.
+
+Your responsibility is to transform the EXISTING ZUSTUDY application into a polished, cohesive, production-ready educational platform with a distinctive visual identity, a complete ZUSTUDY Pro membership experience, a functioning Z-Coins economy, a beautiful Rewards Shop, and consistent design across the ENTIRE website.
+
+Treat this as a serious product launch.
+
+---
+
+# PART 0 — CRITICAL RULES BEFORE IMPLEMENTATION
+
+## 0.1 Inspect the existing project first
+
+Before editing any code:
+
+1. Read `Project.md`, `README.md`, `MONETIZATION.md`, and `IMPLEMENTATION_ROADMAP.md`.
+2. Inspect the existing application architecture, routing, navigation, design tokens, global CSS, typography, components and page layouts.
+3. Inspect all existing membership, entitlement, payment, coupon, wallet, gamification and rewards-related database tables, migrations, RPC functions, Supabase Edge Functions and repositories.
+4. Understand what was implemented in Part 1 and Part 2.
+5. Identify incomplete, duplicated, incorrectly connected or visually inconsistent functionality.
+6. Identify which pages are using different design systems or outdated styling.
+
+Do not assume that something is missing simply because it is not immediately visible.
+
+Preserve existing working functionality, existing user data, existing routes, authentication, achievements, XP, study history and competitive features.
+
+Do not create duplicate tables, duplicate stores, parallel entitlement systems or redundant payment logic.
+
+Build on the existing architecture.
+
+## 0.2 Implementation rules
+
+- Do not produce a static demo or mockup.
+- Do not use hardcoded balances, fake transactions, fabricated purchase histories or simulated payment success.
+- Do not replace real backend functionality with frontend-only state.
+- Do not introduce unnecessary dependencies.
+- Do not remove existing features to simplify implementation.
+- Do not change existing business rules without a clear reason.
+- Do not make destructive database migrations.
+- Do not expose API secrets or privileged Supabase credentials in frontend code.
+- Do not claim that a feature is complete unless its backend and frontend are actually connected and tested.
+- Maintain backward compatibility with existing student accounts and memberships.
+
+Implement in logical stages and verify each stage before proceeding.
+
+If a task is blocked by missing credentials, external approval or unavailable infrastructure, implement the correct integration boundary and clearly document the remaining requirement. Never fake a successful integration.
+
+---
+
+# PART 1 — THE VISUAL IDENTITY OF ZUSTUDY
+
+This is the most important part of the assignment.
+
+The existing website has become visually inconsistent. Some pages have different backgrounds, typography, spacing, component styles and overall visual languages.
+
+We need to fix this at the design-system level.
+
+Do not independently style each page.
+
+Create ONE cohesive design language and apply it throughout the application.
+
+## 1.1 Understand the target audience
+
+ZUSTUDY is designed primarily for Indian students preparing for competitive examinations, college examinations and other academic goals.
+
+Our target users are predominantly Gen Z students.
+
+The website should feel:
+
+- Exciting and energetic.
+- Youthful without looking childish.
+- Competitive without being intimidating.
+- Premium without feeling expensive or inaccessible.
+- Gamified without becoming visually chaotic.
+- Academically useful without resembling a traditional school portal.
+- Modern and technologically advanced.
+- Extremely easy to navigate, especially on mobile.
+
+A student should feel like they are entering a beautiful gaming-inspired learning environment, not opening a boring school management dashboard.
+
+The experience should encourage students to study, practice, compete, improve and return.
+
+## 1.2 Design direction
+
+Use a sophisticated combination of:
+
+- Modern Gen Z brutalism.
+- Contemporary gaming interfaces.
+- Neo-brutalist visual accents.
+- Premium educational product design.
+- Rich, carefully controlled gradients.
+- Layered surfaces and subtle dimensionality.
+- Meaningful 3D-inspired illustrations.
+- Smooth micro-interactions.
+
+IMPORTANT: Neo-brutalism does not mean making everything black, adding thick borders to every card, or using random oversized typography.
+
+Use it selectively through distinctive typography, confident visual hierarchy, occasional bold borders, playful geometric shapes and expressive accent elements.
+
+The result must remain elegant, readable and usable.
+
+## 1.3 Colour system
+
+Establish a consistent colour palette through centralized design tokens.
+
+Use a distinctive ZUSTUDY identity built around:
+
+- Deep midnight indigo and violet.
+- Electric purple.
+- Vivid blue.
+- Cyan accents.
+- Carefully selected coral or pink highlights.
+- Warm, subtle gold for achievements and rewards.
+- Neutral surfaces for reading and studying.
+
+Use gradients strategically.
+
+Examples of suitable gradient directions:
+
+- Electric violet to indigo.
+- Blue to cyan.
+- Violet to magenta.
+- Deep navy with subtle purple illumination.
+- Gold with warm amber highlights for premium rewards.
+
+Do not use every gradient everywhere.
+
+A gradient should communicate hierarchy, identity or an important action.
+
+Avoid generic white cards with random coloured borders.
+
+## 1.4 Light and Dark modes
+
+Both modes must be individually designed, not merely inverted.
+
+DARK MODE:
+- Deep navy/indigo backgrounds.
+- Distinct layered card surfaces.
+- Subtle coloured illumination.
+- Clearly readable typography.
+- Controlled glow effects.
+- Beautiful gradients without excessive brightness.
+
+LIGHT MODE:
+- Soft cool-white or slightly tinted backgrounds.
+- Crisp white and lightly tinted surfaces.
+- Strong text contrast.
+- Sophisticated pastel gradients.
+- Subtle shadows and dimensionality.
+- No transparent sections that make text unreadable.
+
+Every component must work correctly in both modes, including:
+- Dropdown menus.
+- Modals.
+- Payment forms.
+- Wallet cards.
+- Reward cards.
+- Avatar previews.
+- Tooltips.
+- Charts.
+- Empty states.
+- Notifications.
+- Loading states.
+- Website tour overlays.
+
+Never hardcode a colour that breaks the opposite theme.
+
+Use semantic theme tokens.
+
+## 1.5 Typography
+
+Select a consistent modern typography system.
+
+Recommended direction:
+
+- Use a geometric, friendly sans-serif for the primary interface.
+- Use a highly legible font for long descriptions and academic content.
+- Use distinctive, bold typography for important headings, XP, rewards and numerical achievements.
+
+Consider fonts such as Plus Jakarta Sans, Inter or a similarly suitable modern family.
+
+Typography hierarchy must be deliberate:
+
+- Large, expressive page titles.
+- Compact but readable section headings.
+- Comfortable body text.
+- Clearly distinguishable secondary text.
+- Prominent numerical reward values.
+- Consistent button typography.
+
+Do not make everything bold.
+
+Do not use unnecessarily large headings that push the actual functionality below the fold.
+
+Hindi and Hinglish must render correctly using appropriate Unicode-compatible fonts and fallback fonts.
+
+## 1.6 Spacing and layouts
+
+Create centralized rules for:
+
+- Maximum content width.
+- Desktop page margins.
+- Mobile page margins.
+- Section spacing.
+- Card padding.
+- Border radii.
+- Grid gaps.
+- Modal widths.
+- Navigation spacing.
+
+Every page should feel like part of the same application.
+
+No randomly changing left and right margins between pages.
+
+Avoid excessive whitespace and oversized cards.
+
+Prioritize the actual student task.
+
+## 1.7 Animations and interaction
+
+Use purposeful, polished animations:
+
+- Smooth page transitions.
+- Subtle card entrance animations.
+- Animated gradient backgrounds where appropriate.
+- Hover elevation.
+- Soft glow on premium elements.
+- Button press feedback.
+- Animated progress indicators.
+- Coin collection animations.
+- Reward unlock animations.
+- Beautiful modal transitions.
+- Smooth dropdown opening and closing.
+- Subtle avatar idle animations.
+
+Use 3D elements selectively.
+
+Avoid excessive motion, constant floating elements and animations that distract students.
+
+Respect reduced-motion accessibility preferences.
+
+Every interactive control should have:
+- Hover state.
+- Focus state.
+- Active state.
+- Disabled state.
+- Loading state where applicable.
+
+---
+
+# PART 2 — GLOBAL NAVIGATION REDESIGN
+
+Add a new beautifully designed navigation entry labelled:
+
+**ZUSTUDY Rewards**
+
+This should open a compact dropdown/popover containing four primary destinations:
+
+1. ZUSTUDY Pro
+2. Z-Coin Wallet
+3. Rewards Shop
+4. Website Tour
+
+Use a balanced 2-column × 2-row grid for these four destinations. Do not create empty tiles merely to fill a larger grid.
+
+Each destination should be a compact, beautifully designed navigation card.
+
+### Card 1: ZUSTUDY Pro
+- Distinctive premium gradient.
+- Crown or premium membership illustration.
+- Label: ZUSTUDY Pro.
+- Short description: Unlock your full study potential.
+
+### Card 2: Z-Coin Wallet
+- Beautiful 3D-inspired Z-Coin icon.
+- Display the user's actual available balance.
+- Label: Z-Coin Wallet.
+
+### Card 3: Rewards Shop
+- Gift/reward illustration.
+- Label: Rewards Shop.
+- Short description: Turn your achievements into rewards.
+
+### Card 4: Website Tour
+- Interactive guide illustration.
+- Label: Explore ZUSTUDY.
+- Short description: Discover your learning space.
+
+The dropdown should:
+- Open with a smooth animation.
+- Have a beautiful layered surface.
+- Match the active light/dark theme.
+- Close on outside click and Escape.
+- Be keyboard accessible.
+- Work properly on desktop and mobile.
+- Never cover important navigation controls.
+- Use consistent icon and illustration styling.
+
+Do not add four ordinary text links in a boring white rectangular dropdown.
+
+The four items should be visually recognizable and easy to access.
+
+On mobile, ensure the same destinations are accessible without making the navigation crowded.
+
+Preserve all existing primary navigation items.
+
+---
+
+# PART 3 — ZUSTUDY PRO MEMBERSHIP PAGE
+
+Route: Preserve the existing Pro membership route.
+
+The Pro page should feel like a premium product landing page embedded inside ZUSTUDY.
+
+It should NOT look like a generic SaaS pricing table.
+
+## 3.1 Hero section
+
+Create an expressive premium hero section.
+
+Main heading:
+
+"Go deeper on every subject, without losing fair play."
+
+Supporting message:
+
+"Unlock more ways to learn, plan and understand your progress with ZUSTUDY Pro."
+
+Include:
+- A beautiful ZUSTUDY Pro emblem.
+- A premium 3D-inspired visual.
+- Subtle animated lighting.
+- A compact membership status indicator.
+- A visible link to the Z-Coin Wallet.
+- A visible link to the Rewards Shop.
+
+Maintain the existing fair-play message:
+
+"1v1 Knockout, Time Attack and Weekly/Biweekly Leagues remain 100% free and equal for everyone."
+
+Do not make the hero excessively tall.
+
+## 3.2 Current membership
+
+Display the actual authenticated user's membership:
+
+- Free or Pro.
+- Current activation date.
+- Expiration date.
+- Remaining days.
+- Membership status.
+
+For users without Pro, show a friendly Free membership state.
+
+For active Pro users, show an elegant premium membership card with:
+- Pro identity.
+- Expiry date.
+- Remaining duration.
+- Membership benefits.
+
+Never display fake membership information.
+
+## 3.3 Regional pricing
+
+Preserve the existing regional pricing functionality.
+
+India:
+- Display INR (₹).
+
+International:
+- Display USD ($).
+
+Use the detected billing country as the initial selection, but allow the user to change their billing country.
+
+Do not rely solely on the IP address for determining the final payment country.
+
+Pricing must be controlled through the database/admin configuration, not hardcoded in individual components.
+
+The existing introductory prices are:
+
+| Plan | Duration | Introductory price |
+|---|---:|---:|
+| Monthly | 1 month | ₹99 |
+| Quarterly | 3 months | ₹249 |
+| Annual | 12 months | ₹499 |
+
+For international users, use the USD prices configured by the administrator.
+
+IMPORTANT:
+Do not invent original prices or claim a 50%, 60% or any other discount without an actual configured original price.
+
+The administrator must be able to configure:
+- Original price.
+- Discounted price.
+- Discount percentage or automatically calculated discount.
+- Currency.
+- Plan duration.
+- Offer title.
+- Offer description.
+- Offer start date.
+- Offer expiry date.
+- Active/inactive status.
+
+When a discount is active, display:
+
+Original price with strikethrough.
+
+Discounted price prominently.
+
+Actual percentage saved, calculated from the two configured prices.
+
+Optional launch-offer badge.
+
+The pricing cards should have:
+- Beautiful visual hierarchy.
+- Distinctive monthly, quarterly and annual identities.
+- A clear recommended plan.
+- An elegant Best Value treatment for the annual plan.
+- A clear purchase action.
+
+Do not make all three cards look identical.
+
+Do not use exaggerated marketing copy.
+
+## 3.4 Checkout and order summary
+
+Create a polished checkout section.
+
+Include:
+- Selected plan.
+- Original price.
+- Applicable discount.
+- Coupon code field.
+- Coupon validation feedback.
+- Final payable amount.
+- Secure payment indication.
+- Razorpay payment action.
+
+The coupon field must support:
+- Valid coupon.
+- Expired coupon.
+- Invalid coupon.
+- Already redeemed coupon.
+- Usage limit reached.
+- Plan-specific coupon.
+- Country/currency restrictions.
+- Minimum eligibility requirements.
+
+Recalculate the final payable amount securely on the backend.
+
+Never trust a price or discount supplied by the browser.
+
+### Razorpay payment integration
+
+Use the existing Razorpay architecture.
+
+Test Mode and Live Mode must be handled correctly.
+
+A successful frontend callback alone must NEVER activate Pro.
+
+The backend must verify:
+- Order ID.
+- Payment ID.
+- Signature.
+- Expected amount.
+- Currency.
+- User ownership.
+- Order status.
+
+Webhook processing must be:
+- Signature verified.
+- Idempotent.
+- Resistant to duplicate events.
+- Correctly associated with the original order.
+
+Only confirmed payments may activate a paid membership.
+
+When a student already has active Pro, a new purchase must extend the existing expiry date instead of removing remaining days.
+
+Never create auto-renewing subscriptions or mandates.
+
+All purchases are one-time prepaid transactions.
+
+Keep the existing `COMMERCE_LIVE_ENABLED` safeguard.
+
+Do not enable live checkout just to make the interface look complete.
+
+## 3.5 Purchase history
+
+Display actual membership orders.
+
+Include:
+- Plan.
+- Purchase date.
+- Duration.
+- Payment amount.
+- Payment method where available.
+- Order status.
+- Membership activation.
+- Expiration date.
+- Transaction/reference ID.
+
+Provide a useful empty state for new users.
+
+---
+
+# PART 4 — Z-COINS WALLET
+
+Route: Preserve the existing wallet route.
+
+The Z-Coins Wallet is an important part of the ZUSTUDY identity.
+
+It should feel like a student's personal reward vault, not a bank account or an ordinary transaction table.
+
+## 4.1 Wallet visual design
+
+Create a visually striking wallet hero.
+
+Use:
+- A beautifully illustrated Z-Coin.
+- Rich gold and violet accents.
+- Subtle dimensional depth.
+- A controlled glow effect.
+- A smooth balance-counting animation.
+
+Display:
+
+Available Balance
+
+Lifetime Earned
+
+Lifetime Spent
+
+Use actual backend values.
+
+The available balance must be prominent.
+
+Do not fill the entire screen with statistics.
+
+## 4.2 Z-Coin rules
+
+Z-Coins are closed-loop, non-cash, non-transferable loyalty reward points.
+
+They:
+- Cannot be purchased using money.
+- Cannot be withdrawn.
+- Cannot be transferred between accounts.
+- Cannot be converted into cash.
+- Do not expire.
+- Are earned through qualifying activities.
+- Can be redeemed for eligible ZUSTUDY rewards.
+
+Never describe them as cash, cryptocurrency, investment, deposits or a financial balance.
+
+## 4.3 Earning rules
+
+Implement the following reward schedule.
+
+| Activity | Z-Coins |
+|---|---:|
+| New account signup | +200 |
+| Qualified referral | +300 |
+| First-ever League participation | +50 |
+| Valid League submission | +10 |
+| Weekly/Biweekly League rank 1 | +700 |
+| Weekly/Biweekly League rank 2 | +300 |
+| Weekly/Biweekly League rank 3–10 | +100 |
+
+These rules must be enforced on the backend.
+
+Important:
+- Signup bonus is one-time.
+- First League participation bonus is one-time globally.
+- Referral rewards require successful email verification, onboarding and the first qualifying study activity.
+- League rewards must be calculated from verified final results.
+- Rank rewards must not be awarded to invalid or disqualified submissions.
+- A student must not receive the same reward multiple times for the same qualifying event.
+- Referral self-invitation and fraudulent referrals must be prevented.
+- League reward processing must be idempotent.
+
+Do not rely on frontend conditions for reward eligibility.
+
+Create an auditable transaction record for every earning and spending event.
+
+## 4.4 Wallet sections
+
+Use compact, visually appealing sections:
+
+1. Available balance.
+2. Ways to earn.
+3. Referral program.
+4. Transaction history.
+
+### Ways to earn
+
+Present each earning method as a small illustrated reward card.
+
+Use clear visual explanations and reward values.
+
+The League reward card should visually distinguish:
+- Participation.
+- Valid submission.
+- Top 10.
+- Second place.
+- First place.
+
+Do not make students read long paragraphs.
+
+### Referral program
+
+Create a visually engaging referral section.
+
+Show:
+- Unique referral code.
+- Copy referral code action.
+- Shareable referral link.
+- Native share action where supported.
+- Friends invited.
+- Qualified referrals.
+- Z-Coins earned.
+- Referral activity.
+
+The referral link must use the actual authenticated user's referral code.
+
+Never fabricate referral statistics.
+
+### Transaction history
+
+Create a polished transaction history.
+
+Include:
+- Date.
+- Description.
+- Transaction type.
+- Amount.
+- Balance after transaction.
+
+Use green or positive styling for earned coins and appropriate neutral styling for spent coins.
+
+Add compact filters only if they are genuinely useful.
+
+Provide pagination or efficient loading for large histories.
+
+---
+
+# PART 5 — REWARDS SHOP
+
+Route: Preserve the existing Rewards Shop route.
+
+THIS PAGE NEEDS PARTICULAR DESIGN ATTENTION.
+
+The existing reward cards are visually disappointing and look like ordinary database product cards.
+
+We do not want generic cards with an emoji, title, description and coin price.
+
+We want a visually impressive, game-inspired cosmetic marketplace that feels like a combination of a premium gaming inventory, an avatar customization studio and a reward collection.
+
+The items should look desirable even before a student purchases them.
+
+## 5.1 Shop visual identity
+
+The page should have:
+
+- A beautiful illustrated Rewards Shop hero.
+- An elegant Z-Coins balance indicator.
+- A live avatar preview.
+- A visually rich rewards collection.
+- Distinctive rarity treatments.
+- Smooth reward preview interactions.
+- A beautiful purchase confirmation.
+- An animated successful unlock experience.
+
+Use the existing ZUSTUDY colour palette.
+
+Do not make the entire page gold.
+
+Gold should represent premium or legendary rarity, while violet, cyan and other colours should distinguish different cosmetic categories.
+
+## 5.2 Live Avatar Preview
+
+Make the avatar preview a central visual feature.
+
+The user should see their own actual avatar.
+
+Allow previewing eligible cosmetic combinations before purchase.
+
+Preview:
+- Profile themes.
+- Avatar frames.
+- Avatar auras.
+- Decorations.
+- Outfits.
+- Accessories.
+- Particle effects.
+
+Changing the preview must not permanently equip an item.
+
+Provide a clear distinction between:
+- Preview.
+- Owned.
+- Equipped.
+- Locked.
+- Pro-exclusive.
+
+The avatar must update immediately when the user selects a preview item.
+
+Use the existing avatar rendering system and do not create an unrelated second avatar implementation.
+
+## 5.3 Cosmetic illustrations
+
+Every reward needs a visually distinctive, purpose-built visual asset.
+
+This is essential.
+
+Do not use:
+- Generic emoji as the main artwork.
+- Random stock illustrations.
+- Plain coloured circles with text.
+- Unicode symbols pretending to be premium icons.
+- Repeated identical artwork for different products.
+- Generic SVG placeholders.
+
+Use custom SVG illustrations, layered vector artwork, CSS-based dimensional effects or properly integrated 3D assets.
+
+Create reusable visual components for different reward categories.
+
+### A. Profile Themes
+
+Design each theme as an actual visual preview of a profile appearance.
+
+**Editorial Community Palette**
+- Warm terracotta.
+- Scholarly gridlines.
+- Editorial visual language.
+- Sophisticated community aesthetic.
+
+**Celestial Midnight Theme**
+- Deep indigo nebula.
+- Golden starlight.
+- Constellation details.
+- Atmospheric cosmic background.
+
+A theme card should show a mini profile/banner preview, not just a coloured square.
+
+### B. Avatar Frames
+
+Create individual frame illustrations.
+
+**Cosmic Frame**
+- Violet celestial ring.
+- Orbiting constellation nodes.
+- Subtle animated stars.
+
+**Diamond Frame**
+- Crystalline cyan geometry.
+- Refraction-inspired highlights.
+- Premium sharp silhouette.
+
+**Golden Elite Frame**
+- Brushed gold laurel.
+- Elegant metallic highlights.
+- Distinctive elite appearance.
+
+The frame should visually surround the actual avatar in the preview.
+
+### C. Avatar Auras
+
+**Avatar Aura**
+- Soft luminous halo.
+- Gentle animated light.
+- Subtle surrounding glow.
+
+**Cosmic Aura**
+- Layered celestial illumination.
+- Deep violet and blue.
+- Floating starlight details.
+
+Auras must be rendered around the avatar, not displayed as unrelated decorative circles.
+
+### D. Decorations and Effects
+
+**Premium Particle Effect**
+- Small orbiting starlight particles.
+- Subtle movement.
+- Elegant animation.
+
+**Exclusive Profile Decoration**
+- Geometric laurel ribbon.
+- Scholar identity accent.
+- Clean silhouette.
+
+### E. Outfits and Accessories
+
+**Scholar Commander Coat**
+- Tailored academic blazer.
+- Premium academic-inspired appearance.
+- Detailed shoulders, collar and garment silhouette.
+
+**Royal Scholar Insignia**
+- Gold emblem brooch.
+- Distinctive lapel placement.
+- Metallic detailing.
+
+These must be actual wearable avatar assets that work with the existing avatar renderer.
+
+## 5.4 Reward card design
+
+Each reward card should contain:
+
+- Large, high-quality item artwork.
+- Item name.
+- Rarity indicator.
+- Z-Coin price.
+- Owned/equipped/locked state.
+- Preview action.
+- Redeem action.
+
+The visual artwork should occupy a meaningful portion of the card.
+
+Use beautiful layered backgrounds that complement the specific item.
+
+Rarity levels should have distinctive appearances:
+
+- Common: clean, restrained treatment.
+- Rare: blue/cyan accents.
+- Epic: violet/purple accents.
+- Legendary: warm gold accents.
+- Exclusive: distinctive animated treatment.
+
+Do not add animations to every item simultaneously.
+
+Use hover interactions on desktop and tap interactions on mobile.
+
+## 5.5 Rewards catalogue
+
+Preserve the existing reward catalogue and its item identities.
+
+Current Pro redemption items:
+
+| Reward | Cost |
+|---|---:|
+| 1 Month ZUSTUDY Pro | 2,000 Z-Coins |
+| 3 Months ZUSTUDY Pro | 5,000 Z-Coins |
+| 12 Months ZUSTUDY Pro | 15,000 Z-Coins |
+
+Current cosmetics:
+
+| Reward | Cost |
+|---|---:|
+| Community Profile Theme | 500 |
+| Celestial Midnight Theme | 750 |
+| Cosmic Frame | 400 |
+| Diamond Frame | 1,000 |
+| Golden Elite Frame | 1,200 |
+| Avatar Aura | 600 |
+| Cosmic Aura | 900 |
+| Premium Particle Effect | 750 |
+| Exclusive Profile Decoration | 500 |
+| Scholar Commander Coat | 650 |
+| Royal Scholar Insignia | 550 |
+
+Keep the existing prices unless changed through authorized admin configuration.
+
+## 5.6 Purchase experience
+
+When the user selects Redeem:
+
+1. Open a beautiful confirmation modal.
+2. Show the item artwork.
+3. Show its Z-Coin cost.
+4. Show the user's current balance.
+5. Show the remaining balance after purchase.
+6. Clearly explain whether the reward is permanent or duration-based.
+7. Ask for confirmation.
+
+After successful redemption:
+- Animate the reward unlocking.
+- Show a beautiful success state.
+- Update the balance immediately.
+- Add the item to the user's owned inventory.
+- Update the avatar preview.
+- Record the transaction.
+- Show an Equip Now action for compatible items.
+
+For insufficient balance, display the exact additional Z-Coins needed and suggest legitimate ways to earn more.
+
+Prevent duplicate redemptions and concurrent spending race conditions.
+
+The backend must atomically verify ownership, balance, eligibility and item availability before deducting coins.
+
+---
+
+# PART 6 — Z-COINS TO PRO SUBSCRIPTION REDEMPTION
+
+IMPORTANT: We are explicitly enabling this feature.
+
+The current implementation has a flag:
+
+`ENABLE_SUBSCRIPTION_COIN_REDEMPTION`
+
+The previous implementation paused this feature pending regulatory review.
+
+We now want the Pro subscription rewards to be redeemable using earned Z-Coins.
+
+The reason is simple:
+
+A student earns Z-Coins through qualifying educational activities and uses them to claim a predefined ZUSTUDY reward.
+
+This is a loyalty reward redemption, not a cash purchase.
+
+There is:
+- No cash payment.
+- No cash conversion.
+- No transfer of coins.
+- No withdrawal.
+- No purchase of coins.
+- No monetary payout.
+
+## 6.1 Enable the feature correctly
+
+Review the existing feature flag and implement the subscription redemption flow using the established membership architecture.
+
+Set `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=true` in the appropriate production configuration only after the required review and validation.
+
+Do not simply remove the feature gate from the code.
+
+Maintain an admin-controlled enable/disable switch.
+
+## 6.2 Pro redemption flow
+
+Display the three Pro rewards in a visually distinctive category:
+
+- 1 Month Pro — 2,000 Z-Coins.
+- 3 Months Pro — 5,000 Z-Coins.
+- 12 Months Pro — 15,000 Z-Coins.
+
+Use a distinct visual identity from cosmetic rewards.
+
+Show:
+- Pro reward illustration.
+- Duration.
+- Coin cost.
+- Current balance.
+- Eligibility.
+- Redeem button.
+
+On redemption:
+
+1. Verify authenticated user.
+2. Verify the reward is active.
+3. Verify subscription redemption is enabled.
+4. Verify sufficient balance.
+5. Verify the reward has not been claimed twice through a duplicate request.
+6. Atomically deduct the Z-Coins.
+7. Grant the corresponding Pro entitlement.
+8. Record a redemption transaction.
+9. Record the membership extension.
+10. Return the updated balance and membership status.
+
+Use the existing entitlement service and membership repository.
+
+Never create a separate, conflicting membership activation mechanism.
+
+## 6.3 Expiry extension
+
+If a student already has active Pro:
+
+Extend the existing expiry date.
+
+Example:
+
+A student has 20 days of Pro remaining and redeems 1 month.
+
+The new membership should expire approximately one calendar month after the existing expiry date, preserving all remaining days.
+
+If the student does not have active Pro, activate it from the current date.
+
+Use calendar-month calculations consistently.
+
+## 6.4 Permanent cosmetics
+
+Cosmetics purchased with Z-Coins remain permanently owned.
+
+If Pro expires:
+- Previously purchased cosmetics remain owned.
+- Compatible owned cosmetics remain available.
+- Pro-only entitlement features become unavailable.
+- Pro-only cosmetics may follow the established ownership/equip policy, but must never be silently deleted.
+
+Clearly distinguish permanent ownership from temporary Pro membership.
+
+---
+
+# PART 7 — ADMIN PANEL AND CONTROL SYSTEM
+
+The admin must be able to manage the monetization ecosystem without requiring code changes.
+
+Inspect the existing admin architecture before extending it.
+
+Add properly permission-protected management sections.
+
+## 7.1 Membership pricing management
+
+Allow authorized admins to manage:
+
+- Monthly plan.
+- Quarterly plan.
+- Annual plan.
+- INR pricing.
+- USD pricing.
+- Original prices.
+- Discounted prices.
+- Offer duration.
+- Launch promotions.
+- Plan availability.
+- Featured/recommended plan.
+- Regional availability.
+
+Validate all inputs.
+
+Record who changed the configuration and when.
+
+## 7.2 Coupon management
+
+Allow admins to create coupons with:
+
+- Custom coupon code.
+- Percentage discount.
+- Fixed discount where supported.
+- Applicable plan.
+- Applicable region/currency.
+- Start date.
+- Expiry date.
+- Maximum total redemptions.
+- Maximum redemptions per user.
+- Optional minimum purchase.
+- Active/inactive status.
+
+There should be no arbitrary fixed duration or user-count limitation imposed by the frontend.
+
+Validate limits on the backend.
+
+Allow admins to edit, deactivate and inspect coupon performance.
+
+Prevent:
+- Expired coupon redemption.
+- Duplicate redemption.
+- Unauthorized coupon changes.
+- Coupon stacking unless explicitly permitted.
+
+## 7.3 Rewards management
+
+Allow admins to:
+- Add rewards.
+- Edit rewards.
+- Change coin costs.
+- Change reward illustrations/assets.
+- Set rarity.
+- Set categories.
+- Set availability.
+- Enable/disable rewards.
+- Set Pro-exclusive status.
+- Set subscription redemption availability.
+- Manage reward descriptions.
+- Configure reward duration.
+
+Do not allow an admin to create arbitrary rewards that the existing avatar renderer cannot actually support without first defining the required asset and implementation.
+
+## 7.4 Z-Coins management
+
+Provide secure management tools for:
+- Reward schedules.
+- Signup bonus.
+- Referral bonus.
+- League reward amounts.
+- Cosmetic redemption costs.
+- Pro redemption costs.
+- Transaction inspection.
+- Fraud review.
+
+Manual coin adjustments must require an explicit reason and generate an immutable audit record.
+
+Never allow ordinary users to alter their balances.
+
+---
+
+# PART 8 — BACKEND, DATABASE AND SECURITY
+
+This is a production application, not a visual prototype.
+
+Review and complete all necessary backend integration.
+
+## 8.1 Wallet integrity
+
+The wallet must have an authoritative server-side balance.
+
+Use an immutable transaction ledger.
+
+Every transaction should include:
+- Unique transaction identifier.
+- User ID.
+- Transaction type.
+- Amount.
+- Reference event.
+- Description.
+- Timestamp.
+- Balance after transaction where appropriate.
+- Idempotency key.
+
+The displayed balance must be derived from trusted backend data.
+
+Do not trust local storage.
+
+Do not trust frontend-supplied balances.
+
+## 8.2 Security
+
+Review:
+- Supabase Row Level Security.
+- Database permissions.
+- RPC security.
+- Edge Function authorization.
+- Admin role verification.
+- Coupon ownership and validation.
+- Membership entitlement integrity.
+- Reward ownership.
+- Referral fraud.
+- Duplicate reward claims.
+- Concurrent redemption.
+- Payment verification.
+
+Use service-role credentials only on trusted server-side infrastructure.
+
+Never expose secrets through Vite environment variables or client bundles.
+
+The public `VITE_RAZORPAY_KEY_ID` is acceptable; the private Razorpay key secret and webhook secret are not.
+
+## 8.3 Database migrations
+
+Use safe, incremental migrations.
+
+Preserve existing user data.
+
+Add indexes and constraints where needed.
+
+Use transactions for operations that involve both wallet deductions and reward grants.
+
+Ensure rollback behavior is correct if any step fails.
+
+## 8.4 Feature flags
+
+Maintain the existing feature flags.
+
+Review the actual implementation and make sure:
+- Commerce live mode is disabled until production payment activation is approved.
+- Razorpay international checkout remains gated until merchant eligibility is confirmed.
+- Z-Coins subscription redemption is enabled only after the appropriate review.
+- Admin controls cannot bypass critical backend verification.
+
+---
+
+# PART 9 — COMPLETE WEBSITE-WIDE DESIGN CONSISTENCY
+
+Do not stop after redesigning the four new destinations.
+
+The same design system must be applied to every existing application page.
+
+Audit and correct:
+
+- Home/dashboard.
+- Subject workspace.
+- Practice and quizzes.
+- Study planner.
+- Timetable.
+- Progress dashboard.
+- Weak Area Insights.
+- Revision Centre.
+- IQ Arena.
+- 1v1 Knockout.
+- Speed Math Sprint.
+- Weekly and Biweekly Leagues.
+- Study Rooms.
+- Community.
+- Profile.
+- Avatar Studio.
+- Settings.
+- ZUSTUDY Pro.
+- Z-Coin Wallet.
+- Rewards Shop.
+- Admin panel.
+- Authentication and onboarding.
+- Website Tour.
+
+Do not redesign working features unnecessarily.
+
+The objective is to make all pages feel like one product.
+
+Every page must share:
+- Consistent typography.
+- Consistent colour tokens.
+- Consistent page margins.
+- Consistent section spacing.
+- Consistent card design.
+- Consistent button styles.
+- Consistent modal design.
+- Consistent iconography.
+- Consistent animation language.
+- Correct light/dark theme support.
+
+If a page already has a good design, preserve its successful visual decisions and bring its surrounding components into alignment.
+
+Do not make every page identical. Maintain unique page identities while preserving one cohesive design language.
+
+---
+
+# PART 10 — GAMIFICATION ASSET REDESIGN
+
+The avatar, badges, achievements, frames and other vector assets must receive special attention.
+
+Inspect all existing assets.
+
+Replace low-quality, inconsistent or generic assets with cohesive custom artwork.
+
+The entire asset family must look as if it was designed by one professional game-design team.
+
+Requirements:
+
+- Consistent line weight.
+- Consistent proportions.
+- Cohesive lighting.
+- Consistent material rendering.
+- Distinctive silhouettes.
+- Beautiful colours.
+- Clean transparent backgrounds where appropriate.
+- Correct rendering in light and dark themes.
+- Proper scaling on mobile and desktop.
+
+Badges should feel collectible.
+
+Achievements should feel rewarding.
+
+Avatar frames should actually frame the avatar.
+
+Decorations should enhance the character rather than obscure it.
+
+Use rarity-based visual identities.
+
+Create reusable asset components rather than manually styling each asset differently.
+
+Do not replace all existing artwork with one generic icon library.
+
+Do not use emoji as substitutes for the main illustrations.
+
+---
+
+# PART 11 — WEBSITE TOUR
+
+Preserve the working first-visit website tour.
+
+The tour should help students understand how to use ZUSTUDY as a website, particularly students who are more familiar with mobile learning applications.
+
+Requirements:
+- First-visit guidance.
+- Page-specific explanations.
+- A guided first study schedule creation.
+- Clear visual highlighting of actual interface elements.
+- Professional floating guidance panels.
+- Beautiful animations.
+- Proper mobile positioning.
+- Keyboard accessibility.
+- Resume/skip/finish controls.
+- Completion tracking.
+
+Do not display the same introduction repeatedly on every visit.
+
+Do not reintroduce the previous broken design with a large central box, a blurred screen and random empty square highlights.
+
+The tour must remain integrated with the unified design system.
+
+---
+
+# PART 12 — TRILINGUAL LOCALIZATION
+
+Support:
+
+1. English.
+2. Hindi.
+3. Hinglish.
+
+All newly added text must use the existing i18n architecture.
+
+Translate:
+- Navigation.
+- Pro membership.
+- Pricing.
+- Wallet.
+- Reward catalogue.
+- Redemption.
+- Purchase history.
+- Checkout.
+- Coupons.
+- Notifications.
+- Tooltips.
+- Empty states.
+- Errors.
+- Admin interfaces where appropriate.
+
+Important quiz rule:
+
+Quizzes must remain available only in English and Hindi.
+
+Do not introduce Hinglish quiz questions.
+
+Never hardcode English strings directly into components when localization is required.
+
+Ensure Hindi fonts, currency formatting, date formatting and responsive text wrapping work correctly.
+
+---
+
+# PART 13 — MOBILE-FIRST EXPERIENCE
+
+The majority of our intended audience may access ZUSTUDY through mobile browsers.
+
+Do not simply shrink desktop layouts.
+
+Design mobile experiences deliberately.
+
+Requirements:
+- No horizontal overflow.
+- Compact navigation.
+- Touch-friendly buttons.
+- Readable typography.
+- Appropriate card stacking.
+- Efficient wallet history.
+- Beautiful mobile avatar preview.
+- Responsive reward grids.
+- Proper checkout layout.
+- Mobile-friendly modals.
+- No hover-only essential actions.
+
+Test common mobile widths, including approximately 360px, 390px, 430px and tablet widths.
+
+All primary tasks must remain easy to perform using one hand where practical.
+
+---
+
+# PART 14 — PERFORMANCE AND ACCESSIBILITY
+
+Ensure:
+- Lazy loading for large visual assets.
+- Optimized SVGs.
+- Efficient animation.
+- No unnecessary rerenders.
+- No blocking large assets.
+- Proper image fallbacks.
+- Accessible contrast.
+- Keyboard navigation.
+- Screen-reader labels.
+- Visible focus indicators.
+- Reduced-motion support.
+- Meaningful loading skeletons.
+- Useful error and retry states.
+
+Avoid expensive 3D rendering when a lightweight SVG or CSS implementation achieves the same visual result.
+
+---
+
+# PART 15 — PRODUCTION LAUNCH READINESS
+
+Do not mark ZUSTUDY ready for launch merely because the production build succeeds.
+
+Perform a complete verification.
+
+## Functional testing
+
+Test:
+
+1. New user signup and +200 Z-Coins.
+2. Qualified referral and +300 Z-Coins.
+3. First League participation and +50 Z-Coins.
+4. Valid League submission and +10 Z-Coins.
+5. Rank-based League rewards.
+6. Wallet balance calculation.
+7. Transaction history.
+8. Cosmetic redemption.
+9. Cosmetic ownership.
+10. Avatar preview and equipment.
+11. Pro subscription redemption through Z-Coins.
+12. Pro membership activation.
+13. Pro membership extension.
+14. Razorpay test-mode order creation.
+15. Payment signature verification.
+16. Webhook processing.
+17. Failed payment handling.
+18. Coupon validation.
+19. Coupon redemption limits.
+20. Regional pricing.
+21. Light and Dark modes.
+22. English, Hindi and Hinglish.
+23. Desktop and mobile navigation.
+24. Website Tour first-visit behavior.
+25. Admin pricing, coupons and rewards management.
+
+Also test insufficient coin balance, duplicate requests, concurrent redemptions, expired coupons and unauthorized access.
+
+## Quality verification
+
+Run:
+- Production build.
+- TypeScript checks.
+- ESLint.
+- Existing automated tests.
+- New membership and wallet tests.
+- Database migration checks.
+- Security/RLS checks.
+
+Fix all errors introduced by this implementation.
+
+Do not hide errors with broad TypeScript suppression or ESLint disabling.
+
+## Documentation
+
+Update:
+- `Project.md`
+- `README.md`
+- `MONETIZATION.md`
+- `IMPLEMENTATION_ROADMAP.md`
+
+The README must be appropriate for public users and contributors. Do not expose secrets, internal credentials or private deployment information.
+
+Project.md must accurately document the current implementation.
+
+Document any remaining production requirements, including Razorpay live activation and merchant eligibility.
+
+---
+
+# PART 16 — FINAL DESIGN QUALITY STANDARD
+
+Before declaring completion, inspect screenshots of every major page in both themes.
+
+Evaluate them as a professional product designer, not merely as a developer.
+
+Ask:
+
+- Does this actually look like a modern Gen Z learning platform?
+- Does the design have a distinctive ZUSTUDY identity?
+- Are the gradients beautiful and controlled?
+- Do the reward assets look like real collectible game cosmetics?
+- Is the Pro page genuinely premium?
+- Does the wallet feel like a reward vault?
+- Does the Rewards Shop make students want to explore the items?
+- Are pages consistent with each other?
+- Is mobile usability excellent?
+- Is every important action obvious?
+- Is unnecessary information removed?
+
+If a page still looks like an ordinary admin dashboard or a generic SaaS template, redesign it.
+
+Do not consider a page finished simply because its components render correctly.
+
+## Final deliverables
+
+At completion, provide:
+
+1. Summary of redesigned pages.
+2. Summary of new and updated components.
+3. Database migrations and backend changes.
+4. Z-Coins earning and redemption implementation details.
+5. Pro membership and payment integration status.
+6. Admin management capabilities.
+7. Localization status.
+8. Design-system changes.
+9. Automated tests and build results.
+10. Remaining production blockers, if any.
+
+For every feature, distinguish between:
+- Fully implemented and verified.
+- Implemented but awaiting external configuration.
+- Partially implemented.
+- Not implemented.
+
+Do not report unverified functionality as complete.
+
+**FINAL PRODUCT VISION**
+
+ZUSTUDY should feel like a beautiful, gamified academic universe built for the next generation of Indian students.
+
+A place where students enjoy studying, feel proud of their progress, compete fairly, customize their identities, earn meaningful rewards and have access to a premium learning experience.
+
+We are not building another ordinary educational dashboard.
+
+We are building ZUSTUDY.
+
+Make the existing product worthy of that vision.

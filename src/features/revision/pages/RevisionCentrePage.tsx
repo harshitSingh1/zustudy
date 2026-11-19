@@ -42,6 +42,14 @@ import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { canAccessAdvancedWeakAreaInsights } from '@/services/membership/membershipGates';
+import {
+  FREE_VISIBLE_WEAK_TOPICS_LIMIT,
+  PRO_VISIBLE_WEAK_TOPICS_LIMIT,
+} from '@/services/membership/membershipPolicy';
+import { ProBadge } from '@/components/membership/ProBadge';
+import { ProFeatureCard } from '@/components/membership/ProFeatureCard';
 import { ROUTES } from '@/lib/constants/routes';
 import { useTranslation } from '@/i18n';
 import { cn } from '@/lib/utils/cn';
@@ -219,6 +227,11 @@ export function RevisionCentrePage() {
     () => enrichNotebookItems(notebookEntries, schedules, savedQuestions),
     [notebookEntries, schedules, savedQuestions],
   );
+  const effectiveTier = useMembershipStore((s) => s.entitlements.effectiveTier);
+  const isProInsightsAllowed = canAccessAdvancedWeakAreaInsights(effectiveTier);
+  const maxVisibleWeakTopics = isProInsightsAllowed
+    ? PRO_VISIBLE_WEAK_TOPICS_LIMIT
+    : FREE_VISIBLE_WEAK_TOPICS_LIMIT;
 
   // Active unsolved items in Mistake Notebook
   const activeUnsolvedItems = useMemo(
@@ -663,16 +676,22 @@ export function RevisionCentrePage() {
 
   return (
     <PageContainer data-testid="revision-centre-page" className="space-y-6">
-      <RevisionHeaderNav
-        dueAndOverdueCount={queue.totalDueAndOverdueCount}
-        notebookCount={summary.activeMistakesCount}
-        knockoutCount={latestKnockoutMatches.length}
-        savedCount={summary.savedQuestionsCount}
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-      />
+      <div data-tour-target="revision.header-nav">
+        <RevisionHeaderNav
+          dueAndOverdueCount={queue.totalDueAndOverdueCount}
+          notebookCount={summary.activeMistakesCount}
+          knockoutCount={latestKnockoutMatches.length}
+          savedCount={summary.savedQuestionsCount}
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+        />
+      </div>
 
-      <div id="revision-tab-content" className="scroll-mt-20">
+      <div
+        id="revision-tab-content"
+        data-tour-target="revision.tab-content"
+        className="scroll-mt-20"
+      >
         {/* ------------------------------------------------------------- */}
         {/* 1. MISTAKE NOTEBOOK (Rose/Coral accent) */}
         {/* ------------------------------------------------------------- */}
@@ -693,7 +712,7 @@ export function RevisionCentrePage() {
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-300">
                         <BookOpen className="h-4 w-4" />
                       </span>
-                      <h2 className="text-xl font-black text-slate-900 dark:text-slate-50">
+                      <h2 className="text-xl font-black text-foreground">
                         {t('revision.mistakes.title')}
                       </h2>
                       <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-xs font-bold text-rose-800 dark:text-rose-200">
@@ -763,7 +782,7 @@ export function RevisionCentrePage() {
                 </div>
 
                 {/* Search & Filter Controls */}
-                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface p-4 shadow-xs ">
                   <div className="relative min-w-[200px] flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
@@ -792,7 +811,7 @@ export function RevisionCentrePage() {
                         topicId: 'all',
                       }))
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium "
                   >
                     <option value="all">
                       {t('revision.filterAllSubjects')}
@@ -816,7 +835,7 @@ export function RevisionCentrePage() {
                           | 'all',
                       }))
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium "
                   >
                     <option value="all">
                       {t('revision.filter.allDifficulties')}
@@ -838,7 +857,7 @@ export function RevisionCentrePage() {
                         sortBy: e.target.value as MistakeNotebookSortOption,
                       }))
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium "
                   >
                     <option value="most_recent_mistake">
                       {t('revision.filter.sortMostRecent')}
@@ -856,10 +875,10 @@ export function RevisionCentrePage() {
                 {filteredNotebookItems.length === 0 ? (
                   <div
                     data-testid="notebook-empty-state"
-                    className="rounded-3xl border border-dashed border-slate-200/90 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900/60"
+                    className="rounded-3xl border border-dashed border-border bg-surface/90 p-10 text-center "
                   >
                     <BookOpen className="mx-auto h-12 w-12 text-rose-400" />
-                    <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">
+                    <h3 className="mt-3 text-lg font-bold text-foreground">
                       {t('revision.mistakes.emptyTitle')}
                     </h3>
                     <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
@@ -895,7 +914,7 @@ export function RevisionCentrePage() {
                         <div
                           key={entry.id}
                           data-testid={`notebook-entry-card-${entry.sourceQuestionId}`}
-                          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                          className="rounded-2xl border border-border bg-surface p-5 shadow-xs transition-shadow hover:shadow-sm "
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -964,7 +983,7 @@ export function RevisionCentrePage() {
                           </div>
 
                           {/* Statement */}
-                          <p className="mt-3 text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100">
+                          <p className="mt-3 text-sm font-medium leading-relaxed text-foreground">
                             {getLocalizedStatement(snap, language)}
                           </p>
 
@@ -1006,7 +1025,7 @@ export function RevisionCentrePage() {
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300">
                         <Swords className="h-4 w-4" />
                       </span>
-                      <h2 className="text-xl font-black text-slate-900 dark:text-slate-50">
+                      <h2 className="text-xl font-black text-foreground">
                         {t('revision.knockout.title')}
                       </h2>
                       <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-200">
@@ -1067,10 +1086,10 @@ export function RevisionCentrePage() {
                 {latestKnockoutMatches.length === 0 ? (
                   <div
                     data-testid="knockout-history-empty"
-                    className="rounded-3xl border border-dashed border-slate-200/90 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900/60"
+                    className="rounded-3xl border border-dashed border-border bg-surface/90 p-10 text-center "
                   >
                     <Swords className="mx-auto h-12 w-12 text-amber-500" />
-                    <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">
+                    <h3 className="mt-3 text-lg font-bold text-foreground">
                       {t('revision.knockout.emptyTitle')}
                     </h3>
                     <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
@@ -1112,7 +1131,7 @@ export function RevisionCentrePage() {
                         <div
                           key={match.id}
                           data-testid={`knockout-history-card-${match.id}`}
-                          className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs transition-shadow hover:shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                          className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs transition-shadow hover:shadow-sm "
                         >
                           {/* Match Summary Row */}
                           <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
@@ -1136,7 +1155,7 @@ export function RevisionCentrePage() {
 
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-black text-slate-900 dark:text-slate-100 sm:text-base">
+                                  <span className="text-sm font-black text-foreground sm:text-base">
                                     vs {match.participantTwoDisplayName}
                                   </span>
                                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
@@ -1277,7 +1296,7 @@ export function RevisionCentrePage() {
                                         </span>
                                       </div>
 
-                                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                      <p className="text-sm font-semibold text-foreground">
                                         {getLocalizedStatement(
                                           wrong.snapshot,
                                           language,
@@ -1392,7 +1411,7 @@ export function RevisionCentrePage() {
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-300">
                         <Bookmark className="h-4 w-4" />
                       </span>
-                      <h2 className="text-xl font-black text-slate-900 dark:text-slate-50">
+                      <h2 className="text-xl font-black text-foreground">
                         {t('revision.saved.title')}
                       </h2>
                       <span className="rounded-full bg-purple-500/20 px-2.5 py-0.5 text-xs font-bold text-purple-800 dark:text-purple-200">
@@ -1408,7 +1427,7 @@ export function RevisionCentrePage() {
                 </div>
 
                 {/* Filter bar */}
-                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface p-4 shadow-xs ">
                   <div className="relative min-w-[200px] flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
@@ -1425,7 +1444,7 @@ export function RevisionCentrePage() {
                     aria-label="Filter Saved by Subject"
                     value={savedSubjectFilter}
                     onChange={(e) => setSavedSubjectFilter(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium "
                   >
                     <option value="all">
                       {t('revision.filterAllSubjects')}
@@ -1442,7 +1461,7 @@ export function RevisionCentrePage() {
                     data-testid="saved-tag-filter"
                     value={savedTagFilter}
                     onChange={(e) => setSavedTagFilter(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-800 dark:bg-slate-900"
+                    className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium "
                   >
                     <option value="all">{t('revision.filter.allTags')}</option>
                     {allDistinctTags.map((tag) => (
@@ -1457,10 +1476,10 @@ export function RevisionCentrePage() {
                 {filteredSavedQuestions.length === 0 ? (
                   <div
                     data-testid="saved-empty-state"
-                    className="rounded-3xl border border-dashed border-slate-200/90 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900/60"
+                    className="rounded-3xl border border-dashed border-border bg-surface/90 p-10 text-center "
                   >
                     <Bookmark className="mx-auto h-12 w-12 text-purple-400" />
-                    <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">
+                    <h3 className="mt-3 text-lg font-bold text-foreground">
                       {t('revision.saved.emptyTitle')}
                     </h3>
                     <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
@@ -1492,7 +1511,7 @@ export function RevisionCentrePage() {
                         <div
                           key={item.id}
                           data-testid={`saved-question-card-${item.sourceQuestionId}`}
-                          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                          className="rounded-2xl border border-border bg-surface p-5 shadow-xs transition-shadow hover:shadow-sm "
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1567,7 +1586,7 @@ export function RevisionCentrePage() {
                           </div>
 
                           {/* Statement */}
-                          <p className="mt-3 text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100">
+                          <p className="mt-3 text-sm font-medium leading-relaxed text-foreground">
                             {getLocalizedStatement(snap, language)}
                           </p>
 
@@ -1733,9 +1752,14 @@ export function RevisionCentrePage() {
               />
             ) : (
               <>
-                {/* 4-Card Mistake Overview Strip: Total, Monthly, Weekly, Solved vs Left */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {/* 1. Total Mistakes */}
+                {/* Basic vs Pro Mistake Overview Strip */}
+                <div
+                  className={cn(
+                    'grid gap-4 sm:grid-cols-2',
+                    isProInsightsAllowed ? 'lg:grid-cols-4' : 'lg:grid-cols-2',
+                  )}
+                >
+                  {/* 1. Total Mistakes (Always Free) */}
                   <div className="relative overflow-hidden rounded-2xl border border-rose-200/80 bg-linear-to-br from-rose-500/10 via-pink-500/5 to-transparent p-4 dark:border-rose-900/50 dark:from-rose-950/40">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
@@ -1746,7 +1770,7 @@ export function RevisionCentrePage() {
                     <div className="mt-2 flex items-baseline gap-2">
                       <span
                         data-testid="insights-total-mistakes"
-                        className="text-2xl font-black tabular-nums text-slate-900 dark:text-white"
+                        className="text-2xl font-black tabular-nums text-foreground"
                       >
                         {summary.totalUniqueMistakes}
                       </span>
@@ -1756,49 +1780,53 @@ export function RevisionCentrePage() {
                     </p>
                   </div>
 
-                  {/* 2. Monthly Mistakes (30d) */}
-                  <div className="relative overflow-hidden rounded-2xl border border-amber-200/80 bg-linear-to-br from-amber-500/10 via-orange-500/5 to-transparent p-4 dark:border-amber-900/50 dark:from-amber-950/40">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        {t('revision.insights.monthlyMistakes')}
-                      </span>
-                      <CalendarDays className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  {/* 2. Monthly Mistakes (30d) (Pro Trend Metric) */}
+                  {isProInsightsAllowed && (
+                    <div className="relative overflow-hidden rounded-2xl border border-amber-200/80 bg-linear-to-br from-amber-500/10 via-orange-500/5 to-transparent p-4 dark:border-amber-900/50 dark:from-amber-950/40">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                          {t('revision.insights.monthlyMistakes')}
+                        </span>
+                        <CalendarDays className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                      </div>
+                      <div className="mt-2 flex items-baseline gap-2">
+                        <span
+                          data-testid="insights-monthly-mistakes"
+                          className="text-2xl font-black tabular-nums text-foreground"
+                        >
+                          {summary.monthlyMistakesCount}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {t('revision.insights.monthlyMistakesSub')}
+                      </p>
                     </div>
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span
-                        data-testid="insights-monthly-mistakes"
-                        className="text-2xl font-black tabular-nums text-slate-900 dark:text-white"
-                      >
-                        {summary.monthlyMistakesCount}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      {t('revision.insights.monthlyMistakesSub')}
-                    </p>
-                  </div>
+                  )}
 
-                  {/* 3. Weekly Mistakes (7d) */}
-                  <div className="relative overflow-hidden rounded-2xl border border-indigo-200/80 bg-linear-to-br from-indigo-500/10 via-purple-500/5 to-transparent p-4 dark:border-indigo-900/50 dark:from-indigo-950/40">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                        {t('revision.insights.weeklyMistakes')}
-                      </span>
-                      <Clock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  {/* 3. Weekly Mistakes (7d) (Pro Trend Metric) */}
+                  {isProInsightsAllowed && (
+                    <div className="relative overflow-hidden rounded-2xl border border-indigo-200/80 bg-linear-to-br from-indigo-500/10 via-purple-500/5 to-transparent p-4 dark:border-indigo-900/50 dark:from-indigo-950/40">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                          {t('revision.insights.weeklyMistakes')}
+                        </span>
+                        <Clock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      </div>
+                      <div className="mt-2 flex items-baseline gap-2">
+                        <span
+                          data-testid="insights-weekly-mistakes"
+                          className="text-2xl font-black tabular-nums text-foreground"
+                        >
+                          {summary.weeklyMistakesCount}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {t('revision.insights.weeklyMistakesSub')}
+                      </p>
                     </div>
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span
-                        data-testid="insights-weekly-mistakes"
-                        className="text-2xl font-black tabular-nums text-slate-900 dark:text-white"
-                      >
-                        {summary.weeklyMistakesCount}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      {t('revision.insights.weeklyMistakesSub')}
-                    </p>
-                  </div>
+                  )}
 
-                  {/* 4. Mistakes Solved vs Left */}
+                  {/* 4. Mistakes Solved vs Left (Always Free) */}
                   <div className="relative overflow-hidden rounded-2xl border border-emerald-200/80 bg-linear-to-br from-emerald-500/10 via-cyan-500/5 to-transparent p-4 dark:border-emerald-900/50 dark:from-emerald-950/40">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
@@ -1809,7 +1837,7 @@ export function RevisionCentrePage() {
                     <div className="mt-2 flex items-baseline justify-between gap-2">
                       <span
                         data-testid="insights-total-reviews"
-                        className="text-2xl font-black tabular-nums text-slate-900 dark:text-white"
+                        className="text-2xl font-black tabular-nums text-foreground"
                       >
                         {masteryResolutionPercent}%
                       </span>
@@ -1835,159 +1863,174 @@ export function RevisionCentrePage() {
                   </div>
                 </div>
 
-                {/* Mistakes by Difficulty Breakdown (Easy / Medium / Hard) */}
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
-                        <Layers className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <h2 className="text-base font-black text-slate-900 dark:text-slate-50 sm:text-lg">
-                          {t('revision.insights.difficultyTitle')}
-                        </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {t('revision.insights.difficultySubtitle')}
-                        </p>
+                {/* Mistakes by Difficulty Breakdown (Easy / Medium / Hard) - Pro Diagnostic Section */}
+                {isProInsightsAllowed && (
+                  <div className="rounded-3xl border border-border bg-surface p-5 shadow-xs  sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                          <Layers className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-base font-black text-foreground sm:text-lg">
+                              {t('revision.insights.difficultyTitle')}
+                            </h2>
+                            <ProBadge variant="active" size="xs" />
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {t('revision.insights.difficultySubtitle')}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="mt-4 grid gap-3.5 sm:grid-cols-3">
-                    {(
-                      [
-                        {
-                          key: 'easy' as const,
-                          label: t('revision.filter.easy'),
-                          left: summary.difficultyCounts.easy,
-                          total: summary.difficultyCounts.totalEasy,
-                          badgeBg:
-                            'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-                          barBg: 'bg-emerald-500',
-                          cardBorder:
-                            'border-emerald-200/70 dark:border-emerald-900/40',
-                        },
-                        {
-                          key: 'medium' as const,
-                          label: t('revision.filter.medium'),
-                          left: summary.difficultyCounts.medium,
-                          total: summary.difficultyCounts.totalMedium,
-                          badgeBg:
-                            'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                          barBg: 'bg-amber-500',
-                          cardBorder:
-                            'border-amber-200/70 dark:border-amber-900/40',
-                        },
-                        {
-                          key: 'hard' as const,
-                          label: t('revision.filter.hard'),
-                          left: summary.difficultyCounts.hard,
-                          total: summary.difficultyCounts.totalHard,
-                          badgeBg:
-                            'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-                          barBg: 'bg-rose-500',
-                          cardBorder:
-                            'border-rose-200/70 dark:border-rose-900/40',
-                        },
-                      ] as const
-                    ).map((diffItem) => {
-                      const pctLeft =
-                        diffItem.total > 0
-                          ? Math.round((diffItem.left / diffItem.total) * 100)
-                          : 0;
-                      const diffPool = activeUnsolvedItems.filter(
-                        (i) => i.entry.difficulty === diffItem.key,
-                      );
-                      return (
-                        <div
-                          key={diffItem.key}
-                          data-testid={`insights-difficulty-${diffItem.key}`}
-                          className={cn(
-                            'flex flex-col justify-between rounded-2xl border bg-slate-50/50 p-4 dark:bg-slate-800/40',
-                            diffItem.cardBorder,
-                          )}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <span
-                                className={cn(
-                                  'rounded-lg px-2.5 py-0.5 text-xs font-extrabold',
-                                  diffItem.badgeBg,
-                                )}
+                    <div className="mt-4 grid gap-3.5 sm:grid-cols-3">
+                      {(
+                        [
+                          {
+                            key: 'easy' as const,
+                            label: t('revision.filter.easy'),
+                            left: summary.difficultyCounts.easy,
+                            total: summary.difficultyCounts.totalEasy,
+                            badgeBg:
+                              'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                            barBg: 'bg-emerald-500',
+                            cardBorder:
+                              'border-emerald-200/70 dark:border-emerald-900/40',
+                          },
+                          {
+                            key: 'medium' as const,
+                            label: t('revision.filter.medium'),
+                            left: summary.difficultyCounts.medium,
+                            total: summary.difficultyCounts.totalMedium,
+                            badgeBg:
+                              'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                            barBg: 'bg-amber-500',
+                            cardBorder:
+                              'border-amber-200/70 dark:border-amber-900/40',
+                          },
+                          {
+                            key: 'hard' as const,
+                            label: t('revision.filter.hard'),
+                            left: summary.difficultyCounts.hard,
+                            total: summary.difficultyCounts.totalHard,
+                            badgeBg:
+                              'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+                            barBg: 'bg-rose-500',
+                            cardBorder:
+                              'border-rose-200/70 dark:border-rose-900/40',
+                          },
+                        ] as const
+                      ).map((diffItem) => {
+                        const pctLeft =
+                          diffItem.total > 0
+                            ? Math.round((diffItem.left / diffItem.total) * 100)
+                            : 0;
+                        const diffPool = activeUnsolvedItems.filter(
+                          (i) => i.entry.difficulty === diffItem.key,
+                        );
+                        return (
+                          <div
+                            key={diffItem.key}
+                            data-testid={`insights-difficulty-${diffItem.key}`}
+                            className={cn(
+                              'flex flex-col justify-between rounded-2xl border bg-slate-50/50 p-4 dark:bg-slate-800/40',
+                              diffItem.cardBorder,
+                            )}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between">
+                                <span
+                                  className={cn(
+                                    'rounded-lg px-2.5 py-0.5 text-xs font-extrabold',
+                                    diffItem.badgeBg,
+                                  )}
+                                >
+                                  {diffItem.label}
+                                </span>
+                                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                                  {t('revision.insights.activeLeftShort', {
+                                    count: diffItem.left,
+                                    total: diffItem.total,
+                                  })}
+                                </span>
+                              </div>
+
+                              <div className="mt-3 flex items-baseline gap-2">
+                                <span className="text-2xl font-black tabular-nums text-foreground">
+                                  {diffItem.left}
+                                </span>
+                                <span className="text-xs text-slate-500">
+                                  / {diffItem.total}
+                                </span>
+                              </div>
+
+                              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                                <div
+                                  className={cn(
+                                    'h-full rounded-full transition-all',
+                                    diffItem.barBg,
+                                  )}
+                                  style={{ width: `${pctLeft}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="mt-3.5 pt-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={diffPool.length === 0}
+                                onClick={() =>
+                                  startSessionWithPool(
+                                    diffPool.slice(
+                                      0,
+                                      preferences.preferredSessionQuestionCount ||
+                                        10,
+                                    ),
+                                    t('revision.insights.reviseDifficulty', {
+                                      difficulty: diffItem.label,
+                                    }),
+                                  )
+                                }
+                                className="h-8 w-full text-xs font-bold"
                               >
-                                {diffItem.label}
-                              </span>
-                              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                                {t('revision.insights.activeLeftShort', {
-                                  count: diffItem.left,
-                                  total: diffItem.total,
+                                <Play className="mr-1.5 h-3 w-3" />
+                                {t('revision.insights.reviseDifficulty', {
+                                  difficulty: diffItem.label,
                                 })}
-                              </span>
-                            </div>
-
-                            <div className="mt-3 flex items-baseline gap-2">
-                              <span className="text-2xl font-black tabular-nums text-slate-900 dark:text-slate-100">
-                                {diffItem.left}
-                              </span>
-                              <span className="text-xs text-slate-500">
-                                / {diffItem.total}
-                              </span>
-                            </div>
-
-                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                              <div
-                                className={cn(
-                                  'h-full rounded-full transition-all',
-                                  diffItem.barBg,
-                                )}
-                                style={{ width: `${pctLeft}%` }}
-                              />
+                              </Button>
                             </div>
                           </div>
-
-                          <div className="mt-3.5 pt-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={diffPool.length === 0}
-                              onClick={() =>
-                                startSessionWithPool(
-                                  diffPool.slice(
-                                    0,
-                                    preferences.preferredSessionQuestionCount ||
-                                      10,
-                                  ),
-                                  t('revision.insights.reviseDifficulty', {
-                                    difficulty: diffItem.label,
-                                  }),
-                                )
-                              }
-                              className="h-8 w-full text-xs font-bold"
-                            >
-                              <Play className="mr-1.5 h-3 w-3" />
-                              {t('revision.insights.reviseDifficulty', {
-                                difficulty: diffItem.label,
-                              })}
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Priority Weak Topics Radar */}
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+                {/* Priority Weak Topics Radar (Top 3 on Free; Full Ranking on Pro) */}
+                <div className="rounded-3xl border border-border bg-surface p-5 shadow-xs  sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-300">
                         <Flame className="h-4 w-4" />
                       </span>
                       <div>
-                        <h2 className="text-base font-black text-slate-900 dark:text-slate-50 sm:text-lg">
-                          {t('revision.insights.priorityWeakTopics')}
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-black text-foreground sm:text-lg">
+                            {t('revision.insights.priorityWeakTopics')}
+                          </h2>
+                          <span
+                            data-testid="weak-topics-limit-badge"
+                            className="rounded-full bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-bold text-cyan-700 dark:text-cyan-300"
+                          >
+                            {isProInsightsAllowed
+                              ? 'Full Pro Ranking'
+                              : `Top ${FREE_VISIBLE_WEAK_TOPICS_LIMIT} in Free`}
+                          </span>
+                        </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           {t('revision.insights.priorityWeakTopicsDesc')}
                         </p>
@@ -1998,10 +2041,10 @@ export function RevisionCentrePage() {
                   {summary.weakTopics.length === 0 ? (
                     <div
                       data-testid="weak-empty-state"
-                      className="mt-4 rounded-2xl border border-dashed border-slate-200/90 p-8 text-center dark:border-slate-800"
+                      className="mt-4 rounded-2xl border border-dashed border-border p-8 text-center"
                     >
                       <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-500" />
-                      <h3 className="mt-2.5 text-base font-bold text-slate-900 dark:text-slate-100">
+                      <h3 className="mt-2.5 text-base font-bold text-foreground">
                         {t('revision.weak.emptyTitle')}
                       </h3>
                       <p className="mx-auto mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
@@ -2020,13 +2063,15 @@ export function RevisionCentrePage() {
                     </div>
                   ) : (
                     <div className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                      {summary.weakTopics.slice(0, 6).map((topic, index) => {
+                      {summary.weakTopics
+                        .slice(0, maxVisibleWeakTopics)
+                        .map((topic, index) => {
                         const acc = topic.accuracyPercentage ?? 50;
                         return (
                           <div
                             key={topic.topicId}
                             data-testid={`weak-topic-card-${topic.topicId}`}
-                            className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 transition-all hover:border-cyan-500/40 hover:bg-white hover:shadow-xs dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-900"
+                            className="flex flex-col justify-between rounded-2xl border border-border bg-surface-elevated/60 p-4 transition-all hover:border-cyan-500/40 hover:bg-white hover:shadow-xs "
                           >
                             <div>
                               <div className="flex items-start justify-between gap-2">
@@ -2035,7 +2080,7 @@ export function RevisionCentrePage() {
                                     #{index + 1} •{' '}
                                     {getLocalizedSubjectName(topic, language)}
                                   </span>
-                                  <h3 className="truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                                  <h3 className="truncate text-sm font-extrabold text-foreground">
                                     {getLocalizedTopicName(topic, language)}
                                   </h3>
                                 </div>
@@ -2150,10 +2195,10 @@ export function RevisionCentrePage() {
                 summary.repeatedMistakeItems.length > 0 ? (
                   <div className="grid gap-5 lg:grid-cols-2">
                     {/* Subject Mistake Load */}
-                    <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="rounded-3xl border border-border bg-surface p-5 shadow-xs ">
                       <div className="flex items-center gap-2">
                         <BarChart3 className="h-4 w-4 text-indigo-500" />
-                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                        <h3 className="text-sm font-extrabold text-foreground">
                           {t('revision.insights.subjectLoadTitle')}
                         </h3>
                       </div>
@@ -2172,11 +2217,11 @@ export function RevisionCentrePage() {
                             <div
                               key={subj.globalSubjectId}
                               data-testid={`weak-subject-row-${subj.globalSubjectId}`}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/70 p-3 dark:border-slate-800"
+                              className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between text-xs">
-                                  <span className="truncate font-bold text-slate-900 dark:text-slate-100">
+                                  <span className="truncate font-bold text-foreground">
                                     {getLocalizedSubjectName(subj, language)}
                                   </span>
                                   <span className="text-[11px] font-semibold text-slate-500">
@@ -2224,11 +2269,11 @@ export function RevisionCentrePage() {
                     </div>
 
                     {/* Top Repeat Trap Questions */}
-                    <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="rounded-3xl border border-border bg-surface p-5 shadow-xs ">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Repeat className="h-4 w-4 text-orange-500" />
-                          <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                          <h3 className="text-sm font-extrabold text-foreground">
                             {t('revision.insights.repeatTrapsTitle')}
                           </h3>
                         </div>
@@ -2261,7 +2306,7 @@ export function RevisionCentrePage() {
                                         {getLocalizedTopicName(snap, language)}
                                       </span>
                                     </div>
-                                    <p className="mt-1 truncate font-medium text-slate-900 dark:text-slate-100">
+                                    <p className="mt-1 truncate font-medium text-foreground">
                                       {getLocalizedStatement(snap, language)}
                                     </p>
                                   </div>
@@ -2287,6 +2332,22 @@ export function RevisionCentrePage() {
                     </div>
                   </div>
                 ) : null}
+
+                {/* Free User Preview Card for Advanced Weak Area Insights */}
+                {!isProInsightsAllowed && (
+                  <div data-testid="advanced-weak-insights-locked-section">
+                    <ProFeatureCard
+                      featureKey="advanced_insights"
+                      title={t('membership.prompt.insights.title')}
+                      description={t('membership.prompt.insights.description')}
+                      highlights={[
+                        t('membership.feature.advanced_insights.point1'),
+                        t('membership.feature.advanced_insights.point2'),
+                        t('membership.feature.advanced_insights.point3'),
+                      ]}
+                    />
+                  </div>
+                )}
               </>
             )}
           </div>

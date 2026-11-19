@@ -334,7 +334,11 @@ export function synchronizeAndProcessGamificationState(
 
   const newlyUnlockedRewards: RewardItemDefinition[] = [];
   for (const rItem of initialEvaluatedRewards) {
-    if (rItem.isUnlocked && !unlockedRewardsMap.has(rItem.definition.id)) {
+    if (
+      rItem.isUnlocked &&
+      rItem.definition.unlockRule.kind !== 'pro' &&
+      !unlockedRewardsMap.has(rItem.definition.id)
+    ) {
       unlockedRewardsMap.set(rItem.definition.id, {
         rewardId: rItem.definition.id,
         userId: DEMO_USER_ID,

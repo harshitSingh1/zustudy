@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Crown,
   Edit3,
   ExternalLink,
   Flame,
@@ -15,11 +16,14 @@ import {
   Save,
   Settings,
   Shield,
+  ShoppingBag,
   Sparkles,
   Target,
   Trophy,
   Zap,
 } from 'lucide-react';
+import { ReferralCard } from '@/components/commerce/ReferralCard';
+import { ZCoinIcon } from '@/components/commerce/ZCoinIcon';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
 import {
@@ -49,8 +53,10 @@ import {
   resolveFavoriteSubjectOptionMatch,
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useCommerceStore } from '@/store/useCommerceStore';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 
@@ -82,6 +88,8 @@ export const StudentProfilePage: React.FC = () => {
   );
   const consistencyStatus = useConsistencyStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
+  const coinBalance = useCommerceStore((s) => s.wallet.balance);
+  const isProTier = useMembershipStore((s) => s.effectiveTier === 'pro');
 
   const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
   const subjects = useMemo(
@@ -381,11 +389,13 @@ export const StudentProfilePage: React.FC = () => {
   const bannerThemeClass =
     profile.equippedProfileThemeId === 'reward_theme_grandmaster_gold'
       ? 'from-amber-100 via-orange-50/90 to-yellow-100/90 border-amber-500/40 dark:from-amber-950/90 dark:via-slate-900 dark:to-yellow-950/80 dark:border-amber-500/40'
-      : profile.equippedProfileThemeId === 'reward_theme_aurora_horizon'
-        ? 'from-emerald-50 via-cyan-50/85 to-indigo-50/90 border-emerald-500/35 dark:from-emerald-950/85 dark:via-teal-950/80 dark:to-indigo-950/85 dark:border-emerald-500/40'
-        : profile.equippedProfileThemeId === 'reward_theme_midnight_scholar'
-          ? 'from-indigo-50 via-slate-50 to-violet-50/90 border-indigo-500/35 dark:from-slate-900 dark:via-indigo-950 dark:to-violet-950 dark:border-indigo-500/40'
-          : 'from-sky-50 via-white to-indigo-50/85 border-slate-900/15 dark:from-sky-950/90 dark:via-slate-900 dark:to-indigo-950/85 dark:border-slate-700/80';
+      : profile.equippedProfileThemeId === 'reward_theme_community_scholar'
+        ? 'from-orange-100 via-stone-50 to-amber-50/90 border-orange-500/40 dark:from-stone-900 dark:via-orange-950/70 dark:to-slate-900 dark:border-orange-500/40'
+        : profile.equippedProfileThemeId === 'reward_theme_aurora_horizon'
+          ? 'from-emerald-50 via-cyan-50/85 to-indigo-50/90 border-emerald-500/35 dark:from-emerald-950/85 dark:via-teal-950/80 dark:to-indigo-950/85 dark:border-emerald-500/40'
+          : profile.equippedProfileThemeId === 'reward_theme_midnight_scholar'
+            ? 'from-indigo-50 via-slate-50 to-violet-50/90 border-indigo-500/35 dark:from-slate-900 dark:via-indigo-950 dark:to-violet-950 dark:border-indigo-500/40'
+            : 'from-sky-50 via-white to-indigo-50/85 border-slate-900/15 dark:from-sky-950/90 dark:via-slate-900 dark:to-indigo-950/85 dark:border-slate-700/80';
 
   const currentLevelSpanXp = Math.max(
     1,
@@ -482,7 +492,10 @@ export const StudentProfilePage: React.FC = () => {
         </div>
 
         {/* Main Identity Content Row */}
-        <div className="relative z-10 mt-5 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          data-tour-target="profile.identity"
+          className="relative z-10 mt-5 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between"
+        >
           {/* Left: Personalized Avatar + Identity Details */}
           <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
             <div className="relative shrink-0">
@@ -594,6 +607,7 @@ export const StudentProfilePage: React.FC = () => {
         {/* C. Compact Academic Summary (5 cols) */}
         <section
           data-testid="student-academic-summary"
+          data-tour-target="profile.exam-targets"
           className="flex flex-col justify-between rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card lg:col-span-5 dark:border-slate-800"
         >
           <div className="space-y-4">
@@ -807,6 +821,71 @@ export const StudentProfilePage: React.FC = () => {
 
       {/* D2. LEAGUE & COMPETITIVE PROGRESSION */}
       <LeagueProgressionCard />
+
+      {/* D3. MEMBERSHIP, Z-COINS WALLET & REFERRALS */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section
+          data-testid="student-profile-commerce-strip"
+          className="flex flex-col justify-between rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card lg:col-span-5 dark:border-slate-800"
+        >
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-foreground-muted">
+                {t('nav.membership')} & {t('nav.wallet')}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                <Crown className="h-3.5 w-3.5" />
+                {isProTier ? t('membership.tier.pro') : t('membership.tier.free')}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-elevated/60 p-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-foreground-muted">
+                  {t('commerce.wallet.availableBalance')}
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <ZCoinIcon size={22} />
+                  <span className="font-mono text-2xl font-black text-foreground">
+                    {coinBalance.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <Link
+                to={ROUTES.wallet}
+                className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground hover:bg-surface-hover transition-colors"
+              >
+                {t('nav.wallet')}
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link
+              to={ROUTES.membership}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 transition-colors"
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>
+                {isProTier
+                  ? t('commerce.membership.extendPro')
+                  : t('nav.membership')}
+              </span>
+            </Link>
+            <Link
+              to={ROUTES.rewardsShop}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-bold text-foreground hover:bg-surface-hover transition-colors"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>{t('nav.rewardsShop')}</span>
+            </Link>
+          </div>
+        </section>
+
+        <div className="lg:col-span-7">
+          <ReferralCard compact />
+        </div>
+      </div>
 
       {/* E. SMALL ACADEMIC MILESTONES */}
       <section

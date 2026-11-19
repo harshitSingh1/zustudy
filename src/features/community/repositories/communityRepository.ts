@@ -27,6 +27,8 @@ import {
   transitionSharedRoomSession,
   type SharedRoomHostAction,
 } from '../services/sharedRoomTimerEngine';
+import { evaluateStudyRoomCreationAccess } from '@/services/membership/entitlementService';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import type {
   CommunityChatMessage,
   CommunityModerationActionRecord,
@@ -1522,20 +1524,23 @@ export const communityRepository = {
       (r) => r.hostId === hostId && r.status !== 'ended' && r.status !== 'archived',
     );
 
-    // Limit enforcement for normal users: max 1 public and max 1 private
+    // Limit & privacy enforcement via Free vs Pro membership policy
     if (!isAdmin) {
-      const publicCount = activeRooms.filter((r) => r.visibility === 'public').length;
-      const privateCount = activeRooms.filter((r) => r.visibility === 'private').length;
-      const reqVisibility = validated.visibility ?? (validated.roomType === 'private' ? 'private' : 'public');
+      const reqVisibility =
+        validated.visibility ??
+        (validated.roomType === 'private' ? 'private' : 'public');
+      const effectiveTier = useMembershipStore.getState().getEffectiveTier();
+      const gate = evaluateStudyRoomCreationAccess({
+        existingOwnedRooms: activeRooms,
+        requestedPrivacy: reqVisibility,
+        tier: effectiveTier,
+      });
 
-      if (reqVisibility === 'public' && publicCount >= 1) {
+      if (!gate.allowed) {
+        useMembershipStore.getState().openProFeatureDialog(gate.featureKey);
         throw new Error(
-          'Active public room limit reached: You can host at most 1 active public study room. Please edit or delete your existing public room.',
-        );
-      }
-      if (reqVisibility === 'private' && privateCount >= 1) {
-        throw new Error(
-          'Active private room limit reached: You can host at most 1 active private study room. Please edit or delete your existing private room.',
+          gate.message ??
+            'Study room creation limit reached for your current membership tier.',
         );
       }
     }
@@ -1647,6 +1652,20 @@ export const communityRepository = {
     if (validated.name !== undefined) room.name = validated.name;
     if (validated.description !== undefined) room.description = validated.description;
     if (validated.visibility !== undefined) {
+      // Converting a public room to private requires Pro entitlement (grandfathered private rooms can stay private)
+      if (
+        !isAdmin &&
+        validated.visibility === 'private' &&
+        room.visibility !== 'private' &&
+        !useMembershipStore.getState().getPolicy().canCreatePrivateStudyRooms
+      ) {
+        useMembershipStore
+          .getState()
+          .openProFeatureDialog('private_study_rooms');
+        throw new Error(
+          'Private Study Rooms are available with ZUSTUDY Pro.',
+        );
+      }
       room.visibility = validated.visibility;
       room.roomType = validated.visibility === 'private' ? 'private' : 'public';
     }

@@ -12,6 +12,8 @@ import {
 } from '@/services/repositories';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { canLaunchSpeedMathEndlessSurvival } from '@/services/membership/membershipGates';
 import type { XpTransactionRecord } from '@/types/domain';
 import type {
   IqArenaGameKey,
@@ -97,10 +99,29 @@ export const useIqArenaStore = create<IqArenaStoreState>()((set, get) => ({
   },
 
   setActiveActivity(activity) {
+    if (
+      activity === 'speed_math' &&
+      get().selectedSpeedMathMode === 'endless_survival' &&
+      !canLaunchSpeedMathEndlessSurvival(
+        useMembershipStore.getState().getEffectiveTier(),
+      )
+    ) {
+      useMembershipStore.getState().openProFeatureDialog('endless_survival');
+      return;
+    }
     set({ activeActivity: activity });
   },
 
   setSelectedSpeedMathMode(mode) {
+    if (
+      mode === 'endless_survival' &&
+      !canLaunchSpeedMathEndlessSurvival(
+        useMembershipStore.getState().getEffectiveTier(),
+      )
+    ) {
+      useMembershipStore.getState().openProFeatureDialog('endless_survival');
+      return;
+    }
     set({ selectedSpeedMathMode: mode });
   },
 

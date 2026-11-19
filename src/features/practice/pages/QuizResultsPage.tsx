@@ -31,6 +31,7 @@ import { useEngagementContextStore } from '@/store/useEngagementContextStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
+import { UpgradePrompt } from '@/components/membership/UpgradePrompt';
 
 type BreakdownTab = 'subject' | 'topic' | 'difficulty' | 'type';
 type ReviewFilter = 'all' | 'correct' | 'incorrect' | 'unanswered';
@@ -319,6 +320,13 @@ export function QuizResultsPage() {
           ) : null}
         </div>
       </div>
+
+      {/* Post-Quiz Pro Upgrade Prompt (Shown only for Free users after quiz completion) */}
+      <UpgradePrompt
+        featureKey="full_topic_question_bank"
+        title={t('membership.prompt.topicBank.title')}
+        description={t('membership.prompt.topicBank.description')}
+      />
 
       {/* 9.A Result Overview Card */}
       <Card

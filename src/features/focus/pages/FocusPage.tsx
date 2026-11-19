@@ -511,7 +511,9 @@ export function FocusPage() {
             {t('focus.pageTitle')}
           </h1>
 
-          <AmbientSoundController variant="popover" />
+          <div data-tour-target="focus.ambient-sound">
+            <AmbientSoundController variant="popover" />
+          </div>
         </header>
 
         {/* Multi-Tab Synchronization Notice */}
@@ -556,104 +558,110 @@ export function FocusPage() {
         ) : null}
 
         {/* Centerpiece Circular Timer Dial */}
-        <FocusTimerDial
-          activeTimer={activeTimer}
-          snapshot={snapshot}
-          previewMode={mode}
-          previewSubjectName={
-            currentSubjectItem?.subject.name ?? 'Select Subject'
-          }
-          previewSubjectColorKey={
-            currentSubjectItem?.subject.colorKey ?? 'sky'
-          }
-          previewSubjectIconKey={
-            currentSubjectItem?.subject.iconKey ?? 'BookOpen'
-          }
-          previewTopicTitle={currentTopicItem?.name}
-          previewSessionTitle={sessionTitle}
-          previewTargetMinutes={
-            mode === 'pomodoro'
-              ? preferences?.pomodoro.focusDurationMinutes ?? 25
-              : countdownMinutes
-          }
-          previewPomodoroCycles={
-            preferences?.pomodoro.sessionsBeforeLongBreak ?? 4
-          }
-        />
+        <div data-tour-target="focus.timer-dial">
+          <FocusTimerDial
+            activeTimer={activeTimer}
+            snapshot={snapshot}
+            previewMode={mode}
+            previewSubjectName={
+              currentSubjectItem?.subject.name ?? 'Select Subject'
+            }
+            previewSubjectColorKey={
+              currentSubjectItem?.subject.colorKey ?? 'sky'
+            }
+            previewSubjectIconKey={
+              currentSubjectItem?.subject.iconKey ?? 'BookOpen'
+            }
+            previewTopicTitle={currentTopicItem?.name}
+            previewSessionTitle={sessionTitle}
+            previewTargetMinutes={
+              mode === 'pomodoro'
+                ? preferences?.pomodoro.focusDurationMinutes ?? 25
+                : countdownMinutes
+            }
+            previewPomodoroCycles={
+              preferences?.pomodoro.sessionsBeforeLongBreak ?? 4
+            }
+          />
+        </div>
 
         {/* STATE 1 ONLY: Compact Mode & Subject Setup Panel (Disappears during Active Focus) */}
         {!isTimerActive && (
-          <FocusSetupPanel
-            disabled={false}
-            subjectsWithMetrics={subjectsWithMetrics}
-            selectedSubjectId={
-              selectedSubjectId || currentSubjectItem?.subject.id || ''
-            }
-            onSelectSubjectId={(subjId) => {
-              setSelectedSubjectId(subjId);
-              setSelectedTopicId('');
-              const nextSubjItem = subjectsWithMetrics.find(
-                (item) => item.subject.id === subjId,
-              );
-              const nextPlanned = resolvePlannedSetupForSubject({
-                subjectItem: nextSubjItem,
-                masterBlocks: effectiveMasterBlocks,
-              });
-              if (nextPlanned.matchedOcc) {
-                setLinkedTimetableSessionId(nextPlanned.matchedOcc.id);
-                setLinkedTimetableLabel(
-                  `${nextPlanned.matchedOcc.date} · ${nextPlanned.matchedOcc.startTime}–${nextPlanned.matchedOcc.endTime} (${nextPlanned.matchedOcc.plannedMinutes}m)`,
+          <div data-tour-target="focus.setup-panel">
+            <FocusSetupPanel
+              disabled={false}
+              subjectsWithMetrics={subjectsWithMetrics}
+              selectedSubjectId={
+                selectedSubjectId || currentSubjectItem?.subject.id || ''
+              }
+              onSelectSubjectId={(subjId) => {
+                setSelectedSubjectId(subjId);
+                setSelectedTopicId('');
+                const nextSubjItem = subjectsWithMetrics.find(
+                  (item) => item.subject.id === subjId,
                 );
-              } else {
+                const nextPlanned = resolvePlannedSetupForSubject({
+                  subjectItem: nextSubjItem,
+                  masterBlocks: effectiveMasterBlocks,
+                });
+                if (nextPlanned.matchedOcc) {
+                  setLinkedTimetableSessionId(nextPlanned.matchedOcc.id);
+                  setLinkedTimetableLabel(
+                    `${nextPlanned.matchedOcc.date} · ${nextPlanned.matchedOcc.startTime}–${nextPlanned.matchedOcc.endTime} (${nextPlanned.matchedOcc.plannedMinutes}m)`,
+                  );
+                } else {
+                  setLinkedTimetableSessionId(undefined);
+                  setLinkedTimetableLabel(undefined);
+                }
+                if (nextPlanned.plannedMinutes && nextPlanned.plannedMinutes > 0) {
+                  setCountdownMinutes(nextPlanned.plannedMinutes);
+                  setMode('countdown');
+                }
+              }}
+              selectedTopicId={selectedTopicId}
+              onSelectTopicId={setSelectedTopicId}
+              mode={mode}
+              onSelectMode={setMode}
+              countdownMinutes={countdownMinutes}
+              customMinutesInput={customMinutesInput}
+              customDurationError={customDurationError}
+              onSelectPresetMinutes={handleSelectPresetMinutes}
+              onChangeCustomMinutes={handleChangeCustomMinutes}
+              linkedTimetableSessionId={linkedTimetableSessionId}
+              linkedTimetableLabel={linkedTimetableLabel}
+              onUnlinkTimetableSession={() => {
                 setLinkedTimetableSessionId(undefined);
                 setLinkedTimetableLabel(undefined);
+                const next = new URLSearchParams(searchParams);
+                next.delete('sessionId');
+                next.delete('blockId');
+                setSearchParams(next, { replace: true });
+              }}
+              preferences={preferences}
+              onUpdatePomodoroMinutes={(focusMin, shortMin) =>
+                void handleUpdatePomodoroMinutes(focusMin, shortMin)
               }
-              if (nextPlanned.plannedMinutes && nextPlanned.plannedMinutes > 0) {
-                setCountdownMinutes(nextPlanned.plannedMinutes);
-                setMode('countdown');
-              }
-            }}
-            selectedTopicId={selectedTopicId}
-            onSelectTopicId={setSelectedTopicId}
-            mode={mode}
-            onSelectMode={setMode}
-            countdownMinutes={countdownMinutes}
-            customMinutesInput={customMinutesInput}
-            customDurationError={customDurationError}
-            onSelectPresetMinutes={handleSelectPresetMinutes}
-            onChangeCustomMinutes={handleChangeCustomMinutes}
-            linkedTimetableSessionId={linkedTimetableSessionId}
-            linkedTimetableLabel={linkedTimetableLabel}
-            onUnlinkTimetableSession={() => {
-              setLinkedTimetableSessionId(undefined);
-              setLinkedTimetableLabel(undefined);
-              const next = new URLSearchParams(searchParams);
-              next.delete('sessionId');
-              next.delete('blockId');
-              setSearchParams(next, { replace: true });
-            }}
-            preferences={preferences}
-            onUpdatePomodoroMinutes={(focusMin, shortMin) =>
-              void handleUpdatePomodoroMinutes(focusMin, shortMin)
-            }
-          />
+            />
+          </div>
         )}
 
         {/* Primary Action Controls (Start Focusing / Pause / Resume / Finish / Skip Break) */}
-        <FocusControlsBar
-          activeTimer={activeTimer}
-          snapshot={snapshot}
-          canStart={canStart}
-          onStart={() => void handleStartSession()}
-          onPause={() => void pauseSession()}
-          onResume={() => void resumeSession()}
-          onStartBreak={() => void startBreak()}
-          onPauseBreak={() => void pauseBreak()}
-          onResumeBreak={() => void resumeBreak()}
-          onFinishBreakEarly={() => void finishBreakAndResumeFocus()}
-          onFinishSession={() => void openFinishSummary()}
-          onResetSession={() => void discardActiveSession()}
-        />
+        <div data-tour-target="focus.timer-controls">
+          <FocusControlsBar
+            activeTimer={activeTimer}
+            snapshot={snapshot}
+            canStart={canStart}
+            onStart={() => void handleStartSession()}
+            onPause={() => void pauseSession()}
+            onResume={() => void resumeSession()}
+            onStartBreak={() => void startBreak()}
+            onPauseBreak={() => void pauseBreak()}
+            onResumeBreak={() => void resumeBreak()}
+            onFinishBreakEarly={() => void finishBreakAndResumeFocus()}
+            onFinishSession={() => void openFinishSummary()}
+            onResetSession={() => void discardActiveSession()}
+          />
+        </div>
       </div>
 
       {/* STATE 3: Compact Session Finished Dialog */}

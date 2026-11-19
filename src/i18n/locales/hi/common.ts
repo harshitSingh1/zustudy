@@ -17,6 +17,8 @@ import { hiHelp } from '@/i18n/locales/hi/help';
 import { hiNotifications } from '@/i18n/locales/hi/notifications';
 import { hiPwa } from '@/i18n/locales/hi/pwa';
 import { hiAdmin } from '@/i18n/locales/hi/admin';
+import { hiMembership } from '@/i18n/locales/hi/membership';
+import { hiCommerce } from '@/i18n/locales/hi/commerce';
 
 const hiCommonMessages = {
   'app.name': 'ZUSTUDY',
@@ -372,6 +374,8 @@ export const hiMessages: Messages = {
   ...hiNotifications,
   ...hiPwa,
   ...hiAdmin,
+  ...hiMembership,
+  ...hiCommerce,
 };
 
 

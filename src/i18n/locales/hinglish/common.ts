@@ -17,6 +17,8 @@ import { hinglishHelp } from '@/i18n/locales/hinglish/help';
 import { hinglishNotifications } from '@/i18n/locales/hinglish/notifications';
 import { hinglishPwa } from '@/i18n/locales/hinglish/pwa';
 import { hinglishAdmin } from '@/i18n/locales/hinglish/admin';
+import { hinglishMembership } from '@/i18n/locales/hinglish/membership';
+import { hinglishCommerce } from '@/i18n/locales/hinglish/commerce';
 
 const hinglishCommonMessages = {
   'app.name': 'ZUSTUDY',
@@ -372,4 +374,6 @@ export const hinglishMessages: Messages = {
   ...hinglishNotifications,
   ...hinglishPwa,
   ...hinglishAdmin,
+  ...hinglishMembership,
+  ...hinglishCommerce,
 };

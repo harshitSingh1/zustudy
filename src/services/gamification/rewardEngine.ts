@@ -1,4 +1,7 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { hasPermanentCosmeticOwnershipSync } from '@/services/commerce/commerceRepository';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import type {
   EvaluatedRewardItem,
   RewardItemDefinition,
@@ -533,7 +536,212 @@ export const REWARD_CATALOGUE: RewardItemDefinition[] = [
     iconKey: 'LayoutGrid',
     assetKey: '6',
   },
+
+  // ZUSTUDY Pro Collection Exclusive Cosmetics
+  {
+    id: 'reward_frame_cosmic_nebula',
+    name: 'Cosmic Nebula Pro Frame',
+    nameHi: 'कॉस्मिक नेबुला प्रो फ्रेम',
+    description: 'Celestial violet and starlight avatar ring from the ZUSTUDY Pro Collection.',
+    descriptionHi: 'ZUSTUDY प्रो कलेक्शन का कॉस्मिक नेबुला अवतार फ्रेम।',
+    category: 'avatar_frame',
+    rarity: 'diamond',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'indigo',
+    iconKey: 'Sparkles',
+    assetKey: 'frame_cosmic_nebula',
+  },
+  {
+    id: 'reward_frame_diamond_prism',
+    name: 'Diamond Prism Pro Frame',
+    nameHi: 'डायमंड प्रिज्म प्रो फ्रेम',
+    description: 'Iridescent cyan prism avatar frame exclusive to ZUSTUDY Pro members.',
+    descriptionHi: 'ZUSTUDY प्रो सदस्यों के लिए विशेष डायमंड प्रिज्म अवतार फ्रेम।',
+    category: 'avatar_frame',
+    rarity: 'diamond',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'sky',
+    iconKey: 'Gem',
+    assetKey: 'frame_diamond_prism',
+  },
+  {
+    id: 'reward_frame_neon_cyber',
+    name: 'Neon Cyber Pro Frame',
+    nameHi: 'नियॉन साइबर प्रो फ्रेम',
+    description: 'Futuristic neon magenta and electric cyan frame from the Pro Collection.',
+    descriptionHi: 'प्रो कलेक्शन का आधुनिक नियॉन साइबर अवतार फ्रेम।',
+    category: 'avatar_frame',
+    rarity: 'gold',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'teal',
+    iconKey: 'Cpu',
+    assetKey: 'frame_neon_cyber',
+  },
+  {
+    id: 'reward_frame_golden_elite',
+    name: 'Golden Elite Pro Frame',
+    nameHi: 'गोल्डन एलीट प्रो फ्रेम',
+    description: 'Regal brushed-gold frame reserved for the ZUSTUDY Pro Collection.',
+    descriptionHi: 'ZUSTUDY प्रो कलेक्शन के लिए आरक्षित गोल्डन एलीट फ्रेम।',
+    category: 'avatar_frame',
+    rarity: 'gold',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'amber',
+    iconKey: 'Crown',
+    assetKey: 'frame_golden_elite',
+  },
+  {
+    id: 'reward_acc_cosmic_aura',
+    name: 'Cosmic Halo Aura',
+    nameHi: 'कॉस्मिक हेलो ऑरा',
+    description: 'Glowing celestial halo aura emblem from the ZUSTUDY Pro Collection.',
+    descriptionHi: 'ZUSTUDY प्रो कलेक्शन का चमकदार कॉस्मिक हेलो ऑरा प्रतीक।',
+    category: 'avatar_accessory',
+    rarity: 'diamond',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'indigo',
+    iconKey: 'Sparkles',
+    assetKey: 'cosmic_aura',
+  },
+  {
+    id: 'reward_acc_starlight_particles',
+    name: 'Starlight Orbit Emblem',
+    nameHi: 'स्टारलाइट ऑर्बिट प्रतीक',
+    description: 'Luminous starlight constellation emblem exclusive to ZUSTUDY Pro.',
+    descriptionHi: 'ZUSTUDY प्रो सदस्यों के लिए विशेष स्टारलाइट ऑर्बिट प्रतीक।',
+    category: 'avatar_accessory',
+    rarity: 'gold',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'sky',
+    iconKey: 'Star',
+    assetKey: 'starlight_particles',
+  },
+  {
+    id: 'reward_acc_royal_scholar_brooch',
+    name: 'Royal Pro Insignia',
+    nameHi: 'रॉयल प्रो प्रतीक',
+    description: 'Distinguished royal scholar brooch included with ZUSTUDY Pro.',
+    descriptionHi: 'ZUSTUDY प्रो में शामिल प्रतिष्ठित रॉयल प्रो प्रतीक।',
+    category: 'avatar_accessory',
+    rarity: 'gold',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'amber',
+    iconKey: 'Award',
+    assetKey: 'royal_scholar_brooch',
+  },
+  {
+    id: 'reward_title_pro_luminary',
+    name: 'ZUSTUDY Pro Luminary Title',
+    nameHi: 'ZUSTUDY प्रो लूमिनरी उपाधि',
+    description: 'Exclusive profile title available to active ZUSTUDY Pro scholars.',
+    descriptionHi: 'सक्रिय ZUSTUDY प्रो विद्यार्थियों के लिए विशेष प्रोफ़ाइल उपाधि।',
+    category: 'profile_title',
+    rarity: 'diamond',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'amber',
+    iconKey: 'Crown',
+    assetKey: 'ZUSTUDY Pro Luminary',
+  },
+  {
+    id: 'reward_theme_pro_celestial',
+    name: 'Celestial Pro Profile Theme',
+    nameHi: 'सेलेस्टियल प्रो प्रोफ़ाइल थीम',
+    description: 'Deep cosmic indigo and gold profile theme from the ZUSTUDY Pro Collection.',
+    descriptionHi: 'ZUSTUDY प्रो कलेक्शन की गहरी कॉस्मिक इंडिगो और गोल्ड प्रोफ़ाइल थीम।',
+    category: 'profile_theme',
+    rarity: 'diamond',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Included with ZUSTUDY Pro',
+    unlockRequirementLabelHi: 'ZUSTUDY प्रो में शामिल',
+    previewColor: 'indigo',
+    iconKey: 'Sparkles',
+    assetKey: 'theme_pro_celestial',
+  },
+  {
+    id: 'reward_theme_community_scholar',
+    name: 'Community Profile Theme',
+    nameHi: 'कम्युनिटी प्रोफ़ाइल थीम',
+    description: 'Warm editorial community card palette unlockable via the Z-Coins Rewards Shop.',
+    descriptionHi: 'Z-Coins रिवॉर्ड्स शॉप से अनलॉक होने वाली विशेष कम्युनिटी प्रोफ़ाइल थीम।',
+    category: 'profile_theme',
+    rarity: 'silver',
+    unlockRule: { kind: 'pro' },
+    unlockRequirementLabel: 'Available in Z-Coins Rewards Shop (500 Z-Coins)',
+    unlockRequirementLabelHi: 'Z-Coins रिवॉर्ड्स शॉप में उपलब्ध (500 Z-Coins)',
+    previewColor: 'amber',
+    iconKey: 'Palette',
+    assetKey: 'theme_community_scholar',
+  },
 ];
+
+const PRO_AVATAR_OPTION_SETS: Partial<
+  Record<keyof StudentAvatarConfig, ReadonlySet<string>>
+> = {
+  hairStyle: new Set<StudentAvatarConfig['hairStyle']>([
+    'pro_cyber_fade',
+    'pro_royal_waves',
+  ]),
+  outfitStyle: new Set<StudentAvatarConfig['outfitStyle']>([
+    'pro_commander_coat',
+    'pro_astronaut_suit',
+  ]),
+  accessory: new Set<StudentAvatarConfig['accessory']>([
+    'cosmic_aura',
+    'starlight_particles',
+    'royal_scholar_brooch',
+  ]),
+  backgroundStyle: new Set<StudentAvatarConfig['backgroundStyle']>([
+    'cosmic_odyssey',
+    'neon_synthwave',
+  ]),
+  frameId: new Set<StudentAvatarConfig['frameId']>([
+    'frame_cosmic_nebula',
+    'frame_diamond_prism',
+    'frame_neon_cyber',
+    'frame_golden_elite',
+  ]),
+};
+
+export function isProAvatarCosmeticOption<K extends keyof StudentAvatarConfig>(
+  field: K,
+  value: StudentAvatarConfig[K],
+): boolean {
+  const optionSet = PRO_AVATAR_OPTION_SETS[field];
+  return optionSet ? optionSet.has(String(value)) : false;
+}
+
+export function hasProAvatarCosmeticsInConfig(
+  config: StudentAvatarConfig,
+): boolean {
+  return (
+    isProAvatarCosmeticOption('hairStyle', config.hairStyle) ||
+    isProAvatarCosmeticOption('outfitStyle', config.outfitStyle) ||
+    isProAvatarCosmeticOption('accessory', config.accessory) ||
+    isProAvatarCosmeticOption('backgroundStyle', config.backgroundStyle) ||
+    isProAvatarCosmeticOption('frameId', config.frameId)
+  );
+}
+
+export function isProExclusiveRewardId(rewardId: string): boolean {
+  const def = REWARD_CATALOGUE.find((item) => item.id === rewardId);
+  return def?.unlockRule.kind === 'pro';
+}
 
 export function createDefaultAvatarConfig(): StudentAvatarConfig {
   return {
@@ -614,6 +822,10 @@ export function isRewardRuleSatisfied(
       const satisfied = params.unlockedAchievementIds.has(rule.achievementId);
       return { satisfied, progressPercentage: satisfied ? 100 : 0 };
     }
+    case 'pro': {
+      const isPro = useMembershipStore.getState().isPro();
+      return { satisfied: isPro, progressPercentage: isPro ? 100 : 0 };
+    }
   }
 }
 
@@ -631,6 +843,9 @@ export function evaluateUnlockedRewards(params: {
     params.existingUnlockedRewards.map((r) => [r.rewardId, r]),
   );
 
+  const activeUserId =
+    params.profile.userId || useAuthStore.getState().user?.id || DEMO_USER_ID;
+
   return REWARD_CATALOGUE.map((definition) => {
     const existing = existingMap.get(definition.id);
     const { satisfied, progressPercentage } = isRewardRuleSatisfied(
@@ -641,7 +856,14 @@ export function evaluateUnlockedRewards(params: {
         unlockedAchievementIds,
       },
     );
-    const isUnlocked = Boolean(existing) || satisfied;
+    const permanentlyOwnedViaCoins =
+      hasPermanentCosmeticOwnershipSync(activeUserId, definition.id) ||
+      hasPermanentCosmeticOwnershipSync(activeUserId, definition.assetKey);
+
+    const isUnlocked =
+      definition.unlockRule.kind === 'pro'
+        ? satisfied || permanentlyOwnedViaCoins
+        : Boolean(existing) || satisfied || permanentlyOwnedViaCoins;
 
     const isEquipped =
       params.profile.equippedTitleId === definition.id ||
@@ -682,12 +904,28 @@ export function isAvatarItemUnlocked(
   ) {
     return true;
   }
+  const activeUserId = useAuthStore.getState().user?.id || DEMO_USER_ID;
+  if (hasPermanentCosmeticOwnershipSync(activeUserId, assetKey)) {
+    return true;
+  }
   const matchingReward = evaluatedRewards.find(
     (r) => r.definition.assetKey === assetKey,
   );
   if (!matchingReward) {
+    for (const set of Object.values(PRO_AVATAR_OPTION_SETS)) {
+      if (set?.has(assetKey)) {
+        return useMembershipStore.getState().isPro();
+      }
+    }
     // Base attributes (hair, skin, outfit, etc.) without a reward gate are unlocked by default
     return true;
+  }
+  if (matchingReward.definition.unlockRule.kind === 'pro') {
+    return (
+      matchingReward.isUnlocked ||
+      useMembershipStore.getState().isPro() ||
+      hasPermanentCosmeticOwnershipSync(activeUserId, matchingReward.definition.id)
+    );
   }
   return matchingReward.isUnlocked;
 }
@@ -731,6 +969,21 @@ export function sanitizePersonalizationEquipment(
     ? profile.avatar.accessory
     : defaults.avatar.accessory;
 
+  const hairStyle = isAvatarItemUnlocked(profile.avatar.hairStyle, evaluatedRewards)
+    ? profile.avatar.hairStyle
+    : defaults.avatar.hairStyle;
+
+  const outfitStyle = isAvatarItemUnlocked(profile.avatar.outfitStyle, evaluatedRewards)
+    ? profile.avatar.outfitStyle
+    : defaults.avatar.outfitStyle;
+
+  const backgroundStyle = isAvatarItemUnlocked(
+    profile.avatar.backgroundStyle,
+    evaluatedRewards,
+  )
+    ? profile.avatar.backgroundStyle
+    : defaults.avatar.backgroundStyle;
+
   return {
     ...profile,
     equippedTitleId,
@@ -738,6 +991,9 @@ export function sanitizePersonalizationEquipment(
     equippedEnvironmentId,
     avatar: {
       ...profile.avatar,
+      hairStyle,
+      outfitStyle,
+      backgroundStyle,
       frameId,
       accessory,
     },

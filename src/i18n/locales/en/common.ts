@@ -16,6 +16,8 @@ import { enHelp } from '@/i18n/locales/en/help';
 import { enNotifications } from '@/i18n/locales/en/notifications';
 import { enPwa } from '@/i18n/locales/en/pwa';
 import { enAdmin } from '@/i18n/locales/en/admin';
+import { enMembership } from '@/i18n/locales/en/membership';
+import { enCommerce } from '@/i18n/locales/en/commerce';
 
 const enCommonMessages = {
   'app.name': 'ZUSTUDY',
@@ -371,6 +373,8 @@ export const enMessages = {
   ...enNotifications,
   ...enPwa,
   ...enAdmin,
+  ...enMembership,
+  ...enCommerce,
 };
 
 

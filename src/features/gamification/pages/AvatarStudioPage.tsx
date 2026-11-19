@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
+import { ProBadge } from '@/components/membership/ProBadge';
 import { notify } from '@/components/ui/notify';
 import { GamificationHeaderNav } from '@/features/gamification/components/GamificationHeaderNav';
 import {
@@ -33,10 +34,13 @@ import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils';
 import {
   createDefaultAvatarConfig,
+  hasProAvatarCosmeticsInConfig,
   isAvatarItemUnlocked,
+  isProAvatarCosmeticOption,
   REWARD_CATALOGUE,
 } from '@/services/gamification/rewardEngine';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import type { StudentAvatarConfig } from '@/types/domain';
 
 type StudioGroupId =
@@ -67,6 +71,8 @@ const HAIR_STYLES: StudentAvatarConfig['hairStyle'][] = [
   'long_flowing',
   'bun_focus',
   'buzz_clean',
+  'pro_cyber_fade',
+  'pro_royal_waves',
 ];
 const HAIR_COLORS: StudentAvatarConfig['hairColor'][] = [
   'jet_black',
@@ -82,6 +88,8 @@ const OUTFIT_STYLES: StudentAvatarConfig['outfitStyle'][] = [
   'kurta_vest',
   'crewneck',
   'varsity_jacket',
+  'pro_commander_coat',
+  'pro_astronaut_suit',
 ];
 const OUTFIT_COLORS: StudentAvatarConfig['outfitColor'][] = [
   'cobalt',
@@ -112,6 +120,9 @@ const ACCESSORIES: StudentAvatarConfig['accessory'][] = [
   'compass_badge',
   'owl_emblem',
   'grandmaster_crest',
+  'cosmic_aura',
+  'starlight_particles',
+  'royal_scholar_brooch',
 ];
 const BACKGROUNDS: StudentAvatarConfig['backgroundStyle'][] = [
   'warm_paper',
@@ -121,6 +132,8 @@ const BACKGROUNDS: StudentAvatarConfig['backgroundStyle'][] = [
   'starlight_navy',
   'aurora_emerald',
   'grandmaster_gold',
+  'cosmic_odyssey',
+  'neon_synthwave',
 ];
 const FRAMES: StudentAvatarConfig['frameId'][] = [
   'frame_none',
@@ -129,6 +142,10 @@ const FRAMES: StudentAvatarConfig['frameId'][] = [
   'frame_scholar_laurel',
   'frame_master_crest',
   'frame_grandmaster_halo',
+  'frame_cosmic_nebula',
+  'frame_diamond_prism',
+  'frame_neon_cyber',
+  'frame_golden_elite',
 ];
 
 function isSameAvatarConfig(
@@ -194,6 +211,18 @@ const HairThumbnailSvg: React.FC<{
         <path d="M16 28 C15 13, 49 13, 48 28 C44 19, 20 19, 16 28 Z" />
       </g>
     )}
+    {style === 'pro_cyber_fade' && (
+      <path
+        d="M17 26 C16 11, 34 7, 48 21 C44 17, 23 17, 17 26 Z"
+        fill={color}
+      />
+    )}
+    {style === 'pro_royal_waves' && (
+      <path
+        d="M14 29 C13 11, 51 11, 50 29 C46 18, 36 16, 32 17 C28 16, 18 18, 14 29 Z"
+        fill={color}
+      />
+    )}
   </svg>
 );
 
@@ -244,7 +273,9 @@ const OutfitThumbnailSvg: React.FC<{
         <circle cx="32" cy="34" r="1.8" fill="#F8FAFC" />
       </g>
     )}
-    {style === 'crewneck' && (
+    {(style === 'crewneck' ||
+      style === 'pro_commander_coat' ||
+      style === 'pro_astronaut_suit') && (
       <g>
         <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
         <path
@@ -271,6 +302,9 @@ export const AvatarStudioPage: React.FC = () => {
   const resetAvatarToDefault = useGamificationStore(
     (s) => s.resetAvatarToDefault,
   );
+  const effectiveTier = useMembershipStore((s) => s.effectiveTier);
+  const openProDialog = useMembershipStore((s) => s.openProDialog);
+  const isProUser = effectiveTier === 'pro';
 
   const [draft, setDraft] = useState<StudentAvatarConfig>(savedAvatar);
   const [expandedGroup, setExpandedGroup] =
@@ -290,6 +324,35 @@ export const AvatarStudioPage: React.FC = () => {
     () => !isSameAvatarConfig(draft, savedAvatar),
     [draft, savedAvatar],
   );
+
+  const isPreviewingProCosmetic = useMemo(
+    () => !isProUser && hasProAvatarCosmeticsInConfig(draft),
+    [isProUser, draft],
+  );
+
+  const resetProPreviewItems = () => {
+    setDraft((prev) => ({
+      ...prev,
+      hairStyle: isProAvatarCosmeticOption('hairStyle', prev.hairStyle)
+        ? savedAvatar.hairStyle
+        : prev.hairStyle,
+      outfitStyle: isProAvatarCosmeticOption('outfitStyle', prev.outfitStyle)
+        ? savedAvatar.outfitStyle
+        : prev.outfitStyle,
+      accessory: isProAvatarCosmeticOption('accessory', prev.accessory)
+        ? savedAvatar.accessory
+        : prev.accessory,
+      backgroundStyle: isProAvatarCosmeticOption(
+        'backgroundStyle',
+        prev.backgroundStyle,
+      )
+        ? savedAvatar.backgroundStyle
+        : prev.backgroundStyle,
+      frameId: isProAvatarCosmeticOption('frameId', prev.frameId)
+        ? savedAvatar.frameId
+        : prev.frameId,
+    }));
+  };
 
   const isDefaultStarterLook = useMemo(
     () => isSameAvatarConfig(draft, createDefaultAvatarConfig()),
@@ -553,6 +616,41 @@ export const AvatarStudioPage: React.FC = () => {
                 </button>
               </div>
             )}
+
+            {isPreviewingProCosmetic && (
+              <div
+                data-testid="avatar-pro-preview-banner"
+                className="mt-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-left"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-amber-900 dark:text-amber-200">
+                    {t('membership.avatar.previewNoticeTitle')}
+                  </span>
+                  <ProBadge size="sm" />
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-amber-900/85 dark:text-amber-100/85">
+                  {t('membership.avatar.previewNoticeDesc')}
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="avatar-pro-explore-btn"
+                    onClick={() => openProDialog('pro_cosmetics')}
+                    className="rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-400 transition-colors"
+                  >
+                    {t('membership.cta.explorePro')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="avatar-pro-reset-preview-btn"
+                    onClick={resetProPreviewItems}
+                    className="rounded-xl border border-amber-500/40 bg-surface px-2.5 py-1.5 text-[11px] font-bold text-text-primary hover:bg-background transition-colors"
+                  >
+                    {t('membership.avatar.resetProPreview')}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
@@ -742,6 +840,10 @@ export const AvatarStudioPage: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {HAIR_STYLES.map((style) => {
                       const isSelected = draft.hairStyle === style;
+                      const isProOpt = isProAvatarCosmeticOption(
+                        'hairStyle',
+                        style,
+                      );
                       return (
                         <button
                           key={style}
@@ -752,19 +854,22 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-hairStyle-${style}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'flex items-center gap-2.5 rounded-xl border-2 p-2.5 text-left transition-all',
+                            'flex items-center justify-between gap-2 rounded-xl border-2 p-2.5 text-left transition-all',
                             isSelected
                               ? 'border-violet-500 bg-violet-500/10 dark:bg-violet-500/15 font-black'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold',
                           )}
                         >
-                          <HairThumbnailSvg
-                            style={style}
-                            color={activeHairHex}
-                          />
-                          <span className="text-xs text-text-primary truncate">
-                            {getOptionLabel('hairStyle', style)}
-                          </span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <HairThumbnailSvg
+                              style={style}
+                              color={activeHairHex}
+                            />
+                            <span className="text-xs text-text-primary truncate">
+                              {getOptionLabel('hairStyle', style)}
+                            </span>
+                          </div>
+                          {isProOpt && <ProBadge size="sm" />}
                         </button>
                       );
                     })}
@@ -861,6 +966,10 @@ export const AvatarStudioPage: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {OUTFIT_STYLES.map((style) => {
                       const isSelected = draft.outfitStyle === style;
+                      const isProOpt = isProAvatarCosmeticOption(
+                        'outfitStyle',
+                        style,
+                      );
                       return (
                         <button
                           key={style}
@@ -874,19 +983,22 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-outfitStyle-${style}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'flex items-center gap-2.5 rounded-xl border-2 p-2.5 text-left transition-all',
+                            'flex items-center justify-between gap-2 rounded-xl border-2 p-2.5 text-left transition-all',
                             isSelected
                               ? 'border-emerald-500 bg-emerald-500/10 dark:bg-emerald-500/15 font-black'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold',
                           )}
                         >
-                          <OutfitThumbnailSvg
-                            style={style}
-                            colors={activeOutfitColors}
-                          />
-                          <span className="text-xs text-text-primary truncate">
-                            {getOptionLabel('outfitStyle', style)}
-                          </span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <OutfitThumbnailSvg
+                              style={style}
+                              colors={activeOutfitColors}
+                            />
+                            <span className="text-xs text-text-primary truncate">
+                              {getOptionLabel('outfitStyle', style)}
+                            </span>
+                          </div>
+                          {isProOpt && <ProBadge size="sm" />}
                         </button>
                       );
                     })}
@@ -1064,10 +1176,15 @@ export const AvatarStudioPage: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {ACCESSORIES.map((opt) => {
+                      const isProOpt = isProAvatarCosmeticOption(
+                        'accessory',
+                        opt,
+                      );
                       const isUnlocked = isAvatarItemUnlocked(
                         opt,
                         evaluatedRewards,
                       );
+                      const canPreviewOrEquip = isUnlocked || isProOpt;
                       const isSelected = draft.accessory === opt;
                       const reqLabel = !isUnlocked
                         ? getLockedRewardRequirement(opt)
@@ -1079,7 +1196,7 @@ export const AvatarStudioPage: React.FC = () => {
                           type="button"
                           title={reqLabel ?? getOptionLabel('accessory', opt)}
                           onClick={() => {
-                            if (!isUnlocked) {
+                            if (!canPreviewOrEquip) {
                               notify.error(
                                 `${t('gamification.avatar.lockedItemWarning')} (${reqLabel})`,
                               );
@@ -1089,12 +1206,12 @@ export const AvatarStudioPage: React.FC = () => {
                           }}
                           data-testid={`avatar-opt-accessory-${opt}`}
                           aria-pressed={isSelected}
-                          aria-disabled={!isUnlocked}
+                          aria-disabled={!canPreviewOrEquip}
                           className={cn(
                             'flex items-center justify-between gap-2 rounded-xl border-2 p-3 text-left transition-all',
                             isSelected
                               ? 'border-amber-500 bg-amber-500/15 font-black text-text-primary'
-                              : isUnlocked
+                              : canPreviewOrEquip
                                 ? 'border-border bg-surface hover:border-slate-400/60 font-semibold text-text-primary'
                                 : 'border-border/70 bg-surface/50 text-text-secondary opacity-70 cursor-not-allowed',
                           )}
@@ -1110,13 +1227,18 @@ export const AvatarStudioPage: React.FC = () => {
                             </div>
                             {!isUnlocked && reqLabel && (
                               <p className="text-[10px] text-text-secondary truncate mt-0.5">
-                                {reqLabel}
+                                {isProOpt
+                                  ? t('membership.avatar.clickToPreview')
+                                  : reqLabel}
                               </p>
                             )}
                           </div>
-                          {isSelected && (
-                            <Check className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isProOpt && <ProBadge size="sm" />}
+                            {isSelected && (
+                              <Check className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                            )}
+                          </div>
                         </button>
                       );
                     })}
@@ -1175,6 +1297,10 @@ export const AvatarStudioPage: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {BACKGROUNDS.map((bgKey) => {
                       const isSelected = draft.backgroundStyle === bgKey;
+                      const isProOpt = isProAvatarCosmeticOption(
+                        'backgroundStyle',
+                        bgKey,
+                      );
                       const grad = BG_GRADIENTS[bgKey];
                       return (
                         <button
@@ -1189,21 +1315,24 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-backgroundStyle-${bgKey}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition-all',
+                            'flex items-center justify-between gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition-all',
                             isSelected
                               ? 'border-cyan-500 bg-cyan-500/10 dark:bg-cyan-500/15 font-black'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold',
                           )}
                         >
-                          <span
-                            className="h-6 w-6 shrink-0 rounded-lg border border-slate-900/20 shadow-xs"
-                            style={{
-                              background: `linear-gradient(135deg, ${grad[0]} 0%, ${grad[1]} 100%)`,
-                            }}
-                          />
-                          <span className="text-xs text-text-primary truncate">
-                            {getOptionLabel('backgroundStyle', bgKey)}
-                          </span>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="h-6 w-6 shrink-0 rounded-lg border border-slate-900/20 shadow-xs"
+                              style={{
+                                background: `linear-gradient(135deg, ${grad[0]} 0%, ${grad[1]} 100%)`,
+                              }}
+                            />
+                            <span className="text-xs text-text-primary truncate">
+                              {getOptionLabel('backgroundStyle', bgKey)}
+                            </span>
+                          </div>
+                          {isProOpt && <ProBadge size="sm" />}
                         </button>
                       );
                     })}
@@ -1226,10 +1355,15 @@ export const AvatarStudioPage: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {FRAMES.map((frameKey) => {
+                      const isProOpt = isProAvatarCosmeticOption(
+                        'frameId',
+                        frameKey,
+                      );
                       const isUnlocked = isAvatarItemUnlocked(
                         frameKey,
                         evaluatedRewards,
                       );
+                      const canPreviewOrEquip = isUnlocked || isProOpt;
                       const isSelected = draft.frameId === frameKey;
                       const frameStyle = FRAME_STYLES[frameKey];
                       const reqLabel = !isUnlocked
@@ -1242,7 +1376,7 @@ export const AvatarStudioPage: React.FC = () => {
                           type="button"
                           title={reqLabel ?? getOptionLabel('frameId', frameKey)}
                           onClick={() => {
-                            if (!isUnlocked) {
+                            if (!canPreviewOrEquip) {
                               notify.error(
                                 `${t('gamification.avatar.lockedItemWarning')} (${reqLabel})`,
                               );
@@ -1255,12 +1389,12 @@ export const AvatarStudioPage: React.FC = () => {
                           }}
                           data-testid={`avatar-opt-frameId-${frameKey}`}
                           aria-pressed={isSelected}
-                          aria-disabled={!isUnlocked}
+                          aria-disabled={!canPreviewOrEquip}
                           className={cn(
                             'flex items-center justify-between gap-3 rounded-xl border-2 p-3 text-left transition-all',
                             isSelected
                               ? 'border-cyan-500 bg-cyan-500/15 font-black text-text-primary'
-                              : isUnlocked
+                              : canPreviewOrEquip
                                 ? 'border-border bg-surface hover:border-slate-400/60 font-semibold text-text-primary'
                                 : 'border-border/70 bg-surface/50 text-text-secondary opacity-70 cursor-not-allowed',
                           )}
@@ -1290,14 +1424,19 @@ export const AvatarStudioPage: React.FC = () => {
                               </div>
                               {!isUnlocked && reqLabel && (
                                 <div className="text-[10px] text-text-secondary truncate mt-0.5">
-                                  {reqLabel}
+                                  {isProOpt
+                                    ? t('membership.avatar.clickToPreview')
+                                    : reqLabel}
                                 </div>
                               )}
                             </div>
                           </div>
-                          {isSelected && (
-                            <Check className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isProOpt && <ProBadge size="sm" />}
+                            {isSelected && (
+                              <Check className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                            )}
+                          </div>
                         </button>
                       );
                     })}

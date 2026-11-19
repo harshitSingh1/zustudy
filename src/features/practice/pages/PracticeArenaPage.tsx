@@ -136,6 +136,7 @@ export function PracticeArenaPage() {
       <section
         aria-label="Competitive Mode Selector"
         data-testid="league-row-1-toggle"
+        data-tour-target="practice.mode-toggle"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2"
       >
         {/* Button 1: 1v1 Knockout (Default Selection) */}
@@ -145,6 +146,7 @@ export function PracticeArenaPage() {
           aria-selected={activeCompetitiveTab === 'knockout'}
           onClick={() => handleSelectModeTab('knockout')}
           data-testid="league-toggle-knockout"
+          data-tour-target="practice.knockout"
           className={cn(
             'group relative flex items-center justify-between gap-4 rounded-2xl border-2 p-5 text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary/50',
             activeCompetitiveTab === 'knockout'
@@ -196,6 +198,7 @@ export function PracticeArenaPage() {
           aria-selected={activeCompetitiveTab === 'zustudy_league'}
           onClick={() => handleSelectModeTab('zustudy_league')}
           data-testid="league-toggle-zustudy-league"
+          data-tour-target="practice.league"
           className={cn(
             'group relative flex items-center justify-between gap-4 rounded-2xl border-2 p-5 text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary/50',
             activeCompetitiveTab === 'zustudy_league'
@@ -248,6 +251,7 @@ export function PracticeArenaPage() {
         ref={arenaExperienceRef}
         aria-label="Active Competitive Arena"
         data-testid="league-row-2-experience"
+        data-tour-target="practice.experience"
         className="scroll-mt-20"
       >
         {activeCompetitiveTab === 'knockout' ? (

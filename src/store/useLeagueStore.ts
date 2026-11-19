@@ -31,6 +31,7 @@ import {
 } from '@/services/league/zustudyLeagueEngine';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { commerceRepository } from '@/services/commerce/commerceRepository';
 import type {
   KnockoutMatchEndReason,
   KnockoutMatchRecord,
@@ -1038,6 +1039,14 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     });
 
     await leagueRepository.saveParticipation(submitted);
+
+    // Award valid League submission (+10) and one-time global first League participation (+50)
+    await commerceRepository.awardLeagueSubmissionCoins({
+      userId,
+      seasonId: season.id,
+      leagueType: season.type,
+    });
+
     const nextParticipations = await leagueRepository.getAllParticipations();
 
     set({
@@ -1085,6 +1094,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       adminEmail: params.adminEmail,
       reason: `Created ${params.type} season #${params.seasonNumber}`,
     });
+    // Freeze season Z-Coin reward snapshot immediately so later admin edits never mutate active seasons
+    commerceRepository.freezeSeasonRewardSnapshot(season.id, season.type);
     const [seasons, seasonAvailability] = await Promise.all([
       leagueRepository.getAllSeasons(),
       leagueRepository.getSeasonAvailability(),

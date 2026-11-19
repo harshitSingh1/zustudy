@@ -5,9 +5,11 @@ import {
   Gift,
   Palette,
   Shield,
+  ShoppingBag,
   Trophy,
   Zap,
 } from 'lucide-react';
+import { ZCoinIcon } from '@/components/commerce/ZCoinIcon';
 import { ProfileCompletionAvatar } from '@/components/profile/ProfileCompletionAvatar';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
@@ -17,6 +19,7 @@ import {
   resolveStudentDisplayName,
 } from '@/services/profile/profileCompletion';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useCommerceStore } from '@/store/useCommerceStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
@@ -36,6 +39,7 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
   const onboardingProfile = useOnboardingStore((s) => s.profile);
   const completedSteps = useOnboardingStore((s) => s.completedSteps);
   const authUser = useAuthStore((s) => s.user);
+  const coinBalance = useCommerceStore((s) => s.wallet.balance);
 
   const resolvedDisplayName = resolveStudentDisplayName({
     personalizationDisplayName: profile.displayName,
@@ -188,6 +192,39 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
             </NavLink>
           );
         })}
+
+        <div className="ml-auto flex items-center gap-1.5 pl-2">
+          <NavLink
+            to={ROUTES.wallet}
+            data-testid="gamification-nav-wallet"
+            className={({ isActive }) =>
+              cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors',
+                isActive
+                  ? 'border-amber-500 bg-amber-500/20 text-amber-900 dark:text-amber-200'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300',
+              )
+            }
+          >
+            <ZCoinIcon size={15} />
+            <span className="font-mono">{coinBalance.toLocaleString()}</span>
+          </NavLink>
+          <NavLink
+            to={ROUTES.rewardsShop}
+            data-testid="gamification-nav-rewards-shop"
+            className={({ isActive }) =>
+              cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors',
+                isActive
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-surface-elevated text-foreground-soft hover:text-foreground',
+              )
+            }
+          >
+            <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
+            <span>{t('nav.rewardsShop')}</span>
+          </NavLink>
+        </div>
       </nav>
     </div>
   );

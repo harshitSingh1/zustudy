@@ -428,7 +428,10 @@ export function MissionsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
       {/* 1. COMPACT FANTASY QUEST BOARD HERO & LEVEL STATUS */}
-      <header className="relative overflow-hidden rounded-3xl border-2 border-slate-200/90 bg-gradient-to-br from-sky-50 via-white to-violet-50 p-5 shadow-[0_12px_32px_rgba(15,23,42,0.06)] sm:p-6 dark:border-slate-800/90 dark:from-[#111A2D] dark:via-[#0F172A] dark:to-[#151F36] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+      <header
+        data-tour-target="missions.hero"
+        className="relative overflow-hidden rounded-3xl border-2 border-slate-200/90 bg-gradient-to-br from-sky-50 via-white to-violet-50 p-5 shadow-[0_12px_32px_rgba(15,23,42,0.06)] sm:p-6 dark:border-slate-800/90 dark:from-[#111A2D] dark:via-[#0F172A] dark:to-[#151F36] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
+      >
         {/* Decorative background grid glow */}
         <div
           className="pointer-events-none absolute -top-20 -right-20 h-64 w-64 rounded-full bg-sky-400/15 blur-3xl dark:bg-sky-500/15"
@@ -530,6 +533,7 @@ export function MissionsPage() {
       {/* 2. COMPACT RPG SELECTOR TAB BAR (DAILY QUESTS vs WEEKLY CHALLENGES) */}
       <div
         role="tablist"
+        data-tour-target="missions.tabs"
         aria-label={t('consistency.missions.questBoard.title')}
         className="grid grid-cols-2 gap-2.5 rounded-2xl border-2 border-slate-200/90 bg-slate-100/90 p-1.5 dark:border-slate-800 dark:bg-[#111A2D]"
       >
@@ -606,6 +610,7 @@ export function MissionsPage() {
               key="daily-tab-panel"
               id="panel-daily-quests"
               role="tabpanel"
+              data-tour-target="missions.list"
               aria-labelledby="tab-daily-quests"
               initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}

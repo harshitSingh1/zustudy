@@ -20,7 +20,15 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useAdminStore } from '@/store/useAdminStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import { useTranslation } from '@/hooks/useTranslation';
+import { ProBadge } from '@/components/membership/ProBadge';
+import { UsageLimitIndicator } from '@/components/membership/UsageLimitIndicator';
+import { UpgradePrompt } from '@/components/membership/UpgradePrompt';
+import {
+  FREE_MAX_ACTIVE_STUDY_ROOMS,
+  PRO_MAX_ACTIVE_STUDY_ROOMS,
+} from '@/services/membership/membershipPolicy';
 import { useCommunityStore } from '../stores/useCommunityStore';
 import { CommunityHeader } from '../components/CommunityHeader';
 import type { StudyRoomRecord } from '../types/community';
@@ -30,6 +38,8 @@ export const CommunityHubPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { isAdmin } = useAdminStore();
+  const isProMember = useMembershipStore((s) => s.entitlements.isPro);
+  const openProFeatureDialog = useMembershipStore((s) => s.openProFeatureDialog);
 
   const {
     currentUserId,
@@ -98,11 +108,16 @@ export const CommunityHubPage: React.FC = () => {
     refreshCommunityState({ query: searchQuery });
   };
 
+  const totalActiveOwnedRooms = publicCreatedCount + privateCreatedCount;
+  const maxAllowedRooms = isProMember
+    ? PRO_MAX_ACTIVE_STUDY_ROOMS
+    : FREE_MAX_ACTIVE_STUDY_ROOMS;
+
   const handleOpenCreate = () => {
     setErrorBanner(null);
     setCreateName('');
     setCreateDescription('');
-    setCreateVisibility(publicCreatedCount >= 1 && !isAdmin ? 'private' : 'public');
+    setCreateVisibility('public');
     setCreateFocusMinutes(25);
     setCreateBreakMinutes(5);
     setIsCreateOpen(true);
@@ -198,7 +213,9 @@ export const CommunityHubPage: React.FC = () => {
   return (
     <div data-testid="community-hub-page" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
       {/* 1. Header with gaming lobby visual & 4 real status metrics */}
-      <CommunityHeader metrics={overviewMetrics} />
+      <div data-tour-target="community.header">
+        <CommunityHeader metrics={overviewMetrics} />
+      </div>
 
       {/* Banners */}
       {feedbackBanner && (
@@ -219,7 +236,10 @@ export const CommunityHubPage: React.FC = () => {
       )}
 
       {/* 2. Unified Navigation Bar: Discover | My Rooms | Friends | Invitations */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b-2 border-slate-900 pb-4 dark:border-sky-500/30">
+      <div
+        data-tour-target="community.tabs"
+        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b-2 border-slate-900 pb-4 dark:border-sky-500/30"
+      >
         <div className="flex flex-wrap items-center gap-2">
           {/* Discover */}
           <button
@@ -289,15 +309,36 @@ export const CommunityHubPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Create Study Room CTA */}
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-900 bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[3px_3px_0px_0px_#0284c7] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-sky-400 dark:shadow-[3px_3px_0px_0px_#38bdf8]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t('community.createRoomBtn') || 'Create Study Room'}</span>
-        </button>
+        {/* Study Room Quota Indicator + Create Study Room CTA */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <UsageLimitIndicator
+            isPro={isProMember}
+            used={isProMember ? totalActiveOwnedRooms : publicCreatedCount}
+            max={maxAllowedRooms}
+            label={
+              isProMember
+                ? t('membership.usage.studyRooms.pro', {
+                    used: totalActiveOwnedRooms,
+                    max: PRO_MAX_ACTIVE_STUDY_ROOMS,
+                  })
+                : t('membership.usage.studyRooms.free', {
+                    used: publicCreatedCount,
+                    max: FREE_MAX_ACTIVE_STUDY_ROOMS,
+                  })
+            }
+            onExplorePro={() => openProFeatureDialog('multi_study_rooms')}
+          />
+
+          <button
+            type="button"
+            data-tour-target="community.create-room"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-900 bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[3px_3px_0px_0px_#0284c7] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-sky-400 dark:shadow-[3px_3px_0px_0px_#38bdf8]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t('community.createRoomBtn') || 'Create Study Room'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 3. TAB 1: DISCOVER STUDY ROOMS */}
@@ -850,35 +891,55 @@ export const CommunityHubPage: React.FC = () => {
                 <div className="mt-1 grid grid-cols-2 gap-3">
                   <button
                     type="button"
+                    data-testid="create-room-visibility-public"
                     onClick={() => setCreateVisibility('public')}
-                    disabled={publicCreatedCount >= 1 && !isAdmin}
                     className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 text-xs font-bold transition-all ${
                       createVisibility === 'public'
                         ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
                         : 'border-border bg-surface-elevated text-foreground-soft'
-                    } ${publicCreatedCount >= 1 && !isAdmin ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    }`}
                   >
                     <Globe className="h-4 w-4" />
-                    <span>{t('community.room.public') || 'Public'} ({publicCreatedCount}/1)</span>
+                    <span>
+                      {t('community.room.public') || 'Public'} (
+                      {isProMember
+                        ? `${totalActiveOwnedRooms}/${PRO_MAX_ACTIVE_STUDY_ROOMS}`
+                        : `${publicCreatedCount}/${FREE_MAX_ACTIVE_STUDY_ROOMS}`}
+                      )
+                    </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCreateVisibility('private')}
-                    disabled={privateCreatedCount >= 1 && !isAdmin}
+                    data-testid="create-room-visibility-private"
+                    onClick={() => {
+                      if (!isProMember && !isAdmin) {
+                        openProFeatureDialog('private_study_rooms');
+                        return;
+                      }
+                      setCreateVisibility('private');
+                    }}
                     className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 text-xs font-bold transition-all ${
                       createVisibility === 'private'
                         ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
                         : 'border-border bg-surface-elevated text-foreground-soft'
-                    } ${privateCreatedCount >= 1 && !isAdmin ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    }`}
                   >
-                    <Lock className="h-4 w-4" />
-                    <span>{t('community.room.private') || 'Private'} ({privateCreatedCount}/1)</span>
+                    <Lock className="h-4 w-4 text-amber-500" />
+                    <span>{t('community.room.private') || 'Private'}</span>
+                    {!isProMember && !isAdmin ? (
+                      <ProBadge size="xs" showIcon={false} />
+                    ) : null}
                   </button>
                 </div>
-                {!isAdmin && (publicCreatedCount >= 1 || privateCreatedCount >= 1) && (
-                  <p className="mt-1.5 text-[11px] text-muted">
-                    Limit: You can have max 1 public and 1 private active room at a time.
-                  </p>
+                {!isAdmin && !isProMember && publicCreatedCount >= FREE_MAX_ACTIVE_STUDY_ROOMS && (
+                  <div className="mt-2.5">
+                    <UpgradePrompt
+                      compact
+                      featureKey="multi_study_rooms"
+                      title={t('membership.prompt.studyRooms.quotaTitle')}
+                      description={t('membership.prompt.studyRooms.quotaDescription')}
+                    />
+                  </div>
                 )}
               </div>
 
@@ -994,7 +1055,17 @@ export const CommunityHubPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditVisibility('private')}
+                    onClick={() => {
+                      if (
+                        !isProMember &&
+                        !isAdmin &&
+                        editingRoom.visibility !== 'private'
+                      ) {
+                        openProFeatureDialog('private_study_rooms');
+                        return;
+                      }
+                      setEditVisibility('private');
+                    }}
                     className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 text-xs font-bold ${
                       editVisibility === 'private'
                         ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -1003,6 +1074,11 @@ export const CommunityHubPage: React.FC = () => {
                   >
                     <Lock className="h-4 w-4" />
                     <span>{t('community.room.private') || 'Private'}</span>
+                    {!isProMember &&
+                    !isAdmin &&
+                    editingRoom.visibility !== 'private' ? (
+                      <ProBadge size="xs" showIcon={false} />
+                    ) : null}
                   </button>
                 </div>
               </div>

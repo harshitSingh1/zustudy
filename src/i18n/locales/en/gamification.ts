@@ -317,6 +317,8 @@ export const enGamification = {
   'gamification.avatar.opt.hairStyle.long_flowing': 'Long Flowing',
   'gamification.avatar.opt.hairStyle.bun_focus': 'Bun Focus',
   'gamification.avatar.opt.hairStyle.buzz_clean': 'Buzz Clean',
+  'gamification.avatar.opt.hairStyle.pro_cyber_fade': 'Cyber Crest Fade',
+  'gamification.avatar.opt.hairStyle.pro_royal_waves': 'Royal Scholar Waves',
 
   'gamification.avatar.opt.hairColor.jet_black': 'Jet Black',
   'gamification.avatar.opt.hairColor.espresso_brown': 'Espresso Brown',
@@ -330,6 +332,8 @@ export const enGamification = {
   'gamification.avatar.opt.outfitStyle.kurta_vest': 'Kurta Vest',
   'gamification.avatar.opt.outfitStyle.crewneck': 'Crewneck',
   'gamification.avatar.opt.outfitStyle.varsity_jacket': 'Varsity Jacket',
+  'gamification.avatar.opt.outfitStyle.pro_commander_coat': 'Commander Coat',
+  'gamification.avatar.opt.outfitStyle.pro_astronaut_suit': 'Astronaut Suit',
 
   'gamification.avatar.opt.outfitColor.cobalt': 'Cobalt',
   'gamification.avatar.opt.outfitColor.emerald': 'Emerald',
@@ -356,6 +360,9 @@ export const enGamification = {
   'gamification.avatar.opt.accessory.compass_badge': 'Compass Badge',
   'gamification.avatar.opt.accessory.owl_emblem': 'Owl Emblem',
   'gamification.avatar.opt.accessory.grandmaster_crest': 'Grandmaster Crest',
+  'gamification.avatar.opt.accessory.cosmic_aura': 'Cosmic Halo Aura',
+  'gamification.avatar.opt.accessory.starlight_particles': 'Starlight Orbit',
+  'gamification.avatar.opt.accessory.royal_scholar_brooch': 'Royal Pro Insignia',
 
   'gamification.avatar.opt.backgroundStyle.warm_paper': 'Warm Paper',
   'gamification.avatar.opt.backgroundStyle.sky_breeze': 'Sky Breeze',
@@ -364,6 +371,8 @@ export const enGamification = {
   'gamification.avatar.opt.backgroundStyle.starlight_navy': 'Starlight Navy',
   'gamification.avatar.opt.backgroundStyle.aurora_emerald': 'Aurora Emerald',
   'gamification.avatar.opt.backgroundStyle.grandmaster_gold': 'Grandmaster Gold',
+  'gamification.avatar.opt.backgroundStyle.cosmic_odyssey': 'Cosmic Odyssey',
+  'gamification.avatar.opt.backgroundStyle.neon_synthwave': 'Neon Synthwave',
 
   'gamification.avatar.opt.frameId.frame_none': 'None',
   'gamification.avatar.opt.frameId.frame_starter_ring': 'Starter Ring',
@@ -371,6 +380,10 @@ export const enGamification = {
   'gamification.avatar.opt.frameId.frame_scholar_laurel': 'Scholar Laurel',
   'gamification.avatar.opt.frameId.frame_master_crest': 'Master Crest',
   'gamification.avatar.opt.frameId.frame_grandmaster_halo': 'Grandmaster Halo',
+  'gamification.avatar.opt.frameId.frame_cosmic_nebula': 'Cosmic Nebula',
+  'gamification.avatar.opt.frameId.frame_diamond_prism': 'Diamond Prism',
+  'gamification.avatar.opt.frameId.frame_neon_cyber': 'Neon Cyber',
+  'gamification.avatar.opt.frameId.frame_golden_elite': 'Golden Elite',
 
   'gamification.environments.presets.none': 'Off (Silent)',
   'gamification.environments.presets.soft_rain': 'Soft Monsoon Rain',

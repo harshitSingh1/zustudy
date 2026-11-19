@@ -8,10 +8,13 @@ import { PWAUpdatePrompt } from '@/components/pwa/PWAUpdatePrompt';
 import { ActiveFocusSessionBanner } from '@/features/focus/components/ActiveFocusSessionBanner';
 import { LevelUpCelebrationDialog } from '@/features/gamification/components/LevelUpCelebrationDialog';
 import { ProductTourOverlay } from '@/features/tour/components/ProductTourOverlay';
+import { ProFeatureDialog } from '@/components/membership/ProFeatureDialog';
 import { useStudyEngagementTracker } from '@/hooks/useStudyEngagementTracker';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { useCommerceStore } from '@/store/useCommerceStore';
 
 export function AppLayout() {
   useStudyEngagementTracker();
@@ -22,6 +25,9 @@ export function AppLayout() {
   const authUser = useAuthStore((s) => s.user);
   const checkAdminStatus = useAdminStore((s) => s.checkAdminStatus);
   const resetAdminAuth = useAdminStore((s) => s.resetAdminAuth);
+  const hydrateMembership = useMembershipStore((s) => s.hydrateMembership);
+  const resetMembershipToGuest = useMembershipStore((s) => s.resetMembershipToGuest);
+  const hydrateCommerce = useCommerceStore((s) => s.hydrateCommerce);
 
   useEffect(() => {
     if (status === 'idle') {
@@ -35,10 +41,24 @@ export function AppLayout() {
     }
     if (authUser?.id) {
       void checkAdminStatus({ silentIfAuthorized: true });
+      void hydrateMembership(authUser.id);
+      void hydrateCommerce(authUser.id, authUser.fullName);
     } else {
       resetAdminAuth();
+      resetMembershipToGuest();
+      void hydrateCommerce(null, null);
     }
-  }, [authStatus, authUser?.email, authUser?.id, checkAdminStatus, resetAdminAuth]);
+  }, [
+    authStatus,
+    authUser?.email,
+    authUser?.fullName,
+    authUser?.id,
+    checkAdminStatus,
+    resetAdminAuth,
+    hydrateMembership,
+    resetMembershipToGuest,
+    hydrateCommerce,
+  ]);
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -62,6 +82,7 @@ export function AppLayout() {
       </div>
       <MobileBottomNavigation />
       <LevelUpCelebrationDialog />
+      <ProFeatureDialog />
       <ProductTourOverlay />
       <NetworkStatusIndicator />
       <PWAUpdatePrompt />

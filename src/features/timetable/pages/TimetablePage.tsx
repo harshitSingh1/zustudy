@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { notify } from '@/components/ui/notify';
 import { ProgressActivityCalendar } from '@/features/progress/components/ProgressActivityCalendar';
+import { AdvancedProgressAnalyticsSection } from '@/features/timetable/components/AdvancedProgressAnalyticsSection';
 import { DailyCalendarView } from '@/features/timetable/components/DailyCalendarView';
 import { MonthlyCalendarView } from '@/features/timetable/components/MonthlyCalendarView';
 import { RecurringScopeDialog } from '@/features/timetable/components/RecurringScopeDialog';
@@ -451,65 +452,82 @@ export function TimetablePage() {
       </h1>
 
       {/* 2. Compact Weekly Calendar & Navigation */}
-      <TimetableHeaderControls
-        viewMode={viewMode}
-        selectedDate={selectedDate}
-        occurrences={expandedOccurrences}
-        subjects={subjects}
-        onViewModeChange={handleViewModeChange}
-        onSelectDate={(dateKey) => {
-          setSelectedDate(dateKey);
-          scrollToTimelineSection();
-        }}
-        onPrev={() => {
-          navigatePeriod('prev');
-          scrollToTimelineSection();
-        }}
-        onNext={() => {
-          navigatePeriod('next');
-          scrollToTimelineSection();
-        }}
-        onToday={() => {
-          navigatePeriod('today');
-          scrollToTimelineSection();
-        }}
-      />
+      <div data-tour-target="timetable.header-controls">
+        <TimetableHeaderControls
+          viewMode={viewMode}
+          selectedDate={selectedDate}
+          occurrences={expandedOccurrences}
+          subjects={subjects}
+          onViewModeChange={handleViewModeChange}
+          onSelectDate={(dateKey) => {
+            setSelectedDate(dateKey);
+            scrollToTimelineSection();
+          }}
+          onPrev={() => {
+            navigatePeriod('prev');
+            scrollToTimelineSection();
+          }}
+          onNext={() => {
+            navigatePeriod('next');
+            scrollToTimelineSection();
+          }}
+          onToday={() => {
+            navigatePeriod('today');
+            scrollToTimelineSection();
+          }}
+        />
+      </div>
 
       {/* 3. Study Summary (Study Time, Study Days vs Streak, Planned vs Daily Goal, Completed vs Subjects) */}
-      <TimetableSummaryBar
-        occurrences={expandedOccurrences}
-        subjects={subjects}
-        profile={profile}
-        selectedDate={selectedDate}
-        twelveMonthSummary={twelveMonthSummary}
-        onAddSession={() => handleOpenCreateAtSlot(selectedDate)}
-      />
+      <div data-tour-target="timetable.summary-bar">
+        <TimetableSummaryBar
+          occurrences={expandedOccurrences}
+          subjects={subjects}
+          profile={profile}
+          selectedDate={selectedDate}
+          twelveMonthSummary={twelveMonthSummary}
+          onAddSession={() => handleOpenCreateAtSlot(selectedDate)}
+        />
+      </div>
 
       {/* 4. Colourful Subject Selector Grid with "+ Add Subject" */}
-      <TimetableSubjectGrid
-        subjects={subjects}
-        subjectFilter={subjectFilter}
-        onSelectSubjectFilter={(nextFilter) => {
-          setSubjectFilter(nextFilter);
-          scrollToTimelineSection();
-        }}
-        onQuickScheduleSubject={(subjId) =>
-          handleOpenCreateAtSlot(selectedDate, undefined, subjId)
-        }
-        plannedMinutesBySubject={plannedMinutesBySubject}
-        onCreateSubject={handleCreateCustomSubject}
-        onUpdateSubject={handleUpdateCustomSubject}
-        onDeleteSubject={handleDeleteCustomSubject}
-        onGetDeleteImpact={getSubjectDeletionImpact}
-      />
+      <div data-tour-target="timetable.subject-grid">
+        <TimetableSubjectGrid
+          subjects={subjects}
+          subjectFilter={subjectFilter}
+          onSelectSubjectFilter={(nextFilter) => {
+            setSubjectFilter(nextFilter);
+            scrollToTimelineSection();
+          }}
+          onQuickScheduleSubject={(subjId) =>
+            handleOpenCreateAtSlot(selectedDate, undefined, subjId)
+          }
+          plannedMinutesBySubject={plannedMinutesBySubject}
+          onCreateSubject={handleCreateCustomSubject}
+          onUpdateSubject={handleUpdateCustomSubject}
+          onDeleteSubject={handleDeleteCustomSubject}
+          onGetDeleteImpact={getSubjectDeletionImpact}
+        />
+      </div>
 
       {/* 5. Daily Study Activity Calendar (merged from Progress page) */}
       {twelveMonthSummary && (
         <ProgressActivityCalendar summary={twelveMonthSummary} />
       )}
 
+      {/* 5.B Pro-Only Advanced Performance Analytics (Basic metrics & calendar above remain 100% free) */}
+      <AdvancedProgressAnalyticsSection
+        occurrences={expandedOccurrences}
+        subjects={subjects}
+        twelveMonthSummary={twelveMonthSummary}
+      />
+
       {/* 6. Today's / Selected View's Study Timeline */}
-      <div id="timetable-timeline-section" className="scroll-mt-20">
+      <div
+        id="timetable-timeline-section"
+        data-tour-target="timetable.calendar-grid"
+        className="scroll-mt-20"
+      >
         {viewMode === 'day' && (
           <DailyCalendarView
             dateKey={selectedDate}

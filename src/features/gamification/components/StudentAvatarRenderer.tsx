@@ -19,6 +19,8 @@ export interface StudentAvatarRendererProps {
   config: StudentAvatarConfig;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   className?: string;
+  previewEffect?: 'effect_starlight_spark' | 'decor_laurel_ribbon' | null;
+  profileThemePreview?: 'theme_community_scholar' | 'theme_pro_celestial' | null;
 }
 
 const SIZE_CLASSES: Record<
@@ -104,6 +106,8 @@ export const BG_GRADIENTS: Record<AvatarBackgroundStyle, [string, string]> = {
   starlight_navy: ['#1E293B', '#0F172A'],
   aurora_emerald: ['#064E3B', '#047857'],
   grandmaster_gold: ['#78350F', '#D97706'],
+  cosmic_odyssey: ['#312E81', '#090D16'],
+  neon_synthwave: ['#4C1D95', '#0E7490'],
 };
 
 export const FRAME_STYLES: Record<
@@ -123,6 +127,28 @@ export const FRAME_STYLES: Record<
     stroke: '#38BDF8',
     outerStroke: '#F59E0B',
     dash: '6 3',
+    glow: true,
+  },
+  frame_cosmic_nebula: {
+    stroke: '#A855F7',
+    outerStroke: '#F472B6',
+    dash: '5 3',
+    glow: true,
+  },
+  frame_diamond_prism: {
+    stroke: '#22D3EE',
+    outerStroke: '#A5F3FC',
+    glow: true,
+  },
+  frame_neon_cyber: {
+    stroke: '#EC4899',
+    outerStroke: '#06B6D4',
+    dash: '8 4',
+    glow: true,
+  },
+  frame_golden_elite: {
+    stroke: '#F59E0B',
+    outerStroke: '#FEF08A',
     glow: true,
   },
 };
@@ -217,6 +243,37 @@ function renderHair(style: AvatarHairStyle, fill: string) {
             strokeLinecap="round"
           />
           <path d="M32 48 C31 26, 89 26, 88 48 C83 36, 37 36, 32 48 Z" />
+        </g>
+      );
+    case 'pro_cyber_fade':
+      return (
+        <g>
+          <path
+            d="M33 46 C31 22, 62 15, 87 38 C80 31, 44 31, 33 46 Z"
+            fill={fill}
+          />
+          <path
+            d="M44 25 Q63 18 82 32"
+            stroke="#38BDF8"
+            strokeOpacity="0.65"
+            strokeWidth="2.4"
+            fill="none"
+            strokeLinecap="round"
+          />
+        </g>
+      );
+    case 'pro_royal_waves':
+      return (
+        <g fill={fill}>
+          <path d="M27 50 C25 21, 95 21, 93 50 C88 33, 72 29, 60 31 C48 29, 32 33, 27 50 Z" />
+          <path
+            d="M36 29 Q60 21 84 29"
+            stroke="#FBBF24"
+            strokeOpacity="0.55"
+            strokeWidth="2.4"
+            fill="none"
+            strokeLinecap="round"
+          />
         </g>
       );
   }
@@ -348,6 +405,52 @@ function renderOutfit(
           {baseCollarTrim}
         </g>
       );
+    case 'pro_commander_coat':
+      return (
+        <g>
+          <path
+            d="M22 116 C25 85, 95 85, 98 116 Z"
+            fill={colors.deep}
+          />
+          <polygon points="44,86 60,115 76,86" fill={colors.primary} />
+          <path
+            d="M38 89 L52 115 M82 89 L68 115"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          <circle cx="48" cy="100" r="2" fill="#FDE68A" />
+          <circle cx="72" cy="100" r="2" fill="#FDE68A" />
+          {baseCollarTrim}
+        </g>
+      );
+    case 'pro_astronaut_suit':
+      return (
+        <g>
+          <path
+            d="M22 116 C25 85, 95 85, 98 116 Z"
+            fill="#F8FAFC"
+          />
+          <path
+            d="M36 90 Q60 102 84 90"
+            fill="none"
+            stroke={colors.primary}
+            strokeWidth="4.5"
+            strokeLinecap="round"
+          />
+          <rect
+            x="49"
+            y="99"
+            width="22"
+            height="12"
+            rx="3"
+            fill={colors.deep}
+            stroke="#38BDF8"
+            strokeWidth="1.5"
+          />
+          {baseCollarTrim}
+        </g>
+      );
     case 'crewneck':
     default:
       return (
@@ -377,16 +480,20 @@ function renderBaseExpression(
     case 'scholar':
       return (
         <g>
-          {/* Eyes with calm scholarly focus */}
-          <circle cx="48" cy="55" r="2.7" fill="#0F172A" />
-          <circle cx="72" cy="55" r="2.7" fill="#0F172A" />
-          <circle cx="49" cy="54" r="1" fill="#FFFFFF" />
-          <circle cx="73" cy="54" r="1" fill="#FFFFFF" />
+          {/* Eyes with calm scholarly focus & sclera depth */}
+          <ellipse cx="48" cy="55" rx="4.2" ry="3.6" fill="#FFFFFF" opacity="0.92" />
+          <ellipse cx="72" cy="55" rx="4.2" ry="3.6" fill="#FFFFFF" opacity="0.92" />
+          <circle cx="48" cy="55" r="2.8" fill="#0F172A" />
+          <circle cx="72" cy="55" r="2.8" fill="#0F172A" />
+          <circle cx="49.1" cy="53.9" r="1.15" fill="#FFFFFF" />
+          <circle cx="73.1" cy="53.9" r="1.15" fill="#FFFFFF" />
+          <circle cx="46.9" cy="56.1" r="0.55" fill="#38BDF8" />
+          <circle cx="70.9" cy="56.1" r="0.55" fill="#38BDF8" />
           {/* Nose bridge */}
           <path
-            d="M60 55 L59 61 L61.5 61.5"
+            d="M60 54.5 L58.8 61 L61.6 61.5"
             stroke={skinShadow}
-            strokeWidth="1.6"
+            strokeWidth="1.7"
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -395,22 +502,22 @@ function renderBaseExpression(
           <path
             d="M42.5 47.5 Q48 44.5 53.5 47.5"
             stroke={hairFill}
-            strokeWidth="2.3"
+            strokeWidth="2.4"
             fill="none"
             strokeLinecap="round"
           />
           <path
             d="M66.5 47.5 Q72 44.5 77.5 47.5"
             stroke={hairFill}
-            strokeWidth="2.3"
+            strokeWidth="2.4"
             fill="none"
             strokeLinecap="round"
           />
           {/* Composed warm smile */}
           <path
-            d="M53.5 68 Q60 72.5 66.5 68"
+            d="M53.5 68 Q60 72.8 66.5 68"
             stroke="#7C2D12"
-            strokeWidth="2.3"
+            strokeWidth="2.4"
             fill="none"
             strokeLinecap="round"
           />
@@ -420,40 +527,42 @@ function renderBaseExpression(
       return (
         <g>
           {/* Sharp focused eyes with dual spark glints */}
-          <circle cx="48" cy="55" r="2.8" fill="#0F172A" />
-          <circle cx="72" cy="55" r="2.8" fill="#0F172A" />
-          <circle cx="49.2" cy="53.8" r="1.1" fill="#FFFFFF" />
-          <circle cx="73.2" cy="53.8" r="1.1" fill="#FFFFFF" />
-          <circle cx="46.8" cy="56.2" r="0.6" fill="#38BDF8" />
-          <circle cx="70.8" cy="56.2" r="0.6" fill="#38BDF8" />
+          <ellipse cx="48" cy="55" rx="4.3" ry="3.5" fill="#FFFFFF" opacity="0.92" />
+          <ellipse cx="72" cy="55" rx="4.3" ry="3.5" fill="#FFFFFF" opacity="0.92" />
+          <circle cx="48" cy="55" r="2.9" fill="#0F172A" />
+          <circle cx="72" cy="55" r="2.9" fill="#0F172A" />
+          <circle cx="49.2" cy="53.8" r="1.2" fill="#FFFFFF" />
+          <circle cx="73.2" cy="53.8" r="1.2" fill="#FFFFFF" />
+          <circle cx="46.8" cy="56.2" r="0.65" fill="#38BDF8" />
+          <circle cx="70.8" cy="56.2" r="0.65" fill="#38BDF8" />
           <path
-            d="M60 55 L59 61 L61.5 61.5"
+            d="M60 54.5 L58.8 61 L61.6 61.5"
             stroke={skinShadow}
-            strokeWidth="1.6"
+            strokeWidth="1.7"
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           {/* Confident angled brows */}
           <path
-            d="M42 48.5 L53.5 46.8"
+            d="M42 48.5 L53.5 46.6"
             stroke={hairFill}
-            strokeWidth="2.4"
+            strokeWidth="2.5"
             fill="none"
             strokeLinecap="round"
           />
           <path
-            d="M78 48.5 L66.5 46.8"
+            d="M78 48.5 L66.5 46.6"
             stroke={hairFill}
-            strokeWidth="2.4"
+            strokeWidth="2.5"
             fill="none"
             strokeLinecap="round"
           />
           {/* Confident smirk-smile */}
           <path
-            d="M53 68.5 Q60.5 73 68 67"
+            d="M53 68.5 Q60.5 73.2 68 67"
             stroke="#7C2D12"
-            strokeWidth="2.4"
+            strokeWidth="2.5"
             fill="none"
             strokeLinecap="round"
           />
@@ -463,14 +572,18 @@ function renderBaseExpression(
       return (
         <g>
           {/* Bright curious eyes */}
-          <circle cx="48" cy="55" r="2.9" fill="#0F172A" />
-          <circle cx="72" cy="55" r="2.9" fill="#0F172A" />
-          <circle cx="49.2" cy="53.8" r="1.15" fill="#FFFFFF" />
-          <circle cx="73.2" cy="53.8" r="1.15" fill="#FFFFFF" />
+          <ellipse cx="48" cy="55" rx="4.4" ry="3.8" fill="#FFFFFF" opacity="0.92" />
+          <ellipse cx="72" cy="55" rx="4.4" ry="3.8" fill="#FFFFFF" opacity="0.92" />
+          <circle cx="48" cy="55" r="3" fill="#0F172A" />
+          <circle cx="72" cy="55" r="3" fill="#0F172A" />
+          <circle cx="49.2" cy="53.8" r="1.2" fill="#FFFFFF" />
+          <circle cx="73.2" cy="53.8" r="1.2" fill="#FFFFFF" />
+          <circle cx="46.8" cy="56.2" r="0.6" fill="#34D399" />
+          <circle cx="70.8" cy="56.2" r="0.6" fill="#34D399" />
           <path
-            d="M60 55 L59.2 60.8 L61.5 61.2"
+            d="M60 54.5 L59 60.8 L61.6 61.2"
             stroke={skinShadow}
-            strokeWidth="1.6"
+            strokeWidth="1.7"
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -479,20 +592,20 @@ function renderBaseExpression(
           <path
             d="M42.5 47 Q48 43.8 53.5 47.2"
             stroke={hairFill}
-            strokeWidth="2.3"
+            strokeWidth="2.4"
             fill="none"
             strokeLinecap="round"
           />
           <path
             d="M66.5 47.2 Q72 43.8 77.5 47"
             stroke={hairFill}
-            strokeWidth="2.3"
+            strokeWidth="2.4"
             fill="none"
             strokeLinecap="round"
           />
           {/* Spirited wide grin */}
           <path
-            d="M52 67.5 Q60 74.5 68 67.5"
+            d="M52 67.5 Q60 74.8 68 67.5"
             stroke="#7C2D12"
             strokeWidth="2.5"
             fill="none"
@@ -504,14 +617,16 @@ function renderBaseExpression(
     default:
       return (
         <g>
-          <circle cx="48" cy="55" r="2.6" fill="#0F172A" />
-          <circle cx="72" cy="55" r="2.6" fill="#0F172A" />
-          <circle cx="49" cy="54" r="0.95" fill="#FFFFFF" />
-          <circle cx="73" cy="54" r="0.95" fill="#FFFFFF" />
+          <ellipse cx="48" cy="55" rx="4.1" ry="3.5" fill="#FFFFFF" opacity="0.92" />
+          <ellipse cx="72" cy="55" rx="4.1" ry="3.5" fill="#FFFFFF" opacity="0.92" />
+          <circle cx="48" cy="55" r="2.7" fill="#0F172A" />
+          <circle cx="72" cy="55" r="2.7" fill="#0F172A" />
+          <circle cx="49.1" cy="53.9" r="1.1" fill="#FFFFFF" />
+          <circle cx="73.1" cy="53.9" r="1.1" fill="#FFFFFF" />
           <path
-            d="M60 55 L59.2 61 L61.2 61.2"
+            d="M60 54.5 L59.1 61 L61.3 61.2"
             stroke={skinShadow}
-            strokeWidth="1.5"
+            strokeWidth="1.6"
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -519,19 +634,19 @@ function renderBaseExpression(
           <path
             d="M43 48 Q48 45.5 53 48"
             stroke={hairFill}
-            strokeWidth="2.2"
+            strokeWidth="2.3"
             fill="none"
             strokeLinecap="round"
           />
           <path
             d="M67 48 Q72 45.5 77 48"
             stroke={hairFill}
-            strokeWidth="2.2"
+            strokeWidth="2.3"
             fill="none"
             strokeLinecap="round"
           />
           <path
-            d="M53 68 Q60 73 67 68"
+            d="M53 68 Q60 73.2 67 68"
             stroke="#7C2D12"
             strokeWidth="2.4"
             fill="none"
@@ -559,6 +674,8 @@ function renderGlasses(glasses: AvatarGlassesStyle) {
         <line x1="55.5" y1="55" x2="64.5" y2="55" />
         <line x1="35" y1="54" x2="40.5" y2="55" />
         <line x1="79.5" y1="55" x2="85" y2="54" />
+        <line x1="44" y1="51" x2="47" y2="49" stroke="#FFFFFF" strokeWidth="1.4" opacity="0.7" />
+        <line x1="68" y1="51" x2="71" y2="49" stroke="#FFFFFF" strokeWidth="1.4" opacity="0.7" />
       </g>
     );
   }
@@ -578,6 +695,8 @@ function renderGlasses(glasses: AvatarGlassesStyle) {
       <line x1="56" y1="54" x2="64" y2="54" />
       <line x1="35" y1="53" x2="40" y2="54" />
       <line x1="80" y1="54" x2="85" y2="53" />
+      <line x1="42.5" y1="51.5" x2="46.5" y2="51.5" stroke="#FFFFFF" strokeWidth="1.3" opacity="0.75" />
+      <line x1="66.5" y1="51.5" x2="70.5" y2="51.5" stroke="#FFFFFF" strokeWidth="1.3" opacity="0.75" />
     </g>
   );
 }
@@ -614,7 +733,7 @@ function renderHeadwear(headwear: AvatarHeadwearStyle) {
             strokeWidth="2.6"
             strokeLinecap="round"
           />
-          <circle cx="88" cy="48" r="2.2" fill="#FBBF24" />
+          <circle cx="88" cy="48" r="2.4" fill="#FBBF24" />
         </g>
       );
     case 'laurel_crown':
@@ -622,7 +741,7 @@ function renderHeadwear(headwear: AvatarHeadwearStyle) {
         <g stroke="#10B981" strokeWidth="2.6" fill="none" strokeLinecap="round">
           <path d="M35 38 Q46 24 58 26" />
           <path d="M85 38 Q74 24 62 26" />
-          <circle cx="60" cy="25" r="2.8" fill="#F59E0B" stroke="none" />
+          <circle cx="60" cy="25" r="3" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1" />
         </g>
       );
     case 'warm_beanie':
@@ -689,6 +808,161 @@ function renderAccessory(accessory: AvatarAccessoryStyle) {
           <circle r="2.8" fill="#38BDF8" />
         </g>
       );
+    case 'cosmic_aura':
+      return (
+        <g>
+          <circle
+            cx="60"
+            cy="55"
+            r="38"
+            fill="none"
+            stroke="#A855F7"
+            strokeWidth="2.2"
+            strokeDasharray="6 4"
+            opacity="0.85"
+          />
+          <circle cx="24" cy="40" r="2.5" fill="#F472B6" />
+          <circle cx="96" cy="40" r="2.5" fill="#38BDF8" />
+        </g>
+      );
+    case 'starlight_particles':
+      return (
+        <g>
+          <circle cx="26" cy="34" r="2.4" fill="#FDE047" />
+          <circle cx="94" cy="32" r="2.6" fill="#38BDF8" />
+          <circle cx="24" cy="72" r="2" fill="#A855F7" />
+          <circle cx="95" cy="70" r="2.2" fill="#FDE047" />
+        </g>
+      );
+    case 'royal_scholar_brooch':
+      return (
+        <g transform="translate(75, 99)">
+          <polygon
+            points="0,-7 6,0 0,7 -6,0"
+            fill="#A855F7"
+            stroke="#FDE047"
+            strokeWidth="1.8"
+          />
+          <circle r="2.2" fill="#FEF08A" />
+        </g>
+      );
+  }
+}
+
+function renderCollectibleFrameOrnaments(frameId: AvatarFrameId) {
+  switch (frameId) {
+    case 'frame_explorer_compass':
+      return (
+        <g>
+          <polygon points="60,1 63,7 60,11 57,7" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+          <polygon points="60,119 63,113 60,109 57,113" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+          <polygon points="1,60 7,57 11,60 7,63" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+          <polygon points="119,60 113,57 109,60 113,63" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+        </g>
+      );
+    case 'frame_scholar_laurel':
+      return (
+        <g>
+          <circle cx="60" cy="4" r="3.5" fill="#34D399" stroke="#064E3B" strokeWidth="1.2" />
+          <circle cx="22" cy="18" r="2.5" fill="#6EE7B7" />
+          <circle cx="98" cy="18" r="2.5" fill="#6EE7B7" />
+          <circle cx="60" cy="116" r="3" fill="#10B981" />
+        </g>
+      );
+    case 'frame_master_crest':
+      return (
+        <g>
+          <polygon
+            points="60,1 66,8 60,13 54,8"
+            fill="#FBBF24"
+            stroke="#78350F"
+            strokeWidth="1.4"
+          />
+          <circle cx="14" cy="30" r="2.8" fill="#FDE68A" stroke="#78350F" strokeWidth="1" />
+          <circle cx="106" cy="30" r="2.8" fill="#FDE68A" stroke="#78350F" strokeWidth="1" />
+          <polygon points="60,118 64,112 56,112" fill="#F59E0B" />
+        </g>
+      );
+    case 'frame_cosmic_nebula':
+      return (
+        <g>
+          <ellipse
+            cx="60"
+            cy="60"
+            rx="56"
+            ry="20"
+            transform="rotate(-22 60 60)"
+            fill="none"
+            stroke="#C4B5FD"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+            opacity="0.7"
+          />
+          <circle cx="60" cy="4" r="3.8" fill="#FEF08A" stroke="#312E81" strokeWidth="1.2" />
+          <circle cx="15" cy="26" r="3" fill="#F472B6" stroke="#1E1B4B" strokeWidth="1" />
+          <circle cx="105" cy="26" r="3" fill="#38BDF8" stroke="#1E1B4B" strokeWidth="1" />
+          <circle cx="104" cy="94" r="2.6" fill="#C4B5FD" stroke="#1E1B4B" strokeWidth="1" />
+        </g>
+      );
+    case 'frame_diamond_prism':
+      return (
+        <g>
+          <polygon
+            points="60,0 66,8 60,15 54,8"
+            fill="#A5F3FC"
+            stroke="#083344"
+            strokeWidth="1.3"
+          />
+          <polygon
+            points="60,120 65,112 60,106 55,112"
+            fill="#22D3EE"
+            stroke="#083344"
+            strokeWidth="1.2"
+          />
+          <polygon points="2,60 9,55 14,60 9,65" fill="#67E8F9" stroke="#083344" strokeWidth="1" />
+          <polygon points="118,60 111,55 106,60 111,65" fill="#67E8F9" stroke="#083344" strokeWidth="1" />
+        </g>
+      );
+    case 'frame_golden_elite':
+      return (
+        <g>
+          <path
+            d="M50 11L53 3L60 8L67 3L70 11H50Z"
+            fill="#FEF08A"
+            stroke="#78350F"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path d="M12 72C7 60 8 44 16 32" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          <path d="M108 72C113 60 112 44 104 32" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          <circle cx="60" cy="116" r="3.4" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1.2" />
+        </g>
+      );
+    case 'frame_grandmaster_halo':
+    case 'frame_neon_cyber':
+      return (
+        <g>
+          <polygon
+            points="60,0 67,8 60,14 53,8"
+            fill="#22D3EE"
+            stroke="#0F172A"
+            strokeWidth="1.4"
+          />
+          <circle cx="60" cy="7" r="2" fill="#FEF08A" />
+          <circle cx="16" cy="24" r="3" fill="#F472B6" stroke="#0F172A" strokeWidth="1" />
+          <circle cx="104" cy="24" r="3" fill="#F472B6" stroke="#0F172A" strokeWidth="1" />
+          <circle cx="16" cy="96" r="2.6" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+          <circle cx="104" cy="96" r="2.6" fill="#38BDF8" stroke="#0F172A" strokeWidth="1" />
+          <polygon
+            points="60,119 65,112 60,107 55,112"
+            fill="#FBBF24"
+            stroke="#0F172A"
+            strokeWidth="1.2"
+          />
+        </g>
+      );
+    default:
+      return null;
   }
 }
 
@@ -696,11 +970,18 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
   config,
   size = 'md',
   className,
+  previewEffect = null,
+  profileThemePreview = null,
 }) => {
   const skin = SKIN_FILLS[config.skinTone] ?? SKIN_FILLS.golden_sand;
   const hairFill = HAIR_FILLS[config.hairColor] ?? HAIR_FILLS.jet_black;
   const outfit = OUTFIT_FILLS[config.outfitColor] ?? OUTFIT_FILLS.cobalt;
-  const bg = BG_GRADIENTS[config.backgroundStyle] ?? BG_GRADIENTS.sky_breeze;
+  const bg: [string, string] =
+    profileThemePreview === 'theme_community_scholar'
+      ? ['#FFEDD5', '#EA580C']
+      : profileThemePreview === 'theme_pro_celestial'
+        ? ['#1E1B4B', '#070B1A']
+        : (BG_GRADIENTS[config.backgroundStyle] ?? BG_GRADIENTS.sky_breeze);
   const frame = FRAME_STYLES[config.frameId] ?? FRAME_STYLES.frame_starter_ring;
   const gradId = React.useId();
 
@@ -730,7 +1011,7 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
             cy="38%"
             r="55%"
           >
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.3" />
             <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </radialGradient>
           <clipPath id={`${gradId}-clip`}>
@@ -742,6 +1023,21 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
         <circle cx="60" cy="60" r="56" fill={`url(#${gradId}-glow)`} />
 
         <g clipPath={`url(#${gradId}-clip)`}>
+          {/* Subtle Halo / Aura Ring behind head for high-rank frames */}
+          {(config.frameId === 'frame_grandmaster_halo' ||
+            config.frameId === 'frame_master_crest') && (
+            <circle
+              cx="60"
+              cy="56"
+              r="36"
+              fill="none"
+              stroke="#FEF08A"
+              strokeWidth="1.6"
+              strokeDasharray="4 3"
+              opacity="0.55"
+            />
+          )}
+
           {/* Neck & Shoulders Outfit */}
           <rect
             x="52"
@@ -766,7 +1062,16 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
             rx="16"
             ry="6"
             fill={skin.highlight}
-            opacity="0.35"
+            opacity="0.38"
+          />
+          {/* Subtle chin contour */}
+          <path
+            d="M46 77 Q60 83 74 77"
+            fill="none"
+            stroke={skin.shadow}
+            strokeWidth="1.8"
+            opacity="0.45"
+            strokeLinecap="round"
           />
 
           {/* Subtle cheeks */}
@@ -787,9 +1092,27 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
 
           {/* Accessory */}
           {renderAccessory(config.accessory)}
+
+          {/* Optional live preview decoration / particle overlay */}
+          {previewEffect === 'effect_starlight_spark' && (
+            <g>
+              <path d="M22 30L24 23L26 30L33 32L26 34L24 41L22 34L15 32Z" fill="#FEF08A" />
+              <path d="M94 26L96 20L98 26L104 28L98 30L96 36L94 30L88 28Z" fill="#38BDF8" />
+              <path d="M24 84L25.5 79L27 84L32 85.5L27 87L25.5 92L24 87L19 85.5Z" fill="#F472B6" />
+              <circle cx="96" cy="82" r="2.6" fill="#C4B5FD" />
+            </g>
+          )}
+          {previewEffect === 'decor_laurel_ribbon' && (
+            <g>
+              <path d="M24 94C17 82 17 66 24 54" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+              <path d="M96 94C103 82 103 66 96 54" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+              <circle cx="60" cy="103" r="6.5" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1.5" />
+              <circle cx="60" cy="103" r="3" fill="#1E1B4B" />
+            </g>
+          )}
         </g>
 
-        {/* Avatar Frame Ring */}
+        {/* Avatar Frame Ring & Ornaments */}
         {config.frameId !== 'frame_none' && (
           <>
             <circle
@@ -798,7 +1121,7 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
               r="56"
               fill="none"
               stroke={frame.stroke}
-              strokeWidth="4"
+              strokeWidth="4.2"
               strokeDasharray={frame.dash}
             />
             {frame.outerStroke && (
@@ -811,9 +1134,11 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
                 strokeWidth="2"
               />
             )}
+            {renderCollectibleFrameOrnaments(config.frameId)}
           </>
         )}
       </svg>
     </div>
   );
 };
+

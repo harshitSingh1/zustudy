@@ -37,6 +37,8 @@ import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useProgressStore } from '@/store/useProgressStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { evaluatePlannerHorizonAccess } from '@/services/membership/entitlementService';
 import type {
   MissedSessionCandidate,
   PlannerPreferences,
@@ -113,6 +115,16 @@ export function resolveHorizonDates(
       const tomorrow = addDaysToDateKey(todayKey, 1);
       return { startDate: tomorrow, endDate: tomorrow };
     }
+    case 'next_14_days':
+      return {
+        startDate: todayKey,
+        endDate: addDaysToDateKey(todayKey, 13),
+      };
+    case 'one_month':
+      return {
+        startDate: todayKey,
+        endDate: addDaysToDateKey(todayKey, 29),
+      };
     case 'custom':
       return {
         startDate: currentStart && currentStart >= todayKey ? currentStart : todayKey,
@@ -391,15 +403,39 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
   },
 
   updateRequestDraft(updates) {
-    set((state) => ({
-      requestDraft: {
-        ...state.requestDraft,
-        ...updates,
-      },
-    }));
+    const tier = useMembershipStore.getState().getEffectiveTier();
+    const current = get().requestDraft;
+    const candidate: PlanningRequest = {
+      ...current,
+      ...updates,
+    };
+    const gate = evaluatePlannerHorizonAccess({
+      horizon: candidate.horizonPreset,
+      tier,
+      startDateKey: candidate.startDate,
+      endDateKey: candidate.endDate,
+    });
+    if (!gate.allowed) {
+      useMembershipStore
+        .getState()
+        .openProFeatureDialog('extended_study_planner');
+      return;
+    }
+    set({ requestDraft: candidate });
   },
 
   setHorizonPreset(preset, referenceDate = new Date()) {
+    const tier = useMembershipStore.getState().getEffectiveTier();
+    const gate = evaluatePlannerHorizonAccess({
+      horizon: preset,
+      tier,
+    });
+    if (!gate.allowed) {
+      useMembershipStore
+        .getState()
+        .openProFeatureDialog('extended_study_planner');
+      return;
+    }
     const todayKey = formatLocalDateKey(referenceDate);
     const current = get().requestDraft;
     const { startDate, endDate } = resolveHorizonDates(
@@ -517,10 +553,30 @@ export const usePlannerStore = create<PlannerStoreState>()((set, get) => ({
     const subjectsWithMetrics = useSubjectStore.getState().subjectsWithMetrics;
     const masterBlocks = useTimetableStore.getState().masterBlocks;
     const { requestDraft } = get();
+    const tier = useMembershipStore.getState().getEffectiveTier();
+    const gate = evaluatePlannerHorizonAccess({
+      horizon: requestDraft.horizonPreset,
+      tier,
+      startDateKey: requestDraft.startDate,
+      endDateKey: requestDraft.endDate,
+    });
+
+    let effectiveDraft = requestDraft;
+    if (!gate.allowed) {
+      const todayKey = formatLocalDateKey(referenceDate);
+      const fallbackDates = resolveHorizonDates('next_7_days', todayKey);
+      effectiveDraft = {
+        ...requestDraft,
+        horizonPreset: 'next_7_days',
+        startDate: fallbackDates.startDate,
+        endDate: fallbackDates.endDate,
+      };
+      set({ requestDraft: effectiveDraft });
+    }
 
     const plan = generateStudyPlan({
       request: {
-        ...requestDraft,
+        ...effectiveDraft,
         replaceExistingGenerated: false,
       },
       profile,

@@ -65,6 +65,14 @@ import { usePracticeStore } from '@/store/usePracticeStore';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { selectEntitledTopicQuestions } from '@/services/membership/entitlementService';
+import {
+  FREE_TOPIC_QUESTION_LIMIT,
+  PRO_TOPIC_QUESTION_LIMIT,
+} from '@/services/membership/membershipPolicy';
+import { UsageLimitIndicator } from '@/components/membership/UsageLimitIndicator';
+import { UpgradePrompt } from '@/components/membership/UpgradePrompt';
 import type {
   QuestionRecord,
   QuizAttemptRecord,
@@ -210,6 +218,9 @@ export function SubjectWorkspacePage() {
   const publishedIndex = usePracticeStore((s) => s.publishedIndex);
   const practiceAttempts = usePracticeStore((s) => s.attempts);
   const loadRevisionEngine = useRevisionStore((s) => s.refresh);
+  const effectiveTier = useMembershipStore((s) => s.entitlements.effectiveTier);
+  const isProMember = useMembershipStore((s) => s.entitlements.isPro);
+  const openProFeatureDialog = useMembershipStore((s) => s.openProFeatureDialog);
   const topicMasteryList = useMemo(() => {
     const canonicalStats = computeCanonicalTopicAttemptStats(practiceAttempts);
     return Array.from(canonicalStats.values()).map((stat) => ({
@@ -813,17 +824,26 @@ export function SubjectWorkspacePage() {
       );
       const loaded = topicBankState.topicId === selectedTopic.taxonomyTopicId ? topicBankState.questions : [];
       const combined = [...new Map([...direct, ...loaded].map((q) => [q.id, q])).values()];
-      const eligible = combined.filter((q) => q.type === 'single_choice' && q.options.length === 4);
+      const eligible = selectEntitledTopicQuestions(
+        combined.filter((q) => q.type === 'single_choice' && q.options.length === 4),
+        effectiveTier,
+      );
       if (inlineAttempt?.config.topicId === selectedTopic.taxonomyTopicId && quizStarted) {
-        return inlineAttempt.questionSnapshots.map((snapshot) => ({
-          ...(eligible.find((q) => q.id === snapshot.questionId) ?? eligible[0]),
-          ...snapshot, id: snapshot.questionId, answer: snapshot.answerSnapshot,
-        } as QuestionRecord));
+        const snapshots = selectEntitledTopicQuestions(
+          inlineAttempt.questionSnapshots.map((snapshot) => ({
+            ...(eligible.find((q) => q.id === snapshot.questionId) ?? eligible[0]),
+            ...snapshot,
+            id: snapshot.questionId,
+            answer: snapshot.answerSnapshot,
+          } as QuestionRecord)),
+          effectiveTier,
+        );
+        return snapshots;
       }
       return eligible;
     }
     return [];
-  }, [selectedTopic, publishedPracticeQuestions, topicBankState, inlineAttempt, quizStarted]);
+  }, [selectedTopic, publishedPracticeQuestions, topicBankState, inlineAttempt, quizStarted, effectiveTier]);
 
   const difficultyBreakdown = useMemo(() => {
     let easy = 0;
@@ -1286,6 +1306,7 @@ export function SubjectWorkspacePage() {
       {/* AREA A: Full-Width, Compact Subject Identity Header */}
       <Card
         data-testid="subject-workspace-header"
+        data-tour-target="subject-workspace.header"
         className={cn(
           'relative overflow-hidden border-2 shadow-[4px_4px_0px_rgba(15,23,42,0.06)] dark:shadow-none',
           visualTheme.heroSurfaceClass,
@@ -1336,7 +1357,10 @@ export function SubjectWorkspacePage() {
             </div>
 
             {/* Single Primary Subject-Wide Action */}
-            <div className="relative flex items-center gap-2.5 lg:shrink-0">
+            <div
+              data-tour-target="subject-workspace.actions"
+              className="relative flex items-center gap-2.5 lg:shrink-0"
+            >
               <Button
                 type="button"
                 size="md"
@@ -1358,6 +1382,7 @@ export function SubjectWorkspacePage() {
           {syllabusMetrics.totalQuestions > 0 && (
             <div
               data-testid="hero-syllabus-progress"
+              data-tour-target="subject-workspace.progress"
               className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-white/85 px-3.5 py-2.5 dark:bg-slate-900/75"
             >
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1424,6 +1449,7 @@ export function SubjectWorkspacePage() {
         {/* AREA B: Left-Side Compact Topic Explorer */}
         <Card
           data-testid="subject-topic-explorer"
+          data-tour-target="subject-workspace.chapters"
           className={cn(
             'flex flex-col gap-3.5 border-border bg-surface p-4 lg:sticky lg:top-20 lg:h-[calc(100vh-5.5rem)] lg:max-h-[calc(100vh-5.5rem)] lg:overflow-hidden',
             !mobileExplorerOpen && 'hidden lg:flex',
@@ -2319,6 +2345,31 @@ export function SubjectWorkspacePage() {
                             ? 'प्रकाशित प्रश्न'
                             : 'Available MCQs'}
                         </Badge>
+                        <UsageLimitIndicator
+                          isPro={isProMember}
+                          used={
+                            isProMember
+                              ? PRO_TOPIC_QUESTION_LIMIT
+                              : Math.min(topicPracticeQuestions.length || FREE_TOPIC_QUESTION_LIMIT, FREE_TOPIC_QUESTION_LIMIT)
+                          }
+                          max={PRO_TOPIC_QUESTION_LIMIT}
+                          label={
+                            isProMember
+                              ? t('membership.usage.topicQuestions.pro', {
+                                  total: PRO_TOPIC_QUESTION_LIMIT,
+                                })
+                              : t('membership.usage.topicQuestions.free', {
+                                  available:
+                                    topicPracticeQuestions.length > 0
+                                      ? topicPracticeQuestions.length
+                                      : FREE_TOPIC_QUESTION_LIMIT,
+                                  total: PRO_TOPIC_QUESTION_LIMIT,
+                                })
+                          }
+                          onExplorePro={() =>
+                            openProFeatureDialog('full_topic_question_bank')
+                          }
+                        />
                       </div>
                       <p className="text-xs text-foreground-soft sm:text-sm">
                         {interfaceLanguage === 'hi'
@@ -2456,6 +2507,14 @@ export function SubjectWorkspacePage() {
                           </p>
                         </div>
                       </div>
+
+                      {!isProMember && (
+                        <UpgradePrompt
+                          featureKey="full_topic_question_bank"
+                          title={t('membership.prompt.topicBank.title')}
+                          description={t('membership.prompt.topicBank.description')}
+                        />
+                      )}
                     </div>
                   )}
 

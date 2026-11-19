@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
@@ -11,6 +12,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { ZCoinIcon } from '@/components/commerce/ZCoinIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -19,9 +21,12 @@ import { notify } from '@/components/ui/notify';
 import { AdminHeaderNav } from '@/features/admin/components/AdminHeaderNav';
 import { AdminLeagueQuestionBankSection } from '@/features/admin/components/league/AdminLeagueQuestionBankSection';
 import { AdminTierCalibrationSection } from '@/features/admin/components/league/AdminTierCalibrationSection';
+import { ROUTES } from '@/lib/constants/routes';
+import { commerceRepository } from '@/services/commerce/commerceRepository';
 import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { buildLeagueSeasonLeaderboard } from '@/services/league/zustudyLeagueEngine';
 import { useAdminStore } from '@/store/useAdminStore';
+import { useCommerceStore } from '@/store/useCommerceStore';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import type { ZustudyLeagueType } from '@/types/league';
 
@@ -639,6 +644,39 @@ export function AdminLeaguePage() {
                     ))}
                   </div>
                 )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  <Link
+                    to={ROUTES.adminCommerce}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+                  >
+                    <ZCoinIcon size={14} />
+                    <span>Configure League Z-Coin Pools</span>
+                  </Link>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={selectedSeasonLeaderboard.length === 0}
+                    data-testid="admin-finalize-league-coins-btn"
+                    onClick={async () => {
+                      const res =
+                        await commerceRepository.finalizeLeagueSeasonRankCoins({
+                          seasonId: selectedSeason.id,
+                          leagueType: selectedSeason.type,
+                          rankedEntries: selectedSeasonLeaderboard.map((e) => ({
+                            userId: e.userId,
+                            rank: e.rank,
+                          })),
+                        });
+                      await useCommerceStore.getState().hydrateCommerce();
+                      notify.success(
+                        `Finalized ${selectedSeason.title}: credited ${res.totalCoinsAwarded} Z-Coins across ${res.awardedCount} newly awarded ranks.`,
+                      );
+                    }}
+                  >
+                    Finalize Season & Award Rank Z-Coins
+                  </Button>
+                </div>
               </div>
             </>
           ) : null}

@@ -17,14 +17,32 @@ export interface AdminAuditLogRecord {
     | 'admin_support_note'
     | 'notification_broadcast'
     | 'league_season_manage'
-    | 'virtual_opponent_config';
+    | 'virtual_opponent_config'
+    | 'commerce_price_update'
+    | 'commerce_promotion_manage'
+    | 'commerce_coupon_manage'
+    | 'commerce_membership_adjust'
+    | 'commerce_zcoin_config_update'
+    | 'commerce_zcoin_adjustment'
+    | 'commerce_reward_catalog_update'
+    | 'commerce_league_reward_update'
+    | 'commerce_referral_review'
+    | 'commerce_flag_update';
   targetType:
     | 'question'
     | 'taxonomy'
     | 'student'
     | 'import_batch'
     | 'system'
-    | 'league_season';
+    | 'league_season'
+    | 'membership_plan'
+    | 'promotion'
+    | 'coupon'
+    | 'membership_entitlement'
+    | 'zcoin_wallet'
+    | 'reward_item'
+    | 'referral'
+    | 'commerce_settings';
   targetId: string;
   details: Record<string, unknown>;
   reason?: string | null;
@@ -47,6 +65,16 @@ const adminAuditLogRecordSchema = z.object({
     'notification_broadcast',
     'league_season_manage',
     'virtual_opponent_config',
+    'commerce_price_update',
+    'commerce_promotion_manage',
+    'commerce_coupon_manage',
+    'commerce_membership_adjust',
+    'commerce_zcoin_config_update',
+    'commerce_zcoin_adjustment',
+    'commerce_reward_catalog_update',
+    'commerce_league_reward_update',
+    'commerce_referral_review',
+    'commerce_flag_update',
   ]),
 
   targetType: z.enum([
@@ -56,6 +84,14 @@ const adminAuditLogRecordSchema = z.object({
     'import_batch',
     'system',
     'league_season',
+    'membership_plan',
+    'promotion',
+    'coupon',
+    'membership_entitlement',
+    'zcoin_wallet',
+    'reward_item',
+    'referral',
+    'commerce_settings',
   ]),
   targetId: z.string(),
   details: z.record(z.string(), z.unknown()),

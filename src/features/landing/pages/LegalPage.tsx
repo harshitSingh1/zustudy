@@ -101,6 +101,95 @@ function LegalDocumentLayout({
                   </p>
                 </section>
               ))}
+
+              {/* Draft Commerce, Payments & Z-Coins Legal Section */}
+              <section
+                data-testid="legal-draft-commerce-section"
+                className="space-y-4 rounded-2xl border border-amber-500/35 bg-amber-500/[0.06] p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold text-foreground sm:text-lg">
+                    {icon === 'terms'
+                      ? 'Draft Terms: ZUSTUDY Pro Membership, One-Time Payments, Refunds & Z-Coins'
+                      : 'Draft Notice: Billing, Payment Metadata & Fraud Prevention'}
+                  </h2>
+                  <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                    DRAFT - PENDING LEGAL & TAX APPROVAL
+                  </span>
+                </div>
+
+                {icon === 'terms' ? (
+                  <div className="space-y-3 text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                    <p>
+                      <strong className="text-foreground">
+                        1. One-Time Prepaid Plans Only:
+                      </strong>{' '}
+                      ZUSTUDY Pro memberships (Monthly, Quarterly, Annual) are
+                      offered strictly as one-time prepaid durations calculated
+                      in UTC calendar months. No recurring auto-debit or UPI
+                      autopay mandates are created.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        2. Transparent Regional Pricing & Price History:
+                      </strong>{' '}
+                      India accounts are billed in INR and international accounts
+                      in USD once international checkout is enabled. Crossed-out
+                      comparison prices and percentage discounts are displayed
+                      only when backed by verifiable 30-day lowest prior charged
+                      price history in compliance with India Consumer Protection
+                      (E-Commerce) guidelines.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        3. Digital Access & Refund Policy (Draft):
+                      </strong>{' '}
+                      Because digital Pro access is activated immediately upon
+                      verified Razorpay payment confirmation, duplicate charges
+                      or verified technical billing errors will be refunded to
+                      the original payment method within 5 to 7 business days.
+                      Final cancellation, grievance officer contact details, and
+                      GST invoicing terms must be approved by the platform owner
+                      and qualified legal/tax counsel before enabling live
+                      payments.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        4. Z-Coins Closed-Loop Study Tokens:
+                      </strong>{' '}
+                      Z-Coins are non-monetary, closed-loop study reward tokens
+                      earned exclusively through verified learning milestones,
+                      League participation, and qualified referrals. Z-Coins are
+                      never sold for money, have zero cash or monetary value,
+                      cannot be transferred between users, cannot be withdrawn,
+                      and do not expire. Cosmetics unlocked with Z-Coins remain
+                      permanently owned on the student account.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 text-xs leading-relaxed text-foreground-soft sm:text-sm">
+                    <p>
+                      <strong className="text-foreground">
+                        1. Payment Processor Handling:
+                      </strong>{' '}
+                      When live payments are enabled, card, UPI, and netbanking
+                      credentials are collected and processed directly by
+                      Razorpay. ZUSTUDY stores only order references, payment
+                      status, currency, minor-unit totals, and webhook
+                      verification metadata.
+                    </p>
+                    <p>
+                      <strong className="text-foreground">
+                        2. Auditability & Anti-Abuse:
+                      </strong>{' '}
+                      Z-Coin ledger entries, coupon redemptions, and referral
+                      qualifications are recorded in immutable append-only
+                      ledgers to prevent duplicate payouts and ensure fair
+                      competition across all Leagues.
+                    </p>
+                  </div>
+                )}
+              </section>
             </div>
           </div>
         </div>

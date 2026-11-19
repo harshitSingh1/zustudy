@@ -16,6 +16,8 @@ export type PlanningHorizonPreset =
   | 'today'
   | 'tomorrow'
   | 'next_7_days'
+  | 'next_14_days'
+  | 'one_month'
   | 'custom';
 
 export type RevisionFrequencyPreference = 'low' | 'balanced' | 'high';

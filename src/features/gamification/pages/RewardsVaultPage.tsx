@@ -10,10 +10,12 @@ import {
   Palette,
   Search,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   UserCheck,
   X,
 } from 'lucide-react';
+import { ZCoinIcon } from '@/components/commerce/ZCoinIcon';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
@@ -290,6 +292,17 @@ export const RewardsVaultPage: React.FC = () => {
               <p className="text-xs text-text-secondary max-w-2xl leading-relaxed">
                 {t('gamification.rewards.earnedOnlyPromise')}
               </p>
+              <div className="pt-2 flex flex-wrap items-center gap-2">
+                <Link
+                  to={ROUTES.rewardsShop}
+                  data-testid="vault-to-rewards-shop-link"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-500/25 dark:text-amber-200 transition-colors"
+                >
+                  <ZCoinIcon size={15} />
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  <span>{t('commerce.wallet.openShopCta')}</span>
+                </Link>
+              </div>
             </div>
           </div>
 

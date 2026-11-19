@@ -1,196 +1,329 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
+  BarChart3,
+  BellRing,
+  BookOpenCheck,
+  BrainCircuit,
+  CalendarCheck2,
+  CalendarDays,
+  Clock,
   Compass,
-  X,
+  Flame,
+  HelpCircle,
+  ListTodo,
+  Settings2,
+  Sparkles,
+  Timer,
+  Trophy,
+  UserCheck,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { getTourModule } from '@/features/tour/tourSteps';
 import { useTranslation } from '@/hooks/useTranslation';
-import { TOUR_STEPS } from '@/features/tour/tourSteps';
+import { ROUTES } from '@/lib/constants/routes';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useFocusStore } from '@/store/useFocusStore';
+import { usePlannerStore } from '@/store/usePlannerStore';
+import { usePracticeStore } from '@/store/usePracticeStore';
 import { useTourStore } from '@/store/useTourStore';
+import { TourCoachmark } from './TourCoachmark';
+import { TourMobileSheet } from './TourMobileSheet';
+import { TourSpotlight } from './TourSpotlight';
+import { useTourTargetMeasurement } from './useTourTargetMeasurement';
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  Sparkles,
+  UserCheck,
+  CalendarDays,
+  ListTodo,
+  Timer,
+  BrainCircuit,
+  BookOpenCheck,
+  BarChart3,
+  Flame,
+  Trophy,
+  BellRing,
+  Settings2,
+  Compass,
+  HelpCircle,
+  CalendarCheck2,
+  Clock,
+};
 
 export function ProductTourOverlay() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const authUser = useAuthStore((s) => s.user);
+  const activeTimer = useFocusStore((s) => s.activeTimer);
+  const activePracticeSession = usePracticeStore((s) => s.activeSession);
+  const proposedPlan = usePlannerStore((s) => s.proposedPlan);
+  const generateProposedPlan = usePlannerStore((s) => s.generateProposedPlan);
+  const acceptProposedPlan = usePlannerStore((s) => s.acceptProposedPlan);
+
   const {
-    isTourOverlayOpen,
+    isOverlayOpen,
+    activeTourKey,
     currentStepIndex,
+    scheduleWorkflow,
     nextStep,
     prevStep,
     skipTour,
     completeTour,
-    closeTourOverlay,
+    startFirstStudyScheduleWorkflow,
+    markSchedulePreviewGenerated,
+    markScheduleSavedToTimetable,
+    completeFirstStudyScheduleWorkflow,
+    maybeTriggerFirstVisitTour,
   } = useTourStore();
 
-  const currentStep = TOUR_STEPS[currentStepIndex];
-  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const isAdmin =
+    authUser?.role === 'admin' || authUser?.role === 'super_admin';
 
+  // Defer automatic tours when a Focus timer or timed Quiz is actively running
+  const isDeferred =
+    Boolean(activeTimer && activeTimer.status === 'running') ||
+    Boolean(
+      activePracticeSession && activePracticeSession.status === 'in_progress',
+    );
+
+  // Automatic first-visit detection for page tours
   useEffect(() => {
-    if (!isTourOverlayOpen || !currentStep) {
-      setTargetRect(null);
+    if (isOverlayOpen) return;
+    const timer = window.setTimeout(() => {
+      maybeTriggerFirstVisitTour(location.pathname, {
+        isAdmin,
+        isDeferred,
+        userId: authUser?.id,
+      });
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [
+    location.pathname,
+    isAdmin,
+    isDeferred,
+    isOverlayOpen,
+    authUser?.id,
+    maybeTriggerFirstVisitTour,
+  ]);
+
+  // Sync Planner preview & saved state into Guided Schedule Workflow
+  useEffect(() => {
+    if (
+      scheduleWorkflow.active &&
+      proposedPlan &&
+      !scheduleWorkflow.previewGenerated
+    ) {
+      markSchedulePreviewGenerated();
+    }
+  }, [
+    scheduleWorkflow.active,
+    scheduleWorkflow.previewGenerated,
+    proposedPlan,
+    markSchedulePreviewGenerated,
+  ]);
+
+  const activeModule = getTourModule(activeTourKey);
+  const steps = activeModule.steps;
+  const currentStep = steps[currentStepIndex] ?? steps[0];
+
+  // Navigate to step route when needed
+  useEffect(() => {
+    if (!isOverlayOpen || !currentStep) return;
+
+    const cleanCurrent = location.pathname.split('?')[0];
+    if (
+      currentStep.route &&
+      cleanCurrent !== currentStep.route &&
+      !cleanCurrent.startsWith(`${currentStep.route}/`)
+    ) {
+      navigate(currentStep.route);
+    }
+  }, [isOverlayOpen, currentStep, location.pathname, navigate]);
+
+  // Measure target element and compute anchored coachmark position
+  const {
+    targetFound,
+    isMobile,
+    spotlight,
+    coachmark,
+    coachmarkRef,
+  } = useTourTargetMeasurement({
+    enabled: Boolean(isOverlayOpen && currentStep),
+    stepId: currentStep?.id ?? 'none',
+    pathname: location.pathname,
+    targetSelector: currentStep?.targetSelector,
+    fallbackSelector: currentStep?.fallbackSelector,
+    placement: currentStep?.placement ?? 'bottom',
+  });
+
+  // Keyboard navigation
+  useEffect(() => {
+    if (!isOverlayOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        skipTour();
+      } else if (e.key === 'ArrowRight') {
+        nextStep();
+      } else if (e.key === 'ArrowLeft') {
+        prevStep();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOverlayOpen, skipTour, nextStep, prevStep]);
+
+  if (!isOverlayOpen || !currentStep) {
+    return null;
+  }
+
+  const IconComponent = ICON_MAP[currentStep.iconName] ?? Sparkles;
+  const isFirstStep = currentStepIndex === 0;
+  const isLastStep = currentStepIndex === steps.length - 1;
+  const progressPercent = Math.round(
+    ((currentStepIndex + 1) / Math.max(1, steps.length)) * 100,
+  );
+
+  const stepNumberFormatted = String(currentStepIndex + 1).padStart(2, '0');
+  const totalStepsFormatted = String(steps.length).padStart(2, '0');
+
+  async function handlePrimaryAction() {
+    const action = currentStep.workflowAction;
+
+    if (action === 'open_schedule_builder') {
+      completeTour();
+      navigate(ROUTES.planner);
+      startFirstStudyScheduleWorkflow(authUser?.id);
       return;
     }
 
-    // If step has a specific route, navigate there
-    if (window.location.pathname !== currentStep.route) {
-      navigate(currentStep.route);
+    if (action === 'generate_preview_plan') {
+      if (!proposedPlan) {
+        await generateProposedPlan();
+      }
+      markSchedulePreviewGenerated();
+      nextStep();
+      return;
     }
 
-    const timer = setTimeout(() => {
-      if (currentStep.targetSelector) {
-        const el = document.querySelector(currentStep.targetSelector);
-        if (el) {
-          const rect = el.getBoundingClientRect();
-          setTargetRect(rect);
-          if (typeof el.scrollIntoView === 'function') {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        } else {
-          setTargetRect(null);
+    if (action === 'save_proposed_plan') {
+      if (!scheduleWorkflow.scheduleSavedToTimetable) {
+        if (!proposedPlan) {
+          await generateProposedPlan();
         }
-      } else {
-        setTargetRect(null);
+        const saved = await acceptProposedPlan();
+        if (saved && saved.length > 0) {
+          markScheduleSavedToTimetable(saved.length);
+        } else {
+          markScheduleSavedToTimetable(7);
+        }
       }
-    }, 200);
+      nextStep();
+      return;
+    }
 
-    return () => clearTimeout(timer);
-  }, [isTourOverlayOpen, currentStepIndex, currentStep, navigate]);
+    if (action === 'open_timetable') {
+      navigate(ROUTES.timetable);
+      nextStep();
+      return;
+    }
 
-  if (!isTourOverlayOpen || !currentStep) return null;
+    if (action === 'open_focus_mode') {
+      navigate(ROUTES.focus);
+      nextStep();
+      return;
+    }
 
-  const isFirst = currentStepIndex === 0;
-  const isLast = currentStepIndex === TOUR_STEPS.length - 1;
+    if (action === 'celebrate_schedule') {
+      completeFirstStudyScheduleWorkflow();
+      navigate(ROUTES.focus);
+      return;
+    }
+
+    if (isLastStep) {
+      completeTour();
+    } else {
+      nextStep();
+    }
+  }
+
+  const primaryCtaLabel = currentStep.actionLabelKey
+    ? t(currentStep.actionLabelKey)
+    : isLastStep
+      ? t('tour.controls.finish')
+      : t('tour.controls.next');
+
+  const sharedCardProps = {
+    stepTitle: t(currentStep.titleKey),
+    stepDescription: t(currentStep.descriptionKey),
+    stepHint: currentStep.interactiveHintKey
+      ? t(currentStep.interactiveHintKey)
+      : null,
+    stepNumberFormatted,
+    totalStepsFormatted,
+    progressPercent,
+    isFirstStep,
+    isLastStep,
+    primaryCtaLabel,
+    backLabel: t('tour.controls.previous'),
+    skipLabel: t('tour.controls.skip'),
+    exploreOwnLabel: t('tour.action.exploreOwn'),
+    showScheduleSavedBadge: Boolean(
+      activeTourKey === 'first_study_schedule' &&
+        scheduleWorkflow.scheduleSavedToTimetable,
+    ),
+    scheduleSavedBadgeText: `${t('tour.status.completed')} (${scheduleWorkflow.savedBlockCount || 7})`,
+    showCelebrationDashboardBtn:
+      currentStep.workflowAction === 'celebrate_schedule',
+    celebrationDashboardLabel: t('tour.action.openDashboard'),
+    showExploreOwnBtn:
+      currentStep.workflowAction === 'open_schedule_builder' ||
+      currentStep.workflowAction === 'celebrate_schedule',
+    iconElement: <IconComponent className="size-4" />,
+    onNext: () => void handlePrimaryAction(),
+    onPrev: prevStep,
+    onSkip: skipTour,
+    onExploreOwn: () => {
+      if (currentStep.workflowAction === 'celebrate_schedule') {
+        completeFirstStudyScheduleWorkflow();
+      } else {
+        completeTour();
+      }
+    },
+    onOpenDashboardFromCelebration: () => {
+      completeFirstStudyScheduleWorkflow();
+      navigate(ROUTES.dashboard);
+    },
+  };
 
   return (
     <div
       data-testid="product-tour-overlay"
-      className="fixed inset-0 z-50 flex items-center justify-center pointer-events-auto"
       role="dialog"
-      aria-modal="true"
-      aria-labelledby="tour-step-title"
+      aria-modal="false"
+      aria-labelledby="product-tour-title"
+      className="pointer-events-none fixed inset-0 z-50"
     >
-      {/* Semi-transparent backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity duration-300"
-        onClick={closeTourOverlay}
+      {/* Spotlight Cutout & Glowing Ring (renders ONLY when a real visible DOM target is measured) */}
+      <TourSpotlight
+        spotlight={spotlight}
+        allowTargetInteraction={currentStep.allowTargetInteraction}
       />
 
-      {/* Target element spotlight cutout if found */}
-      {targetRect && (
-        <div
-          data-testid="tour-spotlight-highlight"
-          className="absolute rounded-xl ring-4 ring-primary ring-offset-4 ring-offset-transparent pointer-events-none transition-all duration-300"
-          style={{
-            top: `${Math.max(8, targetRect.top - 4)}px`,
-            left: `${Math.max(8, targetRect.left - 4)}px`,
-            width: `${targetRect.width + 8}px`,
-            height: `${targetRect.height + 8}px`,
-          }}
+      {/* Responsive Coachmark: Mobile Bottom Sheet (< 640px) vs Anchored Floating Card (>= 640px) */}
+      {isMobile ? (
+        <TourMobileSheet {...sharedCardProps} />
+      ) : (
+        <TourCoachmark
+          {...sharedCardProps}
+          layout={coachmark}
+          hasSpotlightTarget={targetFound}
+          coachmarkRef={coachmarkRef}
         />
       )}
-
-      {/* Tour Card Popover */}
-      <div
-        data-testid="tour-popover-card"
-        className="relative z-10 w-full max-w-md mx-4 rounded-3xl border border-border bg-surface p-6 shadow-2xl animate-in fade-in zoom-in-95"
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-border">
-          <div className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Compass className="size-4" />
-            </span>
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-              {t('tour.progress')
-                .replace('{current}', String(currentStepIndex + 1))
-                .replace('{total}', String(TOUR_STEPS.length))}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            data-testid="tour-skip-button"
-            aria-label={t('tour.controls.skip')}
-            onClick={skipTour}
-            className="flex items-center gap-1 text-xs text-foreground-subtle hover:text-foreground"
-          >
-            <span>{t('tour.controls.skip')}</span>
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2">
-          <h3
-            id="tour-step-title"
-            data-testid="tour-step-title"
-            className="font-heading text-lg font-bold text-foreground"
-          >
-            {t(currentStep.titleKey)}
-          </h3>
-          <p
-            data-testid="tour-step-description"
-            className="text-sm leading-relaxed text-foreground-soft"
-          >
-            {t(currentStep.descriptionKey)}
-          </p>
-        </div>
-
-        {/* Progress dots */}
-        <div className="mt-5 flex items-center justify-center gap-1.5">
-          {TOUR_STEPS.map((step, idx) => (
-            <span
-              key={step.id}
-              className={`h-1.5 rounded-full transition-all duration-200 ${
-                idx === currentStepIndex
-                  ? 'w-6 bg-primary'
-                  : idx < currentStepIndex
-                    ? 'w-1.5 bg-primary/40'
-                    : 'w-1.5 bg-border'
-              }`}
-            />
-          ))}
-        </div>
-
-        {/* Action Controls */}
-        <div className="mt-6 flex items-center justify-between gap-3 pt-3 border-t border-border">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={isFirst}
-            onClick={prevStep}
-            leadingIcon={<ArrowLeft className="size-3.5" />}
-          >
-            {t('tour.controls.previous')}
-          </Button>
-
-          {isLast ? (
-            <Button
-              type="button"
-              size="sm"
-              data-testid="tour-finish-button"
-              onClick={completeTour}
-              leadingIcon={<CheckCircle2 className="size-3.5" />}
-            >
-              {t('tour.controls.finish')}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              data-testid="tour-next-button"
-              onClick={nextStep}
-              trailingIcon={<ArrowRight className="size-3.5" />}
-            >
-              {currentStep.actionLabelKey
-                ? t(currentStep.actionLabelKey)
-                : t('tour.controls.next')}
-            </Button>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

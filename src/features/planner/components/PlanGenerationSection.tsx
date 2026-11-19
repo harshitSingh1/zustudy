@@ -34,6 +34,11 @@ import {
   parseLocalDateKey,
 } from '@/services/timetable/recurrenceEngine';
 import { useTimetableStore } from '@/store/useTimetableStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
+import { canUsePlannerHorizon } from '@/services/membership/membershipGates';
+import { ALL_PLANNER_HORIZONS } from '@/services/membership/membershipPolicy';
+import { ProBadge } from '@/components/membership/ProBadge';
+import { UpgradePrompt } from '@/components/membership/UpgradePrompt';
 import type {
   ExpandedTimetableOccurrence,
   PlanningHorizonPreset,
@@ -129,6 +134,10 @@ export function PlanGenerationSection({
   const deleteSessionOccurrence = useTimetableStore(
     (s) => s.deleteSessionOccurrence,
   );
+  const effectiveTier = useMembershipStore((s) => s.entitlements.effectiveTier);
+  const isProMember = useMembershipStore((s) => s.entitlements.isPro);
+  const openProFeatureDialog = useMembershipStore((s) => s.openProFeatureDialog);
+  const [showLockedHorizonBanner, setShowLockedHorizonBanner] = useState(false);
 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
@@ -367,6 +376,7 @@ export function PlanGenerationSection({
       {/* SECTION B: YOUR WEEKLY STUDY PLAN */}
       <Card
         data-testid="planner-weekly-schedule-card"
+        data-tour-target="planner.weekly-schedule"
         className="overflow-hidden border-2 border-border"
       >
         <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
@@ -720,36 +730,69 @@ export function PlanGenerationSection({
           </div>
 
           {/* 1. Plan Duration Pills */}
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
-              {t('planner.generate.horizonLabel')}
-            </span>
+          <div data-tour-target="planner.horizon" className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
+                {t('planner.generate.horizonLabel')}
+              </span>
+              <span className="text-[11px] font-semibold text-foreground-soft">
+                {isProMember
+                  ? t('membership.usage.planner.pro')
+                  : t('membership.usage.planner.free')}
+              </span>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {(
-                ['today', 'tomorrow', 'next_7_days', 'custom'] as PlanningHorizonPreset[]
-              ).map((preset) => {
+              {ALL_PLANNER_HORIZONS.map((preset) => {
                 const active = requestDraft.horizonPreset === preset;
+                const isAllowed = canUsePlannerHorizon(preset, effectiveTier);
                 return (
                   <button
                     key={preset}
                     type="button"
                     data-testid={`horizon-preset-${preset}`}
-                    onClick={() => onSelectHorizonPreset(preset)}
+                    data-pro-locked={!isAllowed ? 'true' : undefined}
+                    onClick={() => {
+                      if (!isAllowed) {
+                        setShowLockedHorizonBanner(true);
+                        openProFeatureDialog('extended_study_planner');
+                        return;
+                      }
+                      setShowLockedHorizonBanner(false);
+                      onSelectHorizonPreset(preset);
+                    }}
                     className={cn(
-                      'rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all',
+                      'inline-flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all cursor-pointer',
                       active
                         ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                        : 'border-border bg-background text-foreground-soft hover:border-primary/40 hover:text-foreground',
+                        : isAllowed
+                          ? 'border-border bg-background text-foreground-soft hover:border-primary/40 hover:text-foreground'
+                          : 'border-amber-500/35 bg-amber-500/[0.06] text-foreground-soft hover:border-amber-500/60',
                     )}
                   >
-                    {t(`planner.generate.horizon.${preset}`)}
+                    {!isAllowed ? (
+                      <Lock
+                        className="size-3.5 text-amber-500 shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span>{t(`planner.generate.horizon.${preset}`)}</span>
+                    {!isAllowed ? <ProBadge size="xs" showIcon={false} /> : null}
                   </button>
                 );
               })}
             </div>
 
-            {requestDraft.horizonPreset === 'custom' ? (
+            {!isProMember && showLockedHorizonBanner ? (
+              <UpgradePrompt
+                compact
+                featureKey="extended_study_planner"
+                title={t('membership.prompt.planner.title')}
+                description={t('membership.prompt.planner.description')}
+              />
+            ) : null}
+
+            {requestDraft.horizonPreset === 'custom' && isProMember ? (
               <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Input
                   type="date"
@@ -781,7 +824,11 @@ export function PlanGenerationSection({
           </div>
 
           {/* 2. Subjects to Cover (Colourful Selectable Chips) */}
-          <div className="flex flex-col gap-2.5">
+          <div
+            data-tour="planner-subject-selection"
+            data-tour-target="planner.subjects"
+            className="flex flex-col gap-2.5"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-foreground-subtle">
                 {t('planner.generate.subjectsToIncludeLabel')} (
@@ -850,6 +897,7 @@ export function PlanGenerationSection({
               type="button"
               size="md"
               data-testid="generate-plan-preview-button"
+              data-tour-target="planner.generate-plan"
               leadingIcon={<Sparkles className="size-4" />}
               onClick={handleGenerateClick}
             >
@@ -866,6 +914,7 @@ export function PlanGenerationSection({
         <div
           id="planner-preview-panel"
           data-testid="planner-proposed-preview"
+          data-tour-target="planner.schedule-preview"
           className="flex flex-col gap-5 rounded-3xl border-2 border-primary/50 bg-surface p-5 shadow-card sm:p-6"
         >
           {/* 1. Plan Summary Header */}
@@ -916,6 +965,7 @@ export function PlanGenerationSection({
                 loading={isSaving}
                 disabled={selectedProposedSessionsCount === 0}
                 data-testid="accept-proposed-plan-button"
+                data-tour-target="planner.accept-plan"
                 leadingIcon={<Check className="size-4" />}
                 onClick={() => void handleConfirmAccept()}
                 className="shadow-card"

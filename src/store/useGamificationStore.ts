@@ -12,11 +12,15 @@ import {
   createDefaultAvatarConfig,
   createDefaultPersonalizationProfile,
   evaluateUnlockedRewards,
+  hasProAvatarCosmeticsInConfig,
   isAvatarItemUnlocked,
   isEnvironmentUnlocked,
+  isProExclusiveRewardId,
   sanitizePersonalizationEquipment,
   VIRTUAL_STUDY_ENVIRONMENTS,
 } from '@/services/gamification/rewardEngine';
+import { hasPermanentCosmeticOwnershipSync } from '@/services/commerce/commerceRepository';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import {
   consistencyRepository,
   focusSessionRepository,
@@ -409,6 +413,16 @@ export const useGamificationStore = create<GamificationStoreState>()(
 
     async saveAvatarCustomization(avatar) {
       const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
+      if (
+        hasProAvatarCosmeticsInConfig(avatar) &&
+        !useMembershipStore.getState().isPro()
+      ) {
+        useMembershipStore.getState().openProDialog('pro_cosmetics');
+        return {
+          ok: false,
+          error: 'ZUSTUDY Pro is required to save Pro Collection cosmetics.',
+        };
+      }
       if (!isAvatarItemUnlocked(avatar.frameId, evaluatedRewards)) {
         return {
           ok: false,
@@ -503,6 +517,18 @@ export const useGamificationStore = create<GamificationStoreState>()(
 
     async equipReward(rewardId) {
       const { evaluatedRewards, profile, unlockedAchievements, unlockedRewards } = get();
+      const activeUserId = profile.userId || DEMO_USER_ID;
+      if (
+        isProExclusiveRewardId(rewardId) &&
+        !useMembershipStore.getState().isPro() &&
+        !hasPermanentCosmeticOwnershipSync(activeUserId, rewardId)
+      ) {
+        useMembershipStore.getState().openProDialog('pro_cosmetics');
+        return {
+          ok: false,
+          error: 'ZUSTUDY Pro is required to equip Pro Collection items.',
+        };
+      }
       const target = evaluatedRewards.find(
         (r) => r.definition.id === rewardId,
       );

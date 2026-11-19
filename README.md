@@ -64,6 +64,10 @@ flowchart LR
 | **Missions & Quests** | `/app/missions` | Daily quests, weekly consistency challenges, streak tracking, and empathetic **Comeback Mode** targets after missed days. |
 | **Achievements & Avatar Studio** | `/app/gamification` | 100-level XP progression, 5-track achievement milestones, 3D SVG collectible badges, Rewards Vault, and an interactive **Avatar Studio**. |
 | **Study Rooms & Community** | `/app/community` | Public and private virtual Study Rooms with invite codes, shared focus timers, friend management, and moderation reporting. |
+| **ZUSTUDY Pro Membership** | `/app/membership` | Regional one-time prepaid INR/USD plans, 30-day price-history compliance, coupon checkout, Fair Play comparison table, and active membership status. |
+| **Z-Coin Wallet & Referrals** | `/app/wallet` | Closed-loop Z-Coin study reward vault, live balance, League payout ladder, friend referral invites, and immutable transaction ledger. |
+| **Rewards Shop & Live Preview** | `/app/rewards-shop` | Interactive Live Avatar Preview Studio, custom SVG collectibles (themes, frames, auras, outfits), instant `Equip Now`, and Z-Coins to Pro pass redemption. |
+| **Admin Commerce Center** | `/app/admin/commerce` | 11-tab admin dashboard for regional pricing, promotions/coupons, subscriptions, Razorpay payments, Z-Coins rules, catalog editing, and audit logs. |
 
 ---
 
@@ -84,8 +88,8 @@ ZUSTUDY's gamification is designed to reward **genuine learning and daily consis
 - **UPSC & State PSC Aspirants**: CSAT and General Studies foundation.
 - **School, College & Placement Learners**: Board exam students, campus aptitude aspirants, and independent self-study learners.
 
-### Free Access & Future ZUSTUDY Plus Vision
-All core study-management features, timers, planners, leagues, IQ Arena games, and the current bilingual practice bank are available for free in the repository. As the platform evolves, a planned optional **ZUSTUDY Plus** membership is envisioned for expanded mock-test series, specialized exam packs, and advanced diagnostic reports while keeping core planning, focus tracking, and fair competition permanently free.
+### ZUSTUDY Free, ZUSTUDY Pro & Z-Coins Ecosystem
+Every student on **ZUSTUDY Free** gets the complete daily habit workspace: Focus Mode, 7-day Study Planner, 25 deterministic difficulty-balanced MCQs per topic across all 62 topics, Mistake Notebook, 1v1 Academic Knockout (100% fair and free), IQ Arena cognitive training, 1 Public Study Room, and full XP/Level/Achievement progression. **ZUSTUDY Pro** expands access to all 50 MCQs per topic, 14-day/30-day/custom planning horizons, Speed Math Sprint Endless Survival, up to 5 Public/Private Study Rooms, Advanced Performance Analytics, and the Pro Cosmetic Collection, without ever granting pay-to-win advantages. Students also earn closed-loop **Z-Coins** through onboarding, League participation/rankings, and qualified referrals, redeemable via the global **ZUSTUDY Rewards** 2x2 navigation hub for permanent cosmetics or ZUSTUDY Pro passes. Live Razorpay checkout remains safely behind `COMMERCE_LIVE_ENABLED=false` pending external KYC and production credentials.
 
 ---
 
@@ -95,7 +99,7 @@ All core study-management features, timers, planners, leagues, IQ Arena games, a
   <img src="public/assets/aistudio/zustudy_8338b01b.png" alt="ZUSTUDY Brand Emblem" width="120" />
 </div>
 
-ZUSTUDY features a custom **Light & Dark theme design system** (`src/styles/globals.css`) built with self-hosted **Manrope**, **Inter**, and **Noto Sans Devanagari** variable fonts and 100% custom inline SVG vector artwork across the homepage, IQ Arena, Subject Studios, Badges Showcase, and Avatar Studio.
+ZUSTUDY 2.0 features a unified **Light & Dark theme design system** (`src/styles/globals.css`) built with self-hosted **Plus Jakarta Sans**, **Manrope**, and **Noto Sans Devanagari** variable fonts and 100% custom inline SVG vector artwork across the homepage, `ZUSTUDY Rewards` hub, IQ Arena, Subject Studios, Badges Showcase, Rewards Shop, and Avatar Studio.
 
 > **Interactive Preview**: Run `npm run dev` and open `http://localhost:3000` to explore the interactive 4-tab live showcase on the homepage (*IQ Arena*, *League*, *Study Planner*, and *Focus & Revision*) or launch directly into the student workspace.
 
@@ -183,7 +187,7 @@ VITE_SUPABASE_ANON_KEY=your-public-anon-key-here
 │   ├── store/             # 22 Zustand domain stores
 │   ├── styles/            # Tailwind CSS v4 configuration and theme tokens (globals.css)
 │   └── types/             # TypeScript domain interfaces
-├── supabase/              # Supabase config and 13 PostgreSQL + RLS migration files
+├── supabase/              # Supabase config, Edge Functions, and PostgreSQL + RLS migrations
 ├── tests/                 # Vitest unit and integration test suites
 └── Project.md             # Comprehensive internal product, technical, and strategy documentation
 ```

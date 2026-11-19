@@ -1,18 +1,23 @@
 import React, { useEffect } from 'react';
 import {
   Check,
+  Lock,
   Play,
   RotateCcw,
   Trophy,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ProBadge } from '@/components/membership/ProBadge';
+import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
+import { canLaunchSpeedMathEndlessSurvival } from '@/services/membership/membershipGates';
 import {
   ALL_MAIN_SPEED_MATH_TOPIC_IDS,
   getLocalizedMainTopicLabel,
   SPEED_MATH_MAIN_TOPICS,
 } from '@/services/iq-arena/engine/topicRegistry';
 import { useIqArenaStore } from '@/store/useIqArenaStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import type { SpeedMathMode } from '@/types/iqArena';
 import { GridRecallView } from '../components/GridRecallView';
@@ -45,6 +50,12 @@ export const ProgressDashboardPage: React.FC = () => {
     void hydratePersonalBests();
   }, [hydratePersonalBests]);
 
+  const { t } = useTranslation();
+  const effectiveTier = useMembershipStore((s) => s.entitlements.effectiveTier);
+  const isProMember = useMembershipStore((s) => s.entitlements.isPro);
+  const openProFeatureDialog = useMembershipStore((s) => s.openProFeatureDialog);
+  const canPlayEndlessSurvival = canLaunchSpeedMathEndlessSurvival(effectiveTier);
+
   const timeAttackBest = getBestForGameMode('speed_math', 'time_attack');
   const endlessBest = getBestForGameMode('speed_math', 'endless_survival');
   const patternForgeBest = getBestForGameMode('pattern_forge', 'standard');
@@ -52,6 +63,13 @@ export const ProgressDashboardPage: React.FC = () => {
   const wordHuntBest = getBestForGameMode('word_hunt', 'standard');
 
   const launchSpeedMathMode = (mode: SpeedMathMode) => {
+    if (
+      mode === 'endless_survival' &&
+      !canLaunchSpeedMathEndlessSurvival(effectiveTier)
+    ) {
+      openProFeatureDialog('endless_survival');
+      return;
+    }
     if (selectedMainTopics.length === 0) return;
     setSelectedSpeedMathMode(mode);
     setActiveActivity('speed_math');
@@ -127,6 +145,7 @@ export const ProgressDashboardPage: React.FC = () => {
       <section
         aria-label={copy.speedMathTitle}
         data-testid="featured-speed-math-card"
+        data-tour-target="iq-arena.speed-math"
         className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-md dark:border-slate-800 dark:bg-slate-900/95 sm:p-8 space-y-6"
       >
         {/* Short Heading */}
@@ -242,10 +261,16 @@ export const ProgressDashboardPage: React.FC = () => {
               />
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
-                    {copy.endlessSurvivalLabel}
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
+                      {copy.endlessSurvivalLabel}
+                    </h3>
+                    <ProBadge
+                      size="xs"
+                      variant={isProMember ? 'active' : 'default'}
+                    />
+                  </div>
                   <span className="rounded-lg bg-violet-500/15 px-3 py-1 font-mono text-[13px] font-bold text-violet-800 dark:bg-violet-400/15 dark:text-violet-200">
                     {copy.endlessSurvivalLimitBadge}
                   </span>
@@ -275,15 +300,30 @@ export const ProgressDashboardPage: React.FC = () => {
 
               <Button
                 type="button"
-                disabled={selectedMainTopics.length === 0}
+                data-testid="start-endless-survival-btn"
+                disabled={canPlayEndlessSurvival && selectedMainTopics.length === 0}
                 onClick={(e) => {
                   e.stopPropagation();
                   launchSpeedMathMode('endless_survival');
                 }}
-                className="w-full gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 py-3 text-[15px] font-bold text-white shadow-sm hover:from-violet-500 hover:to-indigo-500"
+                className={cn(
+                  'w-full gap-2 rounded-xl py-3 text-[15px] font-bold text-white shadow-sm',
+                  canPlayEndlessSurvival
+                    ? 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500'
+                    : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600',
+                )}
               >
-                <Play className="h-4 w-4 fill-current" />
-                {copy.startEndlessSurvivalBtn}
+                {canPlayEndlessSurvival ? (
+                  <>
+                    <Play className="h-4 w-4 fill-current" />
+                    {copy.startEndlessSurvivalBtn}
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    {t('membership.cta.explorePro')}
+                  </>
+                )}
               </Button>
             </div>
           </div>
@@ -404,7 +444,11 @@ export const ProgressDashboardPage: React.FC = () => {
       </section>
 
       {/* SECTION 2: MORE GAMES (Pattern Forge, Grid Recall, Word Hunt) */}
-      <section aria-label={copy.moreGamesHeading} className="space-y-4">
+      <section
+        aria-label={copy.moreGamesHeading}
+        data-tour-target="iq-arena.cognitive-games"
+        className="space-y-4"
+      >
         <h2 className="font-heading text-[22px] font-black text-slate-900 dark:text-white sm:text-[26px]">
           {copy.moreGamesHeading}
         </h2>
@@ -509,6 +553,7 @@ export const ProgressDashboardPage: React.FC = () => {
       <section
         aria-label={copy.myBestSectionTitle}
         data-testid="iq-arena-my-best-section"
+        data-tour-target="iq-arena.personal-bests"
         className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-7"
       >
         <div className="mb-5 flex items-center gap-3">

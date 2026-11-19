@@ -39,6 +39,10 @@ import { AdminUserDetailPage } from '@/features/admin/pages/AdminUserDetailPage'
 import { AdminAuditLogsPage } from '@/features/admin/pages/AdminAuditLogsPage';
 import { AdminNotificationsPage } from '@/features/admin/pages/AdminNotificationsPage';
 import { AdminLeaguePage } from '@/features/admin/pages/AdminLeaguePage';
+import { AdminCommercePage } from '@/features/admin/pages/AdminCommercePage';
+import { MembershipPage } from '@/features/commerce/pages/MembershipPage';
+import { WalletPage } from '@/features/commerce/pages/WalletPage';
+import { RewardsShopPage } from '@/features/commerce/pages/RewardsShopPage';
 import { QuestionBankDashboardPage } from '@/features/question-bank/pages/QuestionBankDashboardPage';
 
 import { QuestionEditorPage } from '@/features/question-bank/pages/QuestionEditorPage';
@@ -132,6 +136,7 @@ const applicationRoutes: RouteObject[] = [
       { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
       { path: ROUTES.adminNotifications, element: <AdminNotificationsPage /> },
       { path: ROUTES.adminLeague, element: <AdminLeaguePage /> },
+      { path: ROUTES.adminCommerce, element: <AdminCommercePage /> },
     ],
 
   },
@@ -168,6 +173,9 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.gamificationEnvironments, element: <Navigate to={ROUTES.gamification} replace /> },
   { path: ROUTES.achievements, element: <GamificationHubPage /> },
   { path: ROUTES.profile, element: <StudentProfilePage /> },
+  { path: ROUTES.membership, element: <MembershipPage /> },
+  { path: ROUTES.wallet, element: <WalletPage /> },
+  { path: ROUTES.rewardsShop, element: <RewardsShopPage /> },
   { path: ROUTES.settings, element: <SettingsPage /> },
   { path: ROUTES.settingsNotifications, element: <NotificationSettingsPage /> },
   { path: ROUTES.notifications, element: <NotificationCentrePage /> },

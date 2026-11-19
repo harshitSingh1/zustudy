@@ -76,7 +76,11 @@ export function PlannerOverviewHeader({
   const hasSavedSessions = plannedSessionsCount > 0;
 
   return (
-    <div className="flex flex-col gap-4" data-testid="planner-overview-header">
+    <div
+      className="flex flex-col gap-4"
+      data-testid="planner-overview-header"
+      data-tour-target="planner.overview"
+    >
       {/* Compact Gaming-Inspired Banner */}
       <div className="relative overflow-hidden rounded-3xl border-2 border-border bg-surface p-5 shadow-card sm:p-6">
         {/* Subtle Cyber/Gaming Ambient Glows */}
@@ -228,6 +232,7 @@ export function PlannerOverviewHeader({
               role="tab"
               aria-selected={activeTab === 'optimize'}
               data-testid="planner-tab-optimize"
+              data-tour-target="planner.optimize-tab"
               onClick={() => onSelectTab('optimize')}
               className={cn(
                 'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',

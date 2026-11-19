@@ -19,11 +19,13 @@ export function SidebarNavItem({ item, collapsed }: SidebarNavItemProps) {
   const label = t(item.labelKey);
 
     const tourAttr = item.route.replace('/app/', 'nav-').replace('/', '-');
+    const tourTargetAttr = `nav.${item.route.replace('/app/', '').replace(/\//g, '-')}`;
 
     const link = (
       <NavLink
         to={item.route}
         data-tour={tourAttr}
+        data-tour-target={tourTargetAttr}
         aria-current={active ? 'page' : undefined}
         className={cn(
           'group relative flex min-h-11 items-center gap-3 rounded-lg text-sm font-medium transition-colors duration-micro ease-standard',

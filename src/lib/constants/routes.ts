@@ -64,6 +64,9 @@ export const ROUTES = {
   gamificationEnvironments: '/app/gamification/environments',
   achievements: '/app/achievements',
   profile: '/app/profile',
+  membership: '/app/membership',
+  wallet: '/app/wallet',
+  rewardsShop: '/app/rewards-shop',
   settings: '/app/settings',
   settingsNotifications: '/app/settings/notifications',
   notifications: '/app/notifications',
@@ -98,6 +101,7 @@ export const ROUTES = {
   adminQuestionTaxonomy: '/app/admin/question-bank/taxonomy',
   adminNotifications: '/app/admin/notifications',
   adminLeague: '/app/admin/league',
+  adminCommerce: '/app/admin/commerce',
 } as const;
 
 

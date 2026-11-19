@@ -34,7 +34,9 @@ import {
   quizAttemptRepository,
 } from '@/services/repositories';
 import { syncEngine } from '@/services/sync/syncEngine';
+import { selectEntitledTopicQuestions } from '@/services/membership/entitlementService';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 import { useRevisionStore } from '@/store/useRevisionStore';
 import type {
@@ -501,13 +503,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       (s) => s.id === resolvedSubjectId,
     );
 
-    // 1. Check if there is an existing in_progress / paused attempt for this topic with 50 questions
+    const effectiveTier = useMembershipStore.getState().getEffectiveTier();
+    const entitledLimit = useMembershipStore.getState().getPolicy().maxQuestionsPerTopic;
+
+    // 1. Check if there is an existing in_progress / paused attempt for this topic matching current tier limit
     const existingActive = attempts.find(
       (a) =>
         (a.status === 'in_progress' || a.status === 'paused') &&
         a.config.mode === 'topic_practice' &&
         a.config.topicId === resolvedTopicId &&
-        a.questionSnapshots.length >= 50,
+        a.questionSnapshots.length === entitledLimit,
     );
     if (existingActive) {
       set({
@@ -622,10 +627,14 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       });
     }
 
-    const topicQuestions50 = [...collectedById.values()].slice(0, 50);
+    const topicQuestionsFull50 = [...collectedById.values()].slice(0, 50);
+    const entitledTopicQuestions = selectEntitledTopicQuestions(
+      topicQuestionsFull50,
+      effectiveTier,
+    );
     const mergedQuestions = [
       ...new Map(
-        [...storedQuestions, ...topicQuestions50].map((q) => [q.id, q]),
+        [...storedQuestions, ...entitledTopicQuestions].map((q) => [q.id, q]),
       ).values(),
     ];
 
@@ -636,7 +645,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       subtopicId: subtopicId ?? 'all',
       difficulty: 'mixed',
       questionTypes: ['single_choice'],
-      requestedQuestionCount: 50,
+      requestedQuestionCount: entitledTopicQuestions.length,
       timingMode: 'untimed',
       feedbackMode: 'review_at_end',
       shuffleQuestions: false,
@@ -647,7 +656,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
 
     const attempt = createQuizAttemptRecord({
       config: cfg,
-      questions: topicQuestions50,
+      questions: entitledTopicQuestions,
       taxonomy,
     });
 

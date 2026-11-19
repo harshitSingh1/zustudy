@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Gift } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
@@ -15,21 +15,43 @@ import { FormMessage } from '@/components/ui/form-message';
 import { notify } from '@/components/ui/notify';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { resolveLocalizedAuthErrorMessage } from '@/services/auth/authErrorHandler';
+import { commerceRepository } from '@/services/commerce/commerceRepository';
+import { normalizeReferralCode } from '@/services/commerce/referralEngine';
 import { useAuthStore } from '@/store/useAuthStore';
 import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { AuthDivider } from '../components/AuthDivider';
 import { PasswordStrengthIndicator } from '../components/PasswordStrengthIndicator';
 import { signupSchema, type SignupSchema } from '../schemas/authSchemas';
 
+const PENDING_REFERRAL_STORAGE_KEY = 'zustudy.pending_referral_code';
+
 export function SignupPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const supabaseReady = isSupabaseConfigured();
 
   const signUpWithEmail = useAuthStore((s) => s.signUpWithEmail);
   const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
   const isSubmittingStore = useAuthStore((s) => s.isSubmitting);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const referralCodeFromUrl = normalizeReferralCode(
+    searchParams.get('ref') || '',
+  );
+
+  useEffect(() => {
+    if (referralCodeFromUrl && typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(
+          PENDING_REFERRAL_STORAGE_KEY,
+          referralCodeFromUrl,
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [referralCodeFromUrl]);
 
   const {
     register,
@@ -86,6 +108,24 @@ export function SignupPage() {
       });
 
       if (result.status === 'authenticated') {
+        const pendingCode =
+          referralCodeFromUrl ||
+          (typeof window !== 'undefined'
+            ? window.sessionStorage.getItem(PENDING_REFERRAL_STORAGE_KEY) || ''
+            : '');
+        const signedInUser = useAuthStore.getState().user;
+        if (pendingCode && signedInUser?.id) {
+          void commerceRepository.attributeReferralSignup({
+            inviteeUserId: signedInUser.id,
+            inviteeLabel: data.fullName,
+            rawReferralCode: pendingCode,
+          });
+          try {
+            window.sessionStorage.removeItem(PENDING_REFERRAL_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+        }
         notify.success(t('auth.signup.success'));
         navigate(ROUTES.onboarding, { replace: true });
         return;
@@ -137,6 +177,21 @@ export function SignupPage() {
           {t('auth.signup.description')}
         </p>
       </div>
+
+      {referralCodeFromUrl && (
+        <div
+          data-testid="signup-referral-banner"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <Gift className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Invited with study referral code{' '}
+            <strong className="font-mono">{referralCodeFromUrl}</strong>. Verify
+            your account and start studying to qualify your friend for Z-Coins
+            rewards.
+          </span>
+        </div>
+      )}
 
       <GoogleAuthButton onClick={handleGoogleClick} disabled={busy} />
 

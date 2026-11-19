@@ -21,10 +21,15 @@ export function MobileBottomNavigation() {
         const active = isNavItemActive(location.pathname, item);
         const label = t(item.labelKey);
 
+        const tourAttr = item.route.replace('/app/', 'nav-').replace('/', '-');
+        const tourTargetAttr = `nav.${item.route.replace('/app/', '').replace(/\//g, '-')}`;
+
         return (
           <NavLink
             key={item.route}
             to={item.route}
+            data-tour={tourAttr}
+            data-tour-target={tourTargetAttr}
             aria-current={active ? 'page' : undefined}
             className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >

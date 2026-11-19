@@ -318,6 +318,8 @@ export const hiGamification = {
   'gamification.avatar.opt.hairStyle.long_flowing': 'लॉन्ग फ़्लोइंग',
   'gamification.avatar.opt.hairStyle.bun_focus': 'फ़ोकस बन',
   'gamification.avatar.opt.hairStyle.buzz_clean': 'बज़ क्लीन',
+  'gamification.avatar.opt.hairStyle.pro_cyber_fade': 'साइबर क्रेस्ट फ़ेड',
+  'gamification.avatar.opt.hairStyle.pro_royal_waves': 'रॉयल स्कॉलर वेव्स',
 
   'gamification.avatar.opt.hairColor.jet_black': 'जेट ब्लैक',
   'gamification.avatar.opt.hairColor.espresso_brown': 'एस्प्रेसो ब्राउन',
@@ -331,6 +333,8 @@ export const hiGamification = {
   'gamification.avatar.opt.outfitStyle.kurta_vest': 'कुर्ता जैकेट',
   'gamification.avatar.opt.outfitStyle.crewneck': 'क्रूनेक स्वेटशर्ट',
   'gamification.avatar.opt.outfitStyle.varsity_jacket': 'वार्सिटी जैकेट',
+  'gamification.avatar.opt.outfitStyle.pro_commander_coat': 'कमांडर कोट',
+  'gamification.avatar.opt.outfitStyle.pro_astronaut_suit': 'एस्ट्रोनॉट सूट',
 
   'gamification.avatar.opt.outfitColor.cobalt': 'कोबाल्ट नीला',
   'gamification.avatar.opt.outfitColor.emerald': 'एमराल्ड हरा',
@@ -357,6 +361,9 @@ export const hiGamification = {
   'gamification.avatar.opt.accessory.compass_badge': 'कम्पास बैज',
   'gamification.avatar.opt.accessory.owl_emblem': 'आउल प्रतीक',
   'gamification.avatar.opt.accessory.grandmaster_crest': 'ग्रैंडमास्टर क्रेस्ट',
+  'gamification.avatar.opt.accessory.cosmic_aura': 'कॉस्मिक हेलो ऑरा',
+  'gamification.avatar.opt.accessory.starlight_particles': 'स्टारलाइट ऑर्बिट',
+  'gamification.avatar.opt.accessory.royal_scholar_brooch': 'रॉयल प्रो प्रतीक',
 
   'gamification.avatar.opt.backgroundStyle.warm_paper': 'वॉर्म पेपर',
   'gamification.avatar.opt.backgroundStyle.sky_breeze': 'स्काई ब्रीज़',
@@ -365,6 +372,8 @@ export const hiGamification = {
   'gamification.avatar.opt.backgroundStyle.starlight_navy': 'स्टारलाइट नेवी',
   'gamification.avatar.opt.backgroundStyle.aurora_emerald': 'ऑरोरा एमराल्ड',
   'gamification.avatar.opt.backgroundStyle.grandmaster_gold': 'ग्रैंडमास्टर गोल्ड',
+  'gamification.avatar.opt.backgroundStyle.cosmic_odyssey': 'कॉस्मिक ओडिसी',
+  'gamification.avatar.opt.backgroundStyle.neon_synthwave': 'नियॉन सिंथवेव',
 
   'gamification.avatar.opt.frameId.frame_none': 'कोई नहीं',
   'gamification.avatar.opt.frameId.frame_starter_ring': 'स्टार्टर रिंग',
@@ -372,6 +381,10 @@ export const hiGamification = {
   'gamification.avatar.opt.frameId.frame_scholar_laurel': 'स्कॉलर लॉरेल',
   'gamification.avatar.opt.frameId.frame_master_crest': 'मास्टर क्रेस्ट',
   'gamification.avatar.opt.frameId.frame_grandmaster_halo': 'ग्रैंडमास्टर हेलो',
+  'gamification.avatar.opt.frameId.frame_cosmic_nebula': 'कॉस्मिक नेबुला',
+  'gamification.avatar.opt.frameId.frame_diamond_prism': 'डायमंड प्रिज्म',
+  'gamification.avatar.opt.frameId.frame_neon_cyber': 'नियॉन साइबर',
+  'gamification.avatar.opt.frameId.frame_golden_elite': 'गोल्डन एलीट',
 
   'gamification.environments.presets.none': 'बंद (शांत)',
   'gamification.environments.presets.soft_rain': 'धीमी मानसून बारिश',

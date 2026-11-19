@@ -151,7 +151,10 @@ export function NotificationCentrePage() {
       </div>
 
       {/* Daily Digest Quick Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+      <div
+        data-tour-target="notifications.digest"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/30 bg-primary/5 p-4"
+      >
         <div className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Sparkles className="size-5" />
@@ -177,7 +180,10 @@ export function NotificationCentrePage() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-border pb-2">
+      <div
+        data-tour-target="notifications.filters"
+        className="flex flex-wrap gap-2 border-b border-border pb-2"
+      >
         {(['all', 'unread', 'reminders', 'digests', 'achievements'] as const).map(
           (tab) => {
             const active = activeTab === tab;
@@ -201,7 +207,7 @@ export function NotificationCentrePage() {
       </div>
 
       {/* Notifications List */}
-      <div className="flex flex-col gap-3">
+      <div data-tour-target="notifications.list" className="flex flex-col gap-3">
         {filteredNotifications.length === 0 ? (
           <div
             data-testid="notifications-empty-state"

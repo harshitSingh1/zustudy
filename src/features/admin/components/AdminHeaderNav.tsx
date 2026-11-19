@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ClipboardCheck,
+  CreditCard,
   Database,
   FileUp,
   FolderTree,
@@ -62,6 +63,12 @@ export function AdminHeaderNav() {
       to: ROUTES.adminLeague,
       label: 'League & Competitions',
       icon: Trophy,
+      exact: false,
+    },
+    {
+      to: ROUTES.adminCommerce,
+      label: t('admin.tabs.commerce') || 'Commerce & Monetization',
+      icon: CreditCard,
       exact: false,
     },
     {

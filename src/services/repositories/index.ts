@@ -591,4 +591,30 @@ export const iqArenaPersonalBestsStore: VersionedStore<
 export const iqArenaRepository: IqArenaRepository =
   createLocalIqArenaRepository(iqArenaPersonalBestsStore);
 
+import {
+  tourAnalyticsEventRecordListSchema,
+  tourProgressRecordListSchema,
+} from '@/lib/validation/tour';
+import type { TourRepository } from '@/services/repositories/interfaces/TourRepository';
+import { createLocalTourRepository } from '@/services/repositories/local/localTourRepository';
+import type {
+  TourAnalyticsEventRecord,
+  TourProgressRecord,
+} from '@/types/tour';
+
+export const tourProgressStore: VersionedStore<TourProgressRecord[]> =
+  createVersionedStore('tour.progressRecords', 1, tourProgressRecordListSchema);
+
+export const tourEventsStore: VersionedStore<TourAnalyticsEventRecord[]> =
+  createVersionedStore(
+    'tour.analyticsEvents',
+    1,
+    tourAnalyticsEventRecordListSchema,
+  );
+
+export const tourRepository: TourRepository = createLocalTourRepository({
+  progressStore: tourProgressStore,
+  eventsStore: tourEventsStore,
+});
+
 

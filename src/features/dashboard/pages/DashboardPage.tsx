@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { Compass, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useTourStore } from '@/store/useTourStore';
 import { DashboardGoalsConsistency } from '@/features/dashboard/components/DashboardGoalsConsistency';
 import { DashboardPlannerOverview } from '@/features/dashboard/components/DashboardPlannerOverview';
 import { DashboardPracticeOverview } from '@/features/dashboard/components/DashboardPracticeOverview';
@@ -14,6 +13,7 @@ import { DashboardTimetablePreview } from '@/features/dashboard/components/Dashb
 import { DashboardWelcomeBanner } from '@/features/dashboard/components/DashboardWelcomeBanner';
 import { LeagueProgressionCard } from '@/features/practice/components/league/LeagueProgressionCard';
 import { DashboardRevisionOverview } from '@/features/revision/components/DashboardRevisionOverview';
+import { TourWelcomeBanner } from '@/features/tour/components/TourWelcomeBanner';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
@@ -52,57 +52,12 @@ export function DashboardPage() {
     profile.updatedAt,
   ]);
 
-  const tourCompleted = useTourStore((s) => s.tourCompleted);
-  const firstRunPromptDismissed = useTourStore((s) => s.firstRunPromptDismissed);
-  const startTour = useTourStore((s) => s.startTour);
-  const dismissFirstRunPrompt = useTourStore((s) => s.dismissFirstRunPrompt);
-
   return (
     <PageContainer className="flex flex-col gap-6">
       <h1 className="sr-only">{t('nav.dashboard')}</h1>
 
-      {/* First-Run Tour Banner */}
-      {!tourCompleted && !firstRunPromptDismissed && (
-        <div
-          data-testid="dashboard-tour-banner"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 to-secondary/10 p-4 sm:p-5"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/20 text-primary">
-              <Compass className="size-5" />
-            </span>
-            <div>
-              <h3 className="font-heading text-sm font-bold text-foreground">
-                {t('tour.banner.title')}
-              </h3>
-              <p className="text-xs text-foreground-soft">
-                {t('tour.banner.description')}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              data-testid="dashboard-start-tour-btn"
-              onClick={startTour}
-              leadingIcon={<Compass className="size-3.5" />}
-            >
-              {t('tour.banner.start')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={dismissFirstRunPrompt}
-              className="text-foreground-subtle hover:text-foreground"
-            >
-              {t('tour.banner.dismiss')}
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Inline First-Run Welcome Banner */}
+      <TourWelcomeBanner />
 
       {status === 'loading' && !snapshot ? (
         <div className="flex flex-col gap-4" aria-label={t('ui.loading')}>
@@ -131,17 +86,31 @@ export function DashboardPage() {
       ) : snapshot ? (
         <div className="flex flex-col gap-8">
           {/* SECTION A & B: Welcome + Exam Identity & Daily Study Hero Card */}
-          <DashboardWelcomeBanner
-            profile={snapshot.profile}
-            overview={snapshot.overview}
-            goalsSummary={snapshot.goalsAndConsistency}
-          />
+          <div
+            data-tour="dashboard-command-center"
+            data-tour-target="dashboard.command-center"
+          >
+            <DashboardWelcomeBanner
+              profile={snapshot.profile}
+              overview={snapshot.overview}
+              goalsSummary={snapshot.goalsAndConsistency}
+            />
+          </div>
 
           {/* SECTION C: Your Subjects (Multi-colour subject grid) */}
-          <DashboardSubjectProgress subjectProgress={snapshot.subjectProgress} />
+          <div
+            data-tour="dashboard-subjects-progress"
+            data-tour-target="dashboard.subjects"
+          >
+            <DashboardSubjectProgress subjectProgress={snapshot.subjectProgress} />
+          </div>
 
           {/* SECTION D: Today's Study Plan & Adaptive Schedule */}
-          <div className="flex flex-col gap-4">
+          <div
+            data-tour="dashboard-today-plan"
+            data-tour-target="dashboard.timetable"
+            className="flex flex-col gap-4"
+          >
             <DashboardTimetablePreview blocks={snapshot.todayTimetableBlocks} />
             <DashboardPlannerOverview
               snapshot={snapshot}
@@ -151,11 +120,18 @@ export function DashboardPage() {
           </div>
 
           {/* SECTION E: Weekly Progress */}
-          <DashboardGoalsConsistency goalsSummary={snapshot.goalsAndConsistency} />
+          <div
+            data-tour="dashboard-streak-xp"
+            data-tour-target="dashboard.streak-xp"
+          >
+            <DashboardGoalsConsistency goalsSummary={snapshot.goalsAndConsistency} />
+          </div>
 
           {/* SECTION F: Quick Practice, League Standing & Revision */}
           <section
             data-testid="dashboard-practice-revision-section"
+            data-tour="dashboard-quick-actions"
+            data-tour-target="dashboard.practice-league"
             aria-label={t('dashboard.practiceAndRevision.title')}
             className="flex flex-col gap-4"
           >

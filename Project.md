@@ -488,7 +488,7 @@ ZUSTUDY's core study-management and habit-building loop will remain permanently 
 | **PWA & Offline Sync** | **Implemented** | Service Worker (`public/sw.js`), Web App Manifest, IndexedDB (`study_app_db` v9), offline outbox sync, and JSON backup/restore. |
 | **Public `/about` Route** | **UI Placeholder** | Currently renders `ModulePlaceholder` in `src/app/router.tsx` (while `/features` and `/how-it-works` render `LandingPage`). |
 | **Knowledge Knockout (Multi-Subject)** | **Planned** | Documented in roadmap; intentionally not exposed in the current UI. |
-| **ZUSTUDY Plus Billing & Subscriptions** | **Planned / Proposed** | Business model defined; no payment gateway or paywall exists in the codebase yet. |
+| **ZUSTUDY Pro, Z-Coins & Admin Commerce (`/app/membership`, `/app/wallet`, `/app/rewards-shop`, `/app/admin/commerce`)** | **Implemented (External Razorpay Keys Pending)** | Centralized Free vs Pro entitlements, regional INR/USD plans, 6 Razorpay Edge Functions, Z-Coins ledger, Rewards Shop with Live Avatar Preview Studio, enabled Z-Coins to Pro loyalty redemption with admin toggle, and 11-tab Admin Commerce Center. `COMMERCE_LIVE_ENABLED=false` and `RAZORPAY_INTERNATIONAL_ENABLED=false` remain off pending Razorpay KYC and live credentials. |
 
 ---
 
@@ -574,3 +574,55 @@ ZUSTUDY's core study-management and habit-building loop will remain permanently 
 ## 17. Long-Term Vision
 
 ZUSTUDY's long-term ambition is to democratize high-discipline competitive exam preparation. Whether a student is studying in a metropolitan coaching hub or preparing independently from a small town on a budget smartphone, ZUSTUDY gives them the structure of a personal academic mentor, the calculation sharpness of a daily mental gym, the diagnostic clarity of an intelligent mistake notebook, and the energy of a fair, supportive peer league.
+
+---
+
+## 18. ZUSTUDY 2.0 Visual Redesign & Unified Design System
+
+ZUSTUDY 2.0 introduces the **Friendly Neo-Brutalist Learning Arcade** design system across the application:
+
+1. **Zero-FOUC Theme Initialization (`index.html`)**: Synchronous `<head>` script reads `study_app_user_preferences_v1` from `localStorage` and applies `data-theme`, `.dark`, and `colorScheme` prior to first paint.
+2. **Semantic Light & Dark Tokens (`src/styles/globals.css`)**: Unified surface, foreground, accent, and border tokens (`#F8FAFC` / `#FFFFFF` in Light mode; `#080D1B` / `#111A2D` in Dark mode), 6 shared gradient families (`--gradient-brand`, `--gradient-primary`, `--gradient-violet-magenta`, `--gradient-teal-emerald`, `--gradient-achievement`, `--gradient-cosmic`), and tactile neo-brutalist shadows (`--shadow-arcade`, `--shadow-arcade-hover`).
+3. **Trilingual & Devanagari-Safe Typography**: Self-hosted `Manrope Variable` (display/headings), `Inter Variable` (body/controls), `Noto Sans Devanagari Variable` (Hindi with matra-safe line-heights), and `JetBrains Mono` (`tabular-nums` for timers and metrics).
+4. **Expanded Reusable UI Primitives (`src/components/ui/`)**: Standardized `<Button />` (`gradient` variant, `compact` size), `<Card />` (`statistic`, `progress`, `reward`, `arcade`, `empty` variants), `<Badge />` (`info`, `platinum`, `diamond` variants), and layout helpers (`<PageHeader />`, `<ResponsiveGrid />`, `<PageActionGroup />`).
+5. **5-Tier Gamification & 9-Layer Avatar Vector Artwork (`GamificationArtwork3D.tsx`, `StudentAvatarRenderer.tsx`)**: Procedural 3D vector medallions across **Bronze**, **Silver**, **Gold**, **Platinum**, and **Diamond** tiers, plus expressive sclera/iris/catchlight character layers and ornate collectible avatar frames (`frame_starter_ring`, `frame_explorer_compass`, `frame_scholar_laurel`, `frame_master_crest`, `frame_grandmaster_halo`).
+6. **Documentation References**: See `/DESIGN_SYSTEM.md`, `/MONETIZATION.md`, and `/IMPLEMENTATION_ROADMAP.md` for full token tables, membership policy matrices, and verification details.
+
+---
+
+## 19. ZUSTUDY 2.0 Part 1: Free vs Pro Membership & Entitlement Architecture
+
+ZUSTUDY 2.0 Part 1 implements a centralized **Free vs Pro** membership architecture (`src/services/membership/`, `src/store/useMembershipStore.ts`, `src/components/membership/`, and `supabase/migrations/20261119000001_user_membership_entitlements.sql`):
+
+1. **Topic Question Bank & Quizzes**: Free tier provides 25 deterministic, difficulty-balanced MCQs per topic across all subjects; Pro unlocks all 50 MCQs per topic.
+2. **Study Planner Horizons**: Free tier supports Today, Tomorrow, and Next 7 Days; Pro unlocks Next 14 Days, 1 Month (30 Days), and Custom Date Range planning.
+3. **1v1 Academic Knockout & League**: 100% Free and equal for all students with zero pay-to-win advantages.
+4. **IQ Arena & Speed Math Sprint**: 2-Minute Time Attack and all other IQ Arena modules are 100% Free; Endless Survival Mode in Speed Math Sprint is exclusive to Pro.
+5. **Collaborative Study Rooms**: Free tier includes joining rooms and creating 1 Public Study Room (with existing private rooms grandfathered); Pro unlocks creating up to 5 Public or Private Study Rooms.
+6. **Progress & Weak Area Insights**: Core progress metrics, 12-Month Activity Calendar, Mistake Notebook, and Top 3 Weak Topics are Free; Pro unlocks Advanced Performance Analytics and full Weak Topic Ranking, difficulty breakdown, and resolution trends.
+7. **Avatar Studio & Pro Cosmetics**: Core Avatar Studio and all XP/Level/Achievement rewards are Free; Pro unlocks the ZUSTUDY Pro Collection (with live preview enabled for Free users in Avatar Studio).
+
+---
+
+## 20. ZUSTUDY 2.0 Part 2: Pro Subscriptions, Regional Pricing, Razorpay, Z-Coins, Referrals & Admin Commerce Center
+
+ZUSTUDY 2.0 Part 2 extends Part 1 without duplicating membership entitlements (`supabase/migrations/20261119000002_commerce_monetization_and_zcoins.sql`, `src/services/commerce/`, `src/store/useCommerceStore.ts`, `supabase/functions/`, `src/features/commerce/`, and `src/features/admin/pages/AdminCommercePage.tsx`):
+
+1. **Regional Pricing & Compliance (`/app/membership`)**: One-time prepaid Monthly, Quarterly, and Annual Pro plans stored in integer minor units (INR paise for India; USD cents for International). Crossed-out comparison prices and percentage savings render only when backed by verifiable 30-day lowest charged price history. International checkout remains honestly disabled while `RAZORPAY_INTERNATIONAL_ENABLED=false`.
+2. **Razorpay Server Verification & Edge Functions**: Six Supabase Edge Functions (`get-checkout-summary`, `validate-coupon`, `create-razorpay-order`, `verify-razorpay-payment`, `razorpay-webhook`, `get-membership-status`) perform server-side pricing, coupon validation, HMAC-SHA256 verification, webhook deduplication, and atomic Pro activation/extension using UTC calendar-month arithmetic.
+3. **Promotions & Coupon Engine**: Supports festival/seasonal promotions, shared and bulk-generated unique coupon codes, checkout hold reservations with automatic release on failed orders, per-user and total caps, and direct 100% scholarship coupon activation.
+4. **Z-Coins Closed-Loop Study Economy (`/app/wallet`)**: Completely separate from Study XP, backed by an immutable ledger. Students earn Z-Coins from verified signup (+200), first League participation (+50 one-time), League submissions (+10), League final ranks (#1 +700, #2 +300, #3 to #10 +100 using frozen season reward snapshots), and qualified friend referrals (+300 to inviter after invitee verifies account, finishes onboarding, and completes first study activity).
+5. **Rewards Shop & Permanent Ownership (`/app/rewards-shop`)**: Students redeem earned Z-Coins for permanent profile themes (including the original warm editorial Community Scholar Theme), avatar frames, auras, decorations, and outfits that stay unlocked even if Pro expires.
+6. **Admin Monetization & Commerce Center (`/app/admin/commerce`)**: 11-tab admin suite with revenue/circulation KPIs, regional price editor with mandatory audit reasons, promotion & coupon manager, manual Pro grant/extension/revocation, payment & webhook inspector, Z-Coins rule editor, League reward snapshot viewer, referral review queue, Rewards Catalog manager, full coin ledger, and commerce audit logs.
+
+---
+
+## 21. ZUSTUDY 2.0 Final Polish, Global Rewards Navigation & Enabled Z-Coins Pro Redemption
+
+1. **Unified Typography & Palette (`src/styles/globals.css`, `src/main.tsx`, `index.html`)**: Upgraded display and body typography to self-hosted `Plus Jakarta Sans`, `Manrope`, and `Noto Sans Devanagari` with semantic Midnight Indigo, Electric Purple, Vivid Blue, Cyan, Coral, and Warm Gold tokens across Light and Dark themes, plus semantic token alignment on Revision Centre pages.
+2. **Global `ZUSTUDY Rewards` 2x2 Navigation (`ZustudyRewardsMenu.tsx`, `AppHeader.tsx`, `MobileMoreMenu.tsx`)**: Consolidated commerce and discovery links into an animated 2x2 header popover (and 2x2 mobile quick hub) linking directly to **ZUSTUDY Pro**, **Z-Coin Wallet** (live balance), **Rewards Shop**, and **Explore ZUSTUDY** (Website Tour).
+3. **Bespoke Collectible SVG Artwork & Live Avatar Preview Studio**: Built custom layered SVG artwork (`ZCoinIcon.tsx`, `CosmeticArtworkPreview.tsx`, upgraded `StudentAvatarRenderer.tsx`) for every Pro pass and cosmetic item, paired with an interactive multi-slot Live Avatar Preview Studio, balance-math confirmation modal, instant `Equip Now`, and animated unlock celebration modal on `RewardsShopPage.tsx`.
+4. **Enabled Z-Coins to Pro Closed-Loop Loyalty Redemption (`20261119000003_enable_zcoin_pro_redemption_and_admin_controls.sql`)**: Enabled `ENABLE_SUBSCRIPTION_COIN_REDEMPTION=true` by default with atomic idempotent ledger debit + Pro activation/stacking, while giving admins a live toggle (`admin_set_subscription_coin_redemption` and `AdminPlansPricingTab.tsx`) with audit logging. External payment flags (`COMMERCE_LIVE_ENABLED=false`, `RAZORPAY_INTERNATIONAL_ENABLED=false`) remain safely off until Razorpay KYC, production secrets, and legal/tax sign-off are complete.
+
+
+

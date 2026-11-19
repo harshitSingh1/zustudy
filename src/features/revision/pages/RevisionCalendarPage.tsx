@@ -97,11 +97,11 @@ export function RevisionCalendarPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Calendar Grid (2 cols) */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs  lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <CalendarIcon className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="text-lg font-bold text-foreground">
                 {viewMode === 'month'
                   ? monthData.monthTitle
                   : `Week of ${weekCells[0]?.dateKey ?? anchorDateKey}`}
@@ -199,7 +199,7 @@ export function RevisionCalendarPage() {
                       ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:border-indigo-400 dark:bg-indigo-950/40'
                       : cell.isToday
                         ? 'border-indigo-300 bg-indigo-50/30 dark:border-indigo-800 dark:bg-slate-800/60'
-                        : 'border-slate-200/80 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/50',
+                        : 'border-border bg-surface hover:bg-slate-50  dark:hover:bg-slate-800/50',
                   )}
                 >
                   <span
@@ -250,14 +250,14 @@ export function RevisionCalendarPage() {
         {/* Selected Date Inspector Panel */}
         <div
           data-testid="revision-calendar-day-inspector"
-          className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+          className="rounded-2xl border border-border bg-surface p-5 shadow-xs "
         >
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                 Selected Date
               </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              <h3 className="text-base font-bold text-foreground">
                 {selectedCell
                   ? format(parseLocalDateKey(selectedCell.dateKey), 'EEE, MMM d, yyyy')
                   : selectedDateKey}
@@ -336,7 +336,7 @@ export function RevisionCalendarPage() {
                         key={event.id}
                         className="rounded-xl border border-emerald-200/70 bg-emerald-50/40 p-3 text-xs dark:border-emerald-900/40 dark:bg-emerald-950/20"
                       >
-                        <div className="font-medium text-slate-900 dark:text-slate-100">
+                        <div className="font-medium text-foreground">
                           {item.entry.questionSnapshot.statement}
                         </div>
                         <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300">

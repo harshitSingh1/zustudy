@@ -163,7 +163,8 @@ export type RewardUnlockRule =
   | { kind: 'starter' }
   | { kind: 'xp_threshold'; requiredXp: number }
   | { kind: 'level_threshold'; requiredLevel: number }
-  | { kind: 'achievement'; achievementId: string };
+  | { kind: 'achievement'; achievementId: string }
+  | { kind: 'pro' };
 
 export interface RewardItemDefinition {
   id: string;
@@ -211,7 +212,9 @@ export type AvatarHairStyle =
   | 'curly_crown'
   | 'long_flowing'
   | 'bun_focus'
-  | 'buzz_clean';
+  | 'buzz_clean'
+  | 'pro_cyber_fade'
+  | 'pro_royal_waves';
 export type AvatarHairColor =
   | 'jet_black'
   | 'espresso_brown'
@@ -224,7 +227,9 @@ export type AvatarOutfitStyle =
   | 'academic_blazer'
   | 'kurta_vest'
   | 'crewneck'
-  | 'varsity_jacket';
+  | 'varsity_jacket'
+  | 'pro_commander_coat'
+  | 'pro_astronaut_suit';
 export type AvatarOutfitColor =
   | 'cobalt'
   | 'emerald'
@@ -250,7 +255,10 @@ export type AvatarAccessoryStyle =
   | 'star_pin'
   | 'compass_badge'
   | 'owl_emblem'
-  | 'grandmaster_crest';
+  | 'grandmaster_crest'
+  | 'cosmic_aura'
+  | 'starlight_particles'
+  | 'royal_scholar_brooch';
 export type AvatarBackgroundStyle =
   | 'warm_paper'
   | 'sky_breeze'
@@ -258,14 +266,20 @@ export type AvatarBackgroundStyle =
   | 'sunset_amber'
   | 'starlight_navy'
   | 'aurora_emerald'
-  | 'grandmaster_gold';
+  | 'grandmaster_gold'
+  | 'cosmic_odyssey'
+  | 'neon_synthwave';
 export type AvatarFrameId =
   | 'frame_none'
   | 'frame_starter_ring'
   | 'frame_explorer_compass'
   | 'frame_scholar_laurel'
   | 'frame_master_crest'
-  | 'frame_grandmaster_halo';
+  | 'frame_grandmaster_halo'
+  | 'frame_cosmic_nebula'
+  | 'frame_diamond_prism'
+  | 'frame_neon_cyber'
+  | 'frame_golden_elite';
 
 export interface StudentAvatarConfig {
   baseStyle: AvatarBaseStyle;
