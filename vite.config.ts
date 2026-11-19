@@ -154,51 +154,41 @@ export default defineConfig({
     },
   },
   build: {
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 2500,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('recharts') || id.includes('d3-')) {
-              return 'vendor-charts';
-            }
-            if (id.includes('framer-motion') || id.includes('motion')) {
-              return 'vendor-motion';
-            }
-            if (id.includes('@supabase/')) {
-              return 'vendor-supabase';
-            }
-            if (id.includes('@radix-ui/')) {
-              return 'vendor-radix';
-            }
-            if (id.includes('lucide-react')) {
-              return 'vendor-icons';
-            }
-            if (
-              id.includes('/react/') ||
-              id.includes('/react-dom/') ||
-              id.includes('/react-router')
-            ) {
-              return 'vendor-react';
-            }
-            return 'vendor-misc';
+          if (!id.includes('node_modules')) {
+            return undefined;
           }
-          if (id.includes('/src/features/admin/') || id.includes('/src/services/admin/')) {
-            return 'feature-admin';
+          // Strictly acyclic leaf/standalone vendor chunks (no back-edges from vendor -> these chunks)
+          if (id.includes('/@supabase/')) {
+            return 'vendor-supabase';
           }
-          if (id.includes('/src/features/gamification/') || id.includes('/src/services/gamification/')) {
-            return 'feature-gamification';
+          if (id.includes('/xlsx/')) {
+            return 'vendor-xlsx';
           }
-          if (id.includes('/src/features/practice/') || id.includes('/src/services/practice/') || id.includes('/src/services/questionBank/')) {
-            return 'feature-practice';
+          if (
+            id.includes('/recharts/') ||
+            id.includes('/d3-') ||
+            id.includes('/victory-vendor/')
+          ) {
+            return 'vendor-charts';
           }
-          if (id.includes('/src/features/subjects/') || id.includes('/src/data/subjectStudioCatalog')) {
-            return 'feature-subjects';
+          if (
+            id.includes('/framer-motion/') ||
+            id.includes('/motion-dom/') ||
+            id.includes('/motion-utils/')
+          ) {
+            return 'vendor-motion';
           }
-          if (id.includes('/src/features/community/')) {
-            return 'feature-community';
+          if (id.includes('/lucide-react/')) {
+            return 'vendor-icons';
           }
-          return undefined;
+          // Keep React, react-dom, scheduler, react-router, @radix-ui, @floating-ui,
+          // sonner, zustand, react-hook-form, zod, date-fns, and other interdependent
+          // runtime packages in a single cohesive vendor chunk to prevent circular chunk TDZ errors.
+          return 'vendor';
         },
       },
     },

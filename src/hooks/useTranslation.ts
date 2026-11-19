@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import { translate, type TranslationKey } from '@/i18n';
+import { translate } from '@/i18n/translate';
+import type { TranslationKey } from '@/i18n/types';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 
 export function useTranslation() {
