@@ -29,5 +29,6 @@ coverage/
 .vite/
 
 dev-dist/
+.wrangler/
 __pycache__/
 *.py[cod]

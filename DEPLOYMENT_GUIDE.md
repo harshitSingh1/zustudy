@@ -2,14 +2,15 @@
 
 **Production Domain:** `https://zustudy.xyz`  
 **Domain Registrar:** `gen.xyz`  
-**Recommended Static Edge Host:** Cloudflare Pages (primary recommendation for India PoP latency, built-in WAF, free Universal SSL, and native support for `public/_redirects` and `public/_headers`) or Netlify.  
+**Recommended Static Edge Host:** Cloudflare Workers Static Assets (primary recommendation for India PoP latency, built-in WAF, free Universal SSL, native `not_found_handling: "single-page-application"`, and `public/_headers` support).  
 **Backend:** Supabase (`ytdkzdjlpnqzkaafeaqi`) — PostgreSQL + Auth + Realtime + 6 Deno Edge Functions.
 
 ---
 
 ## 1. Architecture Topology
 
-- **Frontend SPA + PWA**: Built via `npm run build` into `dist/` (Vite 7 + `vite-plugin-pwa`), served from `https://zustudy.xyz` over HTTPS/HTTP3 with `public/_headers` (CSP, HSTS, immutable `/assets/*`, `no-cache` on `/index.html` and `/sw.js`) and `public/_redirects` (`www` -> apex 301 + SPA fallback `/* /index.html 200`).
+- **Frontend SPA + PWA**: Built via `npm run build` into `dist/` (Vite 7 + `vite-plugin-pwa`), served from `https://zustudy.xyz` over HTTPS/HTTP3 via **Cloudflare Workers Static Assets** (`assets.directory: "./dist"`, `assets.not_found_handling: "single-page-application"`) with `public/_headers` (CSP, HSTS, immutable `/assets/*`, `no-cache` on `/`, `/index.html`, `/sw.js`, and `/registerSW.js`).
+  - **Important**: Do **not** add Netlify-style cross-domain rules (`https://www.zustudy.xyz/* ... 301!`) or catch-all SPA rules (`/* /index.html 200`) to `public/_redirects` — Cloudflare Workers Static Assets rejects absolute source URLs, `!` status suffixes, and `/* /index.html 200` self-loops with error code `100324`.
 - **Backend & Database**: Supabase PostgreSQL with 18 sequential migrations (`supabase/migrations/20261113000001_...` through `20261119000004_production_security_hardening.sql`), 86 RLS-protected tables, and 6 Edge Functions under `supabase/functions/`.
 - **Safe Default Launch Policy**: All three commerce monetization switches start `false` in production:
   - `COMMERCE_LIVE_ENABLED=false`
@@ -18,34 +19,32 @@
 
 ---
 
-## 2. Step 1 — DNS & SSL Setup (`gen.xyz` -> Cloudflare Pages)
+## 2. Step 1 — DNS, Canonical Redirects & SSL Setup (`gen.xyz` -> Cloudflare Workers)
 
-### Option A (Recommended): Cloudflare DNS + Cloudflare Pages
+### Cloudflare DNS + Cloudflare Workers Static Assets
 1. Create a free/Pro Cloudflare zone for `zustudy.xyz`.
 2. In your **`gen.xyz`** registrar dashboard, replace the default nameservers with the two nameservers assigned by Cloudflare. Wait for propagation (`dig NS zustudy.xyz`).
-3. Connect the ZUSTUDY Git repository to **Cloudflare Pages**:
-   - **Framework preset**: Vite
+3. Connect the ZUSTUDY Git repository to **Cloudflare Workers** (Static Assets):
    - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
+   - **Deploy command**: `npx wrangler deploy` (uses `wrangler.jsonc` with `assets.directory: "./dist"` and `assets.not_found_handling: "single-page-application"`)
    - **Node version**: `20` or `24` (`NODE_VERSION=24`)
-4. Configure **Build Environment Variables** in Cloudflare Pages (client-safe `VITE_*` only — NEVER place secrets here):
+4. Configure **Build Environment Variables** in Cloudflare Workers Builds (client-safe `VITE_*` only — NEVER place secrets here):
    - `VITE_SUPABASE_URL=https://ytdkzdjlpnqzkaafeaqi.supabase.co`
    - `VITE_SUPABASE_ANON_KEY=<your-supabase-publishable-anon-key>`
-5. In Cloudflare Pages -> **Custom domains**, add both:
-   - `zustudy.xyz` (primary apex domain)
-   - `www.zustudy.xyz` (automatically redirects `301` to `https://zustudy.xyz/:splat` via `public/_redirects` and/or Cloudflare Redirect Rule)
-6. In Cloudflare **SSL/TLS**:
+5. In Cloudflare Workers -> **Settings -> Domains & Routes**, attach the primary custom domain:
+   - `zustudy.xyz` (Custom Domain — automatically creates the proxied apex DNS record and routes traffic to the Worker).
+6. **Canonical Domain Redirect (`www.zustudy.xyz` -> `https://zustudy.xyz`) via Cloudflare Redirect Rules** (do NOT put absolute domain redirects in `public/_redirects`):
+   - In Cloudflare Dashboard -> **DNS -> Records**, ensure a proxied (Orange Cloud) placeholder record exists for `www` (e.g., Type `AAAA`, Name `www`, IPv6 `100::`, Proxy status: **Proxied**).
+   - In Cloudflare Dashboard -> **Rules -> Redirect Rules -> Create rule**:
+     - **Rule name**: `Redirect www to apex zustudy.xyz`
+     - **When incoming requests match**: Custom filter expression -> `Hostname` `equals` `www.zustudy.xyz`
+     - **Then**: URL Redirect -> Type: **Dynamic** -> Expression: `concat("https://zustudy.xyz", http.request.uri.path)`
+     - **Status code**: `301`
+     - **Preserve query string**: **Enabled**
+7. In Cloudflare **SSL/TLS**:
    - Set Encryption Mode to **Full (Strict)**.
-   - Enable **Always Use HTTPS** and **Automatic HTTPS Rewrites**.
+   - Enable **Always Use HTTPS** (handles `http://zustudy.xyz/*` and `http://www.zustudy.xyz/*` -> `https://...` automatically at the edge) and **Automatic HTTPS Rewrites**.
    - Enable **HSTS** (already declared in `public/_headers`: `max-age=31536000; includeSubDomains; preload` — enable `preload` only after confirming all subdomains use HTTPS).
-
-### Option B: Direct DNS at `gen.xyz` -> Netlify
-1. Connect Git repo to Netlify (`npm run build`, publish dir `dist`, same `VITE_SUPABASE_*` env vars).
-2. Add custom domain `zustudy.xyz` (primary) and `www.zustudy.xyz` (alias).
-3. In `gen.xyz` DNS records:
-   - Apex `@`: `A` / `ALIAS` / `ANAME` record pointing to Netlify's load balancer IP (`75.2.60.5`) as instructed by Netlify UI.
-   - `www`: `CNAME` pointing to `<your-site>.netlify.app`.
-4. Provision Netlify Let's Encrypt SSL certificate and confirm `public/_redirects` and `public/_headers` are applied in the deploy log.
 
 ---
 

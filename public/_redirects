@@ -1,7 +1,0 @@
-# Canonical host redirect (www -> apex domain)
-https://www.zustudy.xyz/* https://zustudy.xyz/:splat 301!
-http://zustudy.xyz/* https://zustudy.xyz/:splat 301!
-http://www.zustudy.xyz/* https://zustudy.xyz/:splat 301!
-
-# SPA client-side routing fallback
-/* /index.html 200

@@ -6,12 +6,13 @@ Use this operational checklist to move cleanly through **Stage 1 (Soft Launch â€
 
 ## Phase A: Domain, DNS & Edge Hosting (`https://zustudy.xyz`)
 
-- [ ] Point `zustudy.xyz` nameservers on **`gen.xyz`** to Cloudflare (or configure Netlify apex `A`/`ALIAS` + `www` `CNAME`).
-- [ ] Configure build settings (`npm run build`, output `dist`, Node 20/24) and add **only** client-safe `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in hosting build settings.
-- [ ] Attach custom domains `zustudy.xyz` (primary) and `www.zustudy.xyz` (redirects `301` -> `https://zustudy.xyz`).
+- [ ] Point `zustudy.xyz` nameservers on **`gen.xyz`** to Cloudflare.
+- [ ] Configure Cloudflare Workers Builds (`npm run build`, `npx wrangler deploy`, Node 20/24) with `wrangler.jsonc` using `assets.directory: "./dist"` and `assets.not_found_handling: "single-page-application"` (no `public/_redirects` file).
+- [ ] Add **only** client-safe `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Cloudflare Workers Build environment variables.
+- [ ] Attach `zustudy.xyz` as a Worker Custom Domain, add a proxied `www` DNS record (`AAAA 100::`), and create the Cloudflare **Single Redirect Rule** (`www.zustudy.xyz` -> `https://zustudy.xyz` `301`, preserve query string).
 - [ ] Enable **SSL/TLS Full (Strict)** and **Always Use HTTPS**.
-- [ ] Verify `curl -sI https://zustudy.xyz` returns `Strict-Transport-Security`, `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-cache` on `/index.html` and `/sw.js`.
-- [ ] Verify `https://zustudy.xyz/robots.txt`, `https://zustudy.xyz/sitemap.xml`, and SPA fallback (`https://zustudy.xyz/privacy`, `https://zustudy.xyz/terms`) return HTTP `200`.
+- [ ] Verify `curl -sI https://zustudy.xyz` returns `Strict-Transport-Security`, `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-cache, no-store, must-revalidate` on `/`, `/index.html`, `/sw.js`, and `/registerSW.js`.
+- [ ] Verify `https://zustudy.xyz/robots.txt`, `https://zustudy.xyz/sitemap.xml`, and SPA deep-link routes (`https://zustudy.xyz/privacy`, `https://zustudy.xyz/terms`, `https://zustudy.xyz/app/dashboard`) return HTTP `200`.
 - [ ] Verify zero CSP console errors across `/`, `/login`, `/app/dashboard`, `/app/membership`, and Google OAuth redirect.
 
 ---

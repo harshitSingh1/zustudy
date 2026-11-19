@@ -1,6 +1,6 @@
-# ZUSTUDY Production Security & Caching Headers (Cloudflare Pages / Netlify compatible)
+# ZUSTUDY Production Security & Caching Headers (Cloudflare Workers Static Assets compatible)
 # Note: 'unsafe-inline' in script-src is scoped for the small inline theme-init script in index.html
-# and Razorpay Checkout initialization; verify CSP against your hosting provider before go-live.
+# and Razorpay Checkout initialization; verify CSP against your live deployment before paid go-live.
 
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
@@ -10,10 +10,16 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com")
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://*.googleusercontent.com https://checkout.razorpay.com https://cdn.razorpay.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.razorpay.com https://lumberjack.razorpay.com https://accounts.google.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://api.razorpay.com https://accounts.google.com; frame-ancestors 'none'; upgrade-insecure-requests
 
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /index.html
   Cache-Control: no-cache, no-store, must-revalidate
 
 /sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/registerSW.js
   Cache-Control: no-cache, no-store, must-revalidate
 
 /manifest.webmanifest
