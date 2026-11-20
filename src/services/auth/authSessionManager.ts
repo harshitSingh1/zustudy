@@ -107,6 +107,7 @@ export function handleAccountIdentityTransition(
         { useProgressStore },
         { useFocusStore },
         { useConsistencyStore },
+        { useTourStore },
       ] = await Promise.all([
         import('@/store/useTimetableStore'),
         import('@/store/useSubjectStore'),
@@ -120,13 +121,15 @@ export function handleAccountIdentityTransition(
         import('@/store/useProgressStore'),
         import('@/store/useFocusStore'),
         import('@/store/useConsistencyStore'),
+        import('@/store/useTourStore'),
       ]);
 
       if (identityTransitionEpoch !== currentEpoch) return;
 
-      // Hydrate membership first so Pro cosmetics are never stripped by gamification sanitization
+      // Hydrate membership & tour progress first so Pro cosmetics and tour guards are authoritative
       await Promise.allSettled([
         useMembershipStore.getState().hydrateMembership(nextUserId),
+        useTourStore.getState().hydrateTourProgress(nextUserId),
         useOnboardingStore.getState().load(),
         useSubjectStore.getState().loadSubjects(),
         useTimetableStore.getState().loadTimetable(),

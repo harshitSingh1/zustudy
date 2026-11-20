@@ -123,10 +123,13 @@ let playAgainInFlight = false;
 interface LeagueStoreState {
   isHydrated: boolean;
   isLoading: boolean;
+  isRefreshingLeaderboard: boolean;
   error: string | null;
+  syncError: string | null;
 
   modeTab: LeagueModeTab;
   profile: LeagueProfileRecord;
+  leaderboardProfiles: LeagueProfileRecord[];
   tierProgress: LeagueTierProgress;
   recentMatches: KnockoutMatchRecord[];
 
@@ -156,6 +159,7 @@ interface LeagueStoreState {
     userId?: string;
     displayName?: string | null;
   }) => Promise<LeagueProfileRecord>;
+  refreshSharedLeaderboards: () => Promise<void>;
 
   // 1v1 Matchmaking & Match actions
   startMatchmaking: (options?: {
@@ -289,10 +293,20 @@ async function finalizeAndConfirmMatch(params: {
 
       const applied =
         await leagueRepository.applyCompletedMatchRatingOnce(finalized);
+      const syncResult = await leagueRepository.syncLeagueFromSupabase(
+        applied.profile.userId,
+      );
       const allMatches = await leagueRepository.getAllKnockoutMatches();
+      const allProfiles =
+        syncResult.leaderboardProfiles.length > 0
+          ? syncResult.leaderboardProfiles
+          : await leagueRepository.getAllProfiles();
 
       set({
         profile: applied.profile,
+        leaderboardProfiles: allProfiles,
+        syncError:
+          syncResult.errors.length > 0 ? syncResult.errors.join('; ') : null,
         tierProgress: getLeagueTierProgress(applied.profile.rating),
         recentMatches: allMatches.filter(
           (m) => m.participantOneId === applied.profile.userId,
@@ -326,10 +340,13 @@ async function finalizeAndConfirmMatch(params: {
 export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
   isHydrated: false,
   isLoading: false,
+  isRefreshingLeaderboard: false,
   error: null,
+  syncError: null,
 
   modeTab: 'knockout',
   profile: DEFAULT_PROFILE,
+  leaderboardProfiles: [],
   tierProgress: getLeagueTierProgress(DEFAULT_PROFILE.rating),
   recentMatches: [],
 
@@ -363,6 +380,47 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     set({ modeTab: tab, error: null });
   },
 
+  refreshSharedLeaderboards: async () => {
+    const resolved = resolveCurrentUserIdentity();
+    const userId = get().profile.userId || resolved.userId;
+    if (!userId) return;
+    set({ isRefreshingLeaderboard: true });
+    try {
+      const syncResult = await leagueRepository.syncLeagueFromSupabase(userId);
+      const [seasons, seasonAvailability, participations, allProfiles] =
+        await Promise.all([
+          leagueRepository.getAllSeasons(),
+          leagueRepository.getSeasonAvailability(),
+          leagueRepository.getAllParticipations(),
+          leagueRepository.getAllProfiles(),
+        ]);
+      const latestSelf =
+        allProfiles.find((p) => p.userId === userId) ?? get().profile;
+      set({
+        profile: latestSelf,
+        tierProgress: getLeagueTierProgress(latestSelf.rating),
+        leaderboardProfiles:
+          syncResult.leaderboardProfiles.length > 0
+            ? syncResult.leaderboardProfiles
+            : allProfiles,
+        seasons,
+        seasonAvailability,
+        participations,
+        syncError:
+          syncResult.errors.length > 0 ? syncResult.errors.join('; ') : null,
+        isRefreshingLeaderboard: false,
+      });
+    } catch (err) {
+      set({
+        isRefreshingLeaderboard: false,
+        syncError:
+          err instanceof Error
+            ? err.message
+            : 'Unable to refresh shared league leaderboard.',
+      });
+    }
+  },
+
   hydrateLeagueHub: async (overrideIdentity) => {
     set({ isLoading: true, error: null });
     try {
@@ -373,7 +431,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
           ? overrideIdentity.displayName
           : resolved.displayName;
 
-      await leagueRepository.syncLeagueFromSupabase(userId);
+      const syncResult = await leagueRepository.syncLeagueFromSupabase(userId);
 
       const [
         profile,
@@ -385,6 +443,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         seasons,
         seasonAvailability,
         participations,
+        allProfiles,
       ] = await Promise.all([
         leagueRepository.ensureLeagueProfile({ userId, displayName }),
         leagueRepository.getVirtualOpponents(),
@@ -395,6 +454,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         leagueRepository.getAllSeasons(),
         leagueRepository.getSeasonAvailability(),
         leagueRepository.getAllParticipations(),
+        leagueRepository.getAllProfiles(),
       ]);
 
       const userMatches = allMatches.filter(
@@ -441,10 +501,18 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         seasons[0] ??
         null;
 
+      const standingsProfiles =
+        syncResult.leaderboardProfiles.length > 0
+          ? syncResult.leaderboardProfiles
+          : allProfiles;
+
       set({
         isHydrated: true,
         isLoading: false,
+        syncError:
+          syncResult.errors.length > 0 ? syncResult.errors.join('; ') : null,
         profile: latestProfile,
+        leaderboardProfiles: standingsProfiles,
         tierProgress: getLeagueTierProgress(latestProfile.rating),
         recentMatches: userMatches,
         activeQueueEntry: currentActiveMatch ? null : activeQueueEntry,
@@ -1043,25 +1111,37 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       nowMs,
     });
 
-    await leagueRepository.saveParticipation(submitted);
+    const savedSubmitted = await leagueRepository.saveParticipation(submitted);
 
     // Award valid League submission (+10) and one-time global first League participation (+50)
     await commerceRepository.awardLeagueSubmissionCoins({
       userId,
-      seasonId: season.id,
+      seasonId: savedSubmitted.seasonId,
       leagueType: season.type,
     });
 
-    const nextParticipations = await leagueRepository.getAllParticipations();
+    // Immediately pull shared leaderboard entries from Supabase so all accounts' activity appears
+    const syncResult = await leagueRepository.syncLeagueFromSupabase(userId);
+    const [nextSeasons, nextParticipations] = await Promise.all([
+      leagueRepository.getAllSeasons(),
+      leagueRepository.getAllParticipations(),
+    ]);
 
     set({
+      seasons: nextSeasons,
       participations: nextParticipations,
+      leaderboardProfiles:
+        syncResult.leaderboardProfiles.length > 0
+          ? syncResult.leaderboardProfiles
+          : get().leaderboardProfiles,
+      syncError:
+        syncResult.errors.length > 0 ? syncResult.errors.join('; ') : null,
       activeLeagueParticipation: null,
       activeLeagueSeason: null,
-      selectedLeaderboardSeasonId: targetSeasonId,
+      selectedLeaderboardSeasonId: savedSubmitted.seasonId,
     });
 
-    return submitted;
+    return savedSubmitted;
   },
 
   closeActiveLeagueExam: () => {

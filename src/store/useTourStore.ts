@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { create } from 'zustand';
 import {
   getTourModule,
@@ -6,7 +7,14 @@ import {
   TOUR_STEPS,
 } from '@/features/tour/tourSteps';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { tourProgressStore, tourRepository } from '@/services/repositories';
+import {
+  generateTourUuid,
+  isTourUuid,
+} from '@/services/repositories/local/localTourRepository';
+import { createVersionedStore } from '@/services/storage/versionedStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import type {
   GuidedScheduleWorkflowState,
   TourKey,
@@ -17,7 +25,22 @@ import type {
   TourStepId,
 } from '@/types/tour';
 
-const TOUR_STORAGE_KEY = 'zustudy.tour.v1';
+const tourUiStateSchema = z.object({
+  tourStarted: z.boolean(),
+  currentStepIndex: z.number(),
+  tourCompleted: z.boolean(),
+  tourSkipped: z.boolean(),
+  firstRunPromptDismissed: z.boolean(),
+  completedStepIds: z.array(z.string()),
+  lastInteractionDate: z.string(),
+}) as unknown as z.ZodType<TourStateRecord>;
+
+const tourUiStateStore = createVersionedStore<TourStateRecord>(
+  'tour.ui_state',
+  1,
+  tourUiStateSchema,
+  { scope: 'user' },
+);
 
 const DEFAULT_TOUR_STATE: TourStateRecord = {
   tourStarted: false,
@@ -38,12 +61,21 @@ const DEFAULT_SCHEDULE_WORKFLOW: GuidedScheduleWorkflowState = {
   celebrationDismissed: false,
 };
 
+function resolveActiveTourUserId(explicitUserId?: string): string {
+  if (explicitUserId && explicitUserId.trim()) {
+    return explicitUserId.trim();
+  }
+  const authUserId = useAuthStore.getState().user?.id?.trim();
+  if (authUserId && authUserId !== DEMO_USER_ID && authUserId !== 'demo-user') {
+    return authUserId;
+  }
+  return DEMO_USER_ID;
+}
+
 function readPersistedTourState(): TourStateRecord {
-  if (typeof window === 'undefined') return DEFAULT_TOUR_STATE;
   try {
-    const raw = window.localStorage.getItem(TOUR_STORAGE_KEY);
-    if (!raw) return DEFAULT_TOUR_STATE;
-    const parsed = JSON.parse(raw) as Partial<TourStateRecord>;
+    const parsed = tourUiStateStore.read();
+    if (!parsed) return DEFAULT_TOUR_STATE;
     return {
       ...DEFAULT_TOUR_STATE,
       ...parsed,
@@ -57,9 +89,18 @@ function readPersistedTourState(): TourStateRecord {
 }
 
 function writePersistedTourState(state: TourStateRecord): void {
-  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify(state));
+    tourUiStateStore.write({
+      tourStarted: Boolean(state.tourStarted),
+      currentStepIndex: Number(state.currentStepIndex || 0),
+      tourCompleted: Boolean(state.tourCompleted),
+      tourSkipped: Boolean(state.tourSkipped),
+      firstRunPromptDismissed: Boolean(state.firstRunPromptDismissed),
+      completedStepIds: Array.isArray(state.completedStepIds)
+        ? state.completedStepIds
+        : [],
+      lastInteractionDate: state.lastInteractionDate || new Date().toISOString(),
+    });
   } catch {
     // Ignore storage quota errors
   }
@@ -67,6 +108,10 @@ function writePersistedTourState(state: TourStateRecord): void {
 
 function buildProgressKey(tourKey: TourKey, tourVersion = 1): string {
   return `${tourKey}::v${tourVersion}`;
+}
+
+function isTerminalStatus(status: TourStatus | undefined): boolean {
+  return status === 'completed' || status === 'skipped';
 }
 
 function readInitialProgressMap(): Record<string, TourProgressRecord> {
@@ -82,9 +127,21 @@ function readInitialProgressMap(): Record<string, TourProgressRecord> {
   return map;
 }
 
+// Per-user-session in-flight hydration & StrictMode auto-trigger deduplication
+let inflightHydration: { userId: string; promise: Promise<void> } | null = null;
+const autoTriggeredSessionKeys = new Set<string>();
+
+export function resetTourRuntimeGuardsForUserChange(): void {
+  inflightHydration = null;
+  autoTriggeredSessionKeys.clear();
+}
+
 interface TourStore extends TourStateRecord {
   isOverlayOpen: boolean;
   isTourOverlayOpen: boolean;
+  isManualReplay: boolean;
+  isTourHydrated: boolean;
+  hydratedForUserId: string | null;
   activeTourKey: TourKey;
   tourProgressMap: Record<string, TourProgressRecord>;
   scheduleWorkflow: GuidedScheduleWorkflowState;
@@ -130,17 +187,33 @@ export const useTourStore = create<TourStore>((set, get) => {
     status: TourStatus;
     currentStepId: string | null;
     userId?: string;
+    preserveTerminal?: boolean;
   }) {
     const mod = getTourModule(params.tourKey);
-    const userId = params.userId ?? DEMO_USER_ID;
+    const userId = resolveActiveTourUserId(params.userId);
     const nowIso = new Date().toISOString();
     const key = buildProgressKey(params.tourKey, mod.tourVersion);
     const existing = get().tourProgressMap[key];
 
+    // Never erase or downgrade an existing terminal completion/skip record
+    if (existing && isTerminalStatus(existing.status)) {
+      if (existing.status === 'completed') {
+        return;
+      }
+      if (
+        existing.status === 'skipped' &&
+        (params.preserveTerminal ||
+          params.status === 'not_started' ||
+          params.status === 'in_progress')
+      ) {
+        return;
+      }
+    }
+
+    const validId = isTourUuid(existing?.id) ? existing.id : generateTourUuid();
+
     const optimisticRecord: TourProgressRecord = {
-      id:
-        existing?.id ??
-        `tourprog_${userId}_${params.tourKey}_v${mod.tourVersion}`,
+      id: validId,
       userId,
       tourKey: params.tourKey,
       tourVersion: mod.tourVersion,
@@ -156,7 +229,9 @@ export const useTourStore = create<TourStore>((set, get) => {
           ? existing?.completedAt ?? nowIso
           : existing?.completedAt ?? null,
       skippedAt:
-        params.status === 'skipped' ? nowIso : existing?.skippedAt ?? null,
+        params.status === 'skipped'
+          ? existing?.skippedAt ?? nowIso
+          : existing?.skippedAt ?? null,
       updatedAt: nowIso,
     };
 
@@ -183,13 +258,16 @@ export const useTourStore = create<TourStore>((set, get) => {
     ...initial,
     isOverlayOpen: false,
     isTourOverlayOpen: false,
+    isManualReplay: false,
+    isTourHydrated: false,
+    hydratedForUserId: null,
     activeTourKey: 'platform_overview',
     tourProgressMap: initialProgressMap,
     scheduleWorkflow: DEFAULT_SCHEDULE_WORKFLOW,
 
     getActiveSteps: () => {
       const { activeTourKey } = get();
-      if (activeTourKey === 'platform_overview') {
+      if (!activeTourKey || activeTourKey === 'platform_overview') {
         return TOUR_STEPS;
       }
       return getTourModule(activeTourKey).steps;
@@ -208,22 +286,76 @@ export const useTourStore = create<TourStore>((set, get) => {
       return 'not_started';
     },
 
-    hydrateTourProgress: async (userId = DEMO_USER_ID) => {
-      const records = await tourRepository.getAllProgress(userId);
-      const nextMap: Record<string, TourProgressRecord> = {};
-      for (const rec of records) {
-        nextMap[buildProgressKey(rec.tourKey, rec.tourVersion)] = rec;
+    hydrateTourProgress: async (explicitUserId) => {
+      const userId = resolveActiveTourUserId(explicitUserId);
+      if (inflightHydration && inflightHydration.userId === userId) {
+        return inflightHydration.promise;
       }
-      set({ tourProgressMap: nextMap });
+
+      const promise = (async () => {
+        const persistedUi = readPersistedTourState();
+        const records = await tourRepository.getAllProgress(userId);
+        const nextMap: Record<string, TourProgressRecord> = {};
+        for (const rec of records) {
+          nextMap[buildProgressKey(rec.tourKey, rec.tourVersion)] = rec;
+        }
+
+        // Derive legacy dashboard/overview flags from authoritative records so banners & guards agree
+        const overviewRec = nextMap[buildProgressKey('platform_overview', 1)];
+        const dashRec = nextMap[buildProgressKey('dashboard_intro', 1)];
+        const hasCompletedMain =
+          persistedUi.tourCompleted ||
+          overviewRec?.status === 'completed' ||
+          dashRec?.status === 'completed';
+        const hasSkippedMain =
+          persistedUi.tourSkipped ||
+          overviewRec?.status === 'skipped' ||
+          dashRec?.status === 'skipped';
+        const hasDismissedPrompt =
+          persistedUi.firstRunPromptDismissed ||
+          hasCompletedMain ||
+          hasSkippedMain;
+
+        // If the overlay was somehow auto-opened for a tour that Supabase reports as terminal, close it immediately
+        const current = get();
+        const activeMod = getTourModule(current.activeTourKey || 'platform_overview');
+        const activeRec = nextMap[buildProgressKey(activeMod.tourKey, activeMod.tourVersion)];
+        const shouldCloseAutoOverlay =
+          current.isOverlayOpen &&
+          !current.isManualReplay &&
+          Boolean(activeRec && isTerminalStatus(activeRec.status));
+
+        set({
+          ...persistedUi,
+          tourCompleted: hasCompletedMain,
+          tourSkipped: hasSkippedMain && !hasCompletedMain,
+          firstRunPromptDismissed: hasDismissedPrompt,
+          tourProgressMap: nextMap,
+          isTourHydrated: true,
+          hydratedForUserId: userId,
+          ...(shouldCloseAutoOverlay
+            ? { isOverlayOpen: false, isTourOverlayOpen: false }
+            : {}),
+        });
+      })().finally(() => {
+        if (inflightHydration?.userId === userId) {
+          inflightHydration = null;
+        }
+      });
+
+      inflightHydration = { userId, promise };
+      return promise;
     },
 
     startTour: (stepIndex = 0) => {
       const clamped = Math.max(0, Math.min(stepIndex, TOUR_STEPS.length - 1));
+      const userId = resolveActiveTourUserId();
+      const existingStatus = get().getTourStatus('platform_overview');
+      const isReplay = isTerminalStatus(existingStatus);
       const nextState: TourStateRecord = {
         ...get(),
         tourStarted: true,
         currentStepIndex: clamped,
-        tourSkipped: false,
         firstRunPromptDismissed: true,
         lastInteractionDate: new Date().toISOString(),
       };
@@ -233,14 +365,20 @@ export const useTourStore = create<TourStore>((set, get) => {
         activeTourKey: 'platform_overview',
         isOverlayOpen: true,
         isTourOverlayOpen: true,
+        isManualReplay: isReplay,
       });
-      persistModuleProgress({
-        tourKey: 'platform_overview',
-        status: 'in_progress',
-        currentStepId: TOUR_STEPS[clamped]?.id ?? null,
-      });
+      if (!isReplay) {
+        persistModuleProgress({
+          tourKey: 'platform_overview',
+          status: 'in_progress',
+          currentStepId: TOUR_STEPS[clamped]?.id ?? null,
+          userId,
+          preserveTerminal: true,
+        });
+      }
       void tourRepository.recordEvent({
-        eventType: 'tour_started',
+        userId,
+        eventType: isReplay ? 'tour_replayed' : 'tour_started',
         tourKey: 'platform_overview',
         stepId: TOUR_STEPS[clamped]?.id,
       });
@@ -248,27 +386,28 @@ export const useTourStore = create<TourStore>((set, get) => {
 
     restartTour: () => {
       const activeKey = get().activeTourKey || 'platform_overview';
+      const userId = resolveActiveTourUserId();
       const steps =
         activeKey === 'platform_overview'
           ? TOUR_STEPS
           : getTourModule(activeKey).steps;
+      // Manual replay: DO NOT clear tourCompleted / tourSkipped or overwrite terminal DB record!
       const nextState: TourStateRecord = {
+        ...get(),
         tourStarted: true,
         currentStepIndex: 0,
-        tourCompleted: false,
-        tourSkipped: false,
         firstRunPromptDismissed: true,
-        completedStepIds: [],
         lastInteractionDate: new Date().toISOString(),
       };
       writePersistedTourState(nextState);
-      set({ ...nextState, isOverlayOpen: true, isTourOverlayOpen: true });
-      persistModuleProgress({
-        tourKey: activeKey,
-        status: 'in_progress',
-        currentStepId: steps[0]?.id ?? null,
+      set({
+        ...nextState,
+        isOverlayOpen: true,
+        isTourOverlayOpen: true,
+        isManualReplay: true,
       });
       void tourRepository.recordEvent({
+        userId,
         eventType: 'tour_replayed',
         tourKey: activeKey,
         stepId: steps[0]?.id,
@@ -282,12 +421,15 @@ export const useTourStore = create<TourStore>((set, get) => {
         0,
         Math.min(options?.stepIndex ?? 0, steps.length - 1),
       );
+      const userId = resolveActiveTourUserId(options?.userId);
+      const existingStatus = get().getTourStatus(tourKey, mod.tourVersion);
+      const isReplay = Boolean(options?.replay) || isTerminalStatus(existingStatus);
+
+      // Preserve existing completion/skip history when manually replaying
       const nextState: TourStateRecord = {
         ...get(),
         tourStarted: true,
         currentStepIndex: clamped,
-        tourSkipped: false,
-        tourCompleted: false,
         firstRunPromptDismissed: true,
         lastInteractionDate: new Date().toISOString(),
       };
@@ -297,6 +439,7 @@ export const useTourStore = create<TourStore>((set, get) => {
         activeTourKey: tourKey,
         isOverlayOpen: true,
         isTourOverlayOpen: true,
+        isManualReplay: isReplay,
         scheduleWorkflow:
           tourKey === 'first_study_schedule'
             ? {
@@ -308,21 +451,28 @@ export const useTourStore = create<TourStore>((set, get) => {
               }
             : get().scheduleWorkflow,
       });
-      persistModuleProgress({
-        tourKey,
-        status: 'in_progress',
-        currentStepId: steps[clamped]?.id ?? null,
-        userId: options?.userId,
-      });
+      if (!isReplay) {
+        persistModuleProgress({
+          tourKey,
+          status: 'in_progress',
+          currentStepId: steps[clamped]?.id ?? null,
+          userId,
+          preserveTerminal: true,
+        });
+      }
       void tourRepository.recordEvent({
-        userId: options?.userId,
-        eventType: options?.replay ? 'tour_replayed' : 'tour_started',
+        userId,
+        eventType: isReplay ? 'tour_replayed' : 'tour_started',
         tourKey,
         stepId: steps[clamped]?.id,
       });
     },
 
     startFirstStudyScheduleWorkflow: (userId) => {
+      const resolvedUserId = resolveActiveTourUserId(userId);
+      const alreadyTerminal = isTerminalStatus(
+        get().getTourStatus('first_study_schedule'),
+      );
       set({
         scheduleWorkflow: {
           active: true,
@@ -334,18 +484,19 @@ export const useTourStore = create<TourStore>((set, get) => {
         },
       });
       void tourRepository.recordEvent({
-        userId,
+        userId: resolvedUserId,
         eventType: 'first_study_plan_started',
         tourKey: 'first_study_schedule',
       });
       get().startModuleTour('first_study_schedule', {
-        replay: true,
+        replay: alreadyTerminal,
         stepIndex: 0,
-        userId,
+        userId: resolvedUserId,
       });
     },
 
     markSchedulePreviewGenerated: (userId) => {
+      const resolvedUserId = resolveActiveTourUserId(userId);
       set((s) => ({
         scheduleWorkflow: {
           ...s.scheduleWorkflow,
@@ -353,13 +504,14 @@ export const useTourStore = create<TourStore>((set, get) => {
         },
       }));
       void tourRepository.recordEvent({
-        userId,
+        userId: resolvedUserId,
         eventType: 'first_study_plan_generated',
         tourKey: 'first_study_schedule',
       });
     },
 
     markScheduleSavedToTimetable: (blockCount, userId) => {
+      const resolvedUserId = resolveActiveTourUserId(userId);
       set((s) => ({
         scheduleWorkflow: {
           ...s.scheduleWorkflow,
@@ -370,7 +522,7 @@ export const useTourStore = create<TourStore>((set, get) => {
       }));
       if (blockCount > 0) {
         void tourRepository.recordEvent({
-          userId,
+          userId: resolvedUserId,
           eventType: 'first_study_plan_saved',
           tourKey: 'first_study_schedule',
         });
@@ -378,6 +530,7 @@ export const useTourStore = create<TourStore>((set, get) => {
     },
 
     completeFirstStudyScheduleWorkflow: (userId) => {
+      const resolvedUserId = resolveActiveTourUserId(userId);
       const { scheduleWorkflow } = get();
       if (!scheduleWorkflow.scheduleSavedToTimetable) {
         return;
@@ -386,11 +539,12 @@ export const useTourStore = create<TourStore>((set, get) => {
         tourKey: 'first_study_schedule',
         status: 'completed',
         currentStepId: null,
-        userId,
+        userId: resolvedUserId,
       });
       set((s) => ({
         isOverlayOpen: false,
         isTourOverlayOpen: false,
+        isManualReplay: false,
         scheduleWorkflow: {
           ...s.scheduleWorkflow,
           active: false,
@@ -398,7 +552,7 @@ export const useTourStore = create<TourStore>((set, get) => {
         },
       }));
       void tourRepository.recordEvent({
-        userId,
+        userId: resolvedUserId,
         eventType: 'tour_completed',
         tourKey: 'first_study_schedule',
       });
@@ -408,31 +562,51 @@ export const useTourStore = create<TourStore>((set, get) => {
       if (options?.isDeferred) return false;
       if (get().isOverlayOpen) return false;
 
+      const userId = resolveActiveTourUserId(options?.userId);
+
+      // For authenticated users when Supabase is configured, NEVER auto-trigger
+      // before authoritative remote tour progress has hydrated (prevents refresh/login race).
+      if (
+        isSupabaseConfigured() &&
+        isTourUuid(userId) &&
+        (!get().isTourHydrated || get().hydratedForUserId !== userId)
+      ) {
+        return false;
+      }
+
       const matchedKey = resolveRouteTourKey(pathname, options?.isAdmin);
       if (!matchedKey) return false;
 
       const mod = getTourModule(matchedKey);
       const key = buildProgressKey(matchedKey, mod.tourVersion);
+      const sessionGuardKey = `${userId}::${key}`;
+
+      // Guard against React StrictMode double-effect or rapid route remounts in same session
+      if (autoTriggeredSessionKeys.has(sessionGuardKey)) {
+        return false;
+      }
+
       const existing =
         get().tourProgressMap[key] ??
         (tourProgressStore.read() ?? []).find(
           (r) =>
-            r.tourKey === matchedKey && r.tourVersion === mod.tourVersion,
+            (!r.userId || r.userId === userId) &&
+            r.tourKey === matchedKey &&
+            r.tourVersion === mod.tourVersion,
         );
 
-      if (
-        existing &&
-        (existing.status === 'completed' || existing.status === 'skipped')
-      ) {
+      if (existing && isTerminalStatus(existing.status)) {
         return false;
       }
 
       if (
         matchedKey === 'dashboard_intro' &&
-        (get().tourCompleted || get().tourSkipped)
+        (get().tourCompleted || get().tourSkipped || get().firstRunPromptDismissed)
       ) {
         return false;
       }
+
+      autoTriggeredSessionKeys.add(sessionGuardKey);
 
       let resumeIndex = 0;
       if (existing?.status === 'in_progress' && existing.currentStepId) {
@@ -443,13 +617,14 @@ export const useTourStore = create<TourStore>((set, get) => {
       get().startModuleTour(matchedKey, {
         replay: false,
         stepIndex: resumeIndex,
-        userId: options?.userId,
+        userId,
       });
       return true;
     },
 
     nextStep: () => {
       const current = get();
+      const userId = resolveActiveTourUserId();
       const steps = current.getActiveSteps();
       const currentStep = steps[current.currentStepIndex];
       const updatedCompleted =
@@ -459,6 +634,7 @@ export const useTourStore = create<TourStore>((set, get) => {
 
       if (currentStep) {
         void tourRepository.recordEvent({
+          userId,
           eventType: 'tour_step_completed',
           tourKey: current.activeTourKey,
           stepId: currentStep.id,
@@ -481,16 +657,21 @@ export const useTourStore = create<TourStore>((set, get) => {
       writePersistedTourState(nextState);
       set({ ...nextState });
 
-      persistModuleProgress({
-        tourKey: current.activeTourKey,
-        status: 'in_progress',
-        currentStepId: nextStepDef?.id ?? null,
-      });
+      if (!current.isManualReplay) {
+        persistModuleProgress({
+          tourKey: current.activeTourKey,
+          status: 'in_progress',
+          currentStepId: nextStepDef?.id ?? null,
+          userId,
+          preserveTerminal: true,
+        });
+      }
     },
 
     prevStep: () => {
       const current = get();
       if (current.currentStepIndex <= 0) return;
+      const userId = resolveActiveTourUserId();
       const steps = current.getActiveSteps();
       const prevIdx = current.currentStepIndex - 1;
       const nextState: TourStateRecord = {
@@ -501,15 +682,20 @@ export const useTourStore = create<TourStore>((set, get) => {
       writePersistedTourState(nextState);
       set({ ...nextState });
 
-      persistModuleProgress({
-        tourKey: current.activeTourKey,
-        status: 'in_progress',
-        currentStepId: steps[prevIdx]?.id ?? null,
-      });
+      if (!current.isManualReplay) {
+        persistModuleProgress({
+          tourKey: current.activeTourKey,
+          status: 'in_progress',
+          currentStepId: steps[prevIdx]?.id ?? null,
+          userId,
+          preserveTerminal: true,
+        });
+      }
     },
 
     goToStep: (index: number) => {
       const current = get();
+      const userId = resolveActiveTourUserId();
       const steps = current.getActiveSteps();
       const clamped = Math.max(0, Math.min(index, steps.length - 1));
       const nextState: TourStateRecord = {
@@ -521,11 +707,15 @@ export const useTourStore = create<TourStore>((set, get) => {
       writePersistedTourState(nextState);
       set({ ...nextState, isOverlayOpen: true, isTourOverlayOpen: true });
 
-      persistModuleProgress({
-        tourKey: current.activeTourKey,
-        status: 'in_progress',
-        currentStepId: steps[clamped]?.id ?? null,
-      });
+      if (!current.isManualReplay) {
+        persistModuleProgress({
+          tourKey: current.activeTourKey,
+          status: 'in_progress',
+          currentStepId: steps[clamped]?.id ?? null,
+          userId,
+          preserveTerminal: true,
+        });
+      }
     },
 
     goToStepById: (stepId: TourStepId) => {
@@ -538,7 +728,7 @@ export const useTourStore = create<TourStore>((set, get) => {
       for (const mod of TOUR_MODULES) {
         const modIdx = mod.steps.findIndex((s) => s.id === stepId);
         if (modIdx !== -1) {
-          get().startModuleTour(mod.tourKey, { stepIndex: modIdx });
+          get().startModuleTour(mod.tourKey, { stepIndex: modIdx, replay: true });
           return;
         }
       }
@@ -546,11 +736,15 @@ export const useTourStore = create<TourStore>((set, get) => {
 
     skipTour: () => {
       const current = get();
+      const userId = resolveActiveTourUserId();
+      const activeKey = current.activeTourKey || 'platform_overview';
       const steps = current.getActiveSteps();
       const currentStep = steps[current.currentStepIndex];
+      const existingStatus = current.getTourStatus(activeKey);
+
       const nextState: TourStateRecord = {
         ...current,
-        tourSkipped: true,
+        tourSkipped: current.tourCompleted ? false : true,
         firstRunPromptDismissed: true,
         lastInteractionDate: new Date().toISOString(),
       };
@@ -559,38 +753,54 @@ export const useTourStore = create<TourStore>((set, get) => {
         ...nextState,
         isOverlayOpen: false,
         isTourOverlayOpen: false,
+        isManualReplay: false,
         scheduleWorkflow:
-          current.activeTourKey === 'first_study_schedule'
+          activeKey === 'first_study_schedule'
             ? { ...current.scheduleWorkflow, active: false }
             : current.scheduleWorkflow,
       });
 
-      persistModuleProgress({
-        tourKey: current.activeTourKey,
-        status: 'skipped',
-        currentStepId: currentStep?.id ?? null,
-      });
+      // Preserve existing 'completed' or 'skipped' record during manual replay
+      if (!isTerminalStatus(existingStatus)) {
+        persistModuleProgress({
+          tourKey: activeKey,
+          status: 'skipped',
+          currentStepId: currentStep?.id ?? null,
+          userId,
+        });
+      }
       void tourRepository.recordEvent({
+        userId,
         eventType: 'tour_skipped',
-        tourKey: current.activeTourKey,
+        tourKey: activeKey,
         stepId: currentStep?.id,
       });
     },
 
     completeTour: () => {
       const current = get();
+      const userId = resolveActiveTourUserId();
+      const activeKey = current.activeTourKey || 'platform_overview';
       const steps = current.getActiveSteps();
 
       if (
-        current.activeTourKey === 'first_study_schedule' &&
+        activeKey === 'first_study_schedule' &&
         !current.scheduleWorkflow.scheduleSavedToTimetable
       ) {
-        persistModuleProgress({
-          tourKey: 'first_study_schedule',
-          status: 'in_progress',
-          currentStepId: steps[current.currentStepIndex]?.id ?? null,
+        if (!current.isManualReplay) {
+          persistModuleProgress({
+            tourKey: 'first_study_schedule',
+            status: 'in_progress',
+            currentStepId: steps[current.currentStepIndex]?.id ?? null,
+            userId,
+            preserveTerminal: true,
+          });
+        }
+        set({
+          isOverlayOpen: false,
+          isTourOverlayOpen: false,
+          isManualReplay: false,
         });
-        set({ isOverlayOpen: false, isTourOverlayOpen: false });
         return;
       }
 
@@ -608,8 +818,9 @@ export const useTourStore = create<TourStore>((set, get) => {
         ...nextState,
         isOverlayOpen: false,
         isTourOverlayOpen: false,
+        isManualReplay: false,
         scheduleWorkflow:
-          current.activeTourKey === 'first_study_schedule'
+          activeKey === 'first_study_schedule'
             ? {
                 ...current.scheduleWorkflow,
                 active: false,
@@ -618,43 +829,87 @@ export const useTourStore = create<TourStore>((set, get) => {
             : current.scheduleWorkflow,
       });
 
+      // Persist 'completed' (upgrades 'in_progress' or 'skipped', no-op if already 'completed')
       persistModuleProgress({
-        tourKey: current.activeTourKey,
+        tourKey: activeKey,
         status: 'completed',
         currentStepId: null,
+        userId,
       });
       void tourRepository.recordEvent({
+        userId,
         eventType: 'tour_completed',
-        tourKey: current.activeTourKey,
+        tourKey: activeKey,
       });
     },
 
     dismissFirstRunPrompt: () => {
       const current = get();
+      const userId = resolveActiveTourUserId();
       const nextState: TourStateRecord = {
         ...current,
+        tourSkipped: current.tourCompleted ? false : true,
         firstRunPromptDismissed: true,
         lastInteractionDate: new Date().toISOString(),
       };
       writePersistedTourState(nextState);
       set({ ...nextState });
+
+      // Persist dismissal for dashboard_intro so it never auto-opens on next visit
+      if (!isTerminalStatus(current.getTourStatus('dashboard_intro'))) {
+        persistModuleProgress({
+          tourKey: 'dashboard_intro',
+          status: 'skipped',
+          currentStepId: null,
+          userId,
+        });
+      }
     },
 
     closeOverlay: () => {
-      set({ isOverlayOpen: false, isTourOverlayOpen: false });
+      const current = get();
+      const userId = resolveActiveTourUserId();
+      const activeKey = current.activeTourKey || 'platform_overview';
+      const steps = current.getActiveSteps();
+      const currentStep = steps[current.currentStepIndex];
+
+      // Dismissing an active non-replay tour permanently marks it skipped so it never auto-repeats
+      if (
+        current.isOverlayOpen &&
+        !current.isManualReplay &&
+        !isTerminalStatus(current.getTourStatus(activeKey))
+      ) {
+        persistModuleProgress({
+          tourKey: activeKey,
+          status: 'skipped',
+          currentStepId: currentStep?.id ?? null,
+          userId,
+        });
+      }
+
+      set({
+        isOverlayOpen: false,
+        isTourOverlayOpen: false,
+        isManualReplay: false,
+      });
     },
 
     closeTourOverlay: () => {
-      set({ isOverlayOpen: false, isTourOverlayOpen: false });
+      get().closeOverlay();
     },
 
     resetAllTourState: () => {
+      const userId = resolveActiveTourUserId();
+      resetTourRuntimeGuardsForUserChange();
       writePersistedTourState(DEFAULT_TOUR_STATE);
-      void tourRepository.resetAllProgress();
+      void tourRepository.resetAllProgress(userId);
       set({
         ...DEFAULT_TOUR_STATE,
         isOverlayOpen: false,
         isTourOverlayOpen: false,
+        isManualReplay: false,
+        isTourHydrated: false,
+        hydratedForUserId: null,
         activeTourKey: 'platform_overview',
         tourProgressMap: {},
         scheduleWorkflow: DEFAULT_SCHEDULE_WORKFLOW,

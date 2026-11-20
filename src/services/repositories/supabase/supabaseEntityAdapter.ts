@@ -49,6 +49,39 @@ function isForeignKeyViolation(error: unknown): boolean {
   );
 }
 
+function isMissingSchemaColumnError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: string }).code ?? '').toUpperCase();
+  const message = String(
+    (error as { message?: string }).message ?? '',
+  ).toLowerCase();
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    (message.includes('could not find the') && message.includes('column')) ||
+    (message.includes('column') && message.includes('does not exist'))
+  );
+}
+
+function stripExtendedAcademicProfileColumns(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  const baseRow: Record<string, unknown> = { ...row };
+  delete baseRow.daily_available_min_minutes;
+  delete baseRow.daily_available_max_minutes;
+  delete baseRow.canonical_daily_goal_minutes;
+  delete baseRow.weekly_goal_minutes;
+  return baseRow;
+}
+
+function stripExtendedSubjectColumns(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  const baseRow: Record<string, unknown> = { ...row };
+  delete baseRow.target_source;
+  return baseRow;
+}
+
 function buildFallbackSubjectRecord(
   userId: string,
   subjectId: string,
@@ -111,12 +144,16 @@ function buildFallbackSubjectRecord(
 async function ensureParentProfileRow(
   client: NonNullable<ReturnType<typeof getSupabaseClient>>,
   userId: string,
+  options?: { displayName?: string | null; forceUpdateDisplayName?: boolean },
 ): Promise<void> {
   const profile = onboardingProfileStore.read();
   const displayName =
-    profile?.displayName?.trim() || profile?.fullName?.trim() || 'Student';
+    options?.displayName?.trim() ||
+    profile?.displayName?.trim() ||
+    profile?.fullName?.trim() ||
+    'Student';
   const nowIso = new Date().toISOString();
-  await client
+  const { error } = await client
     .from('profiles')
     .upsert(
       {
@@ -124,8 +161,14 @@ async function ensureParentProfileRow(
         display_name: displayName,
         updated_at: nowIso,
       } as never,
-      { onConflict: 'id', ignoreDuplicates: true },
+      {
+        onConflict: 'id',
+        ignoreDuplicates: !options?.forceUpdateDisplayName,
+      },
     );
+  if (error) {
+    console.warn('[sync] Failed ensuring public.profiles row:', error);
+  }
 }
 
 async function ensureParentSubjectRow(
@@ -138,9 +181,24 @@ async function ensureParentSubjectRow(
   await ensureParentProfileRow(client, userId);
   const subjectRecord = buildFallbackSubjectRecord(userId, subjectId, hintName);
   const row = mapSubjectToRow(userId, subjectRecord);
-  await client
+  let { error } = await client
     .from('user_subjects')
     .upsert(row as never, { onConflict: 'user_id,id' });
+  if (error && isMissingSchemaColumnError(error)) {
+    console.warn(
+      '[sync] user_subjects missing newer column (apply 20261115000001 migration); retrying with base schema columns.',
+      error,
+    );
+    ({ error } = await client
+      .from('user_subjects')
+      .upsert(
+        stripExtendedSubjectColumns(row as unknown as Record<string, unknown>) as never,
+        { onConflict: 'user_id,id' },
+      ));
+  }
+  if (error) {
+    console.warn('[sync] Failed ensuring parent user_subjects row:', error);
+  }
 }
 
 /**
@@ -181,15 +239,54 @@ export async function applySyncOperationToSupabase(
       case 'profile': {
         if (operation.operationType === 'DELETE') return;
         if ('education' in payload || 'educationDetails' in payload) {
+          const typedProfile = payload as {
+            displayName?: string;
+            fullName?: string;
+          };
+          const resolvedDisplayName =
+            typedProfile.displayName?.trim() || typedProfile.fullName?.trim();
+          if (resolvedDisplayName) {
+            await ensureParentProfileRow(client, userId, {
+              displayName: resolvedDisplayName,
+              forceUpdateDisplayName: true,
+            });
+          }
+
           const row = mapAcademicProfileToRow(userId, payload as never);
-          let { error } = await client
-            .from('academic_profiles')
-            .upsert(row as never, { onConflict: 'user_id' });
-          if (error && isForeignKeyViolation(error)) {
-            await ensureParentProfileRow(client, userId);
-            ({ error } = await client
+          const upsertAcademic = async (candidate: Record<string, unknown>) =>
+            client
               .from('academic_profiles')
-              .upsert(row as never, { onConflict: 'user_id' }));
+              .upsert(candidate as never, { onConflict: 'user_id' });
+
+          let { error } = await upsertAcademic(
+            row as unknown as Record<string, unknown>,
+          );
+          if (error && isMissingSchemaColumnError(error)) {
+            console.warn(
+              '[sync] academic_profiles missing extended goal columns (apply 20261115000001 migration); persisting core profile fields.',
+              error,
+            );
+            ({ error } = await upsertAcademic(
+              stripExtendedAcademicProfileColumns(
+                row as unknown as Record<string, unknown>,
+              ),
+            ));
+          }
+          if (error && isForeignKeyViolation(error)) {
+            await ensureParentProfileRow(client, userId, {
+              displayName: resolvedDisplayName,
+              forceUpdateDisplayName: Boolean(resolvedDisplayName),
+            });
+            ({ error } = await upsertAcademic(
+              row as unknown as Record<string, unknown>,
+            ));
+            if (error && isMissingSchemaColumnError(error)) {
+              ({ error } = await upsertAcademic(
+                stripExtendedAcademicProfileColumns(
+                  row as unknown as Record<string, unknown>,
+                ),
+              ));
+            }
           }
           if (error) throw error;
         } else if ('interfaceLanguage' in payload) {
@@ -219,14 +316,37 @@ export async function applySyncOperationToSupabase(
           return;
         }
         const row = mapSubjectToRow(userId, payload as never);
-        let { error } = await client
-          .from('user_subjects')
-          .upsert(row as never, { onConflict: 'user_id,id' });
+        const upsertSubject = async (candidate: Record<string, unknown>) =>
+          client
+            .from('user_subjects')
+            .upsert(candidate as never, { onConflict: 'user_id,id' });
+
+        let { error } = await upsertSubject(
+          row as unknown as Record<string, unknown>,
+        );
+        if (error && isMissingSchemaColumnError(error)) {
+          console.warn(
+            '[sync] user_subjects missing target_source column (apply 20261115000001 migration); persisting base subject columns.',
+            error,
+          );
+          ({ error } = await upsertSubject(
+            stripExtendedSubjectColumns(
+              row as unknown as Record<string, unknown>,
+            ),
+          ));
+        }
         if (error && isForeignKeyViolation(error)) {
           await ensureParentProfileRow(client, userId);
-          ({ error } = await client
-            .from('user_subjects')
-            .upsert(row as never, { onConflict: 'user_id,id' }));
+          ({ error } = await upsertSubject(
+            row as unknown as Record<string, unknown>,
+          ));
+          if (error && isMissingSchemaColumnError(error)) {
+            ({ error } = await upsertSubject(
+              stripExtendedSubjectColumns(
+                row as unknown as Record<string, unknown>,
+              ),
+            ));
+          }
         }
         if (error) throw error;
         return;

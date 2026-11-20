@@ -217,7 +217,9 @@ export async function resetAllStudentStoresForIdentityTransition(
   leagueMod.useLeagueStore.setState({
     isHydrated: false,
     isLoading: false,
+    isRefreshingLeaderboard: false,
     error: null,
+    syncError: null,
     profile: {
       userId: effectiveUserId,
       studentId: '',
@@ -229,6 +231,7 @@ export async function resetAllStudentStoresForIdentityTransition(
       createdAt: new Date(0).toISOString(),
       updatedAt: new Date(0).toISOString(),
     },
+    leaderboardProfiles: [],
     tierProgress: leagueRatingMod.getLeagueTierProgress(
       leagueRatingMod.INITIAL_LEAGUE_RATING,
     ),
@@ -275,16 +278,20 @@ export async function resetAllStudentStoresForIdentityTransition(
   });
 
   // 16. Tour state
+  tourMod.resetTourRuntimeGuardsForUserChange();
   tourMod.useTourStore.setState({
     isOverlayOpen: false,
     isTourOverlayOpen: false,
+    isManualReplay: false,
+    isTourHydrated: false,
+    hydratedForUserId: null,
     tourStarted: false,
     tourCompleted: false,
     tourSkipped: false,
     firstRunPromptDismissed: false,
     completedStepIds: [],
     currentStepIndex: 0,
-    activeTourKey: undefined,
+    activeTourKey: 'platform_overview',
     tourProgressMap: {},
     scheduleWorkflow: {
       active: false,

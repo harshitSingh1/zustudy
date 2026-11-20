@@ -66,6 +66,8 @@ export function ProductTourOverlay() {
 
   const {
     isOverlayOpen,
+    isTourHydrated,
+    hydratedForUserId,
     activeTourKey,
     currentStepIndex,
     scheduleWorkflow,
@@ -77,6 +79,7 @@ export function ProductTourOverlay() {
     markSchedulePreviewGenerated,
     markScheduleSavedToTimetable,
     completeFirstStudyScheduleWorkflow,
+    hydrateTourProgress,
     maybeTriggerFirstVisitTour,
   } = useTourStore();
 
@@ -89,9 +92,19 @@ export function ProductTourOverlay() {
       activePracticeSession && activePracticeSession.status === 'in_progress',
     );
 
-  // Automatic first-visit detection for page tours
+  // Hydrate authoritative per-user tour progress from Supabase on user mount/change
+  useEffect(() => {
+    if (!authUser?.id) return;
+    if (isTourHydrated && hydratedForUserId === authUser.id) return;
+    void hydrateTourProgress(authUser.id);
+  }, [authUser?.id, isTourHydrated, hydratedForUserId, hydrateTourProgress]);
+
+  // Automatic first-visit detection for page tours (runs only after authoritative hydration)
   useEffect(() => {
     if (isOverlayOpen) return;
+    if (authUser?.id && (!isTourHydrated || hydratedForUserId !== authUser.id)) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       maybeTriggerFirstVisitTour(location.pathname, {
         isAdmin,
@@ -105,6 +118,8 @@ export function ProductTourOverlay() {
     isAdmin,
     isDeferred,
     isOverlayOpen,
+    isTourHydrated,
+    hydratedForUserId,
     authUser?.id,
     maybeTriggerFirstVisitTour,
   ]);

@@ -7,9 +7,11 @@ import {
   Clock,
   Crown,
   Medal,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
+  Swords,
   Trophy,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -90,9 +92,14 @@ export function ZustudyLeagueView() {
   const ui = getLeagueStrings(interfaceLanguage);
 
   const profile = useLeagueStore((s) => s.profile);
+  const leaderboardProfiles = useLeagueStore((s) => s.leaderboardProfiles);
   const seasons = useLeagueStore((s) => s.seasons);
   const seasonAvailability = useLeagueStore((s) => s.seasonAvailability);
   const participations = useLeagueStore((s) => s.participations);
+  const isRefreshingLeaderboard = useLeagueStore(
+    (s) => s.isRefreshingLeaderboard,
+  );
+  const syncError = useLeagueStore((s) => s.syncError);
   const activeLeagueParticipation = useLeagueStore(
     (s) => s.activeLeagueParticipation,
   );
@@ -110,11 +117,19 @@ export function ZustudyLeagueView() {
   const submitSeasonAttempt = useLeagueStore((s) => s.submitSeasonAttempt);
   const closeActiveLeagueExam = useLeagueStore((s) => s.closeActiveLeagueExam);
   const getSeasonLeaderboard = useLeagueStore((s) => s.getSeasonLeaderboard);
+  const refreshSharedLeaderboards = useLeagueStore(
+    (s) => s.refreshSharedLeaderboards,
+  );
 
-  const [selectedLeaderboardTab, setSelectedLeaderboardTab] =
-    useState<ZustudyLeagueType>('weekly');
+  const [selectedLeaderboardTab, setSelectedLeaderboardTab] = useState<
+    ZustudyLeagueType | 'knockout'
+  >('weekly');
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    void refreshSharedLeaderboards();
+  }, [refreshSharedLeaderboards]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -635,14 +650,33 @@ export function ZustudyLeagueView() {
   const biweeklyLeaderboard = biweeklySeason
     ? getSeasonLeaderboard(biweeklySeason.id).entries
     : [];
+  const knockoutRatingsLeaderboard = [...leaderboardProfiles]
+    .filter((p) => Boolean(p.studentId))
+    .sort((a, b) => {
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return a.studentId.localeCompare(b.studentId);
+    })
+    .map((p, idx) => ({
+      ...p,
+      rank: idx + 1,
+      isCurrentUser: Boolean(profile?.userId && p.userId === profile.userId),
+    }));
 
   const activeLeaderboard =
     selectedLeaderboardTab === 'weekly'
       ? weeklyLeaderboard
-      : biweeklyLeaderboard;
+      : selectedLeaderboardTab === 'biweekly'
+        ? biweeklyLeaderboard
+        : [];
   const activeLeaderboardSeason =
     selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
   const myRankEntry = activeLeaderboard.find((e) => e.isCurrentUser);
+
+  const handleSelectLeaderboardTab = (tab: ZustudyLeagueType | 'knockout') => {
+    setSelectedLeaderboardTab(tab);
+    void refreshSharedLeaderboards();
+  };
 
   return (
     <div className="space-y-6" data-testid="zustudy-league-view">
@@ -656,7 +690,7 @@ export function ZustudyLeagueView() {
         )}
       </div>
 
-      {/* Live Season Leaderboard */}
+      {/* Live Season & 1v1 Ratings Leaderboard */}
       <Card
         className="overflow-hidden border border-border bg-surface p-6 shadow-md space-y-5"
         data-testid="zustudy-league-leaderboard-card"
@@ -672,34 +706,144 @@ export function ZustudyLeagueView() {
             <p className="text-xs text-text-secondary mt-0.5">{ui.rankDesc}</p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-border bg-surface-muted p-1">
-            <button
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-border bg-surface-muted p-1">
+              <button
+                type="button"
+                onClick={() => handleSelectLeaderboardTab('weekly')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                  selectedLeaderboardTab === 'weekly'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+                data-testid="leaderboard-tab-weekly"
+              >
+                Weekly League ({weeklyLeaderboard.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectLeaderboardTab('biweekly')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                  selectedLeaderboardTab === 'biweekly'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+                data-testid="leaderboard-tab-biweekly"
+              >
+                Biweekly League ({biweeklyLeaderboard.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectLeaderboardTab('knockout')}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                  selectedLeaderboardTab === 'knockout'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+                data-testid="leaderboard-tab-knockout"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                1v1 Ratings ({knockoutRatingsLeaderboard.length})
+              </button>
+            </div>
+            <Button
               type="button"
-              onClick={() => setSelectedLeaderboardTab('weekly')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
-                selectedLeaderboardTab === 'weekly'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-              data-testid="leaderboard-tab-weekly"
+              variant="outline"
+              size="sm"
+              onClick={() => void refreshSharedLeaderboards()}
+              disabled={isRefreshingLeaderboard}
+              className="gap-1.5"
+              data-testid="leaderboard-refresh-btn"
             >
-              Weekly League ({weeklyLeaderboard.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedLeaderboardTab('biweekly')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
-                selectedLeaderboardTab === 'biweekly'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-              data-testid="leaderboard-tab-biweekly"
-            >
-              Biweekly League ({biweeklyLeaderboard.length})
-            </button>
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isRefreshingLeaderboard ? 'animate-spin' : ''}`}
+              />
+              Refresh
+            </Button>
           </div>
         </div>
 
+        {syncError && (
+          <div
+            className="flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
+            data-testid="league-sync-warning"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              Live leaderboard sync is temporarily unavailable. Showing cached standings.
+            </span>
+          </div>
+        )}
+
+        {/* 1v1 Knockout Global Ratings Leaderboard */}
+        {selectedLeaderboardTab === 'knockout' ? (
+          knockoutRatingsLeaderboard.length === 0 ? (
+            <div
+              className="rounded-2xl border border-dashed border-border bg-surface-muted/30 p-8 text-center space-y-2"
+              data-testid="leaderboard-knockout-empty-state"
+            >
+              <Swords className="mx-auto h-10 w-10 text-text-muted" />
+              <h4 className="text-base font-bold text-text-primary">
+                No 1v1 Knockout Ratings Recorded Yet
+              </h4>
+              <p className="mx-auto max-w-md text-xs text-text-secondary">
+                Complete a 1v1 Knockout battle to appear on the live ratings leaderboard.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border bg-surface-muted/60 text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                  <tr>
+                    <th className="px-4 py-3">Rank</th>
+                    <th className="px-4 py-3">Student ID</th>
+                    <th className="px-4 py-3">Tier</th>
+                    <th className="px-4 py-3 text-right">Rating</th>
+                    <th className="px-4 py-3 text-right">W / L / D</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {knockoutRatingsLeaderboard.map((entry) => (
+                    <tr
+                      key={entry.userId}
+                      className={
+                        entry.isCurrentUser
+                          ? 'bg-primary/10 font-semibold'
+                          : 'hover:bg-surface-muted/40'
+                      }
+                      data-testid={`knockout-leaderboard-row-${entry.studentId}`}
+                    >
+                      <td className="px-4 py-3 font-mono font-black text-text-primary">
+                        #{entry.rank}
+                      </td>
+                      <td className="px-4 py-3 font-mono font-bold text-text-primary">
+                        {entry.studentId}
+                        {entry.isCurrentUser && (
+                          <span className="ml-2 rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            YOU
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <LeagueTierCrest3D tier={entry.tier} size={20} />
+                          <span>{entry.tier}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-black text-primary">
+                        {entry.rating}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-text-secondary">
+                        {entry.wins}W / {entry.losses}L / {entry.draws}D
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : (
+        <>
         {/* Highlight Current Student Standing if submitted */}
         {myRankEntry && (
           <div
@@ -847,6 +991,8 @@ export function ZustudyLeagueView() {
               </table>
             </div>
           </div>
+        )}
+        </>
         )}
       </Card>
     </div>

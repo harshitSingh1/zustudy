@@ -1,5 +1,5 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
-import { getSupabaseClient } from '@/lib/supabase/client';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import type {
   TourRepository,
   UpsertTourProgressInput,
@@ -13,6 +13,27 @@ import type {
   TourStatus,
 } from '@/types/tour';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isTourUuid(value: string | null | undefined): value is string {
+  return Boolean(value && UUID_REGEX.test(value.trim()));
+}
+
+export function generateTourUuid(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 const STATUS_PRIORITY: Record<TourStatus, number> = {
   not_started: 0,
   in_progress: 1,
@@ -22,10 +43,9 @@ const STATUS_PRIORITY: Record<TourStatus, number> = {
 
 /**
  * Deterministic conflict resolution between local and remote tour records:
- * 1. A terminal status ('completed' or 'skipped') is never overwritten by 'not_started' or 'in_progress',
- *    unless the local record was explicitly updated more recently for a manual replay.
- * 2. Between 'completed' and 'skipped', 'completed' wins unless 'skipped' is strictly newer.
- * 3. For identical status, the more recent updatedAt timestamp wins.
+ * 1. Terminal statuses ('completed' or 'skipped') are NEVER downgraded to 'not_started' or 'in_progress'.
+ * 2. 'completed' always takes precedence over 'skipped' so completion history is never lost.
+ * 3. For identical status, the more recent updatedAt timestamp wins while preserving earliest completedAt.
  */
 export function selectPreferredTourRecord(
   local: TourProgressRecord,
@@ -35,19 +55,36 @@ export function selectPreferredTourRecord(
   const remotePriority = STATUS_PRIORITY[remote.status] ?? 0;
 
   if (local.status === 'completed' && remote.status !== 'completed') {
-    return local;
+    return {
+      ...local,
+      id: isTourUuid(remote.id) ? remote.id : local.id,
+      completedAt: local.completedAt ?? remote.completedAt ?? local.updatedAt,
+    };
   }
   if (remote.status === 'completed' && local.status !== 'completed') {
-    return remote;
+    return {
+      ...remote,
+      completedAt: remote.completedAt ?? local.completedAt ?? remote.updatedAt,
+    };
   }
 
   if (localPriority !== remotePriority) {
-    return localPriority > remotePriority ? local : remote;
+    const preferred = localPriority > remotePriority ? local : remote;
+    return {
+      ...preferred,
+      id: isTourUuid(remote.id) ? remote.id : preferred.id,
+    };
   }
 
   const localTime = Date.parse(local.updatedAt) || 0;
   const remoteTime = Date.parse(remote.updatedAt) || 0;
-  return remoteTime > localTime ? remote : local;
+  const winner = remoteTime >= localTime ? remote : local;
+  return {
+    ...winner,
+    id: isTourUuid(remote.id) ? remote.id : winner.id,
+    completedAt: winner.completedAt ?? remote.completedAt ?? local.completedAt ?? null,
+    skippedAt: winner.skippedAt ?? remote.skippedAt ?? local.skippedAt ?? null,
+  };
 }
 
 function buildCompositeKey(
@@ -58,21 +95,75 @@ function buildCompositeKey(
   return `${userId}::${tourKey}::v${tourVersion}`;
 }
 
+function normalizeRecordId(id: string | undefined): string {
+  return isTourUuid(id) ? id : generateTourUuid();
+}
+
 export function createLocalTourRepository(params: {
   progressStore: VersionedStore<TourProgressRecord[]>;
   eventsStore: VersionedStore<TourAnalyticsEventRecord[]>;
 }): TourRepository {
   const { progressStore, eventsStore } = params;
 
+  async function pushToRemote(record: TourProgressRecord): Promise<boolean> {
+    if (!isSupabaseConfigured()) return false;
+    if (!record.userId || record.userId === DEMO_USER_ID || !isTourUuid(record.userId)) {
+      return false;
+    }
+    const client = getSupabaseClient();
+    if (!client || typeof client.from !== 'function') return false;
+
+    const validId = normalizeRecordId(record.id);
+
+    try {
+      const table = client.from('user_tour_progress') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: unknown }>;
+      };
+      const { error } = await table.upsert(
+        {
+          id: validId,
+          user_id: record.userId,
+          tour_key: record.tourKey,
+          tour_version: record.tourVersion,
+          status: record.status,
+          current_step_id: record.currentStepId,
+          started_at: record.startedAt,
+          completed_at: record.completedAt,
+          skipped_at: record.skippedAt,
+          updated_at: record.updatedAt,
+        },
+        {
+          onConflict: 'user_id,tour_key,tour_version',
+        },
+      );
+      if (error) {
+        console.warn('[tour] Failed persisting user_tour_progress to Supabase:', error);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[tour] Unexpected error persisting user_tour_progress to Supabase:', err);
+      return false;
+    }
+  }
+
   async function syncWithRemote(
     userId: Id,
     localRecords: TourProgressRecord[],
   ): Promise<TourProgressRecord[]> {
-    if (!userId || userId === DEMO_USER_ID) {
+    if (
+      !isSupabaseConfigured() ||
+      !userId ||
+      userId === DEMO_USER_ID ||
+      !isTourUuid(userId)
+    ) {
       return localRecords;
     }
     const client = getSupabaseClient();
-    if (!client) return localRecords;
+    if (!client || typeof client.from !== 'function') return localRecords;
 
     try {
       const { data, error } = await client
@@ -80,17 +171,30 @@ export function createLocalTourRepository(params: {
         .select('*')
         .eq('user_id', userId);
 
-      if (error || !data) return localRecords;
+      if (error) {
+        console.warn('[tour] Failed reading user_tour_progress from Supabase:', error);
+        return localRecords;
+      }
 
       const mergedMap = new Map<string, TourProgressRecord>();
+      const remoteKeyMap = new Map<string, TourProgressRecord>();
+
       for (const rec of localRecords) {
+        if (rec.userId && rec.userId !== userId && rec.userId !== DEMO_USER_ID) {
+          continue;
+        }
+        const normalizedLocal: TourProgressRecord = {
+          ...rec,
+          id: normalizeRecordId(rec.id),
+          userId,
+        };
         mergedMap.set(
-          buildCompositeKey(rec.userId, rec.tourKey, rec.tourVersion),
-          rec,
+          buildCompositeKey(userId, normalizedLocal.tourKey, normalizedLocal.tourVersion),
+          normalizedLocal,
         );
       }
 
-      const remoteRows = data as Array<{
+      const remoteRows = (data ?? []) as Array<{
         id: string;
         user_id: string;
         tour_key: string;
@@ -105,7 +209,7 @@ export function createLocalTourRepository(params: {
 
       for (const row of remoteRows) {
         const remoteRec: TourProgressRecord = {
-          id: row.id,
+          id: normalizeRecordId(row.id),
           userId: row.user_id,
           tourKey: row.tour_key as TourKey,
           tourVersion: Number(row.tour_version ?? 1),
@@ -121,6 +225,7 @@ export function createLocalTourRepository(params: {
           remoteRec.tourKey,
           remoteRec.tourVersion,
         );
+        remoteKeyMap.set(key, remoteRec);
         const existingLocal = mergedMap.get(key);
         if (!existingLocal) {
           mergedMap.set(key, remoteRec);
@@ -129,45 +234,25 @@ export function createLocalTourRepository(params: {
         }
       }
 
+      // Push any locally-completed or skipped records that are missing or behind on Supabase
+      for (const [key, mergedRec] of mergedMap.entries()) {
+        const remoteRec = remoteKeyMap.get(key);
+        const localPriority = STATUS_PRIORITY[mergedRec.status] ?? 0;
+        const remotePriority = remoteRec ? (STATUS_PRIORITY[remoteRec.status] ?? 0) : -1;
+        if (
+          (!remoteRec && (mergedRec.status === 'completed' || mergedRec.status === 'skipped')) ||
+          localPriority > remotePriority
+        ) {
+          void pushToRemote(mergedRec);
+        }
+      }
+
       const mergedList = Array.from(mergedMap.values());
       progressStore.write(mergedList);
       return mergedList;
-    } catch {
+    } catch (err) {
+      console.warn('[tour] Unexpected error hydrating user_tour_progress from Supabase:', err);
       return localRecords;
-    }
-  }
-
-  async function pushToRemote(record: TourProgressRecord): Promise<void> {
-    if (!record.userId || record.userId === DEMO_USER_ID) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-
-    try {
-      const table = client.from('user_tour_progress') as unknown as {
-        upsert: (
-          row: Record<string, unknown>,
-          opts: { onConflict: string },
-        ) => Promise<{ error: unknown }>;
-      };
-      await table.upsert(
-        {
-          id: record.id,
-          user_id: record.userId,
-          tour_key: record.tourKey,
-          tour_version: record.tourVersion,
-          status: record.status,
-          current_step_id: record.currentStepId,
-          started_at: record.startedAt,
-          completed_at: record.completedAt,
-          skipped_at: record.skippedAt,
-          updated_at: record.updatedAt,
-        },
-        {
-          onConflict: 'user_id,tour_key,tour_version',
-        },
-      );
-    } catch {
-      // Fail gracefully when offline or table is not yet migrated in remote environment
     }
   }
 
@@ -207,14 +292,25 @@ export function createLocalTourRepository(params: {
       );
       const existing = existingIdx >= 0 ? stored[existingIdx] : null;
 
+      // Never downgrade an already-terminal ('completed' or 'skipped') record to 'in_progress' or 'not_started'
+      let resolvedStatus: TourStatus = input.status;
+      if (existing) {
+        if (existing.status === 'completed') {
+          resolvedStatus = 'completed';
+        } else if (
+          existing.status === 'skipped' &&
+          (input.status === 'not_started' || input.status === 'in_progress')
+        ) {
+          resolvedStatus = 'skipped';
+        }
+      }
+
       const nextRecord: TourProgressRecord = {
-        id:
-          existing?.id ??
-          `tourprog_${userId}_${input.tourKey}_v${tourVersion}`,
+        id: normalizeRecordId(existing?.id),
         userId,
         tourKey: input.tourKey,
         tourVersion,
-        status: input.status,
+        status: resolvedStatus,
         currentStepId:
           input.currentStepId !== undefined
             ? input.currentStepId
@@ -223,20 +319,20 @@ export function createLocalTourRepository(params: {
           input.startedAt !== undefined
             ? input.startedAt
             : existing?.startedAt ??
-              (input.status === 'in_progress' || input.status === 'completed'
+              (resolvedStatus === 'in_progress' || resolvedStatus === 'completed'
                 ? nowIso
                 : null),
         completedAt:
           input.completedAt !== undefined
             ? input.completedAt
-            : input.status === 'completed'
+            : resolvedStatus === 'completed'
               ? existing?.completedAt ?? nowIso
               : existing?.completedAt ?? null,
         skippedAt:
           input.skippedAt !== undefined
             ? input.skippedAt
-            : input.status === 'skipped'
-              ? nowIso
+            : resolvedStatus === 'skipped'
+              ? existing?.skippedAt ?? nowIso
               : existing?.skippedAt ?? null,
         updatedAt: nowIso,
       };

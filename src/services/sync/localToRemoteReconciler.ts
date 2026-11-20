@@ -118,6 +118,37 @@ function isLegacyOrActiveOwner(
   return false;
 }
 
+function isMissingColumnError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: string }).code ?? '').toUpperCase();
+  const message = String((error as { message?: string }).message ?? '').toLowerCase();
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    (message.includes('could not find the') && message.includes('column')) ||
+    (message.includes('column') && message.includes('does not exist'))
+  );
+}
+
+function stripExtendedAcademicColumns(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = { ...row };
+  delete base.daily_available_min_minutes;
+  delete base.daily_available_max_minutes;
+  delete base.canonical_daily_goal_minutes;
+  delete base.weekly_goal_minutes;
+  return base;
+}
+
+function stripExtendedSubjectColumns(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = { ...row };
+  delete base.target_source;
+  return base;
+}
+
 function isMeaningfulProfile(
   profile: StudentOnboardingProfile | null | undefined,
 ): boolean {
@@ -390,11 +421,46 @@ export async function reconcileLocalStudentDataToSupabase(
 
     if (remoteEmptyShell || localTime > remoteTime) {
       try {
-        const { error } = await client
+        const displayNameToSync =
+          normalizedProfile.displayName?.trim() ||
+          normalizedProfile.fullName?.trim() ||
+          authUser.fullName?.trim();
+        if (displayNameToSync) {
+          const { error: profErr } = await client
+            .from('profiles')
+            .upsert(
+              {
+                id: userId,
+                display_name: displayNameToSync,
+                updated_at: normalizedProfile.updatedAt || new Date().toISOString(),
+              } as never,
+              { onConflict: 'id' },
+            );
+          if (profErr) {
+            console.warn('[reconciler] Failed syncing profiles.display_name:', profErr);
+          }
+        }
+
+        const academicRow = mapAcademicProfileToRow(userId, normalizedProfile);
+        let { error } = await client
           .from('academic_profiles')
-          .upsert(mapAcademicProfileToRow(userId, normalizedProfile) as never, {
+          .upsert(academicRow as never, {
             onConflict: 'user_id',
           });
+        if (error && isMissingColumnError(error)) {
+          console.warn(
+            '[reconciler] academic_profiles missing extended columns (apply 20261115000001 migration); retrying with core columns.',
+            error,
+          );
+          ({ error } = await client
+            .from('academic_profiles')
+            .upsert(
+              stripExtendedAcademicColumns(
+                academicRow as unknown as Record<string, unknown>,
+              ) as never,
+              { onConflict: 'user_id' },
+            ));
+        }
         if (error) {
           recordStepError('academic_profiles', error);
         } else {
@@ -556,12 +622,28 @@ export async function reconcileLocalStudentDataToSupabase(
 
   if (subjectsToUpload.length > 0) {
     try {
-      const { error } = await client
+      const mappedSubjectRows = subjectsToUpload.map((s) =>
+        mapSubjectToRow(userId, s),
+      );
+      let { error } = await client
         .from('user_subjects')
-        .upsert(
-          subjectsToUpload.map((s) => mapSubjectToRow(userId, s)) as never,
-          { onConflict: 'user_id,id' },
+        .upsert(mappedSubjectRows as never, { onConflict: 'user_id,id' });
+      if (error && isMissingColumnError(error)) {
+        console.warn(
+          '[reconciler] user_subjects missing target_source column (apply 20261115000001 migration); retrying with base columns.',
+          error,
         );
+        ({ error } = await client
+          .from('user_subjects')
+          .upsert(
+            mappedSubjectRows.map((row) =>
+              stripExtendedSubjectColumns(
+                row as unknown as Record<string, unknown>,
+              ),
+            ) as never,
+            { onConflict: 'user_id,id' },
+          ));
+      }
       if (error) recordStepError('user_subjects', error);
       else summary.uploadedCounts.subjects += subjectsToUpload.length;
     } catch (err) {

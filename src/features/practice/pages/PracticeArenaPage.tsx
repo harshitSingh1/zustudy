@@ -33,6 +33,9 @@ export function PracticeArenaPage() {
   // Competitive League Store (Row 1 & Row 2)
   const leagueInitialized = useLeagueStore((s) => s.isHydrated);
   const initializeLeagueHub = useLeagueStore((s) => s.hydrateLeagueHub);
+  const refreshSharedLeaderboards = useLeagueStore(
+    (s) => s.refreshSharedLeaderboards,
+  );
   const activeCompetitiveTab = useLeagueStore((s) => s.modeTab);
   const setActiveCompetitiveTab = useLeagueStore((s) => s.setModeTab);
 
@@ -48,12 +51,22 @@ export function PracticeArenaPage() {
   useEffect(() => {
     if (!leagueInitialized) {
       void initializeLeagueHub();
+    } else {
+      void refreshSharedLeaderboards();
     }
     void loadPracticeArena();
-  }, [leagueInitialized, initializeLeagueHub, loadPracticeArena]);
+  }, [
+    leagueInitialized,
+    initializeLeagueHub,
+    refreshSharedLeaderboards,
+    loadPracticeArena,
+  ]);
 
   function handleSelectModeTab(tab: 'knockout' | 'zustudy_league') {
     setActiveCompetitiveTab(tab);
+    if (tab === 'zustudy_league') {
+      void refreshSharedLeaderboards();
+    }
     setTimeout(() => {
       if (typeof arenaExperienceRef.current?.scrollIntoView === 'function') {
         arenaExperienceRef.current.scrollIntoView({

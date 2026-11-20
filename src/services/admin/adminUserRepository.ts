@@ -1240,23 +1240,43 @@ export async function fetchAdminStudents(
       await ensureUserRemoteReconciled(authUser).catch(() => null);
     }
 
-    let query = supabase
-      .from('profiles')
-      .select(
-        'id, display_name, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)',
-        { count: 'exact' },
-      );
-
-    if (filters.search) {
-      query = query.ilike('display_name', `%${filters.search.trim()}%`);
-    }
+    const buildProfilesQuery = (includeEmailCol: boolean) => {
+      const cols = includeEmailCol
+        ? 'id, display_name, email, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)'
+        : 'id, display_name, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)';
+      let q = supabase.from('profiles').select(cols, { count: 'exact' });
+      if (filters.search) {
+        const searchTerm = filters.search.trim();
+        q = includeEmailCol
+          ? q.or(`display_name.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%`)
+          : q.ilike('display_name', `%${searchTerm}%`);
+      }
+      return q;
+    };
 
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
 
-    const { data, error, count } = await query
+    let { data, error, count } = await buildProfilesQuery(true)
       .order('created_at', { ascending: false })
       .range(from, to);
+
+    if (
+      error &&
+      (String((error as { code?: string }).code ?? '').toUpperCase() === '42703' ||
+        String((error as { code?: string }).code ?? '').toUpperCase() === 'PGRST204' ||
+        String((error as { message?: string }).message ?? '')
+          .toLowerCase()
+          .includes('email'))
+    ) {
+      console.warn(
+        '[admin] profiles.email column not found in Supabase (apply 20261120000001 migration); falling back to base profiles select.',
+        error,
+      );
+      ({ data, error, count } = await buildProfilesQuery(false)
+        .order('created_at', { ascending: false })
+        .range(from, to));
+    }
 
     if (error) {
       throw new Error(
@@ -1267,6 +1287,7 @@ export async function fetchAdminStudents(
     interface ProfileQueryResultRow {
       id: string;
       display_name?: string | null;
+      email?: string | null;
       created_at?: string | null;
       updated_at?: string | null;
       academic_profiles?: AcademicProfileSubRow | AcademicProfileSubRow[] | null;
@@ -1327,7 +1348,12 @@ export async function fetchAdminStudents(
     ]);
 
     const adminEmailsByUserId = new Map<string, string>();
-    if (!adminEmailsRes.error && Array.isArray(adminEmailsRes.data)) {
+    if (adminEmailsRes.error) {
+      console.warn(
+        '[admin] get_admin_user_emails RPC failed (verify 20261120000001 migration and admin_roles grant):',
+        adminEmailsRes.error,
+      );
+    } else if (Array.isArray(adminEmailsRes.data)) {
       for (const entry of adminEmailsRes.data) {
         if (entry?.user_id && entry?.email?.trim()) {
           adminEmailsByUserId.set(entry.user_id, entry.email.trim());
@@ -1490,6 +1516,7 @@ export async function fetchAdminStudents(
 
       const email =
         adminEmailsByUserId.get(row.id) ||
+        row.email?.trim() ||
         payload?.email ||
         payload?.contactEmail ||
         (authUser?.id === row.id ? authUser.email : null) ||
@@ -1826,13 +1853,34 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
       await ensureUserRemoteReconciled(authUser).catch(() => null);
     }
 
-    const { data: profileRow, error: profileErr } = await supabase
+    let { data: profileRow, error: profileErr } = await supabase
       .from('profiles')
       .select(
-        'id, display_name, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)',
+        'id, display_name, email, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)',
       )
       .eq('id', studentId)
       .maybeSingle();
+
+    if (
+      profileErr &&
+      (String((profileErr as { code?: string }).code ?? '').toUpperCase() === '42703' ||
+        String((profileErr as { code?: string }).code ?? '').toUpperCase() === 'PGRST204' ||
+        String((profileErr as { message?: string }).message ?? '')
+          .toLowerCase()
+          .includes('email'))
+    ) {
+      console.warn(
+        '[admin] profiles.email column not found in Supabase (apply 20261120000001 migration); falling back to base profile select.',
+        profileErr,
+      );
+      ({ data: profileRow, error: profileErr } = await supabase
+        .from('profiles')
+        .select(
+          'id, display_name, created_at, updated_at, academic_profiles(user_id, onboarding_completed, completed_at, education_stage, exam_goals, subjects, availability, preferences, personal_motivation, payload, updated_at)',
+        )
+        .eq('id', studentId)
+        .maybeSingle());
+    }
 
     if (profileErr) {
       throw new Error(
@@ -1847,6 +1895,7 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
     const typedRow = profileRow as unknown as {
       id: string;
       display_name?: string | null;
+      email?: string | null;
       created_at?: string | null;
       updated_at?: string | null;
       academic_profiles?: AcademicProfileSubRow | AcademicProfileSubRow[] | null;
@@ -1910,6 +1959,12 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
       ).catch(() => ({ data: null, error: null })),
     ]);
 
+    if (adminEmailsRes.error) {
+      console.warn(
+        '[admin] get_admin_user_emails RPC failed in student detail:',
+        adminEmailsRes.error,
+      );
+    }
     const resolvedRpcEmail =
       !adminEmailsRes.error && Array.isArray(adminEmailsRes.data)
         ? adminEmailsRes.data.find((e) => e?.user_id === typedRow.id)?.email?.trim() || null
@@ -1917,6 +1972,7 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
 
     const email =
       resolvedRpcEmail ||
+      typedRow.email?.trim() ||
       payload?.email ||
       payload?.contactEmail ||
       (authUser?.id === typedRow.id ? authUser.email : null) ||

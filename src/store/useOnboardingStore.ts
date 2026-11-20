@@ -91,27 +91,46 @@ function clampStepIndex(index: number): number {
   return Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, index));
 }
 
+function resolveActiveOnboardingUserId(fallbackUserId?: string): string {
+  const authUserId = useAuthStore.getState().user?.id?.trim();
+  if (authUserId && authUserId !== DEMO_USER_ID && authUserId !== 'demo-user') {
+    return authUserId;
+  }
+  if (fallbackUserId && fallbackUserId.trim()) {
+    return fallbackUserId.trim();
+  }
+  return DEMO_USER_ID;
+}
+
 function hydrateProfileWithAuthIdentity(
   profile: StudentOnboardingProfile,
 ): StudentOnboardingProfile {
+  const authUser = useAuthStore.getState().user;
+  const resolvedUserId = resolveActiveOnboardingUserId(profile.userId);
   const authName =
-    useAuthStore.getState().user?.fullName || getLatestAuthenticatedUserName();
+    authUser?.fullName || getLatestAuthenticatedUserName();
+
+  const nextBase: StudentOnboardingProfile =
+    profile.userId !== resolvedUserId
+      ? { ...profile, userId: resolvedUserId }
+      : profile;
+
   if (!isValidRealName(authName)) {
-    return profile;
+    return nextBase;
   }
 
   const cleanAuthName = authName.trim();
-  const hasRealFull = isValidRealName(profile.fullName);
-  const hasRealDisplay = isValidRealName(profile.displayName);
+  const hasRealFull = isValidRealName(nextBase.fullName);
+  const hasRealDisplay = isValidRealName(nextBase.displayName);
 
   if (hasRealFull && hasRealDisplay) {
-    return profile;
+    return nextBase;
   }
 
   return {
-    ...profile,
-    fullName: hasRealFull ? profile.fullName : cleanAuthName,
-    displayName: hasRealDisplay ? profile.displayName : cleanAuthName,
+    ...nextBase,
+    fullName: hasRealFull ? nextBase.fullName : cleanAuthName,
+    displayName: hasRealDisplay ? nextBase.displayName : cleanAuthName,
   };
 }
 
@@ -137,9 +156,10 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
   async load(options) {
     set({ status: 'loading', error: null });
     try {
+      const activeUserId = resolveActiveOnboardingUserId();
       const [completedProfile, draftRecord] = await Promise.all([
-        onboardingRepository.getProfile(DEMO_USER_ID),
-        onboardingRepository.getDraft(DEMO_USER_ID),
+        onboardingRepository.getProfile(activeUserId),
+        onboardingRepository.getDraft(activeUserId),
       ]);
 
       if (completedProfile && completedProfile.onboardingCompleted) {
@@ -253,10 +273,11 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
   async updateProfileDraft(updater, options) {
     const state = get();
     const now = new Date().toISOString();
+    const activeUserId = resolveActiveOnboardingUserId(state.profile.userId);
     const updatedProfile: StudentOnboardingProfile =
       typeof updater === 'function'
-        ? { ...updater(state.profile), updatedAt: now }
-        : { ...state.profile, ...updater, updatedAt: now };
+        ? { ...updater(state.profile), userId: activeUserId, updatedAt: now }
+        : { ...state.profile, ...updater, userId: activeUserId, updatedAt: now };
 
     const nextCompleted = options?.markStepCompleted
       ? Array.from(new Set([...state.completedSteps, options.markStepCompleted]))

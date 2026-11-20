@@ -473,8 +473,9 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
       AUTH_USER_ID,
     );
 
+    expect(fromSpy).toHaveBeenCalledWith('profiles');
     expect(fromSpy).toHaveBeenCalledWith('academic_profiles');
-    expect(upsertSpy).toHaveBeenCalledTimes(1);
+    expect(upsertSpy).toHaveBeenCalledTimes(2);
     vi.restoreAllMocks();
   });
 
