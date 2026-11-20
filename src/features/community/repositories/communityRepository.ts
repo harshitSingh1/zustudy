@@ -53,7 +53,37 @@ import type {
   UserBlockRecord,
 } from '../types/community';
 
-const STORAGE_KEY = 'zustudy_community_state_v1';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
+import { registerUserSessionResetHandler } from '@/services/storage/userSessionReset';
+
+const BASE_STORAGE_KEY = 'zustudy_community_state_v1';
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isCommunityUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
+function generateCommunityUuid(): string {
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function getScopedCommunityStorageKey(): string {
+  const ns = getActiveStorageUserNamespace();
+  return ns ? `${BASE_STORAGE_KEY}.u.${ns}` : BASE_STORAGE_KEY;
+}
 
 interface PersistedCommunityDatabase {
   profiles: Record<string, CommunityProfile>;
@@ -99,12 +129,14 @@ function createEmptyDb(): PersistedCommunityDatabase {
   };
 }
 
+let activeStorageKeySnapshot = getScopedCommunityStorageKey();
 let memoryDb: PersistedCommunityDatabase = loadDb();
 
 function loadDb(): PersistedCommunityDatabase {
   try {
+    activeStorageKeySnapshot = getScopedCommunityStorageKey();
     if (typeof localStorage === 'undefined') return createEmptyDb();
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(activeStorageKeySnapshot);
     if (!raw) return createEmptyDb();
     const parsed = JSON.parse(raw) as Partial<PersistedCommunityDatabase>;
     return {
@@ -116,14 +148,222 @@ function loadDb(): PersistedCommunityDatabase {
   }
 }
 
+function ensureDbMatchesActiveNamespace(): void {
+  const currentKey = getScopedCommunityStorageKey();
+  if (currentKey !== activeStorageKeySnapshot) {
+    memoryDb = loadDb();
+  }
+}
+
 function saveDb(): void {
   try {
+    activeStorageKeySnapshot = getScopedCommunityStorageKey();
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryDb));
+      localStorage.setItem(activeStorageKeySnapshot, JSON.stringify(memoryDb));
     }
   } catch {
     // ignore storage quota errors
   }
+}
+
+registerUserSessionResetHandler('communityRepository', () => {
+  memoryDb = loadDb();
+});
+
+function syncCommunityProfileToSupabase(profile: CommunityProfile): void {
+  if (!isSupabaseConfigured() || !isCommunityUuid(profile.userId)) return;
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('community_profiles') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        user_id: profile.userId,
+        display_name: profile.displayName.slice(0, 80),
+        avatar_id: profile.avatarId ?? null,
+        bio: profile.bio ?? null,
+        exam_interests: profile.examInterests ?? [],
+        subject_interests: profile.subjectInterests ?? [],
+        study_goals_summary: profile.studyGoalsSummary ?? null,
+        preferred_language: profile.preferredLanguage || 'en',
+        study_availability: profile.studyAvailability ?? null,
+        visibility: profile.visibility || 'members_only',
+        is_discoverable: Boolean(profile.isDiscoverable),
+        allow_friend_requests: profile.allowFriendRequests || 'everyone',
+        show_online_presence: Boolean(profile.showOnlinePresence),
+        updated_at: profile.updatedAt,
+      },
+      { onConflict: 'user_id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncRoomCreateToSupabase(
+  room: StudyRoomRecord,
+  session: SharedRoomSessionRecord,
+): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(room.id) ||
+    !isCommunityUuid(room.hostId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+
+  const fromAny = supabase.from.bind(supabase) as unknown as (table: string) => {
+    upsert: (
+      row: Record<string, unknown>,
+      opts?: { onConflict?: string },
+    ) => Promise<unknown>;
+  };
+
+  void (async () => {
+    try {
+      await fromAny('study_rooms').upsert(
+        {
+          id: room.id,
+          host_id: room.hostId,
+          circle_id: isCommunityUuid(room.circleId) ? room.circleId : null,
+          name: room.name,
+          description: room.description ?? '',
+          subject_or_exam: room.subjectOrExam ?? null,
+          room_type: room.roomType,
+          access_policy: room.accessPolicy,
+          max_participants: room.maxParticipants,
+          session_duration_minutes: room.sessionDurationMinutes,
+          focus_duration_minutes: room.focusDurationMinutes,
+          break_duration_minutes: room.breakDurationMinutes,
+          scheduled_start_at: room.scheduledStartAt ?? null,
+          room_rules: room.roomRules ?? null,
+          is_locked: Boolean(room.isLocked),
+          chat_enabled: Boolean(room.chatEnabled),
+          status: room.status,
+          created_at: room.createdAt,
+          updated_at: room.updatedAt,
+        },
+        { onConflict: 'id' },
+      );
+
+      await Promise.all([
+        fromAny('study_room_members').upsert(
+          {
+            room_id: room.id,
+            user_id: room.hostId,
+            role: 'host',
+            status: 'joined',
+            joined_at: room.createdAt,
+            updated_at: room.updatedAt,
+          },
+          { onConflict: 'room_id,user_id' },
+        ),
+        fromAny('study_room_sessions').upsert(
+          {
+            id: isCommunityUuid(session.id) ? session.id : generateCommunityUuid(),
+            room_id: room.id,
+            host_id: room.hostId,
+            phase: session.phase,
+            previous_active_phase: session.previousActivePhase ?? null,
+            cycle_number: session.cycleNumber,
+            phase_started_at: session.phaseStartedAt ?? null,
+            phase_ends_at: session.phaseEndsAt ?? null,
+            remaining_ms_when_paused: session.remainingMsWhenPaused ?? null,
+            focus_duration_minutes: session.focusDurationMinutes,
+            break_duration_minutes: session.breakDurationMinutes,
+            status: session.status,
+            version: session.version,
+            updated_at: session.updatedAt,
+          },
+          { onConflict: 'room_id' },
+        ),
+      ]);
+    } catch {
+      // Non-blocking remote room persistence
+    }
+  })();
+}
+
+function syncRoomUpdateToSupabase(room: StudyRoomRecord): void {
+  if (!isSupabaseConfigured() || !isCommunityUuid(room.id)) return;
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_rooms') as unknown as {
+        update: (row: Record<string, unknown>) => {
+          eq: (col: string, val: string) => Promise<unknown>;
+        };
+      }
+    )
+      .update({
+        name: room.name,
+        description: room.description ?? '',
+        room_type: room.roomType,
+        focus_duration_minutes: room.focusDurationMinutes,
+        break_duration_minutes: room.breakDurationMinutes,
+        chat_enabled: Boolean(room.chatEnabled),
+        is_locked: Boolean(room.isLocked),
+        status: room.status,
+        updated_at: room.updatedAt,
+      })
+      .eq('id', room.id),
+  ).catch(() => undefined);
+}
+
+function syncRoomDeleteToSupabase(roomId: string): void {
+  if (!isSupabaseConfigured() || !isCommunityUuid(roomId)) return;
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_rooms') as unknown as {
+        delete: () => { eq: (col: string, val: string) => Promise<unknown> };
+      }
+    )
+      .delete()
+      .eq('id', roomId),
+  ).catch(() => undefined);
+}
+
+function syncRoomMembershipToSupabase(member: StudyRoomMemberRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(member.roomId) ||
+    !isCommunityUuid(member.userId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_room_members') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        room_id: member.roomId,
+        user_id: member.userId,
+        role: member.role,
+        status: member.status,
+        personal_study_goal: member.personalStudyGoal ?? null,
+        joined_at: member.joinedAt,
+        left_at: member.leftAt ?? null,
+        updated_at: member.updatedAt,
+      },
+      { onConflict: 'room_id,user_id' },
+    ),
+  ).catch(() => undefined);
 }
 
 function makeId(prefix: string): string {
@@ -196,6 +436,273 @@ export const communityRepository = {
     saveDb();
   },
 
+  reloadForActiveUser(): void {
+    memoryDb = loadDb();
+  },
+
+  /**
+   * Pulls Supabase community_profiles, study_rooms, study_room_members, and study_room_sessions
+   * into the active user's isolated community store so Study Rooms persist across environments.
+   */
+  async syncStudyRoomsFromSupabase(userId: string): Promise<boolean> {
+    ensureDbMatchesActiveNamespace();
+    if (!isSupabaseConfigured() || !isCommunityUuid(userId)) return false;
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.from !== 'function') return false;
+
+    try {
+      const [profileRes, roomsRes, membersRes, sessionsRes] = await Promise.all([
+        Promise.resolve(
+          supabase
+            .from('community_profiles')
+            .select('*')
+            .eq('user_id', userId)
+            .maybeSingle(),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_rooms')
+            .select('*')
+            .neq('status', 'archived')
+            .order('created_at', { ascending: false })
+            .limit(100),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_room_members')
+            .select('*')
+            .eq('status', 'joined')
+            .limit(250),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase.from('study_room_sessions').select('*').limit(100),
+        ).catch(() => ({ data: null, error: null })),
+      ]);
+
+      let changed = false;
+
+      const remoteProf = profileRes.data as {
+        user_id: string;
+        display_name: string;
+        avatar_id?: string | null;
+        bio?: string | null;
+        exam_interests?: string[];
+        subject_interests?: string[];
+        study_goals_summary?: string | null;
+        preferred_language?: CommunityProfile['preferredLanguage'];
+        study_availability?: string | null;
+        visibility?: CommunityProfile['visibility'];
+        is_discoverable?: boolean;
+        allow_friend_requests?: CommunityProfile['allowFriendRequests'];
+        show_online_presence?: boolean;
+        created_at: string;
+        updated_at: string;
+      } | null;
+
+      if (remoteProf) {
+        memoryDb.profiles[remoteProf.user_id] = {
+          userId: remoteProf.user_id,
+          displayName: remoteProf.display_name || 'Student',
+          avatarId: remoteProf.avatar_id ?? 'avatar_cyan',
+          bio: remoteProf.bio ?? null,
+          examInterests: Array.isArray(remoteProf.exam_interests)
+            ? remoteProf.exam_interests
+            : [],
+          subjectInterests: Array.isArray(remoteProf.subject_interests)
+            ? remoteProf.subject_interests
+            : [],
+          studyGoalsSummary: remoteProf.study_goals_summary ?? null,
+          preferredLanguage: remoteProf.preferred_language ?? 'en',
+          studyAvailability: remoteProf.study_availability ?? null,
+          visibility: remoteProf.visibility ?? 'members_only',
+          isDiscoverable: Boolean(remoteProf.is_discoverable),
+          allowFriendRequests: remoteProf.allow_friend_requests ?? 'everyone',
+          showOnlinePresence: remoteProf.show_online_presence ?? true,
+          createdAt: remoteProf.created_at,
+          updatedAt: remoteProf.updated_at,
+        };
+        changed = true;
+      }
+
+      const remoteMembers = (membersRes.data ?? []) as Array<{
+        room_id: string;
+        user_id: string;
+        role: StudyRoomMemberRole;
+        status: StudyRoomMemberRecord['status'];
+        personal_study_goal?: string | null;
+        joined_at: string;
+        left_at?: string | null;
+        updated_at: string;
+      }>;
+
+      const joinedCountByRoom = new Map<string, number>();
+      if (remoteMembers.length > 0) {
+        const existingByKey = new Map<string, StudyRoomMemberRecord>(
+          memoryDb.roomMembers.map((m) => [`${m.roomId}::${m.userId}`, m]),
+        );
+        for (const row of remoteMembers) {
+          if (row.status === 'joined') {
+            joinedCountByRoom.set(
+              row.room_id,
+              (joinedCountByRoom.get(row.room_id) ?? 0) + 1,
+            );
+          }
+          const key = `${row.room_id}::${row.user_id}`;
+          const prev = existingByKey.get(key);
+          const knownName =
+            prev?.displayName ||
+            memoryDb.profiles[row.user_id]?.displayName ||
+            'Student';
+          existingByKey.set(key, {
+            roomId: row.room_id,
+            userId: row.user_id,
+            displayName: knownName,
+            role: row.role,
+            status: row.status,
+            personalStudyGoal: row.personal_study_goal ?? null,
+            activeSubjectId: prev?.activeSubjectId ?? null,
+            activeSubjectName: prev?.activeSubjectName ?? null,
+            todayStudyMinutes: prev?.todayStudyMinutes ?? 0,
+            userLevel: prev?.userLevel ?? 1,
+            userTotalXp: prev?.userTotalXp ?? 0,
+            joinedAt: row.joined_at,
+            leftAt: row.left_at ?? null,
+            updatedAt: row.updated_at,
+          });
+        }
+        memoryDb.roomMembers = Array.from(existingByKey.values());
+        changed = true;
+      }
+
+      const remoteRooms = (roomsRes.data ?? []) as Array<{
+        id: string;
+        host_id: string;
+        circle_id?: string | null;
+        name: string;
+        description?: string;
+        subject_or_exam?: string | null;
+        room_type: StudyRoomRecord['roomType'];
+        access_policy: StudyRoomRecord['accessPolicy'];
+        max_participants: number;
+        session_duration_minutes: number;
+        focus_duration_minutes: number;
+        break_duration_minutes: number;
+        scheduled_start_at?: string | null;
+        room_rules?: string | null;
+        is_locked?: boolean;
+        chat_enabled?: boolean;
+        status: StudyRoomRecord['status'];
+        created_at: string;
+        updated_at: string;
+      }>;
+
+      if (remoteRooms.length > 0) {
+        for (const row of remoteRooms) {
+          const prev = memoryDb.rooms[row.id];
+          const hostName =
+            prev?.hostDisplayName ||
+            memoryDb.profiles[row.host_id]?.displayName ||
+            'Student';
+          const visibility: StudyRoomRecord['visibility'] =
+            row.room_type === 'private' ? 'private' : 'public';
+          memoryDb.rooms[row.id] = {
+            id: row.id,
+            hostId: row.host_id,
+            hostDisplayName: hostName,
+            hostLevel: prev?.hostLevel ?? 1,
+            circleId: row.circle_id ?? null,
+            name: row.name,
+            description: row.description ?? '',
+            subjectOrExam: row.subject_or_exam ?? null,
+            roomType: row.room_type,
+            visibility,
+            accessPolicy: row.access_policy,
+            maxParticipants: row.max_participants,
+            sessionDurationMinutes: row.session_duration_minutes,
+            focusDurationMinutes: row.focus_duration_minutes,
+            breakDurationMinutes: row.break_duration_minutes,
+            scheduledStartAt: row.scheduled_start_at ?? null,
+            roomRules: row.room_rules ?? null,
+            isLocked: Boolean(row.is_locked),
+            isOfficialAdmin: prev?.isOfficialAdmin ?? false,
+            chatEnabled: row.chat_enabled ?? true,
+            status: row.status,
+            participantCount:
+              joinedCountByRoom.get(row.id) ?? prev?.participantCount ?? 1,
+            popularityScore: prev?.popularityScore ?? 10,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          };
+          if (!memoryDb.roomSessions[row.id]) {
+            memoryDb.roomSessions[row.id] = {
+              id: generateCommunityUuid(),
+              roomId: row.id,
+              hostId: row.host_id,
+              phase: 'idle',
+              previousActivePhase: null,
+              cycleNumber: 1,
+              phaseStartedAt: null,
+              phaseEndsAt: null,
+              remainingMsWhenPaused: null,
+              focusDurationMinutes: row.focus_duration_minutes,
+              breakDurationMinutes: row.break_duration_minutes,
+              status: 'idle',
+              version: 1,
+              updatedAt: row.updated_at,
+            };
+          }
+        }
+        changed = true;
+      }
+
+      const remoteSessions = (sessionsRes.data ?? []) as Array<{
+        id: string;
+        room_id: string;
+        host_id: string;
+        phase: SharedRoomSessionRecord['phase'];
+        previous_active_phase?: SharedRoomSessionRecord['previousActivePhase'];
+        cycle_number: number;
+        phase_started_at?: string | null;
+        phase_ends_at?: string | null;
+        remaining_ms_when_paused?: number | null;
+        focus_duration_minutes: number;
+        break_duration_minutes: number;
+        status: SharedRoomSessionRecord['status'];
+        version: number;
+        updated_at: string;
+      }>;
+
+      if (remoteSessions.length > 0) {
+        for (const row of remoteSessions) {
+          memoryDb.roomSessions[row.room_id] = {
+            id: row.id,
+            roomId: row.room_id,
+            hostId: row.host_id,
+            phase: row.phase,
+            previousActivePhase: row.previous_active_phase ?? null,
+            cycleNumber: row.cycle_number,
+            phaseStartedAt: row.phase_started_at ?? null,
+            phaseEndsAt: row.phase_ends_at ?? null,
+            remainingMsWhenPaused: row.remaining_ms_when_paused ?? null,
+            focusDurationMinutes: row.focus_duration_minutes,
+            breakDurationMinutes: row.break_duration_minutes,
+            status: row.status,
+            version: row.version,
+            updatedAt: row.updated_at,
+          };
+        }
+        changed = true;
+      }
+
+      if (changed) {
+        saveDb();
+      }
+      return changed;
+    } catch {
+      return false;
+    }
+  },
+
   // ---------------------------------------------------------------------------
   // 1. Community Profile & Privacy-Safe Discovery
   // ---------------------------------------------------------------------------
@@ -203,6 +710,7 @@ export const communityRepository = {
     userId: string,
     defaultDisplayName: string = 'Student',
   ): CommunityProfile {
+    ensureDbMatchesActiveNamespace();
     const existing = memoryDb.profiles[userId];
     if (existing) return { ...existing };
 
@@ -227,6 +735,7 @@ export const communityRepository = {
 
     memoryDb.profiles[userId] = created;
     saveDb();
+    syncCommunityProfileToSupabase(created);
     return { ...created };
   },
 
@@ -268,6 +777,7 @@ export const communityRepository = {
 
     memoryDb.profiles[userId] = updated;
     saveDb();
+    syncCommunityProfileToSupabase(updated);
     return { ...updated };
   },
 
@@ -1555,9 +2065,11 @@ export const communityRepository = {
     }
 
     const hostProfile = this.getOrCreateProfile(hostId);
-    // Generate unique, unpredictable Room ID (e.g. room_7k9x2m4p)
+    // Use RFC-4122 UUID for authenticated Supabase users so study_rooms.id (UUID) accepts it
     const randomSuffix = Math.random().toString(36).slice(2, 10);
-    const roomId = `room_${randomSuffix}`;
+    const roomId = isCommunityUuid(hostId)
+      ? generateCommunityUuid()
+      : `room_${randomSuffix}`;
 
     const finalVisibility =
       validated.visibility ??
@@ -1592,7 +2104,7 @@ export const communityRepository = {
     };
 
     const session: SharedRoomSessionRecord = {
-      id: makeId('rsess'),
+      id: isCommunityUuid(hostId) ? generateCommunityUuid() : makeId('rsess'),
       roomId,
       hostId,
       phase: 'idle',
@@ -1628,6 +2140,7 @@ export const communityRepository = {
     });
 
     saveDb();
+    syncRoomCreateToSupabase(room, session);
     return { room: { ...room }, session: { ...session } };
   },
 
@@ -1689,6 +2202,7 @@ export const communityRepository = {
 
     room.updatedAt = now;
     saveDb();
+    syncRoomUpdateToSupabase(room);
     return { ...room };
   },
 
@@ -1725,6 +2239,7 @@ export const communityRepository = {
     );
 
     saveDb();
+    syncRoomDeleteToSupabase(roomId);
   },
 
   listDiscoverRooms(
@@ -2162,6 +2677,7 @@ export const communityRepository = {
     memoryDb.roomMembers.push(record);
     recomputeRoomParticipantCount(params.roomId);
     saveDb();
+    syncRoomMembershipToSupabase(record);
     return { ...record };
   },
 
@@ -2177,6 +2693,7 @@ export const communityRepository = {
     member.updatedAt = now;
     recomputeRoomParticipantCount(roomId);
     saveDb();
+    syncRoomMembershipToSupabase(member);
   },
 
   controlRoomTimer(params: {

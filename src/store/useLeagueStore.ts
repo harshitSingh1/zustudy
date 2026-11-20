@@ -16,7 +16,10 @@ import {
   INITIAL_LEAGUE_RATING,
   INITIAL_LEAGUE_TIER,
 } from '@/services/league/leagueRatingEngine';
-import { leagueRepository } from '@/services/league/leagueRepository';
+import {
+  generateLeagueUuid,
+  leagueRepository,
+} from '@/services/league/leagueRepository';
 import {
   selectCalibratedVirtualOpponent,
   TIER_SKILL_PROFILES,
@@ -370,6 +373,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
           ? overrideIdentity.displayName
           : resolved.displayName;
 
+      await leagueRepository.syncLeagueFromSupabase(userId);
+
       const [
         profile,
         virtualOpponents,
@@ -647,7 +652,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         return null;
       }
 
-      const matchId = `match_1v1_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const matchId = generateLeagueUuid();
       const countdownDurationMs =
         options?.countdownDurationMs ??
         (vConfig.countdownSeconds !== undefined

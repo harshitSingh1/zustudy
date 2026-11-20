@@ -128,42 +128,49 @@ const onboardingProfileStore: VersionedStore<StudentOnboardingProfile> = createV
   'onboarding.profile',
   1,
   studentOnboardingProfileSchema,
+  { scope: 'user' },
 );
 
 const onboardingDraftStore: VersionedStore<OnboardingDraftRecord> = createVersionedStore(
   'onboarding.draft',
   1,
   onboardingDraftRecordSchema,
+  { scope: 'user' },
 );
 
 const timetableBlocksStore: VersionedStore<TimetableSessionBlock[]> = createVersionedStore(
   'timetable.blocks',
   1,
   timetableSessionBlockListSchema,
+  { scope: 'user' },
 );
 
 const recordedSessionsStore: VersionedStore<RecordedStudySession[]> = createVersionedStore(
   'study.sessions',
   1,
   recordedStudySessionListSchema,
+  { scope: 'user' },
 );
 
 const subjectsStore: VersionedStore<SubjectRecord[]> = createVersionedStore(
   'subjects.collection',
   1,
   subjectRecordListSchema,
+  { scope: 'user' },
 );
 
 const topicsStore: VersionedStore<TopicRecord[]> = createVersionedStore(
   'topics.collection',
   1,
   topicRecordListSchema,
+  { scope: 'user' },
 );
 
 const plannerPreferencesStore: VersionedStore<PlannerPreferences> = createVersionedStore(
   'planner.preferences',
   1,
   plannerPreferencesSchema,
+  { scope: 'user' },
 );
 
 const focusActiveTimerStore: VersionedStore<ActiveFocusTimerRecord | null> =
@@ -171,6 +178,7 @@ const focusActiveTimerStore: VersionedStore<ActiveFocusTimerRecord | null> =
     'focus.active',
     1,
     nullableActiveFocusTimerRecordSchema,
+    { scope: 'user' },
   );
 
 const focusPreferencesStore: VersionedStore<FocusTimerPreferences> =
@@ -178,18 +186,21 @@ const focusPreferencesStore: VersionedStore<FocusTimerPreferences> =
     'focus.preferences',
     1,
     focusTimerPreferencesSchema,
+    { scope: 'user' },
   );
 
 const goalsStore: VersionedStore<GoalRecord[]> = createVersionedStore(
   'goals.collection',
   1,
   goalRecordListSchema,
+  { scope: 'user' },
 );
 
 const missionsStore: VersionedStore<MissionInstance[]> = createVersionedStore(
   'missions.collection',
   1,
   missionInstanceListSchema,
+  { scope: 'user' },
 );
 
 const consistencyPreferencesStore: VersionedStore<ConsistencyPreferences> =
@@ -197,6 +208,7 @@ const consistencyPreferencesStore: VersionedStore<ConsistencyPreferences> =
     'consistency.preferences',
     1,
     consistencyPreferencesSchema,
+    { scope: 'user' },
   );
 
 const comebackStateStore: VersionedStore<ComebackModeState> =
@@ -204,6 +216,7 @@ const comebackStateStore: VersionedStore<ComebackModeState> =
     'consistency.comeback',
     1,
     comebackModeStateSchema,
+    { scope: 'user' },
   );
 
 const motivationalNotificationsStore: VersionedStore<
@@ -212,6 +225,7 @@ const motivationalNotificationsStore: VersionedStore<
   'consistency.notifications',
   1,
   motivationalNotificationListSchema,
+  { scope: 'user' },
 );
 
 const taxonomySubjectsStore: VersionedStore<TaxonomySubjectRecord[]> =
@@ -254,6 +268,7 @@ const quizAttemptsStore: VersionedStore<QuizAttemptRecord[]> =
     'practice.attempts',
     1,
     quizAttemptRecordListSchema,
+    { scope: 'user' },
   );
 
 const revisionNotebookStore: VersionedStore<MistakeNotebookEntry[]> =
@@ -261,6 +276,7 @@ const revisionNotebookStore: VersionedStore<MistakeNotebookEntry[]> =
     'revision.notebook',
     1,
     mistakeNotebookEntryListSchema,
+    { scope: 'user' },
   );
 
 const revisionSavedStore: VersionedStore<SavedQuestionEntry[]> =
@@ -268,6 +284,7 @@ const revisionSavedStore: VersionedStore<SavedQuestionEntry[]> =
     'revision.saved',
     1,
     savedQuestionEntryListSchema,
+    { scope: 'user' },
   );
 
 const revisionSchedulesStore: VersionedStore<RevisionScheduleEntry[]> =
@@ -275,6 +292,7 @@ const revisionSchedulesStore: VersionedStore<RevisionScheduleEntry[]> =
     'revision.schedules',
     1,
     revisionScheduleEntryListSchema,
+    { scope: 'user' },
   );
 
 const revisionPreferencesStore: VersionedStore<RevisionPreferences> =
@@ -282,6 +300,7 @@ const revisionPreferencesStore: VersionedStore<RevisionPreferences> =
     'revision.preferences',
     1,
     revisionPreferencesSchema,
+    { scope: 'user' },
   );
 
 const gamificationLedgerStore: VersionedStore<XpTransactionRecord[]> =
@@ -289,6 +308,7 @@ const gamificationLedgerStore: VersionedStore<XpTransactionRecord[]> =
     'gamification.ledger',
     1,
     xpTransactionRecordListSchema,
+    { scope: 'user' },
   );
 
 const gamificationAchievementsStore: VersionedStore<
@@ -297,6 +317,7 @@ const gamificationAchievementsStore: VersionedStore<
   'gamification.achievements',
   1,
   unlockedAchievementRecordListSchema,
+  { scope: 'user' },
 );
 
 const gamificationRewardsStore: VersionedStore<UnlockedRewardRecord[]> =
@@ -304,6 +325,7 @@ const gamificationRewardsStore: VersionedStore<UnlockedRewardRecord[]> =
     'gamification.rewards',
     1,
     unlockedRewardRecordListSchema,
+    { scope: 'user' },
   );
 
 const gamificationProfileStore: VersionedStore<StudentPersonalizationProfile> =
@@ -311,6 +333,7 @@ const gamificationProfileStore: VersionedStore<StudentPersonalizationProfile> =
     'gamification.profile',
     1,
     studentPersonalizationProfileSchema,
+    { scope: 'user' },
   );
 
 const dailySubjectStoriesStore: VersionedStore<DailySubjectStoryRecord[]> =
@@ -318,6 +341,7 @@ const dailySubjectStoriesStore: VersionedStore<DailySubjectStoryRecord[]> =
     'subjects.dailyStories',
     1,
     dailySubjectStoryRecordListSchema,
+    { scope: 'user' },
   );
 
 const dailySubjectTargetsStore: VersionedStore<DailySubjectTarget[]> =
@@ -325,6 +349,7 @@ const dailySubjectTargetsStore: VersionedStore<DailySubjectTarget[]> =
     'study.dailySubjectTargets',
     1,
     dailySubjectTargetListSchema,
+    { scope: 'user' },
   );
 
 const studyActivityRecordsStore: VersionedStore<StudyActivityRecord[]> =
@@ -332,6 +357,7 @@ const studyActivityRecordsStore: VersionedStore<StudyActivityRecord[]> =
     'study.activityRecords',
     1,
     studyActivityRecordListSchema,
+    { scope: 'user' },
   );
 
 export {
@@ -343,6 +369,7 @@ export {
   quizAttemptsStore,
   questionBankStore,
   subjectsStore,
+  topicsStore,
   timetableBlocksStore,
   consistencyPreferencesStore,
   comebackStateStore,
@@ -502,24 +529,28 @@ const notificationsStore: VersionedStore<NotificationItem[]> = createVersionedSt
   'notifications.items',
   1,
   notificationItemListSchema,
+  { scope: 'user' },
 );
 
 const remindersStore: VersionedStore<StudyReminderItem[]> = createVersionedStore(
   'notifications.reminders',
   1,
   studyReminderItemListSchema,
+  { scope: 'user' },
 );
 
 const dailyDigestsStore: VersionedStore<DailyStudyDigestRecord[]> = createVersionedStore(
   'notifications.dailyDigests',
   1,
   dailyStudyDigestRecordListSchema,
+  { scope: 'user' },
 );
 
 const weeklyDigestsStore: VersionedStore<WeeklyStudyDigestRecord[]> = createVersionedStore(
   'notifications.weeklyDigests',
   1,
   weeklyStudyDigestRecordListSchema,
+  { scope: 'user' },
 );
 
 const notificationPreferencesStore: VersionedStore<NotificationPreferences> =
@@ -527,6 +558,7 @@ const notificationPreferencesStore: VersionedStore<NotificationPreferences> =
     'notifications.preferences',
     1,
     notificationPreferencesSchema,
+    { scope: 'user' },
   );
 
 export const notificationRepository: NotificationRepository =
@@ -551,22 +583,25 @@ import {
 import type { ConflictRecord, SyncCheckpoint, SyncOperation } from '@/types/sync';
 export { createDefaultSyncCheckpoint };
 
-const syncOutboxStore: VersionedStore<SyncOperation[]> = createVersionedStore(
+export const syncOutboxStore: VersionedStore<SyncOperation[]> = createVersionedStore(
   'sync.outbox',
   1,
   syncOperationListSchema,
+  { scope: 'user' },
 );
 
 const syncCheckpointStore: VersionedStore<SyncCheckpoint> = createVersionedStore(
   'sync.checkpoint',
   1,
   syncCheckpointSchema,
+  { scope: 'user' },
 );
 
 const syncConflictsStore: VersionedStore<ConflictRecord[]> = createVersionedStore(
   'sync.conflicts',
   1,
   conflictRecordListSchema,
+  { scope: 'user' },
 );
 
 export const syncRepository: SyncRepository = createLocalSyncRepository({
@@ -586,6 +621,7 @@ export const iqArenaPersonalBestsStore: VersionedStore<
   'iqArena.personalBests',
   1,
   iqArenaPersonalBestRecordListSchema,
+  { scope: 'user' },
 );
 
 export const iqArenaRepository: IqArenaRepository =
@@ -603,13 +639,16 @@ import type {
 } from '@/types/tour';
 
 export const tourProgressStore: VersionedStore<TourProgressRecord[]> =
-  createVersionedStore('tour.progressRecords', 1, tourProgressRecordListSchema);
+  createVersionedStore('tour.progressRecords', 1, tourProgressRecordListSchema, {
+    scope: 'user',
+  });
 
 export const tourEventsStore: VersionedStore<TourAnalyticsEventRecord[]> =
   createVersionedStore(
     'tour.analyticsEvents',
     1,
     tourAnalyticsEventRecordListSchema,
+    { scope: 'user' },
   );
 
 export const tourRepository: TourRepository = createLocalTourRepository({

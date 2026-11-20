@@ -16,6 +16,7 @@ import {
   mapRowToStudySession,
   mapRowToSubject,
   mapRowToTimetableBlock,
+  mapRowToTopic,
   mapRowToXpTransaction,
 } from '@/services/repositories/supabase/mappers';
 import {
@@ -36,6 +37,7 @@ import {
   studyActivityRecordsStore,
   subjectsStore,
   timetableBlocksStore,
+  topicsStore,
 } from '@/services/repositories';
 import { reconcileSubjectCollection } from '@/services/subjects/subjectDeduplicator';
 import type { Database } from '@/lib/supabase/database.types';
@@ -54,6 +56,7 @@ type StudySessionRow = Database['public']['Tables']['study_sessions']['Row'];
 type StudyGoalRow = Database['public']['Tables']['study_goals']['Row'];
 type UserPreferenceRow = Database['public']['Tables']['user_preferences']['Row'];
 type UserSubjectRow = Database['public']['Tables']['user_subjects']['Row'];
+type UserSubjectTopicRow = Database['public']['Tables']['user_subject_topics']['Row'];
 type TimetableBlockRow = Database['public']['Tables']['timetable_blocks']['Row'];
 type QuizAttemptRow = Database['public']['Tables']['quiz_attempts']['Row'];
 type XpTransactionRow = Database['public']['Tables']['xp_transactions']['Row'];
@@ -166,6 +169,7 @@ export async function pullAndReconcileRemoteStudentData(
       dailyStoriesRes,
       dailyTargetsRes,
       studyActivitiesRes,
+      topicsRes,
     ] = await Promise.all([
       client
         .from('academic_profiles')
@@ -242,12 +246,23 @@ export async function pullAndReconcileRemoteStudentData(
           ?.select?.('*')
           ?.eq?.('user_id', authUser.id) ?? { data: [] },
       ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        client
+          .from('user_subject_topics')
+          ?.select?.('*')
+          ?.eq?.('user_id', authUser.id) ?? { data: [] },
+      ).catch(() => ({ data: [] })),
     ]);
 
     const remoteAcademic = academicRes.data as AcademicProfileRow | null;
     if (remoteAcademic) {
       const mappedRemote = mapRowToAcademicProfile(remoteAcademic);
       const localProfile = onboardingProfileStore.read();
+      const localBelongsToDifferentUser = Boolean(
+        localProfile?.userId &&
+          localProfile.userId !== authUser.id &&
+          localProfile.userId !== DEMO_USER_ID,
+      );
       const localUpdated = localProfile?.updatedAt
         ? Date.parse(localProfile.updatedAt)
         : 0;
@@ -256,12 +271,16 @@ export async function pullAndReconcileRemoteStudentData(
         : 0;
 
       const remoteMeaningful = isMeaningfulAcademicProfile(mappedRemote);
-      const localMeaningful = isMeaningfulAcademicProfile(localProfile);
-      const localRichness = scoreAcademicProfileRichness(localProfile);
+      const localMeaningful =
+        !localBelongsToDifferentUser && isMeaningfulAcademicProfile(localProfile);
+      const localRichness = localBelongsToDifferentUser
+        ? 0
+        : scoreAcademicProfileRichness(localProfile);
       const remoteRichness = scoreAcademicProfileRichness(mappedRemote);
 
       const shouldAdoptRemote =
         !localProfile ||
+        localBelongsToDifferentUser ||
         (!localMeaningful && remoteMeaningful) ||
         (remoteMeaningful && remoteUpdated >= localUpdated && remoteRichness >= localRichness * 0.8);
 
@@ -349,6 +368,19 @@ export async function pullAndReconcileRemoteStudentData(
       if (remoteSubjects.length > 0 || dedupeResult.changed) {
         subjectsStore.write(dedupeResult.subjects);
       }
+    }
+
+    const remoteTopics = (topicsRes.data ?? []) as UserSubjectTopicRow[];
+    if (remoteTopics.length > 0) {
+      const localTopics = topicsStore.read() ?? [];
+      const mappedTopics = remoteTopics.map((row) => {
+        const mapped = mapRowToTopic(row);
+        return {
+          ...mapped,
+          subjectId: mergedSubjectIdMap[mapped.subjectId] ?? mapped.subjectId,
+        };
+      });
+      topicsStore.write(mergeByUpdatedAtOrId(localTopics, mappedTopics));
     }
 
     const remoteTimetable = (timetableRes.data ?? []) as TimetableBlockRow[];
@@ -440,29 +472,62 @@ export async function pullAndReconcileRemoteStudentData(
         remoteP &&
           (remoteP.displayName?.trim() ||
             remoteP.bioStatus?.trim() ||
+            remoteP.avatar ||
+            remoteP.avatarId ||
             remoteP.equippedTitleId ||
+            remoteP.equippedProfileThemeId ||
+            remoteP.equippedThemePackId ||
+            remoteP.equippedEnvironmentId ||
             remoteP.showcaseAchievementIds?.length ||
             remoteP.favoriteSubjectIds?.length),
       );
       if (remoteHasPersonalization && remoteP) {
         const localGamProfile = gamificationProfileStore.read();
-        const localTime = localGamProfile?.updatedAt ? Date.parse(localGamProfile.updatedAt) : 0;
-        const remoteTime = mappedGam.updatedAt ? Date.parse(mappedGam.updatedAt) : 0;
-        if (!localGamProfile || remoteTime >= localTime) {
+        const localBelongsToDifferentUser = Boolean(
+          localGamProfile?.userId &&
+            localGamProfile.userId !== authUser.id &&
+            localGamProfile.userId !== DEMO_USER_ID,
+        );
+        const localTime =
+          !localBelongsToDifferentUser && localGamProfile?.updatedAt
+            ? Date.parse(localGamProfile.updatedAt)
+            : 0;
+        const remoteTime = mappedGam.updatedAt
+          ? Date.parse(mappedGam.updatedAt)
+          : remoteP.updatedAt
+            ? Date.parse(remoteP.updatedAt)
+            : 0;
+        const localIsUninitialized =
+          !localGamProfile || localBelongsToDifferentUser || localTime === 0;
+        if (localIsUninitialized || remoteTime >= localTime) {
+          const baseLocal = localBelongsToDifferentUser ? undefined : localGamProfile;
           gamificationProfileStore.write({
-            ...localGamProfile,
+            ...baseLocal,
             ...remoteP,
-            displayName: remoteP.displayName?.trim() || localGamProfile?.displayName || authUser.fullName,
-            bioStatus: remoteP.bioStatus?.trim() || localGamProfile?.bioStatus || '',
-            equippedTitleId: remoteP.equippedTitleId ?? localGamProfile?.equippedTitleId,
+            avatar: remoteP.avatar ?? baseLocal?.avatar,
+            avatarId: remoteP.avatarId ?? baseLocal?.avatarId,
+            equippedProfileThemeId:
+              remoteP.equippedProfileThemeId ?? baseLocal?.equippedProfileThemeId,
+            equippedThemePackId:
+              remoteP.equippedThemePackId ?? baseLocal?.equippedThemePackId,
+            equippedEnvironmentId:
+              remoteP.equippedEnvironmentId ?? baseLocal?.equippedEnvironmentId,
+            displayName:
+              remoteP.displayName?.trim() || baseLocal?.displayName || authUser.fullName,
+            bioStatus: remoteP.bioStatus?.trim() || baseLocal?.bioStatus || '',
+            equippedTitleId: remoteP.equippedTitleId ?? baseLocal?.equippedTitleId,
             favoriteSubjectIds:
               remoteP.favoriteSubjectIds?.length
                 ? remoteP.favoriteSubjectIds
-                : (localGamProfile?.favoriteSubjectIds ?? []),
+                : (baseLocal?.favoriteSubjectIds ?? []),
             showcaseAchievementIds:
               remoteP.showcaseAchievementIds?.length
                 ? remoteP.showcaseAchievementIds
-                : (localGamProfile?.showcaseAchievementIds ?? []),
+                : (baseLocal?.showcaseAchievementIds ?? []),
+            updatedAt:
+              remoteP.updatedAt ||
+              mappedGam.updatedAt ||
+              new Date().toISOString(),
             userId: authUser.id,
           });
         }

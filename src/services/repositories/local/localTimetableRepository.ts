@@ -2,8 +2,14 @@ import { resolveCanonicalBuiltInSubject } from '@/features/onboarding/constants/
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { timetableSessionBlockSchema } from '@/lib/validation/timetable';
 import type { TimetableRepository } from '@/services/repositories/interfaces/TimetableRepository';
-import type { VersionedStore } from '@/services/storage/versionedStore';
-import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
+import {
+  buildScopedStorageKey,
+  type VersionedStore,
+} from '@/services/storage/versionedStore';
+import {
+  getActiveAuthenticatedUserId,
+  recordBelongsToLocalUser,
+} from '@/services/student/localUserOwnership';
 import {
   buildSyncedDailySubjectTargetsFromSchedule,
   reconcileManualSessionCompletionRecords,
@@ -112,13 +118,22 @@ function recoverPendingOutboxTimetableBlocks(
     return existingBlocks;
   }
   try {
-    const rawOutbox = window.localStorage.getItem('zustudy.v1.sync.outbox');
+    const outboxKey = buildScopedStorageKey('sync.outbox', 'user');
+    const rawOutbox = window.localStorage.getItem(outboxKey);
     if (!rawOutbox) return existingBlocks;
-    const parsedOutbox = JSON.parse(rawOutbox) as unknown;
-    if (!Array.isArray(parsedOutbox) || parsedOutbox.length === 0) {
+    const parsedRaw = JSON.parse(rawOutbox) as unknown;
+    const parsedOutbox = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : parsedRaw &&
+          typeof parsedRaw === 'object' &&
+          Array.isArray((parsedRaw as { data?: unknown }).data)
+        ? ((parsedRaw as { data: unknown[] }).data)
+        : [];
+    if (parsedOutbox.length === 0) {
       return existingBlocks;
     }
 
+    const activeAuthId = getActiveAuthenticatedUserId();
     const deletedIds = new Set<string>();
     const recoveredMap = new Map<string, TimetableSessionBlock>();
 
@@ -128,9 +143,17 @@ function recoverPendingOutboxTimetableBlocks(
         entityType?: string;
         operation?: string;
         entityId?: string;
+        ownerUserId?: string | null;
         payload?: unknown;
       };
       if (entry.entityType !== 'timetable' || typeof entry.entityId !== 'string') {
+        continue;
+      }
+      if (
+        activeAuthId &&
+        entry.ownerUserId &&
+        entry.ownerUserId !== activeAuthId
+      ) {
         continue;
       }
       if (entry.operation === 'DELETE') {
@@ -144,7 +167,11 @@ function recoverPendingOutboxTimetableBlocks(
         typeof entry.payload === 'object'
       ) {
         const parsedBlock = timetableSessionBlockSchema.safeParse(entry.payload);
-        if (parsedBlock.success) {
+        if (
+          parsedBlock.success &&
+          (!activeAuthId ||
+            recordBelongsToLocalUser(parsedBlock.data.userId, activeAuthId))
+        ) {
           deletedIds.delete(parsedBlock.data.id);
           recoveredMap.set(parsedBlock.data.id, parsedBlock.data);
         }

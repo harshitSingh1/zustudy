@@ -251,9 +251,17 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
   errorMessage: null,
 
   initializeForUser: (userId: string, displayName: string = 'Student') => {
+    communityRepository.reloadForActiveUser();
     const profile = communityRepository.getOrCreateProfile(userId, displayName);
     set({ currentUserId: userId, myProfile: profile });
     get().refreshCommunityState();
+    void communityRepository
+      .syncStudyRoomsFromSupabase(userId)
+      .then((changed) => {
+        if (changed && get().currentUserId === userId) {
+          get().refreshCommunityState();
+        }
+      });
   },
 
   refreshCommunityState: (filters) => {

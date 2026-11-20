@@ -1,8 +1,14 @@
 import { getSupabaseClient } from '@/lib/supabase/client';
 import {
+  clearLatestAuthenticatedUserName,
   extractSanitizedUser,
+  seedLocalProfileIdentityIfEmpty,
   type AuthenticatedUserSummary,
 } from '@/services/auth/authService';
+import {
+  applyUserStorageNamespaceAndSyncReset,
+  resetAllStudentStoresForIdentityTransition,
+} from '@/services/storage/userSessionReset';
 import { syncEngine } from '@/services/sync/syncEngine';
 import { ensureUserRemoteReconciled } from '@/services/sync/localToRemoteReconciler';
 import { cleanupAllCommunityChannels } from '@/features/community/services/roomPresenceService';
@@ -23,6 +29,7 @@ export type AuthStateSubscriber = (
 
 let activeUnsubscribe: (() => void) | null = null;
 let lastKnownUserId: string | null = null;
+let identityTransitionEpoch = 0;
 const subscribers = new Set<AuthStateSubscriber>();
 
 function notifySubscribers(
@@ -39,51 +46,111 @@ function notifySubscribers(
 }
 
 /**
- * Clears in-memory remote caches when the authenticated user changes or signs out,
- * without touching persistent local study records or the local sync outbox.
+ * Atomically switches the active per-user storage namespace and resets all
+ * in-memory student stores when the authenticated user changes or signs out,
+ * preventing any cross-account cache bleed while preserving each user's isolated
+ * per-UUID namespace.
  */
 export function handleAccountIdentityTransition(
   nextUser: AuthenticatedUserSummary | null,
 ): void {
   const nextUserId = nextUser?.id ?? null;
   const previousUserId = lastKnownUserId;
+  const identityChanged = previousUserId !== nextUserId;
   lastKnownUserId = nextUserId;
 
+  if (identityChanged) {
+    identityTransitionEpoch += 1;
+  }
+  const currentEpoch = identityTransitionEpoch;
+
+  // 1. Synchronously switch storage namespace & abort previous user's sync/realtime
+  applyUserStorageNamespaceAndSyncReset(nextUserId);
   syncEngine.setActiveAuthenticatedUser(nextUserId);
 
-  if (!nextUserId || (previousUserId && previousUserId !== nextUserId)) {
-    // Identity switched or signed out: pause/abort any in-flight sync and close Realtime channels
-    syncEngine.setActiveAuthenticatedUser(nextUserId);
+  if (!nextUser || !nextUserId) {
+    clearLatestAuthenticatedUserName();
     cleanupAllCommunityChannels();
+    if (identityChanged) {
+      void resetAllStudentStoresForIdentityTransition(null).catch(() => null);
+    }
+    return;
   }
 
-  if (nextUser) {
-    void ensureUserRemoteReconciled(nextUser)
-      .then(async (res) => {
-        if (!res) return;
-        const [
-          { useTimetableStore },
-          { useSubjectStore },
-          { useOnboardingStore },
-          { useGamificationStore },
-          { useRevisionStore },
-        ] = await Promise.all([
-          import('@/store/useTimetableStore'),
-          import('@/store/useSubjectStore'),
-          import('@/store/useOnboardingStore'),
-          import('@/store/useGamificationStore'),
-          import('@/store/useRevisionStore'),
-        ]);
-        await Promise.allSettled([
-          useOnboardingStore.getState().load(),
-          useSubjectStore.getState().loadSubjects(),
-          useTimetableStore.getState().loadTimetable(),
-          useRevisionStore.getState().refresh(),
-          useGamificationStore.getState().hydrateAndSync({ emitNotifications: false }),
-        ]);
-      })
-      .catch(() => null);
+  if (identityChanged) {
+    cleanupAllCommunityChannels();
+    clearLatestAuthenticatedUserName();
   }
+
+  seedLocalProfileIdentityIfEmpty(nextUser.fullName, nextUserId);
+
+  void (async () => {
+    try {
+      if (identityChanged) {
+        await resetAllStudentStoresForIdentityTransition(nextUserId);
+        if (identityTransitionEpoch !== currentEpoch) return;
+      }
+
+      await ensureUserRemoteReconciled(nextUser);
+      if (identityTransitionEpoch !== currentEpoch) return;
+
+      const [
+        { useTimetableStore },
+        { useSubjectStore },
+        { useOnboardingStore },
+        { useGamificationStore },
+        { useRevisionStore },
+        { useMembershipStore },
+        { useLeagueStore },
+        { useIqArenaStore },
+        { useDashboardStore },
+        { useProgressStore },
+        { useFocusStore },
+        { useConsistencyStore },
+      ] = await Promise.all([
+        import('@/store/useTimetableStore'),
+        import('@/store/useSubjectStore'),
+        import('@/store/useOnboardingStore'),
+        import('@/store/useGamificationStore'),
+        import('@/store/useRevisionStore'),
+        import('@/store/useMembershipStore'),
+        import('@/store/useLeagueStore'),
+        import('@/store/useIqArenaStore'),
+        import('@/store/useDashboardStore'),
+        import('@/store/useProgressStore'),
+        import('@/store/useFocusStore'),
+        import('@/store/useConsistencyStore'),
+      ]);
+
+      if (identityTransitionEpoch !== currentEpoch) return;
+
+      // Hydrate membership first so Pro cosmetics are never stripped by gamification sanitization
+      await Promise.allSettled([
+        useMembershipStore.getState().hydrateMembership(nextUserId),
+        useOnboardingStore.getState().load(),
+        useSubjectStore.getState().loadSubjects(),
+        useTimetableStore.getState().loadTimetable(),
+        useFocusStore.getState().loadFocusModule(),
+        useRevisionStore.getState().refresh(),
+        useConsistencyStore.getState().loadConsistencyModule(),
+      ]);
+
+      if (identityTransitionEpoch !== currentEpoch) return;
+
+      await Promise.allSettled([
+        useGamificationStore.getState().hydrateAndSync({ emitNotifications: false }),
+        useDashboardStore.getState().loadDashboard(),
+        useProgressStore.getState().loadProgressAnalytics(),
+        useLeagueStore.getState().hydrateLeagueHub({
+          userId: nextUserId,
+          displayName: nextUser.fullName,
+        }),
+        useIqArenaStore.getState().hydratePersonalBests(),
+      ]);
+    } catch {
+      // Non-fatal background hydration error
+    }
+  })();
 }
 
 /**

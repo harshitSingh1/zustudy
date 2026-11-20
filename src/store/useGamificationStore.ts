@@ -33,6 +33,7 @@ import {
   subjectRepository,
   timetableRepository,
 } from '@/services/repositories';
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { syncEngine } from '@/services/sync/syncEngine';
 import type {
   EvaluatedAchievementItem,
@@ -120,6 +121,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
       }
 
       try {
+        const activeUserId = resolveEffectiveStudentUserId();
         const [
           sessions,
           quizAttempts,
@@ -143,17 +145,17 @@ export const useGamificationStore = create<GamificationStoreState>()(
           revisionRepository.getNotebookEntries(),
           revisionRepository.getSchedules(),
           timetableRepository.getMasterBlocks(),
-          goalRepository.getGoals(DEMO_USER_ID),
-          missionRepository.getAllMissions(DEMO_USER_ID),
-          subjectRepository.getSubjectsWithMetrics(DEMO_USER_ID),
-          consistencyRepository.getPreferences(DEMO_USER_ID),
-          consistencyRepository.getComebackState(DEMO_USER_ID),
-          onboardingRepository.getProfile(DEMO_USER_ID),
-          gamificationRepository.getLedger(DEMO_USER_ID),
-          gamificationRepository.getUnlockedAchievements(DEMO_USER_ID),
-          gamificationRepository.getUnlockedRewards(DEMO_USER_ID),
-          gamificationRepository.getPersonalizationProfile(DEMO_USER_ID),
-          consistencyRepository.getNotifications(DEMO_USER_ID),
+          goalRepository.getGoals(activeUserId),
+          missionRepository.getAllMissions(activeUserId),
+          subjectRepository.getSubjectsWithMetrics(activeUserId),
+          consistencyRepository.getPreferences(activeUserId),
+          consistencyRepository.getComebackState(activeUserId),
+          onboardingRepository.getProfile(activeUserId),
+          gamificationRepository.getLedger(activeUserId),
+          gamificationRepository.getUnlockedAchievements(activeUserId),
+          gamificationRepository.getUnlockedRewards(activeUserId),
+          gamificationRepository.getPersonalizationProfile(activeUserId),
+          consistencyRepository.getNotifications(activeUserId),
         ]);
 
         const subjects = subjectsWithMetrics.map((m) => m.subject);
@@ -199,9 +201,9 @@ export const useGamificationStore = create<GamificationStoreState>()(
           todayDateKey,
         });
 
-        // Persist newly added transactions, achievements, or rewards
+        // Persist newly added transactions, achievements, or rewards under the active user
         if (syncRes.newlyAddedTransactions.length > 0) {
-          await gamificationRepository.saveLedger(syncRes.ledger, DEMO_USER_ID);
+          await gamificationRepository.saveLedger(syncRes.ledger, activeUserId);
         }
         if (
           syncRes.newlyUnlockedAchievements.length > 0 ||
@@ -210,7 +212,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
         ) {
           await gamificationRepository.saveUnlockedAchievements(
             syncRes.unlockedAchievements,
-            DEMO_USER_ID,
+            activeUserId,
           );
         }
         if (
@@ -219,14 +221,24 @@ export const useGamificationStore = create<GamificationStoreState>()(
         ) {
           await gamificationRepository.saveUnlockedRewards(
             syncRes.unlockedRewards,
-            DEMO_USER_ID,
+            activeUserId,
           );
         }
 
-        const sanitizedProfile = sanitizePersonalizationEquipment(
-          storedProfile,
-          syncRes.evaluatedRewards,
-        );
+        // Only sanitize Pro-gated cosmetics once membership status has hydrated for this user
+        // so custom avatars never reset during initial login hydration!
+        const membershipState = useMembershipStore.getState();
+        const isMembershipReady =
+          activeUserId === DEMO_USER_ID ||
+          (membershipState.isHydrated &&
+            membershipState.record.userId === activeUserId);
+
+        const sanitizedProfile = isMembershipReady
+          ? sanitizePersonalizationEquipment(
+              storedProfile,
+              syncRes.evaluatedRewards,
+            )
+          : storedProfile;
 
         try {
           for (const tx of syncRes.newlyAddedTransactions) {
@@ -234,7 +246,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
               'xp_transaction',
               tx.eventId,
               'CREATE',
-              tx as unknown as Record<string, unknown>,
+              { ...tx, userId: activeUserId } as unknown as Record<string, unknown>,
             );
           }
           if (
@@ -245,13 +257,17 @@ export const useGamificationStore = create<GamificationStoreState>()(
           ) {
             await syncEngine.trackMutation(
               'gamification_profile',
-              sanitizedProfile.userId || DEMO_USER_ID,
+              activeUserId,
               'UPDATE',
               {
-                personalization: sanitizedProfile,
+                personalization: { ...sanitizedProfile, userId: activeUserId },
                 unlockedAchievements: syncRes.unlockedAchievements,
                 unlockedRewards: syncRes.unlockedRewards,
-                updatedAt: new Date().toISOString(),
+                updatedAt:
+                  sanitizedProfile.updatedAt &&
+                  Date.parse(sanitizedProfile.updatedAt) > 0
+                    ? sanitizedProfile.updatedAt
+                    : new Date().toISOString(),
               },
             );
           }

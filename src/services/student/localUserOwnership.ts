@@ -1,4 +1,8 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import {
+  buildScopedStorageKey,
+  getActiveStorageUserNamespace,
+} from '@/services/storage/versionedStore';
 import { useAuthStore } from '@/store/useAuthStore';
 
 const LOCAL_DEFAULT_USER_IDS = new Set<string>([
@@ -11,18 +15,32 @@ export function getActiveAuthenticatedUserId(): string | null {
   try {
     const authUser = useAuthStore.getState().user;
     if (authUser?.id && authUser.id.trim().length > 0) {
-      return authUser.id.trim();
+      const clean = authUser.id.trim();
+      if (!LOCAL_DEFAULT_USER_IDS.has(clean)) {
+        return clean;
+      }
     }
   } catch {
     // Ignore store access errors during module initialization
   }
-  return null;
+  return getActiveStorageUserNamespace();
+}
+
+export function resolveEffectiveStudentUserId(
+  explicitUserId?: string | null,
+): string {
+  const cleanExplicit = explicitUserId?.trim();
+  if (cleanExplicit && !LOCAL_DEFAULT_USER_IDS.has(cleanExplicit)) {
+    return cleanExplicit;
+  }
+  return getActiveAuthenticatedUserId() ?? DEMO_USER_ID;
 }
 
 export function getPersistedOnboardingUserId(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem('zustudy.v1.onboarding.profile');
+    const scopedKey = buildScopedStorageKey('onboarding.profile', 'user');
+    const raw = window.localStorage.getItem(scopedKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       data?: { userId?: string };
@@ -46,13 +64,15 @@ export function isDefaultLocalUserAlias(userId: string | null | undefined): bool
 /**
  * Determines whether a stored record belongs to the requested user.
  *
- * When the caller passes `DEMO_USER_ID` ('demo-student'), 'local-student', or the
- * currently authenticated user's UUID, records stored under either `DEMO_USER_ID`
- * or the authenticated user's UUID (or onboarding profile userId) belong to the
- * same active student session.
- *
- * Records belonging to synthetic admin seed users (`usr-student-*`) or explicit
- * foreign test users (`user-a`, `user-b`, etc.) remain strictly isolated.
+ * Strict isolation rules:
+ * 1. Synthetic admin seed records (`usr-student-*`) NEVER belong to another user.
+ * 2. When an authenticated user (`activeAuthId`) is active:
+ *    - A record stamped with a DIFFERENT non-alias UUID NEVER belongs to the active user.
+ *    - Calling with either `activeAuthId` or `DEMO_USER_ID` (legacy store callers) matches
+ *      records owned by `activeAuthId` (or legacy alias records inside the user's own
+ *      already-namespaced store), NEVER another user's UUID!
+ * 3. When unauthenticated (local/demo workspace):
+ *    - Only records matching `requestedUserId` or default local aliases match.
  */
 export function recordBelongsToLocalUser(
   recordUserId: string | null | undefined,
@@ -63,7 +83,10 @@ export function recordBelongsToLocalUser(
   const cleanRequestedId = (requestedUserId || DEMO_USER_ID).trim();
 
   if (!cleanRecordId) {
-    return isDefaultLocalUserAlias(cleanRequestedId);
+    return (
+      isDefaultLocalUserAlias(cleanRequestedId) ||
+      cleanRequestedId === getActiveAuthenticatedUserId()
+    );
   }
 
   if (cleanRecordId === cleanRequestedId) {
@@ -75,23 +98,38 @@ export function recordBelongsToLocalUser(
   }
 
   const activeAuthId = getActiveAuthenticatedUserId();
+
+  // Authenticated mode: strictly isolate to activeAuthId — NEVER merge foreign UUIDs!
+  if (activeAuthId) {
+    const requesterIsActive =
+      cleanRequestedId === activeAuthId || isDefaultLocalUserAlias(cleanRequestedId);
+    if (!requesterIsActive) {
+      return false;
+    }
+    // Inside the user's own isolated namespace, allow records owned by activeAuthId or
+    // legacy local alias tags written before UUID binding — NEVER another account's UUID!
+    return (
+      cleanRecordId === activeAuthId || isDefaultLocalUserAlias(cleanRecordId)
+    );
+  }
+
+  // Unauthenticated / local-only mode
   const cleanOnboardingId = (
     onboardingProfileUserId ??
     getPersistedOnboardingUserId() ??
     ''
   ).trim();
 
-  const activeUserIdentitySet = new Set<string>(LOCAL_DEFAULT_USER_IDS);
-  if (activeAuthId) {
-    activeUserIdentitySet.add(activeAuthId);
-  }
-  if (cleanOnboardingId && !cleanOnboardingId.startsWith('usr-student-')) {
-    activeUserIdentitySet.add(cleanOnboardingId);
-  }
-
-  if (activeUserIdentitySet.has(cleanRequestedId) && activeUserIdentitySet.has(cleanRecordId)) {
-    return true;
+  const localIdentitySet = new Set<string>(LOCAL_DEFAULT_USER_IDS);
+  if (
+    cleanOnboardingId &&
+    !cleanOnboardingId.startsWith('usr-student-') &&
+    LOCAL_DEFAULT_USER_IDS.has(cleanOnboardingId)
+  ) {
+    localIdentitySet.add(cleanOnboardingId);
   }
 
-  return false;
+  return (
+    localIdentitySet.has(cleanRequestedId) && localIdentitySet.has(cleanRecordId)
+  );
 }

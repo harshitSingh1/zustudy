@@ -917,57 +917,6 @@ export async function reconcileLocalStudentDataToSupabase(
       }
     }
 
-    const fallbackDisplayName =
-      localGamProfile?.displayName?.trim() ||
-      remoteP.displayName?.trim() ||
-      localProfile?.displayName?.trim() ||
-      authUser.fullName ||
-      'Student';
-    const defaultPersonalization = createDefaultPersonalizationProfile(fallbackDisplayName);
-    const mergedPersonalization: StudentPersonalizationProfile = {
-      ...defaultPersonalization,
-      ...remoteP,
-      ...(localGamProfile ?? {}),
-      userId,
-      displayName: fallbackDisplayName,
-      bioStatus:
-        localGamProfile?.bioStatus?.trim() || remoteP.bioStatus?.trim() || '',
-      avatarId:
-        localGamProfile?.avatarId ?? remoteP.avatarId ?? 'avatar_scholar',
-      avatar:
-        localGamProfile?.avatar ??
-        remoteP.avatar ??
-        defaultPersonalization.avatar,
-      preferences:
-        localGamProfile?.preferences ??
-        remoteP.preferences ??
-        defaultPersonalization.preferences,
-      equippedEnvironmentId:
-        localGamProfile?.equippedEnvironmentId ??
-        remoteP.equippedEnvironmentId ??
-        defaultPersonalization.equippedEnvironmentId,
-      acknowledgedLevelUpLevel:
-        localGamProfile?.acknowledgedLevelUpLevel ??
-        remoteP.acknowledgedLevelUpLevel ??
-        defaultPersonalization.acknowledgedLevelUpLevel,
-      equippedThemePackId:
-        localGamProfile?.equippedThemePackId ?? remoteP.equippedThemePackId,
-      equippedTitleId:
-        localGamProfile?.equippedTitleId ?? remoteP.equippedTitleId ?? '',
-      favoriteSubjectIds:
-        localGamProfile?.favoriteSubjectIds?.length
-          ? localGamProfile.favoriteSubjectIds
-          : (remoteP.favoriteSubjectIds ?? []),
-      showcaseAchievementIds:
-        localGamProfile?.showcaseAchievementIds?.length
-          ? localGamProfile.showcaseAchievementIds
-          : (remoteP.showcaseAchievementIds ?? []),
-      updatedAt:
-        localGamProfile?.updatedAt ||
-        remoteGamRow?.updated_at ||
-        new Date().toISOString(),
-    };
-
     const localGamTime = localGamProfile?.updatedAt
       ? Date.parse(localGamProfile.updatedAt)
       : 0;
@@ -975,8 +924,110 @@ export async function reconcileLocalStudentDataToSupabase(
       ? Date.parse(remoteGamRow.updated_at)
       : 0;
 
+    const remoteHasPersonalization = Boolean(
+      remoteGamRow &&
+        (remoteP.avatar ||
+          remoteP.avatarId ||
+          remoteP.displayName?.trim() ||
+          remoteP.bioStatus?.trim() ||
+          remoteP.equippedTitleId ||
+          remoteP.equippedEnvironmentId ||
+          remoteP.showcaseAchievementIds?.length ||
+          remoteP.favoriteSubjectIds?.length),
+    );
+    const localIsNewerThanRemote =
+      Boolean(localGamProfile) &&
+      Number.isFinite(localGamTime) &&
+      localGamTime > 0 &&
+      (!remoteHasPersonalization || localGamTime > remoteGamTime);
+
+    const primaryPersonalization = localIsNewerThanRemote
+      ? localGamProfile
+      : remoteHasPersonalization
+        ? remoteP
+        : localGamProfile;
+    const secondaryPersonalization = localIsNewerThanRemote
+      ? remoteP
+      : localGamProfile;
+
+    const fallbackDisplayName =
+      primaryPersonalization?.displayName?.trim() ||
+      secondaryPersonalization?.displayName?.trim() ||
+      localProfile?.displayName?.trim() ||
+      authUser.fullName ||
+      'Student';
+    const defaultPersonalization = createDefaultPersonalizationProfile(fallbackDisplayName);
+    const mergedPersonalization: StudentPersonalizationProfile = {
+      ...defaultPersonalization,
+      ...(secondaryPersonalization ?? {}),
+      ...(primaryPersonalization ?? {}),
+      userId,
+      displayName: fallbackDisplayName,
+      bioStatus:
+        primaryPersonalization?.bioStatus?.trim() ||
+        secondaryPersonalization?.bioStatus?.trim() ||
+        '',
+      avatarId:
+        primaryPersonalization?.avatarId ??
+        secondaryPersonalization?.avatarId ??
+        'avatar_scholar',
+      avatar:
+        primaryPersonalization?.avatar ??
+        secondaryPersonalization?.avatar ??
+        defaultPersonalization.avatar,
+      preferences:
+        primaryPersonalization?.preferences ??
+        secondaryPersonalization?.preferences ??
+        defaultPersonalization.preferences,
+      equippedEnvironmentId:
+        primaryPersonalization?.equippedEnvironmentId ??
+        secondaryPersonalization?.equippedEnvironmentId ??
+        defaultPersonalization.equippedEnvironmentId,
+      acknowledgedLevelUpLevel: Math.max(
+        localGamProfile?.acknowledgedLevelUpLevel ?? 1,
+        remoteP.acknowledgedLevelUpLevel ?? 1,
+      ),
+      equippedThemePackId:
+        primaryPersonalization?.equippedThemePackId ??
+        secondaryPersonalization?.equippedThemePackId,
+      equippedTitleId:
+        primaryPersonalization?.equippedTitleId ??
+        secondaryPersonalization?.equippedTitleId ??
+        defaultPersonalization.equippedTitleId,
+      equippedProfileThemeId:
+        primaryPersonalization?.equippedProfileThemeId ??
+        secondaryPersonalization?.equippedProfileThemeId ??
+        defaultPersonalization.equippedProfileThemeId,
+      favoriteSubjectIds:
+        primaryPersonalization?.favoriteSubjectIds?.length
+          ? primaryPersonalization.favoriteSubjectIds
+          : (secondaryPersonalization?.favoriteSubjectIds ?? []),
+      showcaseAchievementIds:
+        primaryPersonalization?.showcaseAchievementIds?.length
+          ? primaryPersonalization.showcaseAchievementIds
+          : (secondaryPersonalization?.showcaseAchievementIds ?? []),
+      updatedAt: localIsNewerThanRemote
+        ? (localGamProfile?.updatedAt || new Date().toISOString())
+        : (remoteGamRow?.updated_at ||
+            localGamProfile?.updatedAt ||
+            new Date().toISOString()),
+    };
+
+    // Always persist the reconciled personalization locally so remote custom avatars immediately reflect in UI
+    if (remoteHasPersonalization && !localIsNewerThanRemote) {
+      gamificationProfileStore.write(mergedPersonalization);
+    }
+
+    const avatarChangedLocally =
+      localIsNewerThanRemote &&
+      JSON.stringify(localGamProfile?.avatar ?? null) !==
+        JSON.stringify(remoteP.avatar ?? null);
+
     const remoteMissingData =
-      !remoteGamRow ||
+      (!remoteGamRow &&
+        (localIsNewerThanRemote ||
+          mergedAchMap.size > 0 ||
+          mergedRewMap.size > 0)) ||
       mergedAchMap.size > remoteAchCount ||
       mergedRewMap.size > remoteRewCount ||
       (mergedPersonalization.showcaseAchievementIds.length > 0 &&
@@ -986,7 +1037,8 @@ export async function reconcileLocalStudentDataToSupabase(
       (Boolean(mergedPersonalization.bioStatus) && !remoteP.bioStatus) ||
       (Boolean(mergedPersonalization.equippedTitleId) &&
         !remoteP.equippedTitleId) ||
-      localGamTime > remoteGamTime;
+      avatarChangedLocally ||
+      localIsNewerThanRemote;
 
     if (remoteMissingData) {
       const bundle: GamificationProfileBundle = {

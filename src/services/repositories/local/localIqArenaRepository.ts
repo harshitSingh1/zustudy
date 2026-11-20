@@ -96,6 +96,28 @@ export function isCandidateBetterPersonalBest(
   return candidate.score > existing.bestScore;
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
+export function generateUuid(): string {
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 function buildRecordCompositeKey(params: {
   userId: string;
   gameKey: IqArenaGameKey;
@@ -153,6 +175,8 @@ export function createLocalIqArenaRepository(
         updated_at: string;
       }>;
 
+      const remoteCompositeKeys = new Map<string, IqArenaPersonalBestRecord>();
+
       for (const row of remoteRows) {
         const remoteRecord: IqArenaPersonalBestRecord = {
           id: row.id,
@@ -173,6 +197,7 @@ export function createLocalIqArenaRepository(
           modeKey: remoteRecord.modeKey,
           configurationKey: remoteRecord.configurationKey,
         });
+        remoteCompositeKeys.set(key, remoteRecord);
         const existingLocal = mergedMap.get(key) ?? null;
         if (
           !existingLocal ||
@@ -194,9 +219,37 @@ export function createLocalIqArenaRepository(
         }
       }
 
-      const mergedList = Array.from(mergedMap.values());
-      personalBestsStore.write(mergedList);
-      return mergedList;
+      // Push any local records that are strictly better than or absent from remote
+      const normalizedMerged: IqArenaPersonalBestRecord[] = [];
+      for (const [key, rec] of mergedMap.entries()) {
+        if (rec.userId !== userId) continue;
+        const normalizedRec: IqArenaPersonalBestRecord = isValidUuid(rec.id)
+          ? rec
+          : { ...rec, id: generateUuid() };
+        normalizedMerged.push(normalizedRec);
+        const remoteRec = remoteCompositeKeys.get(key) ?? null;
+        if (
+          !remoteRec ||
+          isCandidateBetterPersonalBest(
+            {
+              gameKey: normalizedRec.gameKey,
+              modeKey: normalizedRec.modeKey,
+              configurationKey: normalizedRec.configurationKey,
+              score: normalizedRec.bestScore,
+              streak: normalizedRec.bestStreak,
+              accuracy: normalizedRec.bestAccuracy,
+              timeMs: normalizedRec.bestTimeMs,
+              level: normalizedRec.bestLevel,
+            },
+            remoteRec,
+          )
+        ) {
+          await upsertRemotePersonalBest(normalizedRec);
+        }
+      }
+
+      personalBestsStore.write(normalizedMerged);
+      return normalizedMerged;
     } catch {
       return localRecords;
     }
@@ -209,16 +262,18 @@ export function createLocalIqArenaRepository(
     const client = getSupabaseClient();
     if (!client) return;
 
+    const validId = isValidUuid(record.id) ? record.id : generateUuid();
+
     try {
       const table = client.from('iq_arena_personal_bests') as unknown as {
         upsert: (
           row: Record<string, unknown>,
           opts: { onConflict: string },
-        ) => Promise<{ error: unknown }>;
+        ) => Promise<{ error: { message?: string; code?: string } | null }>;
       };
-      await table.upsert(
+      const { error } = await table.upsert(
         {
-          id: record.id,
+          id: validId,
           user_id: record.userId,
           game_key: record.gameKey,
           mode_key: record.modeKey,
@@ -234,6 +289,12 @@ export function createLocalIqArenaRepository(
           onConflict: 'user_id,game_key,mode_key,configuration_key',
         },
       );
+      if (error) {
+        console.warn(
+          '[iqArena] Remote personal best sync warning:',
+          error.code || error.message || 'unknown_error',
+        );
+      }
     } catch {
       // Fail gracefully when offline or table not yet migrated in remote environment
     }
@@ -244,8 +305,13 @@ export function createLocalIqArenaRepository(
       userId = DEMO_USER_ID,
     ): Promise<IqArenaPersonalBestRecord[]> {
       const stored = personalBestsStore.read() ?? [];
-      const synced = await syncRemotePersonalBests(userId, stored);
-      return synced.filter((r) => !r.userId || r.userId === userId);
+      const ownedLocal = stored.filter((r) =>
+        userId === DEMO_USER_ID ? !r.userId || r.userId === DEMO_USER_ID : r.userId === userId,
+      );
+      const synced = await syncRemotePersonalBests(userId, ownedLocal);
+      return synced.filter((r) =>
+        userId === DEMO_USER_ID ? !r.userId || r.userId === DEMO_USER_ID : r.userId === userId,
+      );
     },
 
     async getPersonalBestForMode(params): Promise<IqArenaPersonalBestRecord | null> {
@@ -328,9 +394,9 @@ export function createLocalIqArenaRepository(
 
       if (beatsSpecificConfig) {
         savedRecord = {
-          id:
-            existingRecord?.id ??
-            `iqpb_${userId}_${candidate.gameKey}_${candidate.modeKey}_${Date.now()}`,
+          id: isValidUuid(existingRecord?.id)
+            ? (existingRecord!.id as string)
+            : generateUuid(),
           userId,
           gameKey: candidate.gameKey,
           modeKey: candidate.modeKey,
@@ -356,7 +422,7 @@ export function createLocalIqArenaRepository(
         await upsertRemotePersonalBest(savedRecord);
       } else {
         savedRecord = existingRecord ?? {
-          id: `iqpb_noop_${Date.now()}`,
+          id: generateUuid(),
           userId,
           gameKey: candidate.gameKey,
           modeKey: candidate.modeKey,
@@ -372,9 +438,9 @@ export function createLocalIqArenaRepository(
 
       if (beatsOverallMode && configKey !== 'overall') {
         const overallRecord: IqArenaPersonalBestRecord = {
-          id:
-            overallExistingRecord?.id ??
-            `iqpb_${userId}_${candidate.gameKey}_${candidate.modeKey}_overall`,
+          id: isValidUuid(overallExistingRecord?.id)
+            ? (overallExistingRecord!.id as string)
+            : generateUuid(),
           userId,
           gameKey: candidate.gameKey,
           modeKey: candidate.modeKey,

@@ -45,10 +45,33 @@ const virtualOpponentConfigSchema = z.object({
   updatedAt: z.string(),
 });
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isLeagueUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
+export function generateLeagueUuid(): string {
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export const leagueProfilesStore = createVersionedStore<LeagueProfileRecord[]>(
   'league.profiles',
   1,
   passthroughArraySchema<LeagueProfileRecord>(),
+  { scope: 'user' },
 );
 
 export const virtualOpponentsStore = createVersionedStore<
@@ -72,12 +95,14 @@ export const matchmakingQueueStore = createVersionedStore<
   'league.matchmaking_queue',
   1,
   passthroughArraySchema<MatchmakingQueueRecord>(),
+  { scope: 'user' },
 );
 
 export const knockoutMatchesStore = createVersionedStore<KnockoutMatchRecord[]>(
   'league.knockout_matches',
   1,
   passthroughArraySchema<KnockoutMatchRecord>(),
+  { scope: 'user' },
 );
 
 export const leagueSeasonsStore = createVersionedStore<
@@ -94,6 +119,7 @@ export const leagueParticipationsStore = createVersionedStore<
   'league.participations',
   1,
   passthroughArraySchema<ZustudyLeagueParticipationRecord>(),
+  { scope: 'user' },
 );
 
 const DEFAULT_VIRTUAL_OPPONENT_CONFIG: VirtualOpponentAdminConfig = {
@@ -284,9 +310,67 @@ export const leagueRepository = {
   }): Promise<LeagueProfileRecord> {
     const userId = params?.userId || DEMO_USER_ID;
     const profiles = await this.getAllProfiles();
-    const existing = profiles.find((p) => p.userId === userId);
-    if (existing) {
-      return existing;
+    const existingLocal = profiles.find((p) => p.userId === userId);
+
+    // For authenticated UUID users, ALWAYS check Supabase first so a fresh device/origin
+    // never generates a duplicate random studentId when a canonical remote profile exists.
+    if (isSupabaseConfigured() && isLeagueUuid(userId)) {
+      const supabase = getSupabaseClient();
+      if (supabase && typeof supabase.from === 'function') {
+        try {
+          const { data: remoteRow, error } = await (
+            supabase.from('league_profiles') as unknown as {
+              select: (cols: string) => {
+                eq: (col: string, val: string) => {
+                  maybeSingle: () => Promise<{
+                    data: {
+                      user_id: string;
+                      student_id: string;
+                      rating: number;
+                      tier: string;
+                      wins: number;
+                      losses: number;
+                      draws: number;
+                      created_at: string;
+                      updated_at: string;
+                    } | null;
+                    error: unknown;
+                  }>;
+                };
+              };
+            }
+          )
+            .select('*')
+            .eq('user_id', userId)
+            .maybeSingle();
+
+          if (!error && remoteRow) {
+            const mappedRemote: LeagueProfileRecord = {
+              userId: remoteRow.user_id,
+              studentId: remoteRow.student_id,
+              rating: Number(remoteRow.rating ?? INITIAL_LEAGUE_RATING),
+              tier: (remoteRow.tier as LeagueTierName) || getLeagueTierName(Number(remoteRow.rating ?? INITIAL_LEAGUE_RATING)),
+              wins: Number(remoteRow.wins ?? 0),
+              losses: Number(remoteRow.losses ?? 0),
+              draws: Number(remoteRow.draws ?? 0),
+              createdAt: remoteRow.created_at,
+              updatedAt: remoteRow.updated_at,
+            };
+            const merged = [
+              mappedRemote,
+              ...profiles.filter((p) => p.userId !== userId),
+            ];
+            leagueProfilesStore.write(merged);
+            return mappedRemote;
+          }
+        } catch {
+          // Fall through to local cache / creation when offline
+        }
+      }
+    }
+
+    if (existingLocal) {
+      return existingLocal;
     }
 
     const virtualOpponents = await this.getVirtualOpponents();
@@ -316,16 +400,16 @@ export const leagueRepository = {
     const nextProfiles = [...profiles, newProfile];
     leagueProfilesStore.write(nextProfiles);
 
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured() && isLeagueUuid(userId)) {
       const supabase = getSupabaseClient();
-      if (supabase) {
+      if (supabase && typeof supabase.from === 'function') {
         try {
           const client = supabase as unknown as {
             from: (table: string) => {
               upsert: (
                 row: Record<string, unknown>,
                 opts?: Record<string, unknown>,
-              ) => Promise<unknown>;
+              ) => Promise<{ error?: unknown }>;
             };
           };
           await client.from('league_profiles').upsert(
@@ -338,15 +422,325 @@ export const leagueRepository = {
               losses: newProfile.losses,
               draws: newProfile.draws,
             },
-            { onConflict: 'user_id' },
+            { onConflict: 'user_id', ignoreDuplicates: true },
           );
         } catch {
-          // Local store remains authoritative fallback
+          // Local store remains authoritative fallback while offline
         }
       }
     }
 
     return newProfile;
+  },
+
+  /**
+   * Pulls canonical League Profile, recent 1v1 Knockout matches, League Seasons,
+   * and League Participations from Supabase into the user's isolated local stores.
+   */
+  async syncLeagueFromSupabase(userId: string): Promise<void> {
+    if (!isSupabaseConfigured() || !isLeagueUuid(userId)) return;
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.from !== 'function') return;
+
+    try {
+      const [profileRes, matchesRes, seasonsRes, participationsRes] =
+        await Promise.all([
+          Promise.resolve(
+            supabase
+              .from('league_profiles')
+              .select('*')
+              .eq('user_id', userId)
+              .maybeSingle(),
+          ).catch(() => ({ data: null, error: null })),
+          Promise.resolve(
+            supabase
+              .from('league_matches')
+              .select('*')
+              .eq('participant_one_id', userId)
+              .order('created_at', { ascending: false })
+              .limit(MAX_KNOCKOUT_HISTORY_COUNT),
+          ).catch(() => ({ data: null, error: null })),
+          Promise.resolve(
+            supabase
+              .from('league_seasons')
+              .select('*')
+              .order('start_at', { ascending: false }),
+          ).catch(() => ({ data: null, error: null })),
+          Promise.resolve(
+            supabase
+              .from('league_participations')
+              .select('*')
+              .or(`user_id.eq.${userId},attempt_status.eq.submitted`),
+          ).catch(() => ({ data: null, error: null })),
+        ]);
+
+      // 1. Canonical League Profile
+      const remoteProf = profileRes.data as {
+        user_id: string;
+        student_id: string;
+        rating: number;
+        tier: string;
+        wins: number;
+        losses: number;
+        draws: number;
+        created_at: string;
+        updated_at: string;
+      } | null;
+
+      if (remoteProf) {
+        const localProfiles = leagueProfilesStore.read() ?? [];
+        const mappedProfile: LeagueProfileRecord = {
+          userId: remoteProf.user_id,
+          studentId: remoteProf.student_id,
+          rating: Number(remoteProf.rating ?? INITIAL_LEAGUE_RATING),
+          tier:
+            (remoteProf.tier as LeagueTierName) ||
+            getLeagueTierName(Number(remoteProf.rating ?? INITIAL_LEAGUE_RATING)),
+          wins: Number(remoteProf.wins ?? 0),
+          losses: Number(remoteProf.losses ?? 0),
+          draws: Number(remoteProf.draws ?? 0),
+          createdAt: remoteProf.created_at,
+          updatedAt: remoteProf.updated_at,
+        };
+        leagueProfilesStore.write([
+          mappedProfile,
+          ...localProfiles.filter((p) => p.userId !== userId),
+        ]);
+      }
+
+      // 2. Recent 1v1 Knockout Matches
+      const remoteMatches = (matchesRes.data ?? []) as Array<{
+        id: string;
+        participant_one_id: string;
+        participant_one_student_id: string;
+        participant_two_id?: string | null;
+        virtual_opponent_id?: string | null;
+        participant_two_student_id: string;
+        is_virtual_opponent: boolean;
+        question_ids?: string[];
+        status: KnockoutMatchRecord['status'];
+        started_at: string;
+        ends_at: string;
+        ended_at?: string | null;
+        ended_reason?: KnockoutMatchRecord['endedReason'];
+        winner_id?: string | null;
+        final_scores?: Record<string, unknown>;
+        rating_changes?: Record<string, unknown>;
+        created_at: string;
+      }>;
+
+      if (remoteMatches.length > 0) {
+        const localMatches = knockoutMatchesStore.read() ?? [];
+        const byId = new Map<string, KnockoutMatchRecord>(
+          localMatches.map((m) => [m.id, m]),
+        );
+        for (const row of remoteMatches) {
+          if (byId.has(row.id)) continue;
+          const finalScores = (row.final_scores ?? {}) as Partial<
+            NonNullable<KnockoutMatchRecord['finalSummary']>
+          > & {
+            playerOneRatingBefore?: number;
+            playerTwoRatingBefore?: number;
+            playerOneTierBefore?: LeagueTierName;
+            playerTwoTierBefore?: LeagueTierName;
+            outcomeForPlayerOne?: KnockoutMatchRecord['outcomeForPlayerOne'];
+          };
+          const ratingChanges = (row.rating_changes ?? {}) as {
+            outcome?: KnockoutMatchRecord['outcomeForPlayerOne'];
+            playerOneRatingBefore?: number;
+            playerOneRatingAfter?: number;
+            playerOneTierBefore?: LeagueTierName;
+            playerTwoRatingBefore?: number;
+            playerTwoTierBefore?: LeagueTierName;
+          };
+          const startedAtMs = Date.parse(row.started_at) || Date.now();
+          const endsAtMs = Date.parse(row.ends_at) || startedAtMs + 180_000;
+          const p1RatingBefore =
+            finalScores.playerOne?.ratingBefore ??
+            ratingChanges.playerOneRatingBefore ??
+            INITIAL_LEAGUE_RATING;
+          const p2RatingBefore =
+            finalScores.playerTwo?.ratingBefore ??
+            ratingChanges.playerTwoRatingBefore ??
+            INITIAL_LEAGUE_RATING;
+          const mappedMatch: KnockoutMatchRecord = {
+            id: row.id,
+            participantOneId: row.participant_one_id,
+            participantOneStudentId: row.participant_one_student_id,
+            participantOneRating: p1RatingBefore,
+            participantOneTier:
+              ratingChanges.playerOneTierBefore ??
+              getLeagueTierName(p1RatingBefore),
+            participantTwoId:
+              row.participant_two_id || row.virtual_opponent_id || 'virtual_opponent',
+            participantTwoStudentId: row.participant_two_student_id,
+            participantTwoRating: p2RatingBefore,
+            participantTwoTier:
+              ratingChanges.playerTwoTierBefore ??
+              getLeagueTierName(p2RatingBefore),
+            isVirtualOpponent: Boolean(row.is_virtual_opponent),
+            questionIds: Array.isArray(row.question_ids) ? row.question_ids : [],
+            questionSnapshots: [],
+            participantOneAnswers: [],
+            participantTwoScheduledAnswers: [],
+            status: row.status,
+            lifecycleState:
+              row.status === 'completed' ? 'result_displayed' : 'active_match',
+            createdAt: row.created_at,
+            startedAt: row.started_at,
+            startedAtMs,
+            endsAt: row.ends_at,
+            endsAtMs,
+            endedAt: row.ended_at ?? null,
+            endedReason: row.ended_reason ?? null,
+            winnerId: row.winner_id ?? null,
+            outcomeForPlayerOne:
+              finalScores.outcomeForPlayerOne ?? ratingChanges.outcome ?? null,
+            finalSummary:
+              finalScores.playerOne && finalScores.playerTwo
+                ? (finalScores as KnockoutMatchRecord['finalSummary'])
+                : null,
+            ratingApplied: row.status === 'completed',
+          };
+          byId.set(row.id, mappedMatch);
+        }
+        knockoutMatchesStore.write(
+          pruneKnockoutMatchesToMaxSeven(Array.from(byId.values())),
+        );
+      }
+
+      // 3. League Seasons
+      const remoteSeasons = (seasonsRes.data ?? []) as Array<{
+        id: string;
+        type: 'weekly' | 'biweekly';
+        season_number: number;
+        title: string;
+        start_at: string;
+        end_at: string;
+        timezone?: string;
+        status: ZustudyLeagueSeasonRecord['status'];
+        question_ids?: string[];
+        difficulty_distribution?: ZustudyLeagueSeasonRecord['difficultyDistribution'];
+        is_locked?: boolean;
+        created_by?: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
+
+      if (remoteSeasons.length > 0) {
+        const localSeasons = leagueSeasonsStore.read() ?? [];
+        const byId = new Map<string, ZustudyLeagueSeasonRecord>(
+          localSeasons.map((s) => [s.id, s]),
+        );
+        for (const row of remoteSeasons) {
+          const existing = byId.get(row.id);
+          const remoteUpdated = Date.parse(row.updated_at) || 0;
+          const localUpdated = existing?.updatedAt
+            ? Date.parse(existing.updatedAt)
+            : 0;
+          if (!existing || remoteUpdated >= localUpdated) {
+            byId.set(row.id, {
+              id: row.id,
+              type: row.type,
+              seasonNumber: row.season_number,
+              title: row.title,
+              startAt: row.start_at,
+              endAt: row.end_at,
+              timezone: row.timezone || 'Asia/Kolkata',
+              status: row.status,
+              questionIds: Array.isArray(row.question_ids)
+                ? row.question_ids
+                : (existing?.questionIds ?? []),
+              questionSnapshots: existing?.questionSnapshots ?? [],
+              difficultyDistribution: row.difficulty_distribution ??
+                existing?.difficultyDistribution ?? {
+                  easy: 12,
+                  medium: 20,
+                  hard: 8,
+                },
+              isLocked: Boolean(row.is_locked),
+              createdBy: row.created_by ?? 'system',
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+            });
+          }
+        }
+        leagueSeasonsStore.write(Array.from(byId.values()));
+      }
+
+      // 4. League Participations
+      const remoteParts = (participationsRes.data ?? []) as Array<{
+        id: string;
+        season_id: string;
+        user_id: string;
+        student_id: string;
+        league_tier: string;
+        attempt_status: 'in_progress' | 'submitted';
+        score: number;
+        correct_count: number;
+        incorrect_count: number;
+        unanswered_count: number;
+        completion_time_ms: number;
+        responses?: ZustudyLeagueParticipationRecord['responses'];
+        started_at: string;
+        submitted_at?: string | null;
+      }>;
+
+      if (remoteParts.length > 0) {
+        const localParts = leagueParticipationsStore.read() ?? [];
+        const allSeasons = leagueSeasonsStore.read() ?? [];
+        const seasonsById = new Map(allSeasons.map((s) => [s.id, s]));
+        const byComposite = new Map<string, ZustudyLeagueParticipationRecord>();
+        for (const p of localParts) {
+          byComposite.set(`${p.seasonId}::${p.userId}`, p);
+        }
+        for (const row of remoteParts) {
+          const key = `${row.season_id}::${row.user_id}`;
+          const existing = byComposite.get(key);
+          const matchedSeason = seasonsById.get(row.season_id);
+          const inferredType: 'weekly' | 'biweekly' =
+            matchedSeason?.type ??
+            existing?.seasonType ??
+            (row.season_id.includes('biweekly') ? 'biweekly' : 'weekly');
+          const mapped: ZustudyLeagueParticipationRecord = {
+            id: row.id,
+            seasonId: row.season_id,
+            seasonType: inferredType,
+            seasonNumber: matchedSeason?.seasonNumber ?? existing?.seasonNumber ?? 1,
+            seasonTitle:
+              matchedSeason?.title ??
+              existing?.seasonTitle ??
+              (inferredType === 'biweekly'
+                ? 'Biweekly ZUSTUDY League'
+                : 'Weekly ZUSTUDY League'),
+            userId: row.user_id,
+            studentId: row.student_id,
+            leagueTier: (row.league_tier as LeagueTierName) || INITIAL_LEAGUE_TIER,
+            attemptStatus: row.attempt_status,
+            score: Number(row.score ?? 0),
+            maxScore: existing?.maxScore ?? 160,
+            correctCount: Number(row.correct_count ?? 0),
+            incorrectCount: Number(row.incorrect_count ?? 0),
+            unansweredCount: Number(row.unanswered_count ?? 40),
+            completionTimeMs: Number(row.completion_time_ms ?? 0),
+            responses: (row.responses ?? {}) as ZustudyLeagueParticipationRecord['responses'],
+            currentQuestionIndex: existing?.currentQuestionIndex ?? 0,
+            startedAt: row.started_at,
+            submittedAt: row.submitted_at ?? null,
+          };
+          if (
+            !existing ||
+            mapped.attemptStatus === 'submitted' ||
+            existing.attemptStatus !== 'submitted'
+          ) {
+            byComposite.set(key, mapped);
+          }
+        }
+        leagueParticipationsStore.write(Array.from(byComposite.values()));
+      }
+    } catch {
+      // Non-blocking sync when offline
+    }
   },
 
   async getMatchmakingQueue(): Promise<MatchmakingQueueRecord[]> {
@@ -539,6 +933,73 @@ export const leagueRepository = {
       lifecycleState: 'result_displayed',
     };
     await this.saveKnockoutMatch(updatedMatch);
+
+    // Persist completed match + Elo rating update atomically to Supabase via RPC
+    if (isSupabaseConfigured() && isLeagueUuid(updatedProfile.userId)) {
+      const supabase = getSupabaseClient();
+      if (supabase && typeof supabase.rpc === 'function') {
+        try {
+          const rpcMatchId = isLeagueUuid(updatedMatch.id)
+            ? updatedMatch.id
+            : generateLeagueUuid();
+          const rpcCall = supabase.rpc as unknown as (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ error: { code?: string; message?: string } | null }>;
+
+          const { error } = await rpcCall('record_knockout_match_result', {
+            p_match_id: rpcMatchId,
+            p_participant_one_id: updatedProfile.userId,
+            p_participant_one_student_id: updatedProfile.studentId,
+            p_participant_two_id:
+              !updatedMatch.isVirtualOpponent &&
+              isLeagueUuid(updatedMatch.participantTwoId)
+                ? updatedMatch.participantTwoId
+                : null,
+            p_virtual_opponent_id: updatedMatch.isVirtualOpponent
+              ? updatedMatch.participantTwoId
+              : null,
+            p_participant_two_student_id: updatedMatch.participantTwoStudentId,
+            p_is_virtual_opponent: Boolean(updatedMatch.isVirtualOpponent),
+            p_question_ids: updatedMatch.questionSnapshots.map((q) => q.questionId),
+            p_started_at: updatedMatch.startedAt,
+            p_ends_at: updatedMatch.endsAt,
+            p_ended_at: nowIso,
+            p_ended_reason: updatedMatch.endedReason ?? 'all_answered',
+            p_winner_id: updatedMatch.winnerId ?? null,
+            p_outcome: outcome,
+            p_previous_rating: profile.rating,
+            p_new_rating: newRating,
+            p_change_amount: newRating - profile.rating,
+            p_previous_tier: profile.tier,
+            p_new_tier: newTier,
+            p_opponent_rating: updatedMatch.participantTwoRating,
+            p_final_scores: {
+              ...updatedMatch.finalSummary,
+              outcomeForPlayerOne: outcome,
+            },
+            p_rating_changes: {
+              outcome,
+              playerOneRatingBefore: profile.rating,
+              playerOneRatingAfter: newRating,
+              playerOneTierBefore: profile.tier,
+              playerOneTierAfter: newTier,
+              playerTwoRatingBefore: updatedMatch.participantTwoRating,
+              playerTwoTierBefore: updatedMatch.participantTwoTier,
+            },
+          });
+
+          if (error) {
+            console.warn(
+              '[league] Remote knockout result persistence warning:',
+              error.code || error.message || 'unknown_error',
+            );
+          }
+        } catch {
+          // Non-blocking when offline or RPC not yet migrated
+        }
+      }
+    }
 
     return {
       profile: updatedProfile,
@@ -762,16 +1223,101 @@ export const leagueRepository = {
   async saveParticipation(
     participation: ZustudyLeagueParticipationRecord,
   ): Promise<ZustudyLeagueParticipationRecord> {
+    const normalized: ZustudyLeagueParticipationRecord = {
+      ...participation,
+      id: isLeagueUuid(participation.id)
+        ? participation.id
+        : generateLeagueUuid(),
+    };
     const all = await this.getAllParticipations();
     const filtered = all.filter(
       (p) =>
         !(
-          p.seasonId === participation.seasonId &&
-          p.userId === participation.userId
-        ) && p.id !== participation.id,
+          p.seasonId === normalized.seasonId &&
+          p.userId === normalized.userId
+        ) && p.id !== normalized.id,
     );
-    leagueParticipationsStore.write([participation, ...filtered]);
-    return participation;
+    leagueParticipationsStore.write([normalized, ...filtered]);
+
+    if (isSupabaseConfigured() && isLeagueUuid(normalized.userId)) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        try {
+          const localSeason = (leagueSeasonsStore.read() ?? []).find(
+            (s) => s.id === normalized.seasonId,
+          );
+          if (typeof supabase.rpc === 'function') {
+            const rpcCall = supabase.rpc as unknown as (
+              fn: string,
+              args: Record<string, unknown>,
+            ) => Promise<{ error: { code?: string; message?: string } | null }>;
+            const { error } = await rpcCall('record_league_participation', {
+              p_id: normalized.id,
+              p_season_id: normalized.seasonId,
+              p_season_type: localSeason?.type ?? (normalized.seasonId.includes('biweekly') ? 'biweekly' : 'weekly'),
+              p_season_number: localSeason?.seasonNumber ?? 1,
+              p_season_title: localSeason?.title ?? 'ZUSTUDY League Season',
+              p_season_start_at: localSeason?.startAt ?? normalized.startedAt,
+              p_season_end_at:
+                localSeason?.endAt ??
+                new Date(Date.now() + 7 * 86_400_000).toISOString(),
+              p_season_question_ids: localSeason?.questionIds ?? [],
+              p_user_id: normalized.userId,
+              p_student_id: normalized.studentId,
+              p_league_tier: normalized.leagueTier,
+              p_attempt_status: normalized.attemptStatus,
+              p_quiz_attempt_id: null,
+              p_score: normalized.score,
+              p_correct_count: normalized.correctCount,
+              p_incorrect_count: normalized.incorrectCount,
+              p_unanswered_count: normalized.unansweredCount,
+              p_completion_time_ms: normalized.completionTimeMs,
+              p_responses: normalized.responses,
+              p_started_at: normalized.startedAt,
+              p_submitted_at: normalized.submittedAt ?? null,
+            });
+            if (!error) {
+              return normalized;
+            }
+          }
+
+          // Fallback to direct table upsert if RPC is not yet applied
+          if (typeof supabase.from === 'function') {
+            await (
+              supabase.from('league_participations') as unknown as {
+                upsert: (
+                  row: Record<string, unknown>,
+                  opts: { onConflict: string },
+                ) => Promise<unknown>;
+              }
+            ).upsert(
+              {
+                id: normalized.id,
+                season_id: normalized.seasonId,
+                user_id: normalized.userId,
+                student_id: normalized.studentId,
+                league_tier: normalized.leagueTier,
+                attempt_status: normalized.attemptStatus,
+                quiz_attempt_id: null,
+                score: normalized.score,
+                correct_count: normalized.correctCount,
+                incorrect_count: normalized.incorrectCount,
+                unanswered_count: normalized.unansweredCount,
+                completion_time_ms: normalized.completionTimeMs,
+                responses: normalized.responses,
+                started_at: normalized.startedAt,
+                submitted_at: normalized.submittedAt ?? null,
+              },
+              { onConflict: 'season_id,user_id' },
+            );
+          }
+        } catch {
+          // Non-blocking fallback when offline
+        }
+      }
+    }
+
+    return normalized;
   },
 
   async clearAllForTests(): Promise<void> {

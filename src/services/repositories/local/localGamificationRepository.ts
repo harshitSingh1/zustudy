@@ -7,6 +7,10 @@ import {
 } from '@/services/profile/profileCompletion';
 import type { GamificationRepository } from '@/services/repositories/interfaces/GamificationRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
+import {
+  recordBelongsToLocalUser,
+  resolveEffectiveStudentUserId,
+} from '@/services/student/localUserOwnership';
 import type {
   StudentOnboardingProfile,
   StudentPersonalizationProfile,
@@ -30,11 +34,12 @@ export function createLocalGamificationRepository(
     async getLedger(userId = DEMO_USER_ID): Promise<XpTransactionRecord[]> {
       const stored = deps.ledgerStore.read();
       if (!stored) return [];
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: XpTransactionRecord[] = [];
       for (const tx of stored) {
         if (!tx || !tx.eventId || seen.has(tx.eventId)) continue;
-        if (userId && tx.userId && tx.userId !== userId) continue;
+        if (!recordBelongsToLocalUser(tx.userId, effectiveUserId)) continue;
         seen.add(tx.eventId);
         deduplicated.push(tx);
       }
@@ -45,12 +50,19 @@ export function createLocalGamificationRepository(
       ledger: XpTransactionRecord[],
       userId = DEMO_USER_ID,
     ): Promise<XpTransactionRecord[]> {
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: XpTransactionRecord[] = [];
       for (const tx of ledger) {
         if (!tx || !tx.eventId || seen.has(tx.eventId)) continue;
         seen.add(tx.eventId);
-        deduplicated.push({ ...tx, userId: tx.userId || userId });
+        deduplicated.push({
+          ...tx,
+          userId:
+            tx.userId && tx.userId !== DEMO_USER_ID
+              ? tx.userId
+              : effectiveUserId,
+        });
       }
       deps.ledgerStore.write(deduplicated);
       return deduplicated;
@@ -61,13 +73,14 @@ export function createLocalGamificationRepository(
     ): Promise<UnlockedAchievementRecord[]> {
       const stored = deps.achievementsStore.read();
       if (!stored) return [];
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: UnlockedAchievementRecord[] = [];
       for (const item of stored) {
         if (!item || !item.achievementId || seen.has(item.achievementId)) {
           continue;
         }
-        if (userId && item.userId && item.userId !== userId) continue;
+        if (!recordBelongsToLocalUser(item.userId, effectiveUserId)) continue;
         seen.add(item.achievementId);
         deduplicated.push(item);
       }
@@ -78,6 +91,7 @@ export function createLocalGamificationRepository(
       records: UnlockedAchievementRecord[],
       userId = DEMO_USER_ID,
     ): Promise<UnlockedAchievementRecord[]> {
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: UnlockedAchievementRecord[] = [];
       for (const item of records) {
@@ -85,7 +99,13 @@ export function createLocalGamificationRepository(
           continue;
         }
         seen.add(item.achievementId);
-        deduplicated.push({ ...item, userId: item.userId || userId });
+        deduplicated.push({
+          ...item,
+          userId:
+            item.userId && item.userId !== DEMO_USER_ID
+              ? item.userId
+              : effectiveUserId,
+        });
       }
       deps.achievementsStore.write(deduplicated);
       return deduplicated;
@@ -96,11 +116,12 @@ export function createLocalGamificationRepository(
     ): Promise<UnlockedRewardRecord[]> {
       const stored = deps.rewardsStore.read();
       if (!stored) return [];
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: UnlockedRewardRecord[] = [];
       for (const item of stored) {
         if (!item || !item.rewardId || seen.has(item.rewardId)) continue;
-        if (userId && item.userId && item.userId !== userId) continue;
+        if (!recordBelongsToLocalUser(item.userId, effectiveUserId)) continue;
         seen.add(item.rewardId);
         deduplicated.push(item);
       }
@@ -111,12 +132,19 @@ export function createLocalGamificationRepository(
       records: UnlockedRewardRecord[],
       userId = DEMO_USER_ID,
     ): Promise<UnlockedRewardRecord[]> {
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const seen = new Set<string>();
       const deduplicated: UnlockedRewardRecord[] = [];
       for (const item of records) {
         if (!item || !item.rewardId || seen.has(item.rewardId)) continue;
         seen.add(item.rewardId);
-        deduplicated.push({ ...item, userId: item.userId || userId });
+        deduplicated.push({
+          ...item,
+          userId:
+            item.userId && item.userId !== DEMO_USER_ID
+              ? item.userId
+              : effectiveUserId,
+        });
       }
       deps.rewardsStore.write(deduplicated);
       return deduplicated;
@@ -125,6 +153,7 @@ export function createLocalGamificationRepository(
     async getPersonalizationProfile(
       userId = DEMO_USER_ID,
     ): Promise<StudentPersonalizationProfile> {
+      const effectiveUserId = resolveEffectiveStudentUserId(userId);
       const stored = deps.profileStore.read();
       const onboarding = deps.onboardingProfileStore.read();
       const latestAuthName = getLatestAuthenticatedUserName();
@@ -136,7 +165,10 @@ export function createLocalGamificationRepository(
         fallback: 'Student',
       });
 
-      if (stored) {
+      if (
+        stored &&
+        recordBelongsToLocalUser(stored.userId, effectiveUserId)
+      ) {
         const effectiveDisplayName = isValidRealName(stored.displayName)
           ? stored.displayName.trim()
           : fallbackName;
@@ -144,7 +176,13 @@ export function createLocalGamificationRepository(
         const next: StudentPersonalizationProfile = {
           ...createDefaultPersonalizationProfile(fallbackName),
           ...stored,
+          userId:
+            stored.userId && stored.userId !== DEMO_USER_ID
+              ? stored.userId
+              : effectiveUserId,
           displayName: effectiveDisplayName,
+          // Preserve stored updatedAt verbatim so passive reads never look newer than remote
+          updatedAt: stored.updatedAt ?? new Date(0).toISOString(),
         };
 
         if (next.displayName !== stored.displayName) {
@@ -155,16 +193,19 @@ export function createLocalGamificationRepository(
       }
 
       const initial = createDefaultPersonalizationProfile(fallbackName);
-      initial.userId = userId;
-      deps.profileStore.write(initial);
+      initial.userId = effectiveUserId;
+      initial.updatedAt = new Date(0).toISOString();
+      // Do NOT overwrite remote state with a synthetic default write when uninitialized
       return initial;
     },
 
     async savePersonalizationProfile(
       profile: StudentPersonalizationProfile,
     ): Promise<StudentPersonalizationProfile> {
+      const effectiveUserId = resolveEffectiveStudentUserId(profile.userId);
       const next: StudentPersonalizationProfile = {
         ...profile,
+        userId: effectiveUserId,
         updatedAt: new Date().toISOString(),
       };
       deps.profileStore.write(next);

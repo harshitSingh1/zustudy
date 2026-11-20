@@ -7,11 +7,10 @@ import {
   translateAuthError,
 } from '@/services/auth/authErrorHandler';
 import { isValidRealName } from '@/services/profile/profileCompletion';
+import { buildScopedStorageKey } from '@/services/storage/versionedStore';
 
 export const PENDING_SIGNUP_NAMES_KEY = 'zustudy.auth.pending_signup_name.v1';
 export const LATEST_AUTH_USER_NAME_KEY = `${STORAGE_PREFIX}auth.latest_user_name`;
-const ONBOARDING_PROFILE_STORAGE_KEY = `${STORAGE_PREFIX}onboarding.profile`;
-const GAMIFICATION_PROFILE_STORAGE_KEY = `${STORAGE_PREFIX}gamification.profile`;
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -84,22 +83,26 @@ export function clearLatestAuthenticatedUserName(): void {
 
 export function seedLocalProfileIdentityIfEmpty(
   fullName: string | null | undefined,
+  userId?: string | null,
 ): void {
   if (!isValidRealName(fullName)) return;
   const cleanName = fullName.trim();
 
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const existingLatest = window.localStorage.getItem(LATEST_AUTH_USER_NAME_KEY);
-      if (!isValidRealName(existingLatest)) {
-        window.localStorage.setItem(LATEST_AUTH_USER_NAME_KEY, cleanName);
-      }
+      // Always reflect the CURRENT authenticated user's name — never keep a prior account's name!
+      window.localStorage.setItem(LATEST_AUTH_USER_NAME_KEY, cleanName);
     }
 
+    const onboardingKey = buildScopedStorageKey(
+      'onboarding.profile',
+      'user',
+      userId,
+    );
     const onboardingEnvelope = readJsonStorage<{
       schemaVersion?: number;
       data?: Record<string, unknown>;
-    } | null>(ONBOARDING_PROFILE_STORAGE_KEY, null);
+    } | null>(onboardingKey, null);
 
     if (onboardingEnvelope?.data && typeof onboardingEnvelope.data === 'object') {
       const currentFullName = onboardingEnvelope.data.fullName as string | undefined;
@@ -107,7 +110,7 @@ export function seedLocalProfileIdentityIfEmpty(
       const hasRealFull = isValidRealName(currentFullName);
       const hasRealDisplay = isValidRealName(currentDisplayName);
       if (!hasRealFull || !hasRealDisplay) {
-        writeJsonStorage(ONBOARDING_PROFILE_STORAGE_KEY, {
+        writeJsonStorage(onboardingKey, {
           ...onboardingEnvelope,
           data: {
             ...onboardingEnvelope.data,
@@ -118,10 +121,15 @@ export function seedLocalProfileIdentityIfEmpty(
       }
     }
 
+    const gamificationKey = buildScopedStorageKey(
+      'gamification.profile',
+      'user',
+      userId,
+    );
     const gamificationEnvelope = readJsonStorage<{
       schemaVersion?: number;
       data?: Record<string, unknown>;
-    } | null>(GAMIFICATION_PROFILE_STORAGE_KEY, null);
+    } | null>(gamificationKey, null);
 
     if (
       gamificationEnvelope?.data &&
@@ -129,12 +137,13 @@ export function seedLocalProfileIdentityIfEmpty(
     ) {
       const currentDisplay = gamificationEnvelope.data.displayName as string | undefined;
       if (!isValidRealName(currentDisplay)) {
-        writeJsonStorage(GAMIFICATION_PROFILE_STORAGE_KEY, {
+        writeJsonStorage(gamificationKey, {
           ...gamificationEnvelope,
           data: {
             ...gamificationEnvelope.data,
             displayName: cleanName,
-            updatedAt: new Date().toISOString(),
+            // Preserve original updatedAt so a passively seeded default profile NEVER
+            // appears newer than the user's saved remote avatar customization!
           },
         });
       }

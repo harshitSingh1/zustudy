@@ -157,8 +157,8 @@ function captureErrorState(
 export const useAuthStore = create<AuthStoreState>((set, get) => {
   function applyAuthenticatedIdentity(user: AuthenticatedUserSummary) {
     clearDemoSessionStorage();
-    seedLocalProfileIdentityIfEmpty(user.fullName);
     handleAccountIdentityTransition(user);
+    seedLocalProfileIdentityIfEmpty(user.fullName, user.id);
     set({
       status: 'authenticated',
       workspaceMode: 'cloud_authenticated',

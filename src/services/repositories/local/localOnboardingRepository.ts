@@ -1,4 +1,4 @@
-import { DEMO_USER_ID } from '@/lib/constants/app';
+import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import type { Id } from '@/types/common';
 import type { OnboardingDraftRecord, StudentOnboardingProfile } from '@/types/onboarding';
 import type { VersionedStore } from '@/services/storage/versionedStore';
@@ -17,8 +17,7 @@ export function createLocalOnboardingRepository(
     async getProfile(userId: Id) {
       const stored = profileStore.read();
       if (!stored) return null;
-      if (stored.userId === userId) return stored;
-      if (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')) {
+      if (recordBelongsToLocalUser(stored.userId, userId, stored.userId)) {
         return stored;
       }
       return null;
@@ -39,8 +38,7 @@ export function createLocalOnboardingRepository(
     async getDraft(userId: Id) {
       const stored = draftStore.read();
       if (!stored) return null;
-      if (stored.userId === userId) return stored;
-      if (userId === DEMO_USER_ID && !stored.userId.startsWith('usr-student-')) {
+      if (recordBelongsToLocalUser(stored.userId, userId, stored.userId)) {
         return stored;
       }
       return null;

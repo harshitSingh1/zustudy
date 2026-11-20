@@ -1284,7 +1284,14 @@ export async function fetchAdminStudents(
     const rows = data as unknown as ProfileQueryResultRow[];
     const studentIds = rows.map((r) => r.id);
 
-    const [sessionsRes, quizzesRes, subjectsRes, xpRes, gamificationRes] = await Promise.all([
+    const [
+      sessionsRes,
+      quizzesRes,
+      subjectsRes,
+      xpRes,
+      gamificationRes,
+      adminEmailsRes,
+    ] = await Promise.all([
       supabase
         .from('study_sessions')
         .select('id, user_id, subject_id, duration_minutes, active_ms, started_at, ended_at, date_key, source, mode, notes, payload')
@@ -1305,7 +1312,28 @@ export async function fetchAdminStudents(
         .from('gamification_profiles')
         .select('user_id, unlocked_achievements, unlocked_rewards, personalization')
         .in('user_id', studentIds),
+      Promise.resolve(
+        typeof supabase.rpc === 'function'
+          ? (
+              supabase.rpc as unknown as (
+                fn: string,
+              ) => Promise<{
+                data: Array<{ user_id: string; email: string | null }> | null;
+                error: unknown;
+              }>
+            )('get_admin_user_emails')
+          : { data: null, error: null },
+      ).catch(() => ({ data: null, error: null })),
     ]);
+
+    const adminEmailsByUserId = new Map<string, string>();
+    if (!adminEmailsRes.error && Array.isArray(adminEmailsRes.data)) {
+      for (const entry of adminEmailsRes.data) {
+        if (entry?.user_id && entry?.email?.trim()) {
+          adminEmailsByUserId.set(entry.user_id, entry.email.trim());
+        }
+      }
+    }
 
     const queryErrors = [
       sessionsRes.error ? `study_sessions: ${translateSupabaseError(sessionsRes.error)}` : null,
@@ -1461,6 +1489,7 @@ export async function fetchAdminStudents(
       });
 
       const email =
+        adminEmailsByUserId.get(row.id) ||
         payload?.email ||
         payload?.contactEmail ||
         (authUser?.id === row.id ? authUser.email : null) ||
@@ -1833,40 +1862,65 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
       ap,
     });
 
+    // Strictly query activities owned by THIS studentId
+    const [
+      sessionsRes,
+      quizzesRes,
+      goalsRes,
+      subjectsRes,
+      xpRes,
+      gamificationRes,
+      adminEmailsRes,
+    ] = await Promise.all([
+      supabase
+        .from('study_sessions')
+        .select('*')
+        .eq('user_id', studentId)
+        .order('started_at', { ascending: false }),
+      supabase
+        .from('quiz_attempts')
+        .select('*')
+        .eq('user_id', studentId)
+        .order('started_at', { ascending: false }),
+      supabase.from('study_goals').select('*').eq('user_id', studentId),
+      supabase
+        .from('user_subjects')
+        .select('id, user_id, name, code, is_archived')
+        .eq('user_id', studentId),
+      supabase
+        .from('xp_transactions')
+        .select('event_id, user_id, xp_delta, payload')
+        .eq('user_id', studentId),
+      supabase
+        .from('gamification_profiles')
+        .select('user_id, unlocked_achievements, unlocked_rewards, personalization, updated_at')
+        .eq('user_id', studentId)
+        .maybeSingle(),
+      Promise.resolve(
+        typeof supabase.rpc === 'function'
+          ? (
+              supabase.rpc as unknown as (
+                fn: string,
+              ) => Promise<{
+                data: Array<{ user_id: string; email: string | null }> | null;
+                error: unknown;
+              }>
+            )('get_admin_user_emails')
+          : { data: null, error: null },
+      ).catch(() => ({ data: null, error: null })),
+    ]);
+
+    const resolvedRpcEmail =
+      !adminEmailsRes.error && Array.isArray(adminEmailsRes.data)
+        ? adminEmailsRes.data.find((e) => e?.user_id === typedRow.id)?.email?.trim() || null
+        : null;
+
     const email =
+      resolvedRpcEmail ||
       payload?.email ||
       payload?.contactEmail ||
       (authUser?.id === typedRow.id ? authUser.email : null) ||
       'Email unavailable';
-
-    // Strictly query activities owned by THIS studentId
-    const [sessionsRes, quizzesRes, goalsRes, subjectsRes, xpRes, gamificationRes] =
-      await Promise.all([
-        supabase
-          .from('study_sessions')
-          .select('*')
-          .eq('user_id', studentId)
-          .order('started_at', { ascending: false }),
-        supabase
-          .from('quiz_attempts')
-          .select('*')
-          .eq('user_id', studentId)
-          .order('started_at', { ascending: false }),
-        supabase.from('study_goals').select('*').eq('user_id', studentId),
-        supabase
-          .from('user_subjects')
-          .select('id, user_id, name, code, is_archived')
-          .eq('user_id', studentId),
-        supabase
-          .from('xp_transactions')
-          .select('event_id, user_id, xp_delta, payload')
-          .eq('user_id', studentId),
-        supabase
-          .from('gamification_profiles')
-          .select('user_id, unlocked_achievements, unlocked_rewards, personalization, updated_at')
-          .eq('user_id', studentId)
-          .maybeSingle(),
-      ]);
 
     const detailErrors = [
       sessionsRes.error ? `study_sessions: ${translateSupabaseError(sessionsRes.error)}` : null,

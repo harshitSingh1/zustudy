@@ -14,6 +14,8 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { canLaunchSpeedMathEndlessSurvival } from '@/services/membership/membershipGates';
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
+import { syncEngine } from '@/services/sync/syncEngine';
 import type { XpTransactionRecord } from '@/types/domain';
 import type {
   IqArenaGameKey,
@@ -253,9 +255,10 @@ export const useIqArenaStore = create<IqArenaStoreState>()((set, get) => ({
     // Award bounded XP for valid completed runs & personal bests
     if (result.xpAwarded > 0) {
       try {
+        const effectiveUserId = resolveEffectiveStudentUserId();
         const todayKey = formatLocalDateKey(new Date());
         const existingLedger = await gamificationRepository.getLedger(
-          DEMO_USER_ID,
+          effectiveUserId,
         );
         const todayArenaXp = existingLedger
           .filter(
@@ -273,7 +276,7 @@ export const useIqArenaStore = create<IqArenaStoreState>()((set, get) => ({
           const eventId = `iq_arena_${candidate.gameKey}_${candidate.modeKey}_${Date.now()}`;
           const newTx: XpTransactionRecord = {
             id: `xp_${eventId}`,
-            userId: DEMO_USER_ID,
+            userId: effectiveUserId,
             eventId,
             eventType: result.isNewBest
               ? 'practice_milestone_achieved'
@@ -294,8 +297,16 @@ export const useIqArenaStore = create<IqArenaStoreState>()((set, get) => ({
           };
           await gamificationRepository.saveLedger(
             [...existingLedger, newTx],
-            DEMO_USER_ID,
+            effectiveUserId,
           );
+          if (effectiveUserId !== DEMO_USER_ID) {
+            await syncEngine.trackMutation(
+              'xp_transaction',
+              newTx.eventId,
+              'CREATE',
+              newTx as unknown as Record<string, unknown>,
+            );
+          }
           void useGamificationStore.getState().hydrateAndSync();
         }
       } catch {

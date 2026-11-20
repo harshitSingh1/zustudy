@@ -96,6 +96,8 @@ export const studentAvatarConfigSchema = z.object({
     'long_flowing',
     'bun_focus',
     'buzz_clean',
+    'pro_cyber_fade',
+    'pro_royal_waves',
   ]),
   hairColor: z.enum([
     'jet_black',
@@ -111,6 +113,8 @@ export const studentAvatarConfigSchema = z.object({
     'kurta_vest',
     'crewneck',
     'varsity_jacket',
+    'pro_commander_coat',
+    'pro_astronaut_suit',
   ]),
   outfitColor: z.enum(['cobalt', 'emerald', 'amber', 'slate', 'crimson', 'teal']),
   glasses: z.enum([
@@ -134,6 +138,9 @@ export const studentAvatarConfigSchema = z.object({
     'compass_badge',
     'owl_emblem',
     'grandmaster_crest',
+    'cosmic_aura',
+    'starlight_particles',
+    'royal_scholar_brooch',
   ]),
   backgroundStyle: z.enum([
     'warm_paper',
@@ -143,6 +150,8 @@ export const studentAvatarConfigSchema = z.object({
     'starlight_navy',
     'aurora_emerald',
     'grandmaster_gold',
+    'cosmic_odyssey',
+    'neon_synthwave',
   ]),
   frameId: z.enum([
     'frame_none',
@@ -151,6 +160,10 @@ export const studentAvatarConfigSchema = z.object({
     'frame_scholar_laurel',
     'frame_master_crest',
     'frame_grandmaster_halo',
+    'frame_cosmic_nebula',
+    'frame_diamond_prism',
+    'frame_neon_cyber',
+    'frame_golden_elite',
   ]),
 });
 
@@ -167,10 +180,11 @@ export const studentPersonalizationProfileSchema: z.ZodType<StudentPersonalizati
     userId: z.string().min(1),
     displayName: z.string(),
     bioStatus: z.string(),
-    academicFocus: z.string(),
+    academicFocus: z.string().optional(),
     favoriteSubjectIds: z.array(z.string()),
     equippedTitleId: z.string().min(1),
-    equippedProfileThemeId: z.string().min(1),
+    equippedProfileThemeId: z.string().min(1).optional(),
+    equippedThemePackId: z.string().min(1).optional(),
     equippedEnvironmentId: z.enum([
       'cozy_study_desk',
       'modern_library',
@@ -182,6 +196,7 @@ export const studentPersonalizationProfileSchema: z.ZodType<StudentPersonalizati
       'cyber_study_room',
     ]),
     showcaseAchievementIds: z.array(z.string()),
+    avatarId: z.string().optional(),
     avatar: studentAvatarConfigSchema,
     preferences: gamificationUserPreferencesSchema,
     acknowledgedLevelUpLevel: z.number().int().min(1).max(100),
