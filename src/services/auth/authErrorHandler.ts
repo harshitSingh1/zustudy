@@ -18,6 +18,8 @@ export type AuthErrorCode =
   | 'SUPABASE_NOT_CONFIGURED'
   | 'OAUTH_PROVIDER_ERROR'
   | 'OAUTH_PROVIDER_DISABLED'
+  | 'OAUTH_CODE_EXCHANGE_FAILED'
+  | 'OAUTH_CALLBACK_FAILED'
   | 'SESSION_EXPIRED'
   | 'RECOVERY_SESSION_REQUIRED'
   | 'REAUTH_REQUIRED'
@@ -95,6 +97,10 @@ function getDefaultMessageKeyForCode(
       return 'auth.errors.googleUnavailable';
     case 'OAUTH_PROVIDER_ERROR':
       return 'auth.errors.oauthCancelled';
+    case 'OAUTH_CODE_EXCHANGE_FAILED':
+      return 'auth.errors.oauthCodeExchangeFailed';
+    case 'OAUTH_CALLBACK_FAILED':
+      return 'auth.errors.oauthCallbackFailed';
     case 'NETWORK_ERROR':
       return 'auth.errors.networkFailure';
     case 'RATE_LIMITED':
@@ -281,16 +287,25 @@ export function translateAuthError(
     );
   }
 
-  // 2. OAuth cancellation or callback failure
+  // 2. OAuth cancellation, PKCE code exchange, or callback failure
   if (
     rawCode === 'access_denied' ||
     rawMessage.includes('access_denied') ||
-    rawMessage.includes('oauth') ||
-    context?.flow === 'oauth'
+    rawMessage.includes('user_cancelled') ||
+    rawMessage.includes('consent_required')
   ) {
+    return new AuthServiceError(
+      'OAUTH_PROVIDER_ERROR',
+      'Google sign-in was cancelled. You can try again or use email and password.',
+      { messageKey: 'auth.errors.oauthCancelled' },
+    );
+  }
+
+  if (context?.flow === 'oauth' || rawMessage.includes('oauth')) {
     if (
       rawMessage.includes('network') ||
-      rawMessage.includes('failed to fetch')
+      rawMessage.includes('failed to fetch') ||
+      rawMessage.includes('load failed')
     ) {
       return new AuthServiceError(
         'NETWORK_ERROR',
@@ -298,10 +313,33 @@ export function translateAuthError(
         { messageKey: 'auth.errors.networkFailure' },
       );
     }
+
+    if (
+      rawCode === 'bad_oauth_callback' ||
+      rawCode === 'bad_oauth_state' ||
+      rawCode === 'flow_state_expired' ||
+      rawCode === 'flow_state_not_found' ||
+      rawCode === 'invalid_grant' ||
+      rawMessage.includes('code verifier') ||
+      rawMessage.includes('pkce') ||
+      rawMessage.includes('invalid flow state') ||
+      rawMessage.includes('flow state') ||
+      rawMessage.includes('invalid_grant') ||
+      rawMessage.includes('both auth code and code verifier') ||
+      rawMessage.includes('bad_oauth_state') ||
+      rawMessage.includes('bad_oauth_callback')
+    ) {
+      return new AuthServiceError(
+        'OAUTH_CODE_EXCHANGE_FAILED',
+        'Google sign-in verification expired or could not be completed. Please start Google sign-in again from this browser tab.',
+        { messageKey: 'auth.errors.oauthCodeExchangeFailed' },
+      );
+    }
+
     return new AuthServiceError(
-      'OAUTH_PROVIDER_ERROR',
-      'Google sign-in was cancelled or could not be completed. Please try again or use email and password.',
-      { messageKey: 'auth.errors.oauthCancelled' },
+      'OAUTH_CALLBACK_FAILED',
+      'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+      { messageKey: 'auth.errors.oauthCallbackFailed' },
     );
   }
 

@@ -94,7 +94,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/],
+        navigateFallbackDenylist: [/^\/api/, /^\/cdn-cgi\//, /^\/auth\/callback/],
         runtimeCaching: [
           {
             urlPattern: /\/mcq-bank\/(?:index|[A-Z]{2}-[A-Z]{2,4}-\d{3})\.json(?:\?|$)/,

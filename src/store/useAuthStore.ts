@@ -109,7 +109,16 @@ interface AuthStoreState {
   }) => Promise<{ email: string; cooldownSeconds: number }>;
   signInWithGoogle: (params?: {
     redirectPath?: string;
-  }) => Promise<{ provider: 'google'; redirectTo: string; url?: string }>;
+  }) => Promise<{
+    provider: 'google';
+    redirectTo: string;
+    intendedDestination: string;
+    url?: string;
+  }>;
+  completeOAuthCallback: (params: {
+    search: string;
+    hash: string;
+  }) => Promise<AuthenticatedUserSummary>;
   requestPasswordRecovery: (
     params: PasswordRecoveryRequestParams,
   ) => Promise<{ email: string; cooldownSeconds: number }>;
@@ -130,9 +139,12 @@ function getInitialStatus(): AuthWorkspaceStatus {
   return isSupabaseConfigured() ? 'initializing' : 'local_only';
 }
 
-function captureErrorState(err: unknown) {
+function captureErrorState(
+  err: unknown,
+  context?: { flow?: 'signup' | 'login' | 'signup_otp' | 'recovery_otp' | 'oauth' | 'reset_password' },
+) {
   const mapped =
-    err instanceof AuthServiceError ? err : translateAuthError(err);
+    err instanceof AuthServiceError ? err : translateAuthError(err, context);
   return {
     lastError: mapped.message,
     lastErrorCode: mapped.code,
@@ -479,13 +491,57 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
         return res;
       } catch (err) {
         const { lastError, lastErrorCode, lastErrorMessageKey, mapped } =
-          captureErrorState(err);
+          captureErrorState(err, { flow: 'oauth' });
         set({
           isSubmitting: false,
           lastError,
           lastErrorCode,
           lastErrorMessageKey,
         });
+        throw mapped;
+      }
+    },
+
+    completeOAuthCallback: async (params) => {
+      // Ensure auth lifecycle listener is active before exchanging the OAuth code
+      initializeAuthSessionListener((event, user) => {
+        set({ lastAuthEvent: event });
+        if (
+          (event === 'SIGNED_IN' ||
+            event === 'TOKEN_REFRESHED' ||
+            event === 'USER_UPDATED') &&
+          user &&
+          !get().isPasswordRecoveryMode
+        ) {
+          applyAuthenticatedIdentity(user);
+        }
+      });
+
+      set({
+        isSubmitting: true,
+        lastError: null,
+        lastErrorCode: null,
+        lastErrorMessageKey: null,
+      });
+
+      try {
+        const user = await authService.completeOAuthCallback(params);
+        applyAuthenticatedIdentity(user);
+        return user;
+      } catch (err) {
+        const { lastError, lastErrorCode, lastErrorMessageKey, mapped } =
+          captureErrorState(err, { flow: 'oauth' });
+        set((state) => ({
+          status:
+            state.status === 'authenticated' && state.user
+              ? 'authenticated'
+              : 'unauthenticated',
+          isInitialized: true,
+          isSubmitting: false,
+          lastError,
+          lastErrorCode,
+          lastErrorMessageKey,
+        }));
         throw mapped;
       }
     },

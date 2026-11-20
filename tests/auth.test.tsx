@@ -1,7 +1,10 @@
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSupabaseClientForTesting } from '@/lib/supabase/client';
-import { clearAuthRateLimitsForTesting } from '@/services/auth/authService';
+import {
+  clearAuthRateLimitsForTesting,
+  OAUTH_INTENDED_PATH_STORAGE_KEY,
+} from '@/services/auth/authService';
 import {
   isUnsafeRawErrorMessage,
   maskEmailAddress,
@@ -288,24 +291,18 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
       expect(alert.textContent).not.toContain('{');
     });
 
-    it('catches disabled Google OAuth provider during signup and displays message on the same page instead of redirecting', async () => {
+    it('catches disabled Google OAuth provider during signup without sending duplicate authorize fetch requests', async () => {
       const mockSignInWithOAuth = vi.fn().mockResolvedValue({
-        data: { url: 'https://test-project.supabase.co/auth/v1/authorize?provider=google' },
-        error: null,
+        data: { url: null },
+        error: {
+          message:
+            '{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}',
+        },
       });
 
       const originalFetch = window.fetch;
-      window.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
-        if (String(input).includes('authorize?provider=google')) {
-          return {
-            ok: false,
-            status: 400,
-            text: async () =>
-              '{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}',
-          } as unknown as Response;
-        }
-        return originalFetch(input);
-      });
+      const fetchSpy = vi.fn();
+      window.fetch = fetchSpy as unknown as typeof window.fetch;
 
       setSupabaseClientForTesting({
         auth: { signInWithOAuth: mockSignInWithOAuth },
@@ -325,6 +322,7 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
         );
         expect(alert.textContent).not.toContain('validation_failed');
         expect(alert.textContent).not.toContain('Unsupported provider');
+        expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
         window.fetch = originalFetch;
       }
@@ -821,6 +819,229 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
       expect(digitInputs[3]).toHaveValue('8');
       expect(digitInputs[4]).toHaveValue('9');
       expect(digitInputs[5]).toHaveValue('0');
+    });
+  });
+
+  describe('7. Google OAuth PKCE Callback, Session Creation & Accurate Error Handling', () => {
+    it('exchanges PKCE authorization code on /auth/callback, establishes authenticated store state, and redirects to intended destination', async () => {
+      const mockUser = {
+        id: 'uuid-google-pkce-1',
+        email: 'priya.google@example.com',
+        email_confirmed_at: '2026-11-19T00:00:00.000Z',
+        created_at: '2026-11-19T00:00:00.000Z',
+        last_sign_in_at: '2026-11-19T00:00:00.000Z',
+        user_metadata: {
+          full_name: 'Priya Verma',
+          avatar_url: 'https://lh3.googleusercontent.com/a/avatar',
+        },
+        app_metadata: { provider: 'google' },
+      };
+
+      const exchangeCodeForSession = vi.fn().mockResolvedValue({
+        data: {
+          session: { access_token: 'pkce-access-token', user: mockUser },
+          user: mockUser,
+        },
+        error: null,
+      });
+
+      setSupabaseClientForTesting({
+        auth: {
+          exchangeCodeForSession,
+          getSession: vi.fn().mockResolvedValue({
+            data: { session: null },
+            error: null,
+          }),
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+        from: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'uuid-google-pkce-1' },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as never);
+
+      window.sessionStorage.setItem(
+        OAUTH_INTENDED_PATH_STORAGE_KEY,
+        '/app/dashboard',
+      );
+
+      renderRoute('/auth/callback?code=valid-pkce-code-123');
+
+      await waitFor(() => {
+        expect(exchangeCodeForSession).toHaveBeenCalledTimes(1);
+        expect(exchangeCodeForSession).toHaveBeenCalledWith(
+          'valid-pkce-code-123',
+        );
+      });
+
+      await waitFor(() => {
+        expect(useAuthStore.getState().status).toBe('authenticated');
+        expect(useAuthStore.getState().user?.id).toBe('uuid-google-pkce-1');
+        expect(useAuthStore.getState().user?.provider).toBe('google');
+      });
+    });
+
+    it('deduplicates concurrent PKCE code exchanges for the same single-use code (React StrictMode safety)', async () => {
+      const mockUser = {
+        id: 'uuid-google-dedupe-1',
+        email: 'dedupe@example.com',
+        email_confirmed_at: '2026-11-19T00:00:00.000Z',
+        created_at: '2026-11-19T00:00:00.000Z',
+        last_sign_in_at: '2026-11-19T00:00:00.000Z',
+        user_metadata: { full_name: 'Rohan Das' },
+        app_metadata: { provider: 'google' },
+      };
+
+      const exchangeCodeForSession = vi.fn().mockResolvedValue({
+        data: { session: { user: mockUser }, user: mockUser },
+        error: null,
+      });
+
+      setSupabaseClientForTesting({
+        auth: {
+          exchangeCodeForSession,
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+        from: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'uuid-google-dedupe-1' },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as never);
+
+      const [first, second] = await Promise.all([
+        useAuthStore
+          .getState()
+          .completeOAuthCallback({ search: '?code=strict-mode-code', hash: '' }),
+        useAuthStore
+          .getState()
+          .completeOAuthCallback({ search: '?code=strict-mode-code', hash: '' }),
+      ]);
+
+      expect(exchangeCodeForSession).toHaveBeenCalledTimes(1);
+      expect(first.id).toBe('uuid-google-dedupe-1');
+      expect(second.id).toBe('uuid-google-dedupe-1');
+    });
+
+    it('supports implicit hash token callback fallback via setSession', async () => {
+      const mockUser = {
+        id: 'uuid-google-implicit-1',
+        email: 'implicit@example.com',
+        email_confirmed_at: '2026-11-19T00:00:00.000Z',
+        created_at: '2026-11-19T00:00:00.000Z',
+        last_sign_in_at: '2026-11-19T00:00:00.000Z',
+        user_metadata: { full_name: 'Neha Rao' },
+        app_metadata: { provider: 'google' },
+      };
+
+      const setSession = vi.fn().mockResolvedValue({
+        data: { session: { user: mockUser }, user: mockUser },
+        error: null,
+      });
+
+      setSupabaseClientForTesting({
+        auth: {
+          setSession,
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+        from: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'uuid-google-implicit-1' },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      } as never);
+
+      const user = await useAuthStore.getState().completeOAuthCallback({
+        search: '',
+        hash: '#access_token=implicit-access&refresh_token=implicit-refresh',
+      });
+
+      expect(setSession).toHaveBeenCalledWith({
+        access_token: 'implicit-access',
+        refresh_token: 'implicit-refresh',
+      });
+      expect(user.id).toBe('uuid-google-implicit-1');
+      expect(useAuthStore.getState().status).toBe('authenticated');
+    });
+
+    it('shows a specific PKCE verification error instead of blaming user cancellation when exchangeCodeForSession fails', async () => {
+      const exchangeCodeForSession = vi.fn().mockResolvedValue({
+        data: { session: null, user: null },
+        error: {
+          code: 'invalid_grant',
+          message: 'both auth code and code verifier should be non-empty',
+        },
+      });
+
+      setSupabaseClientForTesting({
+        auth: {
+          exchangeCodeForSession,
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+      } as never);
+
+      renderRoute('/auth/callback?code=broken-verifier-code');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Google sign-in verification expired or could not be completed. Please start Google sign-in again from this browser tab.',
+      );
+      expect(alert.textContent).not.toContain('cancelled');
+      expect(alert.textContent).not.toContain('code verifier');
+    });
+
+    it('distinguishes explicit access_denied cancellation from missing callback session failures', async () => {
+      setSupabaseClientForTesting({
+        auth: {
+          getSession: vi.fn().mockResolvedValue({
+            data: { session: null },
+            error: null,
+          }),
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+      } as never);
+
+      // Missing code / missing session should NOT say the user cancelled
+      renderRoute('/auth/callback');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+      );
+      expect(alert.textContent).not.toContain('cancelled');
+
+      // Explicit access_denied translates to cancellation
+      const cancelErr = translateAuthError(
+        { code: 'access_denied', message: 'User denied access' },
+        { flow: 'oauth' },
+      );
+      expect(cancelErr.code).toBe('OAUTH_PROVIDER_ERROR');
+      expect(cancelErr.messageKey).toBe('auth.errors.oauthCancelled');
     });
   });
 });

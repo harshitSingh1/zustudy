@@ -200,6 +200,7 @@ export interface AccountDeletionResult {
 
 export const OAUTH_INTENDED_PATH_STORAGE_KEY =
   'zustudy.oauth.redirect_after_login.v1';
+const OAUTH_INTENDED_PATH_FALLBACK_TTL_MS = 15 * 60 * 1000;
 
 const AUTH_ACTION_COOLDOWN_MS = 3_000;
 const OTP_RESEND_COOLDOWN_MS = 30_000;
@@ -207,6 +208,99 @@ const PASSWORD_RECOVERY_COOLDOWN_MS = 30_000;
 
 const lastActionTimestamps = new Map<string, number>();
 let inFlightOAuthRequest = false;
+const oauthCallbackExchangeCache = new Map<
+  string,
+  Promise<AuthenticatedUserSummary>
+>();
+
+function saveOAuthIntendedRedirectPath(safeDestination: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      OAUTH_INTENDED_PATH_STORAGE_KEY,
+      safeDestination,
+    );
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    window.localStorage.setItem(
+      OAUTH_INTENDED_PATH_STORAGE_KEY,
+      JSON.stringify({
+        path: safeDestination,
+        expiresAt: Date.now() + OAUTH_INTENDED_PATH_FALLBACK_TTL_MS,
+      }),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function consumeOAuthIntendedRedirectPath(
+  search?: string,
+  fallback: string = ROUTES.dashboard,
+): string {
+  let candidate: string | null = null;
+
+  if (search) {
+    try {
+      const nextParam = new URLSearchParams(search).get('next');
+      if (nextParam) {
+        candidate = nextParam;
+      }
+    } catch {
+      // Ignore malformed search
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const sessionVal = window.sessionStorage.getItem(
+        OAUTH_INTENDED_PATH_STORAGE_KEY,
+      );
+      window.sessionStorage.removeItem(OAUTH_INTENDED_PATH_STORAGE_KEY);
+      if (!candidate && sessionVal) {
+        candidate = sessionVal;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    try {
+      const localRaw = window.localStorage.getItem(
+        OAUTH_INTENDED_PATH_STORAGE_KEY,
+      );
+      window.localStorage.removeItem(OAUTH_INTENDED_PATH_STORAGE_KEY);
+      if (!candidate && localRaw) {
+        const parsed = JSON.parse(localRaw) as {
+          path?: unknown;
+          expiresAt?: unknown;
+        };
+        if (
+          typeof parsed.path === 'string' &&
+          typeof parsed.expiresAt === 'number' &&
+          parsed.expiresAt > Date.now()
+        ) {
+          candidate = parsed.path;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  return validateInternalRedirectPath(candidate, fallback);
+}
+
+function scrubOAuthCallbackUrl(): void {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.history.replaceState(window.history.state, document.title, cleanUrl);
+  } catch {
+    // Non-fatal in test/restricted environments
+  }
+}
 
 function enforceActionRateLimit(actionKey: string, cooldownMs: number): void {
   const now = Date.now();
@@ -228,6 +322,7 @@ function enforceActionRateLimit(actionKey: string, cooldownMs: number): void {
 export function clearAuthRateLimitsForTesting(): void {
   lastActionTimestamps.clear();
   inFlightOAuthRequest = false;
+  oauthCallbackExchangeCache.clear();
 }
 
 /**
@@ -721,12 +816,14 @@ export const authService = {
   },
 
   /**
-   * Initiates Google OAuth sign-in via Supabase (`provider: 'google'`) with a dynamic
-   * `/auth/callback` redirect URL and duplicate-request prevention.
+   * Initiates Google OAuth sign-in via Supabase (`provider: 'google'`) using PKCE
+   * with a clean `/auth/callback` redirect URL (exact match for Supabase Redirect URL allowlists)
+   * and duplicate-request prevention.
    */
   async signInWithGoogle(params?: { redirectPath?: string }): Promise<{
     provider: 'google';
     redirectTo: string;
+    intendedDestination: string;
     url?: string;
   }> {
     if (inFlightOAuthRequest) {
@@ -745,20 +842,12 @@ export const authService = {
       ROUTES.dashboard,
     );
 
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.setItem(
-          OAUTH_INTENDED_PATH_STORAGE_KEY,
-          safeDestination,
-        );
-      } catch {
-        // Ignore storage errors
-      }
-    }
+    saveOAuthIntendedRedirectPath(safeDestination);
 
-    const redirectTo = buildSafeCallbackUrl(
-      `${ROUTES.authCallback}?next=${safeDestination}`,
-    );
+    // Keep redirectTo strictly at `/auth/callback` without query params so exact
+    // Supabase Redirect URL allowlists (e.g. https://zustudy.xyz/auth/callback)
+    // always match reliably.
+    const redirectTo = buildSafeCallbackUrl(ROUTES.authCallback);
 
     inFlightOAuthRequest = true;
     try {
@@ -787,50 +876,7 @@ export const authService = {
         );
       }
 
-      // Pre-flight check: probe the authorize endpoint before executing a window navigation.
-      // If the Supabase project does not have the Google provider enabled, GoTrue returns
-      // HTTP 400 with {"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}.
-      // Probing it via fetch ensures the student stays on the signup/login page and sees a friendly
-      // "Not available at the moment" message instead of being redirected to an external raw JSON error page.
       if (typeof window !== 'undefined') {
-        try {
-          const probe = await fetch(data.url, {
-            method: 'GET',
-            redirect: 'manual',
-            headers: {
-              Accept: 'application/json, text/plain, */*',
-            },
-          });
-
-          if (probe.status === 400) {
-            let errorText = '';
-            try {
-              errorText = await probe.text();
-            } catch {
-              // ignore
-            }
-
-            if (
-              errorText.includes('Unsupported provider') ||
-              errorText.includes('provider is not enabled') ||
-              errorText.includes('validation_failed') ||
-              !errorText
-            ) {
-              throw new AuthServiceError(
-                'OAUTH_PROVIDER_DISABLED',
-                'Google sign-in is not available at the moment. Please use email and password.',
-                { messageKey: 'auth.errors.googleUnavailable' },
-              );
-            }
-          }
-        } catch (probeErr) {
-          if (probeErr instanceof AuthServiceError) {
-            throw probeErr;
-          }
-          // Non-AuthServiceErrors (such as CORS redirect from accounts.google.com when enabled)
-          // mean the provider is active and safe to navigate to.
-        }
-
         try {
           window.location.assign(data.url);
         } catch {
@@ -841,11 +887,165 @@ export const authService = {
       return {
         provider: 'google',
         redirectTo,
+        intendedDestination: safeDestination,
         url: data.url,
       };
     } finally {
       inFlightOAuthRequest = false;
     }
+  },
+
+  /**
+   * Completes the OAuth redirect callback on `/auth/callback`.
+   * Supports PKCE (`?code=...` via `exchangeCodeForSession`), implicit hash fallback
+   * (`#access_token=...&refresh_token=...` via `setSession`), and deduplicates
+   * concurrent/StrictMode invocations for the same single-use authorization code.
+   */
+  async completeOAuthCallback(params: {
+    search: string;
+    hash: string;
+  }): Promise<AuthenticatedUserSummary> {
+    const client = requireConfiguredClient();
+
+    const searchParams = new URLSearchParams(params.search);
+    const hashParams = new URLSearchParams(
+      params.hash.startsWith('#') ? params.hash.slice(1) : params.hash,
+    );
+
+    // 1. Surface provider/Supabase callback error parameters accurately
+    const providerError =
+      searchParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error_description') ||
+      hashParams.get('error');
+
+    const providerErrorCode =
+      searchParams.get('error_code') ||
+      hashParams.get('error_code') ||
+      searchParams.get('error') ||
+      hashParams.get('error');
+
+    if (providerError || providerErrorCode) {
+      const rawError = {
+        code: providerErrorCode ?? 'oauth_error',
+        message: providerError ?? 'OAuth callback returned an error',
+      };
+      logSanitizedAuthDiagnostic('completeOAuthCallback:providerError', rawError);
+      throw translateAuthError(rawError, { flow: 'oauth' });
+    }
+
+    const authCode = searchParams.get('code')?.trim() || '';
+    const accessToken = hashParams.get('access_token')?.trim() || '';
+    const refreshToken = hashParams.get('refresh_token')?.trim() || '';
+
+    const finalizeUser = async (
+      rawUser: Parameters<typeof extractSanitizedUser>[0],
+    ): Promise<AuthenticatedUserSummary> => {
+      const user = extractSanitizedUser(rawUser);
+      try {
+        await ensureAuthenticatedProfile(user);
+      } catch {
+        // Non-fatal: DB trigger also provisions profiles; do not fail a valid OAuth login
+      }
+      seedLocalProfileIdentityIfEmpty(user.fullName);
+      scrubOAuthCallbackUrl();
+      return user;
+    };
+
+    // 2. PKCE authorization code exchange (`?code=...`)
+    if (authCode) {
+      const cacheKey = `pkce:${authCode}`;
+      const existingPromise = oauthCallbackExchangeCache.get(cacheKey);
+      if (existingPromise) {
+        return existingPromise;
+      }
+
+      const exchangePromise = (async () => {
+        const { data, error } = await client.auth.exchangeCodeForSession(authCode);
+
+        if (error) {
+          logSanitizedAuthDiagnostic(
+            'completeOAuthCallback:exchangeCodeForSession',
+            error,
+          );
+          throw translateAuthError(error, { flow: 'oauth' });
+        }
+
+        const rawUser = data.session?.user ?? data.user;
+        if (!rawUser) {
+          throw new AuthServiceError(
+            'OAUTH_CALLBACK_FAILED',
+            'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+            { messageKey: 'auth.errors.oauthCallbackFailed' },
+          );
+        }
+
+        return finalizeUser(rawUser);
+      })();
+
+      oauthCallbackExchangeCache.set(cacheKey, exchangePromise);
+      exchangePromise.catch(() => {
+        // Evict failed attempts so a fresh retry isn't stuck on a rejected promise
+        if (oauthCallbackExchangeCache.get(cacheKey) === exchangePromise) {
+          oauthCallbackExchangeCache.delete(cacheKey);
+        }
+      });
+
+      return exchangePromise;
+    }
+
+    // 3. Implicit hash token fallback (`#access_token=...&refresh_token=...`)
+    if (accessToken && refreshToken) {
+      const cacheKey = `implicit:${accessToken.slice(0, 24)}`;
+      const existingPromise = oauthCallbackExchangeCache.get(cacheKey);
+      if (existingPromise) {
+        return existingPromise;
+      }
+
+      const sessionPromise = (async () => {
+        const { data, error } = await client.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+
+        if (error) {
+          logSanitizedAuthDiagnostic('completeOAuthCallback:setSession', error);
+          throw translateAuthError(error, { flow: 'oauth' });
+        }
+
+        const rawUser = data.session?.user ?? data.user;
+        if (!rawUser) {
+          throw new AuthServiceError(
+            'OAUTH_CALLBACK_FAILED',
+            'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+            { messageKey: 'auth.errors.oauthCallbackFailed' },
+          );
+        }
+
+        return finalizeUser(rawUser);
+      })();
+
+      oauthCallbackExchangeCache.set(cacheKey, sessionPromise);
+      sessionPromise.catch(() => {
+        if (oauthCallbackExchangeCache.get(cacheKey) === sessionPromise) {
+          oauthCallbackExchangeCache.delete(cacheKey);
+        }
+      });
+
+      return sessionPromise;
+    }
+
+    // 4. Fallback: check whether a valid session is already persisted (e.g. page reload after URL scrub)
+    const restoredUser = await authService.restoreSession();
+    if (restoredUser) {
+      return restoredUser;
+    }
+
+    throw new AuthServiceError(
+      'OAUTH_CALLBACK_FAILED',
+      'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+      { messageKey: 'auth.errors.oauthCallbackFailed' },
+    );
   },
 
   /**

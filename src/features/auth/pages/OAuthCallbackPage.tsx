@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { notify } from '@/components/ui/notify';
+import { consumeOAuthIntendedRedirectPath } from '@/services/auth/authService';
 import {
-  OAUTH_INTENDED_PATH_STORAGE_KEY,
-  validateInternalRedirectPath,
-} from '@/services/auth/authService';
-import { resolveLocalizedAuthErrorMessage } from '@/services/auth/authErrorHandler';
+  AuthServiceError,
+  resolveLocalizedAuthErrorMessage,
+} from '@/services/auth/authErrorHandler';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export function OAuthCallbackPage() {
@@ -16,93 +16,65 @@ export function OAuthCallbackPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const initialize = useAuthStore((s) => s.initialize);
+  const completeOAuthCallback = useAuthStore((s) => s.completeOAuthCallback);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Capture initial callback query/hash once so scrubbing the URL bar does not re-trigger the exchange
+  const callbackParamsRef = useRef({
+    search: location.search,
+    hash: location.hash,
+  });
+  const translateRef = useRef(t);
+  translateRef.current = t;
 
   useEffect(() => {
     let cancelled = false;
 
-    async function completeOAuthCallback() {
-      const searchParams = new URLSearchParams(location.search);
-      const hashParams = new URLSearchParams(
-        location.hash.startsWith('#') ? location.hash.slice(1) : location.hash,
-      );
-
-      const providerError =
-        searchParams.get('error_description') ||
-        searchParams.get('error') ||
-        hashParams.get('error_description') ||
-        hashParams.get('error');
-
-      const providerErrorCode =
-        searchParams.get('error_code') || hashParams.get('error_code');
-
-      if (providerError || providerErrorCode) {
-        const friendly = resolveLocalizedAuthErrorMessage(
-          {
-            code: providerErrorCode ?? 'oauth_error',
-            message: providerError ?? 'OAuth sign-in failed',
-          },
-          t,
-          { flow: 'oauth' },
-        );
-        if (!cancelled) {
-          setErrorMsg(friendly);
-        }
-        return;
-      }
-
-      let storedRedirect: string | null = null;
-      try {
-        storedRedirect = window.sessionStorage.getItem(
-          OAUTH_INTENDED_PATH_STORAGE_KEY,
-        );
-        window.sessionStorage.removeItem(OAUTH_INTENDED_PATH_STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-
-      const nextParam = searchParams.get('next') ?? storedRedirect;
-      const safeDestination = validateInternalRedirectPath(
-        nextParam,
-        ROUTES.dashboard,
-      );
+    async function runCallback() {
+      const { search, hash } = callbackParamsRef.current;
 
       try {
-        await initialize();
-        const currentState = useAuthStore.getState();
+        await completeOAuthCallback({ search, hash });
         if (cancelled) return;
 
-        if (currentState.status === 'authenticated' && currentState.user) {
-          notify.success(t('auth.login.success'));
-          navigate(safeDestination, { replace: true });
+        const safeDestination = consumeOAuthIntendedRedirectPath(
+          search,
+          ROUTES.dashboard,
+        );
+        notify.success(translateRef.current('auth.login.success'));
+        navigate(safeDestination, { replace: true });
+      } catch (err) {
+        if (cancelled) return;
+        const friendly = resolveLocalizedAuthErrorMessage(
+          err,
+          translateRef.current,
+          { flow: 'oauth' },
+        );
+
+        // Only redirect directly to /login with a cancellation banner when the user
+        // explicitly cancelled Google consent (`access_denied`). For technical/PKCE/callback
+        // failures, keep the student on the callback screen with the accurate diagnostic message.
+        if (
+          err instanceof AuthServiceError &&
+          err.code === 'OAUTH_PROVIDER_ERROR'
+        ) {
+          navigate(ROUTES.login, {
+            replace: true,
+            state: { oauthError: friendly },
+          });
           return;
         }
 
-        const fallbackError = resolveLocalizedAuthErrorMessage(
-          { code: 'access_denied', message: 'OAuth session was not established' },
-          t,
-          { flow: 'oauth' },
-        );
-        navigate(ROUTES.login, {
-          replace: true,
-          state: { oauthError: fallbackError },
-        });
-      } catch (err) {
-        if (cancelled) return;
-        const friendly = resolveLocalizedAuthErrorMessage(err, t, {
-          flow: 'oauth',
-        });
         setErrorMsg(friendly);
       }
     }
 
-    void completeOAuthCallback();
+    void runCallback();
 
     return () => {
       cancelled = true;
     };
-  }, [initialize, location.hash, location.search, navigate, t]);
+  }, [completeOAuthCallback, navigate]);
 
   return (
     <div className="flex flex-col gap-6">

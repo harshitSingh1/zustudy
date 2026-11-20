@@ -51,6 +51,7 @@ export function getSupabaseClient(): TypedSupabaseClient | null {
 
   singletonClient = createClient<Database>(config.url, config.anonKey, {
     auth: {
+      flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,

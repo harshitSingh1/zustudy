@@ -250,13 +250,24 @@ describe('Prompt 22 — Secure Authentication, User Ownership & API Security Tes
         },
       } as never);
 
-      const oauthRes = await useAuthStore.getState().signInWithGoogle({
-        redirectPath: 'https://evil-attacker.example.com/phish',
-      });
-      expect(oauthRes.provider).toBe('google');
-      // External redirect must be sanitized back to /app/dashboard
-      expect(oauthRes.redirectTo).toContain('/app/dashboard');
-      expect(oauthRes.redirectTo).not.toContain('evil-attacker');
+      const originalFetch = window.fetch;
+      const fetchSpy = vi.fn();
+      window.fetch = fetchSpy as unknown as typeof window.fetch;
+      try {
+        const oauthRes = await useAuthStore.getState().signInWithGoogle({
+          redirectPath: 'https://evil-attacker.example.com/phish',
+        });
+        expect(oauthRes.provider).toBe('google');
+        // Callback URL sent to Supabase stays cleanly at /auth/callback without query params
+        expect(oauthRes.redirectTo).toMatch(/\/auth\/callback$/);
+        expect(oauthRes.redirectTo).not.toContain('evil-attacker');
+        // External intended destination must be sanitized back to /app/dashboard
+        expect(oauthRes.intendedDestination).toBe('/app/dashboard');
+        // Must never pre-fetch the OAuth authorize URL (avoids duplicate GoTrue redirects)
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        window.fetch = originalFetch;
+      }
 
       const recoveryRes = await useAuthStore.getState().requestPasswordRecovery({
         email: 'student@example.com',
@@ -573,6 +584,16 @@ describe('Prompt 22 — Secure Authentication, User Ownership & API Security Tes
       expect(envExample).toContain('VITE_SUPABASE_ANON_KEY=');
       expect(envExample).not.toContain('SUPABASE_SERVICE_ROLE_KEY=');
       expect(envExample).not.toContain('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9');
+    });
+
+    it('verifies public/_headers allows Cloudflare Web Analytics safely without wildcard script-src', () => {
+      const headersContent = fs.readFileSync(
+        path.resolve('public/_headers'),
+        'utf-8',
+      );
+      expect(headersContent).toContain('https://static.cloudflareinsights.com');
+      expect(headersContent).toContain('https://cloudflareinsights.com');
+      expect(headersContent).not.toMatch(/script-src[^;]*\*/);
     });
   });
 });
