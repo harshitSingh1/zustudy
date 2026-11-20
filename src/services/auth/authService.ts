@@ -342,10 +342,16 @@ export function validateInternalRedirectPath(
     return fallback;
   }
 
+  const hasControlChar = Array.from(trimmed).some((ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+
   if (
     trimmed.includes('://') ||
     trimmed.toLowerCase().startsWith('/javascript:') ||
-    trimmed.includes('\\')
+    trimmed.includes('\\') ||
+    hasControlChar
   ) {
     return fallback;
   }
@@ -878,8 +884,24 @@ export const authService = {
 
       if (typeof window !== 'undefined') {
         try {
-          window.location.assign(data.url);
-        } catch {
+          const parsedUrl = new URL(data.url);
+          const isSafeProtocol =
+            parsedUrl.protocol === 'https:' ||
+            (parsedUrl.protocol === 'http:' &&
+              (parsedUrl.hostname === 'localhost' ||
+                parsedUrl.hostname === '127.0.0.1'));
+          if (!isSafeProtocol) {
+            throw new AuthServiceError(
+              'OAUTH_CALLBACK_FAILED',
+              'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+              { messageKey: 'auth.errors.oauthCallbackFailed' },
+            );
+          }
+          window.location.assign(parsedUrl.toString());
+        } catch (navErr) {
+          if (navErr instanceof AuthServiceError) {
+            throw navErr;
+          }
           // In test environments or non-navigable frames
         }
       }
@@ -896,10 +918,10 @@ export const authService = {
   },
 
   /**
-   * Completes the OAuth redirect callback on `/auth/callback`.
-   * Supports PKCE (`?code=...` via `exchangeCodeForSession`), implicit hash fallback
-   * (`#access_token=...&refresh_token=...` via `setSession`), and deduplicates
-   * concurrent/StrictMode invocations for the same single-use authorization code.
+   * Completes the OAuth redirect callback on `/auth/callback` using PKCE strictly.
+   * Exchanges the single-use `?code=...` authorization code via `exchangeCodeForSession`
+   * (deduplicated for React StrictMode safety), rejects implicit hash bearer tokens,
+   * and scrubs callback parameters from browser history.
    */
   async completeOAuthCallback(params: {
     search: string;
@@ -931,28 +953,13 @@ export const authService = {
         message: providerError ?? 'OAuth callback returned an error',
       };
       logSanitizedAuthDiagnostic('completeOAuthCallback:providerError', rawError);
+      scrubOAuthCallbackUrl();
       throw translateAuthError(rawError, { flow: 'oauth' });
     }
 
     const authCode = searchParams.get('code')?.trim() || '';
-    const accessToken = hashParams.get('access_token')?.trim() || '';
-    const refreshToken = hashParams.get('refresh_token')?.trim() || '';
 
-    const finalizeUser = async (
-      rawUser: Parameters<typeof extractSanitizedUser>[0],
-    ): Promise<AuthenticatedUserSummary> => {
-      const user = extractSanitizedUser(rawUser);
-      try {
-        await ensureAuthenticatedProfile(user);
-      } catch {
-        // Non-fatal: DB trigger also provisions profiles; do not fail a valid OAuth login
-      }
-      seedLocalProfileIdentityIfEmpty(user.fullName);
-      scrubOAuthCallbackUrl();
-      return user;
-    };
-
-    // 2. PKCE authorization code exchange (`?code=...`)
+    // 2. PKCE authorization code exchange (`?code=...`) — strictly single-execution per code
     if (authCode) {
       const cacheKey = `pkce:${authCode}`;
       const existingPromise = oauthCallbackExchangeCache.get(cacheKey);
@@ -968,11 +975,13 @@ export const authService = {
             'completeOAuthCallback:exchangeCodeForSession',
             error,
           );
+          scrubOAuthCallbackUrl();
           throw translateAuthError(error, { flow: 'oauth' });
         }
 
         const rawUser = data.session?.user ?? data.user;
         if (!rawUser) {
+          scrubOAuthCallbackUrl();
           throw new AuthServiceError(
             'OAUTH_CALLBACK_FAILED',
             'Google sign-in could not establish your session. Please try again or sign in with email and password.',
@@ -980,7 +989,15 @@ export const authService = {
           );
         }
 
-        return finalizeUser(rawUser);
+        const user = extractSanitizedUser(rawUser);
+        try {
+          await ensureAuthenticatedProfile(user);
+        } catch {
+          // Non-fatal: DB trigger also provisions profiles; do not fail a valid OAuth login
+        }
+        seedLocalProfileIdentityIfEmpty(user.fullName);
+        scrubOAuthCallbackUrl();
+        return user;
       })();
 
       oauthCallbackExchangeCache.set(cacheKey, exchangePromise);
@@ -994,45 +1011,18 @@ export const authService = {
       return exchangePromise;
     }
 
-    // 3. Implicit hash token fallback (`#access_token=...&refresh_token=...`)
-    if (accessToken && refreshToken) {
-      const cacheKey = `implicit:${accessToken.slice(0, 24)}`;
-      const existingPromise = oauthCallbackExchangeCache.get(cacheKey);
-      if (existingPromise) {
-        return existingPromise;
-      }
-
-      const sessionPromise = (async () => {
-        const { data, error } = await client.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-
-        if (error) {
-          logSanitizedAuthDiagnostic('completeOAuthCallback:setSession', error);
-          throw translateAuthError(error, { flow: 'oauth' });
-        }
-
-        const rawUser = data.session?.user ?? data.user;
-        if (!rawUser) {
-          throw new AuthServiceError(
-            'OAUTH_CALLBACK_FAILED',
-            'Google sign-in could not establish your session. Please try again or sign in with email and password.',
-            { messageKey: 'auth.errors.oauthCallbackFailed' },
-          );
-        }
-
-        return finalizeUser(rawUser);
-      })();
-
-      oauthCallbackExchangeCache.set(cacheKey, sessionPromise);
-      sessionPromise.catch(() => {
-        if (oauthCallbackExchangeCache.get(cacheKey) === sessionPromise) {
-          oauthCallbackExchangeCache.delete(cacheKey);
-        }
+    // 3. Reject implicit hash bearer tokens strictly (production auth is PKCE-only)
+    if (hashParams.has('access_token') || hashParams.has('refresh_token')) {
+      scrubOAuthCallbackUrl();
+      logSanitizedAuthDiagnostic('completeOAuthCallback:implicitRejected', {
+        code: 'unsupported_implicit_flow',
+        message: 'Implicit OAuth hash tokens are not accepted in PKCE-only mode',
       });
-
-      return sessionPromise;
+      throw new AuthServiceError(
+        'OAUTH_CALLBACK_FAILED',
+        'Google sign-in could not establish your session. Please try again or sign in with email and password.',
+        { messageKey: 'auth.errors.oauthCallbackFailed' },
+      );
     }
 
     // 4. Fallback: check whether a valid session is already persisted (e.g. page reload after URL scrub)
@@ -1135,6 +1125,16 @@ export const authService = {
   },
 
   async signOut(): Promise<void> {
+    oauthCallbackExchangeCache.clear();
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(OAUTH_INTENDED_PATH_STORAGE_KEY);
+        window.localStorage.removeItem(OAUTH_INTENDED_PATH_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     const client = getSupabaseClient();
     if (!client) {
       return;

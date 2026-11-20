@@ -56,6 +56,7 @@ import {
 import {
   handleAccountIdentityTransition,
   initializeAuthSessionListener,
+  type AuthLifecycleEvent,
 } from '@/services/auth/authSessionManager';
 
 export { AuthServiceError } from '@/services/auth/authErrorHandler';
@@ -173,6 +174,51 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
     });
   }
 
+  function handleAuthLifecycleEvent(
+    event: AuthLifecycleEvent,
+    user: AuthenticatedUserSummary | null,
+  ) {
+    set({ lastAuthEvent: event });
+
+    if (event === 'PASSWORD_RECOVERY') {
+      set({
+        status: 'unauthenticated',
+        workspaceMode: 'local_only',
+        isInitialized: true,
+        user,
+        isPasswordRecoveryMode: true,
+        lastError: null,
+        lastErrorCode: null,
+        lastErrorMessageKey: null,
+      });
+      return;
+    }
+
+    if (
+      event === 'SIGNED_IN' ||
+      event === 'TOKEN_REFRESHED' ||
+      event === 'USER_UPDATED'
+    ) {
+      if (user && !get().isPasswordRecoveryMode) {
+        applyAuthenticatedIdentity(user);
+      }
+      return;
+    }
+
+    if (event === 'SIGNED_OUT') {
+      handleAccountIdentityTransition(null);
+      set({
+        status: hasActiveDemoSessionStorage()
+          ? 'local_only'
+          : 'unauthenticated',
+        workspaceMode: 'local_only',
+        isInitialized: true,
+        user: null,
+        isPasswordRecoveryMode: false,
+      });
+    }
+  }
+
   return {
     status: getInitialStatus(),
     workspaceMode: 'local_only',
@@ -188,47 +234,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
     lastAuthEvent: null,
 
     initialize: async () => {
-      initializeAuthSessionListener((event, user) => {
-        set({ lastAuthEvent: event });
-
-        if (event === 'PASSWORD_RECOVERY') {
-          set({
-            status: 'unauthenticated',
-            workspaceMode: 'local_only',
-            isInitialized: true,
-            user,
-            isPasswordRecoveryMode: true,
-            lastError: null,
-            lastErrorCode: null,
-            lastErrorMessageKey: null,
-          });
-          return;
-        }
-
-        if (
-          event === 'SIGNED_IN' ||
-          event === 'TOKEN_REFRESHED' ||
-          event === 'USER_UPDATED'
-        ) {
-          if (user && !get().isPasswordRecoveryMode) {
-            applyAuthenticatedIdentity(user);
-          }
-          return;
-        }
-
-        if (event === 'SIGNED_OUT') {
-          handleAccountIdentityTransition(null);
-          set({
-            status: hasActiveDemoSessionStorage()
-              ? 'local_only'
-              : 'unauthenticated',
-            workspaceMode: 'local_only',
-            isInitialized: true,
-            user: null,
-            isPasswordRecoveryMode: false,
-          });
-        }
-      });
+      initializeAuthSessionListener(handleAuthLifecycleEvent);
 
       if (!isSupabaseConfigured()) {
         if (get().status === 'authenticated' && get().user) {
@@ -503,19 +509,8 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
     },
 
     completeOAuthCallback: async (params) => {
-      // Ensure auth lifecycle listener is active before exchanging the OAuth code
-      initializeAuthSessionListener((event, user) => {
-        set({ lastAuthEvent: event });
-        if (
-          (event === 'SIGNED_IN' ||
-            event === 'TOKEN_REFRESHED' ||
-            event === 'USER_UPDATED') &&
-          user &&
-          !get().isPasswordRecoveryMode
-        ) {
-          applyAuthenticatedIdentity(user);
-        }
-      });
+      // Ensure the single shared auth lifecycle listener is active before exchanging the OAuth code
+      initializeAuthSessionListener(handleAuthLifecycleEvent);
 
       set({
         isSubmitting: true,

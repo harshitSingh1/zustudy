@@ -938,10 +938,38 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
       expect(second.id).toBe('uuid-google-dedupe-1');
     });
 
-    it('supports implicit hash token callback fallback via setSession', async () => {
+    it('rejects implicit hash bearer tokens strictly (PKCE-only) and never calls setSession', async () => {
+      const setSession = vi.fn();
+
+      setSupabaseClientForTesting({
+        auth: {
+          setSession,
+          getSession: vi.fn().mockResolvedValue({
+            data: { session: null },
+            error: null,
+          }),
+          onAuthStateChange: vi.fn().mockReturnValue({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          }),
+        },
+      } as never);
+
+      await expect(
+        useAuthStore.getState().completeOAuthCallback({
+          search: '',
+          hash: '#access_token=injected-access&refresh_token=injected-refresh',
+        }),
+      ).rejects.toThrow(/could not establish your session/i);
+
+      expect(setSession).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().status).toBe('unauthenticated');
+      expect(useAuthStore.getState().user).toBeNull();
+    });
+
+    it('persists authenticated session across reload and clears auth state cleanly on logout', async () => {
       const mockUser = {
-        id: 'uuid-google-implicit-1',
-        email: 'implicit@example.com',
+        id: 'uuid-google-persist-1',
+        email: 'persist@example.com',
         email_confirmed_at: '2026-11-19T00:00:00.000Z',
         created_at: '2026-11-19T00:00:00.000Z',
         last_sign_in_at: '2026-11-19T00:00:00.000Z',
@@ -949,14 +977,28 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
         app_metadata: { provider: 'google' },
       };
 
-      const setSession = vi.fn().mockResolvedValue({
-        data: { session: { user: mockUser }, user: mockUser },
+      let activeSession: { user: typeof mockUser } | null = null;
+      const exchangeCodeForSession = vi.fn().mockImplementation(async () => {
+        activeSession = { user: mockUser };
+        return {
+          data: { session: activeSession, user: mockUser },
+          error: null,
+        };
+      });
+      const getSession = vi.fn().mockImplementation(async () => ({
+        data: { session: activeSession },
         error: null,
+      }));
+      const signOut = vi.fn().mockImplementation(async () => {
+        activeSession = null;
+        return { error: null };
       });
 
       setSupabaseClientForTesting({
         auth: {
-          setSession,
+          exchangeCodeForSession,
+          getSession,
+          signOut,
           onAuthStateChange: vi.fn().mockReturnValue({
             data: { subscription: { unsubscribe: vi.fn() } },
           }),
@@ -965,7 +1007,7 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
           select: vi.fn().mockReturnValue({
             eq: vi.fn().mockReturnValue({
               maybeSingle: vi.fn().mockResolvedValue({
-                data: { id: 'uuid-google-implicit-1' },
+                data: { id: 'uuid-google-persist-1' },
                 error: null,
               }),
             }),
@@ -973,17 +1015,23 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
         }),
       } as never);
 
-      const user = await useAuthStore.getState().completeOAuthCallback({
-        search: '',
-        hash: '#access_token=implicit-access&refresh_token=implicit-refresh',
-      });
-
-      expect(setSession).toHaveBeenCalledWith({
-        access_token: 'implicit-access',
-        refresh_token: 'implicit-refresh',
-      });
-      expect(user.id).toBe('uuid-google-implicit-1');
+      await useAuthStore
+        .getState()
+        .completeOAuthCallback({ search: '?code=persist-pkce-code', hash: '' });
       expect(useAuthStore.getState().status).toBe('authenticated');
+
+      // Simulate full page reload: reset in-memory Zustand state and re-run initialize()
+      useAuthStore.getState().resetForTesting();
+      expect(useAuthStore.getState().user).toBeNull();
+      await useAuthStore.getState().initialize();
+      expect(useAuthStore.getState().status).toBe('authenticated');
+      expect(useAuthStore.getState().user?.id).toBe('uuid-google-persist-1');
+
+      // Logout clears both Supabase session and local store state
+      await useAuthStore.getState().signOut();
+      expect(signOut).toHaveBeenCalledTimes(1);
+      expect(useAuthStore.getState().status).toBe('unauthenticated');
+      expect(useAuthStore.getState().user).toBeNull();
     });
 
     it('shows a specific PKCE verification error instead of blaming user cancellation when exchangeCodeForSession fails', async () => {
