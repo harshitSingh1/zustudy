@@ -1,4 +1,5 @@
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import type { AuthenticatedUserSummary } from '@/services/auth/authService';
 import {
@@ -195,6 +196,13 @@ export async function pullAndReconcileRemoteStudentData(
     return { synced: false, pulledAcademicProfile: false };
   }
 
+  // Capture the user namespace BEFORE the remote request. An old account's
+  // responses must never write into a newly signed-in student's local cache.
+  const startingNamespace = getActiveStorageUserNamespace();
+  if (startingNamespace && startingNamespace !== authUser.id) {
+    return { synced: false, pulledAcademicProfile: false };
+  }
+
   let pulledAcademicProfile = false;
 
   try {
@@ -298,6 +306,12 @@ export async function pullAndReconcileRemoteStudentData(
           ?.eq?.('user_id', authUser.id) ?? { data: [] },
       ).catch(() => ({ data: [] })),
     ]);
+
+    // Authentication can change while the network is in flight. Reject
+    // the entire obsolete response before writing any user-scoped stores.
+    if (getActiveStorageUserNamespace() !== startingNamespace) {
+      return { synced: false, pulledAcademicProfile: false };
+    }
 
     const remoteAcademic = academicRes.data as AcademicProfileRow | null;
     if (remoteAcademic) {
