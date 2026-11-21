@@ -1391,6 +1391,10 @@ export interface Database {
       };
     };
     Functions: {
+      cancel_study_room_invitation: {
+        Args: { p_invitation_id: string };
+        Returns: Json;
+      };
       send_study_room_invitation: {
         Args: { p_room_id: string; p_invitee_id: string };
         Returns: Json;
