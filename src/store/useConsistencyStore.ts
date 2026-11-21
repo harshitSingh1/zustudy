@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { notify } from '@/components/ui/notify';
-import { DEMO_USER_ID } from '@/lib/constants/app';
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { ROUTES } from '@/lib/constants/routes';
 import {
   formatLocalDateKey,
@@ -205,14 +205,14 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       ] = await Promise.all([
         focusSessionRepository.getRecordedSessions(),
         timetableRepository.getMasterBlocks(),
-        subjectRepository.getSubjectsWithMetrics(DEMO_USER_ID),
-        onboardingRepository.getProfile(DEMO_USER_ID),
-        onboardingRepository.getDraft(DEMO_USER_ID),
-        goalRepository.getGoals(DEMO_USER_ID),
-        missionRepository.getAllMissions(DEMO_USER_ID),
-        consistencyRepository.getPreferences(DEMO_USER_ID),
-        consistencyRepository.getComebackState(DEMO_USER_ID),
-        consistencyRepository.getNotifications(DEMO_USER_ID),
+        subjectRepository.getSubjectsWithMetrics(resolveEffectiveStudentUserId()),
+        onboardingRepository.getProfile(resolveEffectiveStudentUserId()),
+        onboardingRepository.getDraft(resolveEffectiveStudentUserId()),
+        goalRepository.getGoals(resolveEffectiveStudentUserId()),
+        missionRepository.getAllMissions(resolveEffectiveStudentUserId()),
+        consistencyRepository.getPreferences(resolveEffectiveStudentUserId()),
+        consistencyRepository.getComebackState(resolveEffectiveStudentUserId()),
+        consistencyRepository.getNotifications(resolveEffectiveStudentUserId()),
         quizAttemptRepository.getAll(),
         revisionRepository.getSchedules(),
       ]);
@@ -225,13 +225,13 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let goals = storedGoals;
       if (goals.length === 0 && profile && profile.onboardingCompleted) {
         const seeded = buildInitialGoalsFromProfile({
-          userId: DEMO_USER_ID,
+          userId: resolveEffectiveStudentUserId(),
           profile,
           subjects,
           referenceDateKey: refKey,
         });
         if (seeded.length > 0) {
-          goals = await goalRepository.replaceAllGoals(DEMO_USER_ID, seeded);
+          goals = await goalRepository.replaceAllGoals(resolveEffectiveStudentUserId(), seeded);
           for (const g of goals) {
             try {
               await syncEngine.trackMutation(
@@ -248,7 +248,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       }
 
       const activityRecords = (studyActivityRecordsStore.read() ?? []).filter(
-        (rec) => recordBelongsToLocalUser(rec.userId, DEMO_USER_ID),
+        (rec) => recordBelongsToLocalUser(rec.userId, resolveEffectiveStudentUserId()),
       );
       const allValidSlices = buildMergedNormalizedStudySlices({
         recordedSessions: rawSessions,
@@ -256,7 +256,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         subjects,
         profile,
         referenceDateKey: refKey,
-        userId: DEMO_USER_ID,
+        userId: resolveEffectiveStudentUserId(),
       }).combinedSlices;
       const dailyStatsMap = aggregateDailyStudyStatsByDate(
         allValidSlices,
@@ -272,7 +272,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let comebackState = comebackEval.updatedState;
       if (comebackState.status !== storedComeback.status) {
         comebackState = await consistencyRepository.saveComebackState(
-          DEMO_USER_ID,
+          resolveEffectiveStudentUserId(),
           comebackState,
         );
       }
@@ -289,7 +289,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let missionsToPersist = [...storedMissions];
       if (existingDailyForToday.length < 4) {
         const generatedDaily = generateDailyMissionsForDate({
-          userId: DEMO_USER_ID,
+          userId: resolveEffectiveStudentUserId(),
           referenceDateKey: refKey,
           profile,
           subjects,
@@ -325,7 +325,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
       if (existingWeeklyForWeek.length === 0) {
         const generatedWeekly = generateWeeklyMissionsForWeek({
-          userId: DEMO_USER_ID,
+          userId: resolveEffectiveStudentUserId(),
           referenceDateKey: refKey,
           profile,
           subjects,
@@ -375,7 +375,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       });
 
       const savedAllMissions = await missionRepository.saveMissions(
-        DEMO_USER_ID,
+        resolveEffectiveStudentUserId(),
         recomputedMissions,
       );
 
@@ -551,13 +551,13 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
         if (newEventKeys.length > 0) {
           updatedPreferences = await consistencyRepository.savePreferences(
-            DEMO_USER_ID,
+            resolveEffectiveStudentUserId(),
             {
               notifiedEventKeys: Array.from(notifiedSet),
             },
           );
           updatedNotifications = await consistencyRepository.saveNotifications(
-            DEMO_USER_ID,
+            resolveEffectiveStudentUserId(),
             [...newNotifItems, ...storedNotifications],
           );
         }
@@ -601,7 +601,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   },
 
   saveGoal: async (input) => {
-    const saved = await goalRepository.saveGoal(DEMO_USER_ID, input);
+    const saved = await goalRepository.saveGoal(resolveEffectiveStudentUserId(), input);
 
     // Keep onboarding profile, study goals, and planner daily/weekly targets synchronized atomically
     if (
@@ -609,7 +609,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       (saved.type === 'daily_study_time' || saved.type === 'weekly_study_time')
     ) {
       const synced = synchronizeStudyTargetsInStores({
-        userId: DEMO_USER_ID,
+        userId: resolveEffectiveStudentUserId(),
         dailyStudyMinutes:
           saved.type === 'daily_study_time' ? saved.targetValue : undefined,
         weeklyStudyMinutes:
@@ -675,7 +675,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
   updateGoalStatus: async (goalId, status, note) => {
     const updated = await goalRepository.updateGoalStatus(
-      DEMO_USER_ID,
+      resolveEffectiveStudentUserId(),
       goalId,
       status,
       note,
@@ -700,7 +700,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   },
 
   deleteGoal: async (goalId) => {
-    await goalRepository.deleteGoal(DEMO_USER_ID, goalId);
+    await goalRepository.deleteGoal(resolveEffectiveStudentUserId(), goalId);
     try {
       await syncEngine.trackMutation('goal', goalId, 'DELETE', null);
     } catch {
@@ -750,11 +750,11 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   dismissGoalRecommendation: async (recommendationId) => {
     const prefs =
       get().preferences ??
-      (await consistencyRepository.getPreferences(DEMO_USER_ID));
+      (await consistencyRepository.getPreferences(resolveEffectiveStudentUserId()));
     const nextDismissed = Array.from(
       new Set([...prefs.dismissedRecommendationIds, recommendationId]),
     );
-    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+    await consistencyRepository.savePreferences(resolveEffectiveStudentUserId(), {
       dismissedRecommendationIds: nextDismissed,
     });
     await get().refreshConsistencyModule(false);
@@ -766,7 +766,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
   restoreMission: async (missionId) => {
     await missionRepository.updateMissionStatus(
-      DEMO_USER_ID,
+      resolveEffectiveStudentUserId(),
       missionId,
       'available',
     );
@@ -774,7 +774,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   },
 
   acceptSuggestedThreshold: async () => {
-    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+    await consistencyRepository.savePreferences(resolveEffectiveStudentUserId(), {
       thresholdMode: 'custom_minutes',
       customThresholdMinutes: 25,
     });
@@ -786,7 +786,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   },
 
   updateThresholdPreferences: async (params) => {
-    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+    await consistencyRepository.savePreferences(resolveEffectiveStudentUserId(), {
       thresholdMode: params.thresholdMode,
       customThresholdMinutes: params.customThresholdMinutes,
       comebackTriggerMissedDays: params.comebackTriggerMissedDays,
@@ -804,7 +804,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
     const restDays = [1, 2, 3, 4, 5, 6, 7].filter(
       (d) => !safeDays.includes(d),
     );
-    await consistencyRepository.savePreferences(DEMO_USER_ID, {
+    await consistencyRepository.savePreferences(resolveEffectiveStudentUserId(), {
       preferredStudyDays: safeDays,
       restDays,
     });
@@ -817,7 +817,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         availableDays: safeDays,
       },
     });
-    const storedProfile = await onboardingRepository.getProfile(DEMO_USER_ID);
+    const storedProfile = await onboardingRepository.getProfile(resolveEffectiveStudentUserId());
     if (storedProfile) {
       await onboardingRepository.saveProfile({
         ...storedProfile,
@@ -840,14 +840,14 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
     const state = get();
     const prefs =
       state.preferences ??
-      (await consistencyRepository.getPreferences(DEMO_USER_ID));
+      (await consistencyRepository.getPreferences(resolveEffectiveStudentUserId()));
     const normalDailyTargetMinutes = resolveNormalDailyTargetMinutes(
       state.goals,
       state.profile,
     );
 
     const activated = buildActivatedComebackState({
-      userId: DEMO_USER_ID,
+      userId: resolveEffectiveStudentUserId(),
       referenceDateKey: state.referenceDateKey,
       normalDailyTargetMinutes,
       preferences: prefs,
@@ -855,7 +855,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       durationEligibleDays: 3,
     });
 
-    await consistencyRepository.saveComebackState(DEMO_USER_ID, activated);
+    await consistencyRepository.saveComebackState(resolveEffectiveStudentUserId(), activated);
     await get().refreshConsistencyModule(false);
     await Promise.all([
       useDashboardStore.getState().loadDashboard(),
@@ -867,8 +867,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
     const state = get();
     const currentComeback =
       state.comebackState ??
-      (await consistencyRepository.getComebackState(DEMO_USER_ID));
-    await consistencyRepository.saveComebackState(DEMO_USER_ID, {
+      (await consistencyRepository.getComebackState(resolveEffectiveStudentUserId()));
+    await consistencyRepository.saveComebackState(resolveEffectiveStudentUserId(), {
       ...currentComeback,
       status:
         currentComeback.status === 'active' ? 'active' : 'dismissed',
@@ -881,8 +881,8 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
     const state = get();
     const currentComeback =
       state.comebackState ??
-      (await consistencyRepository.getComebackState(DEMO_USER_ID));
-    await consistencyRepository.saveComebackState(DEMO_USER_ID, {
+      (await consistencyRepository.getComebackState(resolveEffectiveStudentUserId()));
+    await consistencyRepository.saveComebackState(resolveEffectiveStudentUserId(), {
       ...currentComeback,
       status: 'inactive',
       activatedAtDate: null,
@@ -907,20 +907,20 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
   markAllNotificationsRead: async () => {
     const updated = get().notifications.map((n) => ({ ...n, read: true }));
-    await consistencyRepository.saveNotifications(DEMO_USER_ID, updated);
+    await consistencyRepository.saveNotifications(resolveEffectiveStudentUserId(), updated);
     set({ notifications: updated });
   },
 
   clearAllNotifications: async () => {
-    await consistencyRepository.saveNotifications(DEMO_USER_ID, []);
+    await consistencyRepository.saveNotifications(resolveEffectiveStudentUserId(), []);
     set({ notifications: [] });
   },
 
   resetConsistencyForTests: async () => {
     const today = formatLocalDateKey(new Date());
-    await goalRepository.replaceAllGoals(DEMO_USER_ID, []);
-    await missionRepository.clearMissions(DEMO_USER_ID);
-    await consistencyRepository.resetAll(DEMO_USER_ID);
+    await goalRepository.replaceAllGoals(resolveEffectiveStudentUserId(), []);
+    await missionRepository.clearMissions(resolveEffectiveStudentUserId());
+    await consistencyRepository.resetAll(resolveEffectiveStudentUserId());
     set({
       status: 'idle',
       referenceDateKey: today,
