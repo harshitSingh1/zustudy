@@ -488,8 +488,18 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         leagueRepository.getAllProfiles(),
       ]);
 
-      const userMatches = allMatches.filter(
-        (m) => m.participantOneId === userId,
+      // Rebuild recent completed-match results from canonical server answers
+      // rather than displaying empty or stale local history after refresh.
+      const userMatches = await Promise.all(
+        allMatches.filter((m) => m.participantOneId === userId).map(async (m) => {
+          if (!isServerMatch(m) || m.status !== 'completed' || m.finalSummary) return m;
+          try {
+            return await leagueRepository.syncRemoteKnockoutMatch(m);
+          } catch (err) {
+            console.warn('[league] Unable to load match history from server:', err);
+            return m;
+          }
+        }),
       );
 
       let currentActiveMatch = activeMatch;
