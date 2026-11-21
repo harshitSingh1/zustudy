@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import { ROUTES } from '@/lib/constants/routes';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { communityRepository } from '../repositories/communityRepository';
@@ -74,6 +75,10 @@ interface CommunityState {
   ) => FriendRequestRecord;
   sendFriendRequestConfirmed: (
     recipientId: string,
+    message?: string | null,
+  ) => Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }>;
+  sendFriendRequestByStudentId: (
+    studentId: string,
     message?: string | null,
   ) => Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }>;
   respondToFriendRequest: (
@@ -397,6 +402,17 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       set({ errorMessage: result.error });
     }
     return result;
+  },
+
+  sendFriendRequestByStudentId: async (studentId, message) => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return { ok: false, error: 'Connect to ZUSTUDY to search for a Student ID.' };
+    const { data: recipientId, error } = await supabase.rpc('resolve_student_id_for_friend_request', {
+      p_student_id: studentId.trim(),
+    });
+    if (error) return { ok: false, error: error.message };
+    if (!recipientId) return { ok: false, error: 'Student ID not found, or the student does not accept requests.' };
+    return get().sendFriendRequestConfirmed(recipientId, message);
   },
 
   respondToFriendRequest: (requestId, decision) => {
