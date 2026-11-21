@@ -1413,6 +1413,10 @@ export interface Database {
           season_type: 'weekly' | 'biweekly'; season_number: number;
         }[];
       };
+      get_my_permanent_student_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
       resolve_student_id_for_friend_request: {
         Args: { p_student_id: string };
         Returns: string | null;
