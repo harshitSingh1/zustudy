@@ -178,11 +178,11 @@ interface CommunityState {
   inviteToRoom: (
     roomId: string,
     inviteeId: string,
-  ) => StudyRoomInvitationRecord;
+  ) => Promise<StudyRoomInvitationRecord>;
   respondToRoomInvitation: (
     invitationId: string,
     decision: 'accept' | 'decline',
-  ) => StudyRoomInvitationRecord;
+  ) => Promise<StudyRoomInvitationRecord>;
   cancelRoomInvitation: (invitationId: string) => StudyRoomInvitationRecord;
   setParticipantActiveSubject: (
     roomId: string,
@@ -752,27 +752,20 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     return result;
   },
 
-  inviteToRoom: (roomId, inviteeId) => {
+  inviteToRoom: async (roomId, inviteeId) => {
     const inviterId = get().currentUserId;
-    const inv = communityRepository.inviteToRoom({
+    const inv = await communityRepository.inviteToRoomConfirmed({
       inviterId,
       roomId,
       inviteeId,
-    });
-    emitCommunityNotification({
-      title: 'Study Room Invitation',
-      message: `You were invited to study in "${inv.roomName}".`,
-      actionUrl: `/app/community/rooms/${roomId}`,
-      actionLabel: 'View Room',
-      dedupeKey: `community_room_inv_${inv.id}`,
     });
     get().refreshCommunityState();
     return inv;
   },
 
-  respondToRoomInvitation: (invitationId, decision) => {
+  respondToRoomInvitation: async (invitationId, decision) => {
     const actorUserId = get().currentUserId;
-    const inv = communityRepository.respondToRoomInvitation({
+    const inv = await communityRepository.respondToRoomInvitationConfirmed({
       actorUserId,
       invitationId,
       decision,
