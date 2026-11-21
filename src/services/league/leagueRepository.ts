@@ -177,6 +177,27 @@ export function pruneKnockoutMatchesToMaxSeven(
   return [...inProgress, ...keptCompleted];
 }
 
+export const hydrateServerKnockoutAnswers = (matchId: string, list: Array<Record<string, unknown>> | undefined, owner: string): KnockoutAnswerRecord[] =>
+      (list ?? []).map((ans) => {
+        const stamp = String(ans.submitted_at ?? new Date().toISOString());
+        const letter = ans.selected_option_id ? String(ans.selected_option_id).toLowerCase() : null;
+        const virtual = Boolean(ans.is_virtual);
+        // A live bot answer is intentionally masked by the server. Preserve
+        // its *answered* state without revealing the actual A/B/C/D choice:
+        // a null choice means skipped, not every privacy-masked bot answer.
+        const answered = ans.did_answer === true || letter !== null;
+        return {
+          id: String(ans.id ?? ''), matchId, participantId: owner,
+          isVirtual: virtual, questionId: String(ans.question_id ?? ''),
+          questionIndex: Number(ans.question_index ?? 0),
+          selectedOptionId: letter ? 'opt_' + letter : (virtual && answered ? '__hidden_bot_choice__' : null),
+          isCorrect: Boolean(ans.is_correct), responseTimeMs: Number(ans.response_time_ms ?? 0),
+          basePoints: Number(ans.base_points ?? 0), speedBonus: Number(ans.speed_bonus ?? 0),
+          pointsAwarded: Number(ans.points_awarded ?? 0),
+          submittedAt: stamp, submittedAtMs: Date.parse(stamp) || 0,
+        };
+      });
+
 export const leagueRepository = {
   async getVirtualOpponentConfig(): Promise<VirtualOpponentAdminConfig> {
     const stored = virtualOpponentConfigStore.read();
@@ -1299,31 +1320,11 @@ export const leagueRepository = {
     if (match.participantOneId !== serverP1 && match.participantOneId !== serverP2) {
       throw new Error('Local Knockout identity does not match the server');
     }
-    const hydrateAnswers = (list: Array<Record<string, unknown>> | undefined, owner: string): KnockoutAnswerRecord[] =>
-      (list ?? []).map((ans) => {
-        const stamp = String(ans.submitted_at ?? new Date().toISOString());
-        const letter = ans.selected_option_id ? String(ans.selected_option_id).toLowerCase() : null;
-        const virtual = Boolean(ans.is_virtual);
-        // A live bot answer is intentionally masked by the server. Preserve
-        // its *answered* state without revealing the actual A/B/C/D choice:
-        // a null choice means skipped, not every privacy-masked bot answer.
-        const answered = ans.did_answer === true || letter !== null;
-        return {
-          id: String(ans.id ?? ''), matchId: match.id, participantId: owner,
-          isVirtual: virtual, questionId: String(ans.question_id ?? ''),
-          questionIndex: Number(ans.question_index ?? 0),
-          selectedOptionId: letter ? 'opt_' + letter : (virtual && answered ? '__hidden_bot_choice__' : null),
-          isCorrect: Boolean(ans.is_correct), responseTimeMs: Number(ans.response_time_ms ?? 0),
-          basePoints: Number(ans.base_points ?? 0), speedBonus: Number(ans.speed_bonus ?? 0),
-          pointsAwarded: Number(ans.points_awarded ?? 0),
-          submittedAt: stamp, submittedAtMs: Date.parse(stamp) || 0,
-        };
-      });
-    const ownAnswers = hydrateAnswers(
+    const ownAnswers = hydrateServerKnockoutAnswers(match.id,
       actorIsP1 ? state.participant_one_answers : state.participant_two_answers,
       match.participantOneId,
     );
-    const opponentAnswers = hydrateAnswers(
+    const opponentAnswers = hydrateServerKnockoutAnswers(match.id,
       actorIsP1 ? state.participant_two_answers : state.participant_one_answers,
       match.participantTwoId,
     );
