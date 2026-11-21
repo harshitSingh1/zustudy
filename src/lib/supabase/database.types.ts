@@ -1403,6 +1403,16 @@ export interface Database {
         Args: { p_invitation_id: string; p_decision: string };
         Returns: Json;
       };
+      get_shared_league_standings: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string; season_id: string; user_id: string; student_id: string;
+          league_tier: string; attempt_status: 'submitted'; score: number;
+          correct_count: number; incorrect_count: number; unanswered_count: number;
+          completion_time_ms: number; started_at: string; submitted_at: string | null;
+          season_type: 'weekly' | 'biweekly'; season_number: number;
+        }[];
+      };
       get_my_friend_identity_cards: {
         Args: Record<PropertyKey, never>;
         Returns: { user_id: string; display_name: string; student_id: string }[];
