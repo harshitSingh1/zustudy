@@ -550,6 +550,7 @@ export const leagueRepository = {
         matchesRes,
         seasonsRes,
         participationsRes,
+        sharedStandingsRes,
       ] = await Promise.all([
         Promise.resolve(
           supabase
@@ -585,6 +586,8 @@ export const leagueRepository = {
             .select('*')
             .or(`user_id.eq.${userId},attempt_status.eq.submitted`),
         ).catch((err) => ({ data: null, error: err })),
+        Promise.resolve(supabase.rpc('get_shared_league_standings'))
+          .catch((err) => ({ data: null, error: err })),
       ]);
 
       recordError('league_profiles(self)', profileRes.error);
@@ -592,6 +595,7 @@ export const leagueRepository = {
       recordError('league_matches', matchesRes.error);
       recordError('league_seasons', seasonsRes.error);
       recordError('league_participations', participationsRes.error);
+      recordError('get_shared_league_standings', sharedStandingsRes.error);
 
       type RemoteLeagueProfileRow = {
         user_id: string;
@@ -834,7 +838,12 @@ export const leagueRepository = {
       }
 
       // 4. Shared League Participations (ALL submitted entries across ALL users + current user's own attempts)
-      const remoteParts = (participationsRes.data ?? []) as Array<{
+      // Merge the public, cross-account standings with the caller's private
+      // participation row; the private row wins so its answer draft survives.
+      const remoteParts = [
+        ...((sharedStandingsRes.data ?? []) as Array<Record<string, unknown>>),
+        ...((participationsRes.data ?? []) as Array<Record<string, unknown>>),
+      ] as Array<{
         id: string;
         season_id: string;
         user_id: string;
@@ -851,7 +860,8 @@ export const leagueRepository = {
         submitted_at?: string | null;
       }>;
 
-      if (!participationsRes.error && Array.isArray(participationsRes.data)) {
+      if ((!participationsRes.error && Array.isArray(participationsRes.data))
+          || (!sharedStandingsRes.error && Array.isArray(sharedStandingsRes.data))) {
         const localParts = leagueParticipationsStore.read() ?? [];
         const allSeasons = leagueSeasonsStore.read() ?? [];
         const seasonsById = new Map(allSeasons.map((s) => [s.id, s]));
