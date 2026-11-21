@@ -407,7 +407,10 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
   sendFriendRequestByStudentId: async (studentId, message) => {
     const supabase = getSupabaseClient();
     if (!supabase) return { ok: false, error: 'Connect to ZUSTUDY to search for a Student ID.' };
-    const { data: recipientId, error } = await supabase.rpc('resolve_student_id_for_friend_request', {
+    const rpc = supabase.rpc.bind(supabase) as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ data: string | null; error: { message: string } | null }>;
+    const { data: recipientId, error } = await rpc('resolve_student_id_for_friend_request', {
       p_student_id: studentId.trim(),
     });
     if (error) return { ok: false, error: error.message };
