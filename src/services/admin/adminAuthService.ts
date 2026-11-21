@@ -192,7 +192,11 @@ export async function verifyAdminStatus(options?: {
             const userEmail = normalizeEmail(user.email);
             const isEmailVerified = Boolean(user.email_confirmed_at);
 
-            if (!isEmailVerified) {
+            // Both the authoritative Supabase user and the deployment's strict
+            // email allowlist must agree before any database role can grant access.
+            // A stale or mistakenly assigned admin_roles row must never bypass
+            // the allowlist, even if is_admin() returns true.
+            if (!isEmailVerified || !isAllowlistedAdminEmail(userEmail)) {
               return {
                 isAdmin: false,
                 role: null,
