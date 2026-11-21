@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { ROUTES } from '@/lib/constants/routes';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { communityRepository } from '../repositories/communityRepository';
+import { subscribeToCommunitySocialRealtime } from '../services/roomPresenceService';
 import type {
   CreateCircleGoalInput,
   CreateCommunityReportInput,
@@ -54,6 +55,8 @@ interface CommunityState {
   errorMessage: string | null;
 
   initializeForUser: (userId: string, displayName?: string) => void;
+  syncCommunityFromSupabase: () => Promise<boolean>;
+  syncRoomDetail: (roomId: string) => Promise<boolean>;
   refreshCommunityState: (filters?: {
     query?: string;
     exam?: string;
@@ -69,10 +72,18 @@ interface CommunityState {
     recipientId: string,
     message?: string | null,
   ) => FriendRequestRecord;
+  sendFriendRequestConfirmed: (
+    recipientId: string,
+    message?: string | null,
+  ) => Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }>;
   respondToFriendRequest: (
     requestId: string,
     decision: 'accept' | 'decline',
   ) => FriendRequestRecord;
+  respondToFriendRequestConfirmed: (
+    requestId: string,
+    decision: 'accept' | 'decline',
+  ) => Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }>;
   cancelFriendRequest: (requestId: string) => FriendRequestRecord;
   removeFriend: (friendUserId: string) => void;
   blockUser: (blockedId: string, reason?: string | null) => UserBlockRecord;
@@ -160,6 +171,10 @@ interface CommunityState {
     reason?: string,
   ) => void;
   sendRoomMessage: (roomId: string, content: string) => CommunityChatMessage;
+  sendRoomMessageConfirmed: (
+    roomId: string,
+    content: string,
+  ) => Promise<{ ok: boolean; message?: CommunityChatMessage; error?: string }>;
   inviteToRoom: (
     roomId: string,
     inviteeId: string,
@@ -262,6 +277,32 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
           get().refreshCommunityState();
         }
       });
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+      subscribeToCommunitySocialRealtime({
+        userId,
+        onSocialUpdated: () => {
+          void get().syncCommunityFromSupabase();
+        },
+      });
+    }
+  },
+
+  syncCommunityFromSupabase: async () => {
+    const userId = get().currentUserId;
+    const changed = await communityRepository.syncStudyRoomsFromSupabase(userId);
+    if (changed && get().currentUserId === userId) {
+      get().refreshCommunityState();
+    }
+    return changed;
+  },
+
+  syncRoomDetail: async (roomId: string) => {
+    const userId = get().currentUserId;
+    const changed = await communityRepository.syncRoomDetailFromSupabase(roomId);
+    if (changed && get().currentUserId === userId) {
+      get().refreshCommunityState();
+    }
+    return changed;
   },
 
   refreshCommunityState: (filters) => {
@@ -336,6 +377,28 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     return req;
   },
 
+  sendFriendRequestConfirmed: async (recipientId, message) => {
+    const senderId = get().currentUserId;
+    const result = await communityRepository.sendFriendRequestConfirmed({
+      senderId,
+      recipientId,
+      message,
+    });
+    if (result.ok && result.record) {
+      emitCommunityNotification({
+        title: 'Friend Request Sent',
+        message: `Sent a study friend request to ${result.record.recipientDisplayName}.`,
+        actionUrl: ROUTES.communityFriendsRequests,
+        actionLabel: 'View Requests',
+        dedupeKey: `community_freq_sent_${result.record.id}`,
+      });
+      get().refreshCommunityState();
+    } else if (result.error) {
+      set({ errorMessage: result.error });
+    }
+    return result;
+  },
+
   respondToFriendRequest: (requestId, decision) => {
     const actorUserId = get().currentUserId;
     const req = communityRepository.respondToFriendRequest({
@@ -354,6 +417,30 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     }
     get().refreshCommunityState();
     return req;
+  },
+
+  respondToFriendRequestConfirmed: async (requestId, decision) => {
+    const actorUserId = get().currentUserId;
+    const result = await communityRepository.respondToFriendRequestConfirmed({
+      requestId,
+      actorUserId,
+      decision,
+    });
+    if (result.ok && result.record) {
+      if (decision === 'accept') {
+        emitCommunityNotification({
+          title: 'New Study Friend Connected',
+          message: `You and ${result.record.senderDisplayName} are now study friends.`,
+          actionUrl: ROUTES.communityFriends,
+          actionLabel: 'Open Friends',
+          dedupeKey: `community_friend_accepted_${result.record.id}`,
+        });
+      }
+      get().refreshCommunityState();
+    } else if (result.error) {
+      set({ errorMessage: result.error });
+    }
+    return result;
   },
 
   cancelFriendRequest: (requestId) => {
@@ -650,6 +737,19 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       roomId,
       content,
     });
+  },
+
+  sendRoomMessageConfirmed: async (roomId, content) => {
+    const senderId = get().currentUserId;
+    const result = await communityRepository.sendRoomMessageConfirmed({
+      senderId,
+      roomId,
+      content,
+    });
+    if (!result.ok && result.error) {
+      set({ errorMessage: result.error });
+    }
+    return result;
   },
 
   inviteToRoom: (roomId, inviteeId) => {

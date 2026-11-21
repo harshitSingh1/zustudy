@@ -18,8 +18,10 @@ import {
 } from '@/services/league/leagueRatingEngine';
 import {
   generateLeagueUuid,
+  isLeagueUuid,
   leagueRepository,
 } from '@/services/league/leagueRepository';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import {
   selectCalibratedVirtualOpponent,
   TIER_SKILL_PROFILES,
@@ -135,6 +137,8 @@ interface LeagueStoreState {
 
   // Server-authoritative 10-state 1v1 Knockout lifecycle
   matchLifecycleState: MatchLifecycleState;
+  matchmakingPhase: 'idle' | 'searching_real' | 'expanding_pool' | 'matched_real' | 'matched_bot';
+  matchmakingElapsedSeconds: number;
   isStartingMatchmaking: boolean;
   isSubmittingAnswer: boolean;
   isProcessingResult: boolean;
@@ -351,6 +355,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
   recentMatches: [],
 
   matchLifecycleState: 'idle',
+  matchmakingPhase: 'idle',
+  matchmakingElapsedSeconds: 0,
   isStartingMatchmaking: false,
   isSubmittingAnswer: false,
   isProcessingResult: false,
@@ -619,16 +625,156 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         }
 
         const vConfig = await leagueRepository.getVirtualOpponentConfig();
-        const waitMs =
-          options?.waitDurationMs ??
-          computeRandomizedMatchmakingWaitMs(
-            vConfig,
-            `${profile.userId}-${nowMs}`,
-          );
-
         const idempotencyKey =
           options?.idempotencyKey ??
           `idem_${profile.userId}_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+        // Server-authoritative matchmaking for authenticated UUID accounts when Supabase is active
+        const useRemoteServerMatchmaking =
+          Boolean(getSupabaseClient()) &&
+          isLeagueUuid(profile.userId) &&
+          options?.waitDurationMs === undefined;
+
+        if (useRemoteServerMatchmaking) {
+          const questionSnapshots = await loadSpeedMathsQuestionsForKnockout({
+            count: 15,
+            seed: `remote_enqueue_${profile.userId}_${nowMs}`,
+          });
+          const remoteRes = await leagueRepository.enqueueRemoteMatchmaking({
+            idempotencyKey,
+            questionIds: questionSnapshots.map((q) => q.questionId),
+          });
+
+          if (remoteRes.supported && !remoteRes.error) {
+            if (remoteRes.status === 'matched' && remoteRes.match) {
+              const rawMatch = remoteRes.match;
+              const matchId = String(rawMatch.id ?? remoteRes.matchId ?? generateLeagueUuid());
+              const isBot = remoteRes.matchType === 'bot' || Boolean(rawMatch.is_virtual_opponent);
+              const p1Id = String(rawMatch.participant_one_id ?? profile.userId);
+              const p2Id = rawMatch.participant_two_id ? String(rawMatch.participant_two_id) : null;
+              const opponentUserId = p1Id === profile.userId ? p2Id : p1Id;
+
+              const countdownDurationMs =
+                vConfig.countdownSeconds !== undefined
+                  ? vConfig.countdownSeconds * 1000
+                  : KNOCKOUT_COUNTDOWN_DURATION_MS;
+
+              let match: KnockoutMatchRecord;
+              if (!isBot && opponentUserId) {
+                const oppProfile =
+                  (await leagueRepository.resolveRemoteOpponentProfile(opponentUserId)) ?? {
+                    userId: opponentUserId,
+                    studentId: `student_${opponentUserId.slice(0, 6)}`,
+                    rating: profile.rating,
+                    tier: profile.tier,
+                    wins: 0,
+                    losses: 0,
+                    draws: 0,
+                    createdAt: new Date(nowMs).toISOString(),
+                    updatedAt: new Date(nowMs).toISOString(),
+                  };
+                match = createKnockoutMatchRecord({
+                  matchId,
+                  playerOne: profile,
+                  opponent: { kind: 'human', record: oppProfile },
+                  questionSnapshots,
+                  nowMs,
+                  countdownDurationMs,
+                });
+              } else {
+                const pool = await leagueRepository.getVirtualOpponents();
+                const selectedVirtual = selectCalibratedVirtualOpponent({
+                  playerRating: profile.rating,
+                  playerTier: profile.tier,
+                  pool,
+                  ratingSpreadTolerance: vConfig.ratingSpreadTolerance,
+                  seed: `${matchId}_${nowMs}`,
+                });
+                match = createKnockoutMatchRecord({
+                  matchId,
+                  playerOne: profile,
+                  opponent: { kind: 'virtual', record: selectedVirtual },
+                  questionSnapshots,
+                  nowMs,
+                  countdownDurationMs,
+                  tierProfileOverride: vConfig.tierProfiles?.[selectedVirtual.tier],
+                  historicalSignal: buildHistoricalSignal(get().recentMatches),
+                  seed: `${matchId}_vschedule`,
+                });
+              }
+
+              await leagueRepository.saveKnockoutMatch(match);
+              set({
+                profile,
+                tierProgress: getLeagueTierProgress(profile.rating),
+                activeQueueEntry: null,
+                activeMatch: match,
+                completedMatchForResult: null,
+                matchLifecycleState: match.lifecycleState ?? 'countdown',
+                matchmakingPhase: isBot ? 'matched_bot' : 'matched_real',
+                matchmakingElapsedSeconds: remoteRes.elapsedSeconds ?? 0,
+                isStartingMatchmaking: false,
+              });
+              return {
+                id: remoteRes.queueId ?? `mmq_${match.id}`,
+                userId: profile.userId,
+                studentId: profile.studentId,
+                ratingSnapshot: profile.rating,
+                tierSnapshot: profile.tier,
+                status: 'matched',
+                matchedMatchId: match.id,
+                createdAt: new Date(nowMs).toISOString(),
+                assignedAfterAt: new Date(nowMs).toISOString(),
+                expiresAt: match.endsAt,
+              };
+            }
+
+            if (remoteRes.status === 'searching' && remoteRes.queueId) {
+              const createdAtIso = remoteRes.createdAt ?? new Date(nowMs).toISOString();
+              const createdMs = Date.parse(createdAtIso) || nowMs;
+              const serverQueueEntry: MatchmakingQueueRecord = {
+                id: remoteRes.queueId,
+                userId: profile.userId,
+                studentId: profile.studentId,
+                ratingSnapshot: profile.rating,
+                tierSnapshot: profile.tier,
+                status: 'searching',
+                matchedMatchId: null,
+                idempotencyKey,
+                createdAt: createdAtIso,
+                assignedAfterAt: new Date(createdMs + 15_000).toISOString(),
+                expiresAt: remoteRes.expiresAt ?? new Date(createdMs + 25_000).toISOString(),
+              };
+              await leagueRepository.saveMatchmakingQueueEntry(serverQueueEntry);
+              set({
+                profile,
+                tierProgress: getLeagueTierProgress(profile.rating),
+                activeQueueEntry: serverQueueEntry,
+                activeMatch: null,
+                completedMatchForResult: null,
+                matchLifecycleState: 'matchmaking',
+                matchmakingPhase: 'searching_real',
+                matchmakingElapsedSeconds: remoteRes.elapsedSeconds ?? 0,
+                isStartingMatchmaking: false,
+              });
+              return serverQueueEntry;
+            }
+          }
+        }
+
+        // Local/demo/offline fallback (strictly enforcing >=15s wait unless test explicitly overrides waitDurationMs)
+        const waitMs =
+          options?.waitDurationMs ??
+          Math.max(
+            15_000,
+            Math.min(
+              20_000,
+              computeRandomizedMatchmakingWaitMs(
+                vConfig,
+                `${profile.userId}-${nowMs}`,
+              ),
+            ),
+          );
 
         const queueEntry = createMatchmakingQueueEntry({
           profile,
@@ -648,6 +794,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
           activeMatch: null,
           completedMatchForResult: null,
           matchLifecycleState: 'matchmaking',
+          matchmakingPhase: 'searching_real',
+          matchmakingElapsedSeconds: 0,
           isStartingMatchmaking: false,
         });
 
@@ -656,6 +804,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         set({
           isStartingMatchmaking: false,
           matchLifecycleState: 'idle',
+          matchmakingPhase: 'idle',
+          matchmakingElapsedSeconds: 0,
           error:
             err instanceof Error
               ? err.message
@@ -671,11 +821,16 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
   },
 
   cancelMatchmaking: async () => {
-    const { profile } = get();
-    await leagueRepository.cancelMatchmakingForUser(profile.userId);
+    const { profile, activeQueueEntry } = get();
+    await leagueRepository.cancelMatchmakingForUser(
+      profile.userId,
+      activeQueueEntry?.id,
+    );
     set({
       activeQueueEntry: null,
       matchLifecycleState: 'idle',
+      matchmakingPhase: 'idle',
+      matchmakingElapsedSeconds: 0,
       isStartingMatchmaking: false,
     });
   },
@@ -691,8 +846,124 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
 
     pollTickInFlight = true;
     try {
-      const allQueue = await leagueRepository.getMatchmakingQueue();
       const vConfig = await leagueRepository.getVirtualOpponentConfig();
+      const countdownDurationMs =
+        options?.countdownDurationMs ??
+        (vConfig.countdownSeconds !== undefined
+          ? vConfig.countdownSeconds * 1000
+          : KNOCKOUT_COUNTDOWN_DURATION_MS);
+
+      // Server-authoritative polling for authenticated UUID users when Supabase is active
+      if (Boolean(getSupabaseClient()) && isLeagueUuid(profile.userId) && isLeagueUuid(activeQueueEntry.id)) {
+        const remotePoll = await leagueRepository.pollRemoteMatchmaking({
+          queueId: activeQueueEntry.id,
+        });
+
+        if (remotePoll.supported && !remotePoll.error) {
+          const elapsed = remotePoll.elapsedSeconds ?? 0;
+          if (remotePoll.status === 'searching') {
+            set({
+              matchmakingElapsedSeconds: elapsed,
+              matchmakingPhase: elapsed >= 15 ? 'expanding_pool' : 'searching_real',
+            });
+            return null;
+          }
+
+          if (remotePoll.status === 'cancelled' || remotePoll.status === 'expired') {
+            set({
+              activeQueueEntry: null,
+              matchLifecycleState: 'idle',
+              matchmakingPhase: 'idle',
+              matchmakingElapsedSeconds: 0,
+            });
+            return null;
+          }
+
+          if (remotePoll.status === 'matched' && remotePoll.match) {
+            const rawMatch = remotePoll.match;
+            const matchId = String(rawMatch.id ?? remotePoll.matchId ?? generateLeagueUuid());
+            const isBot =
+              remotePoll.matchType === 'bot' || Boolean(rawMatch.is_virtual_opponent);
+            const p1Id = String(rawMatch.participant_one_id ?? profile.userId);
+            const p2Id = rawMatch.participant_two_id ? String(rawMatch.participant_two_id) : null;
+            const opponentUserId = p1Id === profile.userId ? p2Id : p1Id;
+
+            const questionSnapshots = await loadSpeedMathsQuestionsForKnockout({
+              count: 15,
+              seed: `match_${matchId}`,
+            });
+
+            let match: KnockoutMatchRecord;
+            if (!isBot && opponentUserId) {
+              const oppProfile =
+                (await leagueRepository.resolveRemoteOpponentProfile(opponentUserId)) ?? {
+                  userId: opponentUserId,
+                  studentId: `student_${opponentUserId.slice(0, 6)}`,
+                  rating: profile.rating,
+                  tier: profile.tier,
+                  wins: 0,
+                  losses: 0,
+                  draws: 0,
+                  createdAt: new Date(nowMs).toISOString(),
+                  updatedAt: new Date(nowMs).toISOString(),
+                };
+              match = createKnockoutMatchRecord({
+                matchId,
+                playerOne: profile,
+                opponent: { kind: 'human', record: oppProfile },
+                questionSnapshots,
+                nowMs,
+                countdownDurationMs,
+              });
+            } else {
+              const pool = await leagueRepository.getVirtualOpponents();
+              const recentOpponentIds = new Set(
+                get()
+                  .recentMatches.slice(0, 3)
+                  .map((m) => m.participantTwoId),
+              );
+              const selectedVirtual = selectCalibratedVirtualOpponent({
+                playerRating: profile.rating,
+                playerTier: profile.tier,
+                pool,
+                ratingSpreadTolerance: vConfig.ratingSpreadTolerance,
+                excludeOpponentIds: recentOpponentIds,
+                seed: `${activeQueueEntry.id}_${matchId}`,
+              });
+              match = createKnockoutMatchRecord({
+                matchId,
+                playerOne: profile,
+                opponent: { kind: 'virtual', record: selectedVirtual },
+                questionSnapshots,
+                nowMs,
+                countdownDurationMs,
+                tierProfileOverride: vConfig.tierProfiles?.[selectedVirtual.tier],
+                historicalSignal: buildHistoricalSignal(get().recentMatches),
+                seed: `${matchId}_${activeQueueEntry.id}_vschedule`,
+              });
+            }
+
+            await leagueRepository.saveMatchmakingQueueEntry({
+              ...activeQueueEntry,
+              status: 'matched',
+              matchedMatchId: match.id,
+            });
+            await leagueRepository.saveKnockoutMatch(match);
+
+            set({
+              activeQueueEntry: null,
+              activeMatch: match,
+              completedMatchForResult: null,
+              matchLifecycleState: match.lifecycleState ?? 'countdown',
+              matchmakingPhase: isBot ? 'matched_bot' : 'matched_real',
+              matchmakingElapsedSeconds: elapsed,
+            });
+            return match;
+          }
+        }
+      }
+
+      const allQueue = await leagueRepository.getMatchmakingQueue();
       const otherHumanEntry = allQueue.find(
         (q) =>
           q.userId !== profile.userId &&
@@ -706,6 +977,15 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       const assignedAfterMs = new Date(
         activeQueueEntry.assignedAfterAt,
       ).getTime();
+
+      const localElapsedSec = Math.max(
+        0,
+        (nowMs - new Date(activeQueueEntry.createdAt).getTime()) / 1000,
+      );
+      set({
+        matchmakingElapsedSeconds: localElapsedSec,
+        matchmakingPhase: localElapsedSec >= 15 ? 'expanding_pool' : 'searching_real',
+      });
 
       if (!otherHumanEntry && nowMs < assignedAfterMs) {
         return null;
@@ -721,11 +1001,6 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       }
 
       const matchId = generateLeagueUuid();
-      const countdownDurationMs =
-        options?.countdownDurationMs ??
-        (vConfig.countdownSeconds !== undefined
-          ? vConfig.countdownSeconds * 1000
-          : KNOCKOUT_COUNTDOWN_DURATION_MS);
 
       // Load 15 Speed Maths questions exclusively from independent knockout_1v1 bank
       const questionSnapshots = await loadSpeedMathsQuestionsForKnockout({

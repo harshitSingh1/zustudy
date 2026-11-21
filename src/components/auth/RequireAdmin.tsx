@@ -7,17 +7,27 @@ import { useAuthStore } from '@/store/useAuthStore';
 
 export function RequireAdmin() {
   const isAdmin = useAdminStore((s) => s.isAdmin);
+  const adminUserId = useAdminStore((s) => s.adminUserId);
   const isCheckingAuth = useAdminStore((s) => s.isCheckingAuth);
   const authCheckStatus = useAdminStore((s) => s.authCheckStatus);
   const authErrorCode = useAdminStore((s) => s.authErrorCode);
   const authErrorMessage = useAdminStore((s) => s.authErrorMessage);
   const checkAdminStatus = useAdminStore((s) => s.checkAdminStatus);
+  const resetAdminAuth = useAdminStore((s) => s.resetAdminAuth);
 
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
 
   const identityKey = `${authStatus}:${authUser?.id ?? 'anon'}:${authUser?.email ?? ''}`;
   const lastVerifiedIdentityRef = useRef<string | null>(null);
+
+  const isIdentityMismatch =
+    Boolean(adminUserId) && adminUserId !== (authUser?.id ?? null);
+  const isAuthorizedForCurrentUser =
+    isAdmin &&
+    authCheckStatus === 'authorized' &&
+    Boolean(authUser?.id) &&
+    adminUserId === authUser?.id;
 
   useEffect(() => {
     if (authStatus === 'initializing') {
@@ -28,16 +38,30 @@ export function RequireAdmin() {
       lastVerifiedIdentityRef.current !== null &&
       lastVerifiedIdentityRef.current !== identityKey;
 
+    if (isIdentityMismatch) {
+      resetAdminAuth();
+      lastVerifiedIdentityRef.current = identityKey;
+      void checkAdminStatus({ force: true });
+      return;
+    }
+
     if (authCheckStatus === 'idle' || identityChanged) {
       lastVerifiedIdentityRef.current = identityKey;
       void checkAdminStatus({ force: identityChanged });
     } else if (lastVerifiedIdentityRef.current === null) {
       lastVerifiedIdentityRef.current = identityKey;
     }
-  }, [authCheckStatus, authStatus, checkAdminStatus, identityKey]);
+  }, [
+    authCheckStatus,
+    authStatus,
+    checkAdminStatus,
+    identityKey,
+    isIdentityMismatch,
+    resetAdminAuth,
+  ]);
 
-  // Once authorized for the current identity, keep <Outlet /> mounted to avoid child remount loops
-  if (isAdmin && authCheckStatus === 'authorized') {
+  // Once authorized strictly for the active authenticated user ID, keep <Outlet /> mounted
+  if (isAuthorizedForCurrentUser) {
     return <Outlet />;
   }
 

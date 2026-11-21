@@ -53,9 +53,4 @@ CREATE POLICY "Admins can view all tour progress for analytics"
   ON public.user_tour_progress
   FOR SELECT
   TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.profiles p
-      WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin')
-    )
-  );
+  USING (public.is_admin());

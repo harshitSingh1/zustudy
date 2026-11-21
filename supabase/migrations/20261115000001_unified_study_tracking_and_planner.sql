@@ -116,47 +116,64 @@ CREATE POLICY study_activity_records_manage_own
   WITH CHECK (auth.uid() = user_id OR public.is_admin());
 
 -- 6. Safe, idempotent backfill of verifiable existing rows (no historical resets)
-UPDATE public.academic_profiles
-SET
-  canonical_daily_goal_minutes = COALESCE(
-    canonical_daily_goal_minutes,
-    daily_study_goal_minutes,
-    daily_available_minutes
-  ),
-  daily_available_min_minutes = COALESCE(
-    daily_available_min_minutes,
-    CASE
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (90, 120) THEN 60
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 150 THEN 120
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (210, 240) THEN 180
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 270 THEN 240
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (300, 330) THEN 300
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (420, 450) THEN 420
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (480, 510) THEN 480
-      ELSE COALESCE(daily_available_minutes, daily_study_goal_minutes)
-    END
-  ),
-  daily_available_max_minutes = COALESCE(
-    daily_available_max_minutes,
-    CASE
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (90, 120) THEN 120
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 150 THEN 180
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (210, 240) THEN 240
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 270 THEN 300
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (300, 330) THEN 360
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (420, 450) THEN 480
-      WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (480, 510) THEN 540
-      ELSE COALESCE(daily_available_minutes, daily_study_goal_minutes)
-    END
-  ),
-  weekly_goal_minutes = COALESCE(
-    weekly_goal_minutes,
-    weekly_study_goal_minutes
-  )
-WHERE canonical_daily_goal_minutes IS NULL
-   OR daily_available_min_minutes IS NULL
-   OR daily_available_max_minutes IS NULL
-   OR weekly_goal_minutes IS NULL;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'academic_profiles' AND column_name = 'daily_study_goal_minutes'
+  ) AND EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'academic_profiles' AND column_name = 'daily_available_minutes'
+  ) AND EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'academic_profiles' AND column_name = 'weekly_study_goal_minutes'
+  ) THEN
+    EXECUTE $backfill$
+      UPDATE public.academic_profiles
+      SET
+        canonical_daily_goal_minutes = COALESCE(
+          canonical_daily_goal_minutes,
+          daily_study_goal_minutes,
+          daily_available_minutes
+        ),
+        daily_available_min_minutes = COALESCE(
+          daily_available_min_minutes,
+          CASE
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (90, 120) THEN 60
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 150 THEN 120
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (210, 240) THEN 180
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 270 THEN 240
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (300, 330) THEN 300
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (420, 450) THEN 420
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (480, 510) THEN 480
+            ELSE COALESCE(daily_available_minutes, daily_study_goal_minutes)
+          END
+        ),
+        daily_available_max_minutes = COALESCE(
+          daily_available_max_minutes,
+          CASE
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (90, 120) THEN 120
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 150 THEN 180
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (210, 240) THEN 240
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) = 270 THEN 300
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (300, 330) THEN 360
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (420, 450) THEN 480
+            WHEN COALESCE(daily_available_minutes, daily_study_goal_minutes) IN (480, 510) THEN 540
+            ELSE COALESCE(daily_available_minutes, daily_study_goal_minutes)
+          END
+        ),
+        weekly_goal_minutes = COALESCE(
+          weekly_goal_minutes,
+          weekly_study_goal_minutes
+        )
+      WHERE canonical_daily_goal_minutes IS NULL
+         OR daily_available_min_minutes IS NULL
+         OR daily_available_max_minutes IS NULL
+         OR weekly_goal_minutes IS NULL
+    $backfill$;
+  END IF;
+END;
+$$;
 
 -- Mark subjects that already have generated/optimized timetable blocks as planner-sourced
 UPDATE public.user_subjects us

@@ -139,6 +139,11 @@ export interface IqArenaPersonalBestRecord {
   bestAccuracy?: number | null;
   bestTimeMs?: number | null;
   bestLevel?: number | null;
+  attemptsCount?: number;
+  lastScore?: number | null;
+  lastAccuracy?: number | null;
+  lastTimeMs?: number | null;
+  lastPlayedAt?: IsoDateTime | null;
   updatedAt: IsoDateTime;
 }
 

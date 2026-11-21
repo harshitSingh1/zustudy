@@ -166,11 +166,37 @@ export function AdminUserDetailPage() {
     );
   }
 
-  const { student, academicProfile, activityTimeline, goalsAndProgress } = selectedStudent;
+  const { student, academicProfile, activityTimeline, goalsAndProgress, dataStatus, syncWarnings } =
+    selectedStudent;
 
   return (
     <div className="space-y-6 pb-12">
       <AdminHeaderNav />
+
+      {((dataStatus && dataStatus !== 'loaded') || (syncWarnings && syncWarnings.length > 0)) && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200 space-y-1.5"
+        >
+          <div className="flex items-center gap-2 font-bold">
+            <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {dataStatus === 'permission_denied'
+                ? 'Permission Denied — Partial Student Telemetry'
+                : dataStatus === 'missing_record'
+                  ? 'Remote Student Records Incomplete (Not Zero Activity)'
+                  : 'Telemetry Sync Notice'}
+            </span>
+          </div>
+          {syncWarnings && syncWarnings.length > 0 && (
+            <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+              {syncWarnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Top Breadcrumb & Student Identity Bar */}
       <div className="space-y-3">

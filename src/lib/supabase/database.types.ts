@@ -1320,6 +1320,11 @@ export interface Database {
           best_accuracy: number | null;
           best_time_ms: number | null;
           best_level: number | null;
+          attempts_count: number;
+          last_score: number | null;
+          last_accuracy: number | null;
+          last_time_ms: number | null;
+          last_played_at: string | null;
           updated_at: string;
         };
         Insert: {
@@ -1333,6 +1338,11 @@ export interface Database {
           best_accuracy?: number | null;
           best_time_ms?: number | null;
           best_level?: number | null;
+          attempts_count?: number;
+          last_score?: number | null;
+          last_accuracy?: number | null;
+          last_time_ms?: number | null;
+          last_played_at?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -1341,6 +1351,11 @@ export interface Database {
           best_accuracy?: number | null;
           best_time_ms?: number | null;
           best_level?: number | null;
+          attempts_count?: number;
+          last_score?: number | null;
+          last_accuracy?: number | null;
+          last_time_ms?: number | null;
+          last_played_at?: string | null;
           updated_at?: string;
         };
       };
@@ -1358,9 +1373,25 @@ export interface Database {
         Args: Record<PropertyKey, never>;
         Returns: string | null;
       };
+      get_admin_user_emails: {
+        Args: Record<PropertyKey, never>;
+        Returns: { user_id: string; email: string }[];
+      };
+      admin_revoke_role: {
+        Args: { p_target_user_id: string; p_reason?: string };
+        Returns: Json;
+      };
       enqueue_knockout_matchmaking: {
-        Args: { p_idempotency_key?: string };
-        Returns: string;
+        Args: { p_idempotency_key?: string; p_question_ids?: Json };
+        Returns: Json;
+      };
+      poll_knockout_matchmaking: {
+        Args: { p_queue_id: string; p_question_ids?: Json; p_fallback_bot_id?: string | null };
+        Returns: Json;
+      };
+      cancel_knockout_matchmaking: {
+        Args: { p_queue_id?: string | null };
+        Returns: Json;
       };
       assign_knockout_match: {
         Args: { p_queue_id: string };
@@ -1368,7 +1399,75 @@ export interface Database {
       };
       finalize_knockout_match: {
         Args: { p_match_id: string; p_ended_reason?: string };
-        Returns: boolean;
+        Returns: Json;
+      };
+      record_knockout_match_result: {
+        Args: {
+          p_match_id: string;
+          p_participant_one_id: string;
+          p_participant_one_student_id: string;
+          p_participant_two_id?: string | null;
+          p_virtual_opponent_id?: string | null;
+          p_participant_two_student_id?: string;
+          p_is_virtual_opponent?: boolean;
+          p_question_ids?: Json;
+          p_started_at?: string;
+          p_ends_at?: string;
+          p_ended_at?: string;
+          p_ended_reason?: string;
+          p_winner_id?: string | null;
+          p_outcome?: string;
+          p_previous_rating?: number;
+          p_new_rating?: number;
+          p_change_amount?: number;
+          p_previous_tier?: string;
+          p_new_tier?: string;
+          p_opponent_rating?: number;
+          p_final_scores?: Json;
+          p_rating_changes?: Json;
+        };
+        Returns: Json;
+      };
+      join_study_room_atomic: {
+        Args: { p_room_id: string; p_personal_study_goal?: string | null };
+        Returns: Json;
+      };
+      get_study_room_participants_public: {
+        Args: { p_room_id: string };
+        Returns: {
+          room_id: string;
+          user_id: string;
+          display_name: string;
+          avatar_id: string | null;
+          avatar_config: Json | null;
+          level: number;
+          total_xp: number;
+          today_study_minutes: number;
+          role: string;
+          status: string;
+          personal_study_goal: string | null;
+          joined_at: string;
+          last_active_at: string | null;
+        }[];
+      };
+      get_community_public_profiles: {
+        Args: { p_user_ids: string[] };
+        Returns: {
+          user_id: string;
+          display_name: string;
+          avatar_id: string | null;
+          avatar_config: Json | null;
+          level: number;
+          total_xp: number;
+          today_study_minutes: number;
+          target_exam_label: string | null;
+          grade_label: string | null;
+          bio: string | null;
+        }[];
+      };
+      accept_friend_request_atomic: {
+        Args: { p_request_id: string };
+        Returns: Json;
       };
       activate_due_scheduled_league_content: {
         Args: Record<PropertyKey, never>;
@@ -1377,4 +1476,5 @@ export interface Database {
     };
   };
 }
+
 

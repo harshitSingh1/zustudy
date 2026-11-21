@@ -45,6 +45,7 @@ export function applyUserStorageNamespaceAndSyncReset(
 export async function resetAllStudentStoresForIdentityTransition(
   nextUserId: string | null,
 ): Promise<void> {
+  applyUserStorageNamespaceAndSyncReset(nextUserId);
   const effectiveUserId = nextUserId ?? DEMO_USER_ID;
 
   const [
@@ -68,6 +69,7 @@ export async function resetAllStudentStoresForIdentityTransition(
     commerceMod,
     communityMod,
     syncMod,
+    adminMod,
     onboardingCatalogMod,
     rewardEngineMod,
     levelEngineMod,
@@ -93,6 +95,7 @@ export async function resetAllStudentStoresForIdentityTransition(
     import('@/store/useCommerceStore'),
     import('@/features/community/stores/useCommunityStore'),
     import('@/store/useSyncStore'),
+    import('@/store/useAdminStore'),
     import('@/features/onboarding/constants/onboardingCatalog'),
     import('@/services/gamification/rewardEngine'),
     import('@/services/gamification/levelEngine'),
@@ -347,4 +350,7 @@ export async function resetAllStudentStoresForIdentityTransition(
     lastError: null,
     connectionStatus: nextUserId ? 'syncing' : 'local_only',
   });
+
+  // 20. Admin authorization & cached admin views (CRITICAL: prevents privilege bleed on account switch)
+  adminMod.useAdminStore.getState().resetAdminAuth();
 }

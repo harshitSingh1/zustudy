@@ -55,6 +55,7 @@ import {
 } from '@/services/subjects/subjectDeduplicator';
 import { pullAndReconcileRemoteStudentData } from '@/services/sync/remotePullService';
 import { syncEngine } from '@/services/sync/syncEngine';
+import { useSyncStore } from '@/store/useSyncStore';
 import type {
   DailySubjectStoryRecord,
   DailySubjectTarget,
@@ -1356,4 +1357,117 @@ export async function ensureUserRemoteReconciled(
 export function resetReconciliationTrackerForTesting(): void {
   inflightReconciliationByUser.clear();
   completedReconciliationAtByUser.clear();
+}
+
+export interface LocalRecoveryDiagnosticSnapshot {
+  exportedAt: string;
+  targetUserId: string;
+  counts: {
+    hasMeaningfulAcademicProfile: boolean;
+    hasPreferences: boolean;
+    subjectsOwnedOrLegacy: number;
+    subjectsForeignUuid: number;
+    timetableBlocksOwnedOrLegacy: number;
+    studySessionsOwnedOrLegacy: number;
+    goalsOwnedOrLegacy: number;
+    missionsOwnedOrLegacy: number;
+    quizAttemptsOwnedOrLegacy: number;
+    mistakesOwnedOrLegacy: number;
+    savedQuestionsOwnedOrLegacy: number;
+    revisionSchedulesOwnedOrLegacy: number;
+    xpTransactionsOwnedOrLegacy: number;
+    xpTotalOwnedOrLegacy: number;
+    achievementsOwnedOrLegacy: number;
+    dailyStoriesOwnedOrLegacy: number;
+    dailySubjectTargetsOwnedOrLegacy: number;
+    studyActivityRecordsOwnedOrLegacy: number;
+  };
+  pendingSyncOutboxCount: number;
+}
+
+/**
+ * Read-only diagnostic export of local browser study records for a single authenticated user UUID.
+ * Strictly isolates foreign UUID records and never mutates or merges accounts.
+ */
+export function exportUnreconciledLocalDiagnostics(
+  userId: string,
+): LocalRecoveryDiagnosticSnapshot {
+  const cleanUid = userId.trim();
+  const profile = onboardingProfileStore.read();
+  const pref = preferenceStore.read();
+  const subjects = subjectsStore.read() ?? [];
+  const blocks = timetableBlocksStore.read() ?? [];
+  const sessions = recordedSessionsStore.read() ?? [];
+  const goals = goalsStore.read() ?? [];
+  const missions = missionInstancesStore.read() ?? [];
+  const quizzes = quizAttemptsStore.read() ?? [];
+  const mistakes = mistakeNotebookStore.read() ?? [];
+  const saved = savedQuestionsStore.read() ?? [];
+  const schedules = revisionSchedulesStore.read() ?? [];
+  const xpTx = gamificationLedgerStore.read() ?? [];
+  const achievements = gamificationAchievementsStore.read() ?? [];
+  const stories = dailySubjectStoriesStore.read() ?? [];
+  const targets = dailySubjectTargetsStore.read() ?? [];
+  const activities = studyActivityRecordsStore.read() ?? [];
+
+  const ownedSubjects = subjects.filter((s) => isLegacyOrActiveOwner(s.userId, cleanUid));
+  const foreignSubjects = subjects.filter(
+    (s) => Boolean(s.userId) && !isLegacyOrActiveOwner(s.userId, cleanUid),
+  );
+  const ownedXp = xpTx.filter(
+    (tx) => isLegacyOrActiveOwner(tx.userId, cleanUid) && tx.totalXp > 0,
+  );
+
+  return {
+    exportedAt: new Date().toISOString(),
+    targetUserId: cleanUid,
+    counts: {
+      hasMeaningfulAcademicProfile: Boolean(
+        profile &&
+          isLegacyOrActiveOwner(profile.userId, cleanUid) &&
+          isMeaningfulProfile(profile),
+      ),
+      hasPreferences: Boolean(pref && isLegacyOrActiveOwner(pref.userId, cleanUid)),
+      subjectsOwnedOrLegacy: ownedSubjects.length,
+      subjectsForeignUuid: foreignSubjects.length,
+      timetableBlocksOwnedOrLegacy: blocks.filter((b) =>
+        isLegacyOrActiveOwner((b as { userId?: string }).userId, cleanUid),
+      ).length,
+      studySessionsOwnedOrLegacy: sessions.filter(
+        (s) => s.source === 'user' && isLegacyOrActiveOwner(s.userId, cleanUid),
+      ).length,
+      goalsOwnedOrLegacy: goals.filter((g) => isLegacyOrActiveOwner(g.userId, cleanUid))
+        .length,
+      missionsOwnedOrLegacy: missions.filter((m) =>
+        isLegacyOrActiveOwner(m.userId, cleanUid),
+      ).length,
+      quizAttemptsOwnedOrLegacy: quizzes.filter((q) =>
+        isLegacyOrActiveOwner((q as { userId?: string }).userId, cleanUid),
+      ).length,
+      mistakesOwnedOrLegacy: mistakes.filter((m) =>
+        isLegacyOrActiveOwner((m as { userId?: string }).userId, cleanUid),
+      ).length,
+      savedQuestionsOwnedOrLegacy: saved.filter((sq) =>
+        isLegacyOrActiveOwner((sq as { userId?: string }).userId, cleanUid),
+      ).length,
+      revisionSchedulesOwnedOrLegacy: schedules.filter((rs) =>
+        isLegacyOrActiveOwner((rs as { userId?: string }).userId, cleanUid),
+      ).length,
+      xpTransactionsOwnedOrLegacy: ownedXp.length,
+      xpTotalOwnedOrLegacy: ownedXp.reduce((acc, tx) => acc + (tx.totalXp || 0), 0),
+      achievementsOwnedOrLegacy: achievements.filter((a) =>
+        isLegacyOrActiveOwner(a.userId, cleanUid),
+      ).length,
+      dailyStoriesOwnedOrLegacy: stories.filter((s) =>
+        isLegacyOrActiveOwner(s.userId, cleanUid),
+      ).length,
+      dailySubjectTargetsOwnedOrLegacy: targets.filter((t) =>
+        isLegacyOrActiveOwner(t.userId, cleanUid),
+      ).length,
+      studyActivityRecordsOwnedOrLegacy: activities.filter(
+        (a) => a.durationMs > 0 && isLegacyOrActiveOwner(a.userId, cleanUid),
+      ).length,
+    },
+    pendingSyncOutboxCount: useSyncStore.getState().pendingCount,
+  };
 }

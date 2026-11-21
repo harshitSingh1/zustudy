@@ -172,6 +172,11 @@ export function createLocalIqArenaRepository(
         best_accuracy: number | null;
         best_time_ms: number | null;
         best_level: number | null;
+        attempts_count?: number | null;
+        last_score?: number | null;
+        last_accuracy?: number | null;
+        last_time_ms?: number | null;
+        last_played_at?: string | null;
         updated_at: string;
       }>;
 
@@ -189,6 +194,11 @@ export function createLocalIqArenaRepository(
           bestAccuracy: row.best_accuracy ?? undefined,
           bestTimeMs: row.best_time_ms ?? undefined,
           bestLevel: row.best_level ?? undefined,
+          attemptsCount: row.attempts_count ?? 1,
+          lastScore: row.last_score ?? null,
+          lastAccuracy: row.last_accuracy ?? null,
+          lastTimeMs: row.last_time_ms ?? null,
+          lastPlayedAt: row.last_played_at ?? row.updated_at,
           updatedAt: row.updated_at,
         };
         const key = buildRecordCompositeKey({
@@ -199,7 +209,7 @@ export function createLocalIqArenaRepository(
         });
         remoteCompositeKeys.set(key, remoteRecord);
         const existingLocal = mergedMap.get(key) ?? null;
-        if (
+        const remoteBetter =
           !existingLocal ||
           isCandidateBetterPersonalBest(
             {
@@ -213,13 +223,27 @@ export function createLocalIqArenaRepository(
               level: remoteRecord.bestLevel,
             },
             existingLocal,
-          )
-        ) {
-          mergedMap.set(key, remoteRecord);
+          );
+        if (remoteBetter) {
+          mergedMap.set(key, {
+            ...remoteRecord,
+            attemptsCount: Math.max(
+              remoteRecord.attemptsCount ?? 1,
+              existingLocal?.attemptsCount ?? 0,
+            ),
+          });
+        } else if (existingLocal) {
+          mergedMap.set(key, {
+            ...existingLocal,
+            attemptsCount: Math.max(
+              existingLocal.attemptsCount ?? 1,
+              remoteRecord.attemptsCount ?? 1,
+            ),
+          });
         }
       }
 
-      // Push any local records that are strictly better than or absent from remote
+      // Push any local records that are strictly better, have more attempts, or are absent from remote
       const normalizedMerged: IqArenaPersonalBestRecord[] = [];
       for (const [key, rec] of mergedMap.entries()) {
         if (rec.userId !== userId) continue;
@@ -228,8 +252,11 @@ export function createLocalIqArenaRepository(
           : { ...rec, id: generateUuid() };
         normalizedMerged.push(normalizedRec);
         const remoteRec = remoteCompositeKeys.get(key) ?? null;
+        const localHasMoreAttempts =
+          (normalizedRec.attemptsCount ?? 1) > (remoteRec?.attemptsCount ?? 0);
         if (
           !remoteRec ||
+          localHasMoreAttempts ||
           isCandidateBetterPersonalBest(
             {
               gameKey: normalizedRec.gameKey,
@@ -271,24 +298,43 @@ export function createLocalIqArenaRepository(
           opts: { onConflict: string },
         ) => Promise<{ error: { message?: string; code?: string } | null }>;
       };
-      const { error } = await table.upsert(
-        {
-          id: validId,
-          user_id: record.userId,
-          game_key: record.gameKey,
-          mode_key: record.modeKey,
-          configuration_key: record.configurationKey,
-          best_score: record.bestScore,
-          best_streak: record.bestStreak,
-          best_accuracy: record.bestAccuracy ?? null,
-          best_time_ms: record.bestTimeMs ?? null,
-          best_level: record.bestLevel ?? null,
-          updated_at: record.updatedAt,
-        },
-        {
+      const basePayload: Record<string, unknown> = {
+        id: validId,
+        user_id: record.userId,
+        game_key: record.gameKey,
+        mode_key: record.modeKey,
+        configuration_key: record.configurationKey,
+        best_score: record.bestScore,
+        best_streak: record.bestStreak,
+        best_accuracy: record.bestAccuracy ?? null,
+        best_time_ms: record.bestTimeMs ?? null,
+        best_level: record.bestLevel ?? null,
+        updated_at: record.updatedAt,
+      };
+      const extendedPayload: Record<string, unknown> = {
+        ...basePayload,
+        attempts_count: record.attemptsCount ?? 1,
+        last_score: record.lastScore ?? record.bestScore,
+        last_accuracy: record.lastAccuracy ?? record.bestAccuracy ?? null,
+        last_time_ms: record.lastTimeMs ?? record.bestTimeMs ?? null,
+        last_played_at: record.lastPlayedAt ?? record.updatedAt,
+      };
+
+      let { error } = await table.upsert(extendedPayload, {
+        onConflict: 'user_id,game_key,mode_key,configuration_key',
+      });
+      if (
+        error &&
+        (error.code === 'PGRST204' ||
+          error.code === '42703' ||
+          /column .* does not exist|could not find the .* column/i.test(
+            error.message ?? '',
+          ))
+      ) {
+        ({ error } = await table.upsert(basePayload, {
           onConflict: 'user_id,game_key,mode_key,configuration_key',
-        },
-      );
+        }));
+      }
       if (error) {
         console.warn(
           '[iqArena] Remote personal best sync warning:',
@@ -392,6 +438,16 @@ export function createLocalIqArenaRepository(
       const nextStored = [...stored];
       let savedRecord: IqArenaPersonalBestRecord;
 
+      const roundedScore = Math.max(0, Math.round(candidate.score));
+      const roundedStreak = Math.max(0, Math.round(candidate.streak));
+      const formattedAccuracy =
+        candidate.accuracy != null ? Number(candidate.accuracy.toFixed(2)) : null;
+      const roundedTimeMs =
+        candidate.timeMs != null ? Math.round(candidate.timeMs) : null;
+      const roundedLevel =
+        candidate.level != null ? Math.round(candidate.level) : null;
+      const nextAttemptsCount = (existingRecord?.attemptsCount ?? 0) + 1;
+
       if (beatsSpecificConfig) {
         savedRecord = {
           id: isValidUuid(existingRecord?.id)
@@ -401,62 +457,93 @@ export function createLocalIqArenaRepository(
           gameKey: candidate.gameKey,
           modeKey: candidate.modeKey,
           configurationKey: configKey,
-          bestScore: Math.max(0, Math.round(candidate.score)),
-          bestStreak: Math.max(0, Math.round(candidate.streak)),
-          bestAccuracy:
-            candidate.accuracy != null
-              ? Number(candidate.accuracy.toFixed(2))
-              : null,
-          bestTimeMs:
-            candidate.timeMs != null ? Math.round(candidate.timeMs) : null,
-          bestLevel:
-            candidate.level != null ? Math.round(candidate.level) : null,
+          bestScore: roundedScore,
+          bestStreak: roundedStreak,
+          bestAccuracy: formattedAccuracy,
+          bestTimeMs: roundedTimeMs,
+          bestLevel: roundedLevel,
+          attemptsCount: nextAttemptsCount,
+          lastScore: roundedScore,
+          lastAccuracy: formattedAccuracy,
+          lastTimeMs: roundedTimeMs,
+          lastPlayedAt: nowIso,
           updatedAt: nowIso,
         };
-
-        if (existingIndex >= 0) {
-          nextStored[existingIndex] = savedRecord;
-        } else {
-          nextStored.push(savedRecord);
-        }
-        await upsertRemotePersonalBest(savedRecord);
       } else {
-        savedRecord = existingRecord ?? {
-          id: generateUuid(),
-          userId,
-          gameKey: candidate.gameKey,
-          modeKey: candidate.modeKey,
-          configurationKey: configKey,
-          bestScore: Math.max(0, Math.round(candidate.score)),
-          bestStreak: Math.max(0, Math.round(candidate.streak)),
-          bestAccuracy: candidate.accuracy ?? null,
-          bestTimeMs: candidate.timeMs ?? null,
-          bestLevel: candidate.level ?? null,
-          updatedAt: nowIso,
-        };
-      }
-
-      if (beatsOverallMode && configKey !== 'overall') {
-        const overallRecord: IqArenaPersonalBestRecord = {
-          id: isValidUuid(overallExistingRecord?.id)
-            ? (overallExistingRecord!.id as string)
+        // Persist aggregate run summary (attemptsCount + last run stats) even if best was not beaten.
+        // Never stores individual Speed Math question history.
+        savedRecord = {
+          id: isValidUuid(existingRecord?.id)
+            ? (existingRecord!.id as string)
             : generateUuid(),
           userId,
           gameKey: candidate.gameKey,
           modeKey: candidate.modeKey,
-          configurationKey: 'overall',
-          bestScore: Math.max(0, Math.round(candidate.score)),
-          bestStreak: Math.max(0, Math.round(candidate.streak)),
-          bestAccuracy:
-            candidate.accuracy != null
-              ? Number(candidate.accuracy.toFixed(2))
-              : null,
-          bestTimeMs:
-            candidate.timeMs != null ? Math.round(candidate.timeMs) : null,
-          bestLevel:
-            candidate.level != null ? Math.round(candidate.level) : null,
+          configurationKey: configKey,
+          bestScore: existingRecord?.bestScore ?? roundedScore,
+          bestStreak: existingRecord?.bestStreak ?? roundedStreak,
+          bestAccuracy: existingRecord?.bestAccuracy ?? formattedAccuracy,
+          bestTimeMs: existingRecord?.bestTimeMs ?? roundedTimeMs,
+          bestLevel: existingRecord?.bestLevel ?? roundedLevel,
+          attemptsCount: nextAttemptsCount,
+          lastScore: roundedScore,
+          lastAccuracy: formattedAccuracy,
+          lastTimeMs: roundedTimeMs,
+          lastPlayedAt: nowIso,
           updatedAt: nowIso,
         };
+      }
+
+      if (existingIndex >= 0) {
+        nextStored[existingIndex] = savedRecord;
+      } else {
+        nextStored.push(savedRecord);
+      }
+      await upsertRemotePersonalBest(savedRecord);
+
+      if (configKey !== 'overall') {
+        const nextOverallAttempts = (overallExistingRecord?.attemptsCount ?? 0) + 1;
+        const overallRecord: IqArenaPersonalBestRecord = beatsOverallMode
+          ? {
+              id: isValidUuid(overallExistingRecord?.id)
+                ? (overallExistingRecord!.id as string)
+                : generateUuid(),
+              userId,
+              gameKey: candidate.gameKey,
+              modeKey: candidate.modeKey,
+              configurationKey: 'overall',
+              bestScore: roundedScore,
+              bestStreak: roundedStreak,
+              bestAccuracy: formattedAccuracy,
+              bestTimeMs: roundedTimeMs,
+              bestLevel: roundedLevel,
+              attemptsCount: nextOverallAttempts,
+              lastScore: roundedScore,
+              lastAccuracy: formattedAccuracy,
+              lastTimeMs: roundedTimeMs,
+              lastPlayedAt: nowIso,
+              updatedAt: nowIso,
+            }
+          : {
+              id: isValidUuid(overallExistingRecord?.id)
+                ? (overallExistingRecord!.id as string)
+                : generateUuid(),
+              userId,
+              gameKey: candidate.gameKey,
+              modeKey: candidate.modeKey,
+              configurationKey: 'overall',
+              bestScore: overallExistingRecord?.bestScore ?? roundedScore,
+              bestStreak: overallExistingRecord?.bestStreak ?? roundedStreak,
+              bestAccuracy: overallExistingRecord?.bestAccuracy ?? formattedAccuracy,
+              bestTimeMs: overallExistingRecord?.bestTimeMs ?? roundedTimeMs,
+              bestLevel: overallExistingRecord?.bestLevel ?? roundedLevel,
+              attemptsCount: nextOverallAttempts,
+              lastScore: roundedScore,
+              lastAccuracy: formattedAccuracy,
+              lastTimeMs: roundedTimeMs,
+              lastPlayedAt: nowIso,
+              updatedAt: nowIso,
+            };
         if (overallExistingIndex >= 0) {
           nextStored[overallExistingIndex] = overallRecord;
         } else {
@@ -465,9 +552,7 @@ export function createLocalIqArenaRepository(
         await upsertRemotePersonalBest(overallRecord);
       }
 
-      if (beatsSpecificConfig || beatsOverallMode) {
-        personalBestsStore.write(nextStored);
-      }
+      personalBestsStore.write(nextStored);
 
       const isNewBest = beatsSpecificConfig || beatsOverallMode;
       const xpAwarded = isNewBest

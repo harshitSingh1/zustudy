@@ -62,10 +62,9 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
   });
 
   describe('Part 2: Authoritative Allowlisted Administrator Verification', () => {
-    it('contains exactly the two authorized admin email addresses', () => {
+    it('contains strictly the single authorized super-admin email address', () => {
       expect(ALLOWLISTED_ADMIN_EMAILS).toEqual([
         'sharshitsingh007@gmail.com',
-        'sharshitsingh015@gmail.com',
       ]);
     });
 
@@ -73,7 +72,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(normalizeEmail('  SharshitSingh007@GMAIL.COM  ')).toBe(
         'sharshitsingh007@gmail.com',
       );
-      expect(isAllowlistedAdminEmail('  sharshitsingh015@gmail.com ')).toBe(true);
+      expect(isAllowlistedAdminEmail('  sharshitsingh007@gmail.com ')).toBe(true);
+      expect(isAllowlistedAdminEmail('  sharshitsingh015@gmail.com ')).toBe(false);
       expect(isAllowlistedAdminEmail('random.student@example.com')).toBe(false);
       expect(isAllowlistedAdminEmail('')).toBe(false);
       expect(isAllowlistedAdminEmail(null)).toBe(false);
@@ -146,9 +146,9 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       useAuthStore.setState({
         status: 'authenticated',
         user: {
-          id: 'admin-uuid-015',
-          email: 'sharshitsingh015@gmail.com',
-          fullName: 'Harshit Admin',
+          id: 'a4f8892c-0218-4bef-bbb1-431f963fbbdc',
+          email: 'sharshitsingh007@gmail.com',
+          fullName: 'Harshit Singh',
           avatarUrl: null,
           emailVerified: true,
           provider: 'email',
@@ -376,6 +376,16 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261113000002_subject_deduplication_and_daily_stories.sql',
         '20261114000001_zustudy_league_and_1v1_knockout.sql',
         '20261114000002_league_question_banks_and_match_lifecycle.sql',
+        '20261115000001_unified_study_tracking_and_planner.sql',
+        '20261116000001_iq_arena_personal_bests.sql',
+        '20261118000001_user_tour_progress.sql',
+        '20261119000001_user_membership_entitlements.sql',
+        '20261119000002_commerce_monetization_and_zcoins.sql',
+        '20261119000003_enable_zcoin_pro_redemption_and_admin_controls.sql',
+        '20261119000004_production_security_hardening.sql',
+        '20261120000001_data_sync_user_isolation_and_admin_email.sql',
+        '20261120000002_production_persistence_tour_league_and_admin_reconciliation.sql',
+        '20261120000003_full_backend_recovery_security_matchmaking_community.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -395,19 +405,29 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 58 tables (39 core + 8 League competitive + 11 League question bank & lifecycle tables).
-      expect(createdTables.size).toBe(58);
+      // Exact 86 public tables across all 21 chronological migrations.
+      expect(createdTables.size).toBe(86);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
         'admin_roles',
+        'coin_ledger',
+        'coin_reward_configurations',
+        'coin_wallets',
+        'commerce_settings',
         'community_moderation_actions',
         'community_profiles',
         'community_reports',
+        'coupon_campaigns',
+        'coupon_codes',
+        'coupon_redemptions',
+        'coupon_reservation_holds',
         'daily_subject_stories',
+        'daily_subject_targets',
         'friend_requests',
         'friendships',
         'gamification_profiles',
+        'iq_arena_personal_bests',
         'league_match_answers',
         'league_match_participants',
         'league_match_results',
@@ -423,17 +443,30 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'league_scheduled_batches',
         'league_season_leaderboard',
         'league_season_questions',
+        'league_season_reward_snapshots',
         'league_seasons',
         'league_upload_batches',
         'matchmaking_queue',
+        'membership_payment_records',
+        'membership_periods',
+        'membership_plans',
+        'membership_price_history',
+        'membership_prices',
+        'membership_promotions',
+        'membership_purchase_orders',
         'mission_instances',
         'mistake_notebook_entries',
         'notification_records',
+        'payment_webhook_events',
         'profiles',
         'questions',
         'quiz_attempts',
+        'referral_attributions',
+        'referral_rewards',
         'revision_schedules',
+        'reward_redemption_transactions',
         'saved_questions',
+        'study_activity_records',
         'study_circle_goals',
         'study_circle_invitations',
         'study_circle_join_requests',
@@ -451,11 +484,16 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'taxonomy_topics',
         'timetable_blocks',
         'user_blocks',
+        'user_membership_entitlements',
         'user_preferences',
+        'user_referral_codes',
+        'user_reward_inventory',
         'user_subject_topics',
         'user_subjects',
+        'user_tour_progress',
         'virtual_opponents',
         'xp_transactions',
+        'zcoin_reward_catalog',
       ]);
     });
 

@@ -77,6 +77,7 @@ export function subscribeToStudyRoomRealtime(params: {
   roomId: string;
   currentUserPresence: RoomParticipantPresence | null;
   onSessionUpdated?: () => void;
+  onMembersUpdated?: () => void;
   onMessageReceived?: () => void;
   onPresenceChanged?: (participants: RoomParticipantPresence[]) => void;
   onStatusChanged?: (status: RealtimeChannelConnectionState) => void;
@@ -149,7 +150,20 @@ export function subscribeToStudyRoomRealtime(params: {
   channel.on(
     'postgres_changes',
     {
-      event: 'INSERT',
+      event: '*',
+      schema: 'public',
+      table: 'study_room_members',
+      filter: `room_id=eq.${roomId}`,
+    },
+    () => {
+      params.onMembersUpdated?.();
+    },
+  );
+
+  channel.on(
+    'postgres_changes',
+    {
+      event: '*',
       schema: 'public',
       table: 'study_room_messages',
       filter: `room_id=eq.${roomId}`,
@@ -206,4 +220,68 @@ export function cleanupAllCommunityChannels(): void {
     }
   }
   activeChannels.clear();
+}
+
+/**
+ * Subscribes to live friend request & friendship changes for the authenticated user.
+ */
+export function subscribeToCommunitySocialRealtime(params: {
+  userId: string;
+  onSocialUpdated: () => void;
+}): () => void {
+  const client = getSupabaseClient();
+  const channelFactory = (
+    client as unknown as {
+      channel?: (name: string) => {
+        on: (...args: unknown[]) => unknown;
+        subscribe: () => unknown;
+        unsubscribe: () => Promise<void> | void;
+      };
+    } | null
+  )?.channel;
+
+  if (!client || typeof channelFactory !== 'function' || !params.userId) {
+    return () => {};
+  }
+
+  const key = `social_${params.userId}`;
+  const existing = activeChannels.get(key);
+  if (existing) {
+    existing.unsubscribe();
+    activeChannels.delete(key);
+  }
+
+  const channel = channelFactory.call(client, `zustudy_${key}`);
+  channel.on(
+    'postgres_changes',
+    {
+      event: '*',
+      schema: 'public',
+      table: 'friend_requests',
+    },
+    () => params.onSocialUpdated(),
+  );
+  channel.on(
+    'postgres_changes',
+    {
+      event: '*',
+      schema: 'public',
+      table: 'friendships',
+    },
+    () => params.onSocialUpdated(),
+  );
+  channel.subscribe();
+
+  const unsubscribe = () => {
+    void channel.unsubscribe();
+    activeChannels.delete(key);
+  };
+
+  activeChannels.set(key, {
+    roomId: key,
+    unsubscribe,
+    participants: new Map(),
+  });
+
+  return unsubscribe;
 }

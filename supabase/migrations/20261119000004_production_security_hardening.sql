@@ -86,6 +86,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_membership_periods_order_id_unique
 -- - Idempotent short-circuit if p_order_id was already activated
 -- - Row-level lock on user_membership_entitlements
 -- - Explicit TEXT cast on p_granted_by
+DROP FUNCTION IF EXISTS public.activate_pro_membership_period(UUID, TEXT, INTEGER, TEXT, UUID, UUID, TEXT);
+
 CREATE OR REPLACE FUNCTION public.activate_pro_membership_period(
   p_user_id UUID,
   p_plan_code TEXT,

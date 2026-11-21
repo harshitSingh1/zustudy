@@ -17,6 +17,8 @@ import {
   type StudentQueryFilters,
 } from '@/services/admin/adminUserRepository';
 import { useQuestionBankStore } from '@/store/useQuestionBankStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { registerUserSessionResetHandler } from '@/services/storage/userSessionReset';
 
 export type AdminAuthLifecycleStatus = 'idle' | 'verifying' | AdminVerificationStatus;
 
@@ -98,13 +100,26 @@ export const useAdminStore = create<AdminState>((set, get) => ({
       authCheckStatus: 'idle',
       authErrorCode: null,
       authErrorMessage: null,
+      isLoading: false,
       error: null,
+      students: [],
+      studentsTotal: 0,
+      studentsPage: 1,
+      selectedStudent: null,
+      auditLogs: [],
     });
   },
 
   checkAdminStatus: async (options) => {
     const current = get();
-    if (options?.silentIfAuthorized && current.isAdmin && current.authCheckStatus === 'authorized') {
+    const activeAuthUserId = useAuthStore.getState().user?.id ?? null;
+    if (
+      options?.silentIfAuthorized &&
+      current.isAdmin &&
+      current.authCheckStatus === 'authorized' &&
+      Boolean(activeAuthUserId) &&
+      current.adminUserId === activeAuthUserId
+    ) {
       return true;
     }
 
@@ -261,3 +276,8 @@ export const useAdminStore = create<AdminState>((set, get) => ({
     }
   },
 }));
+
+// Synchronously clear admin authorization and cached admin records on EVERY auth identity change
+registerUserSessionResetHandler('useAdminStore', () => {
+  useAdminStore.getState().resetAdminAuth();
+});

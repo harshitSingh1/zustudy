@@ -366,6 +366,539 @@ function syncRoomMembershipToSupabase(member: StudyRoomMemberRecord): void {
   ).catch(() => undefined);
 }
 
+async function persistRoomSessionToSupabase(
+  session: SharedRoomSessionRecord,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured() || !isCommunityUuid(session.roomId)) {
+    return { ok: true };
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return { ok: true };
+  try {
+    const { error } = await (
+      supabase.from('study_room_sessions') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: { message?: string } | null }>;
+      }
+    ).upsert(
+      {
+        id: isCommunityUuid(session.id) ? session.id : generateCommunityUuid(),
+        room_id: session.roomId,
+        host_id: session.hostId,
+        phase: session.phase,
+        previous_active_phase: session.previousActivePhase ?? null,
+        cycle_number: session.cycleNumber,
+        phase_started_at: session.phaseStartedAt ?? null,
+        phase_ends_at: session.phaseEndsAt ?? null,
+        remaining_ms_when_paused: session.remainingMsWhenPaused ?? null,
+        focus_duration_minutes: session.focusDurationMinutes,
+        break_duration_minutes: session.breakDurationMinutes,
+        status: session.status,
+        version: session.version,
+        updated_at: session.updatedAt,
+      },
+      { onConflict: 'room_id' },
+    );
+    if (error) return { ok: false, error: error.message || 'Failed syncing room timer.' };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+async function persistRoomMessageToSupabase(
+  msg: CommunityChatMessage,
+): Promise<{ ok: boolean; error?: string }> {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(msg.containerId) ||
+    !isCommunityUuid(msg.senderId)
+  ) {
+    return { ok: true };
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return { ok: true };
+  try {
+    const { error } = await (
+      supabase.from('study_room_messages') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: { message?: string } | null }>;
+      }
+    ).upsert(
+      {
+        id: isCommunityUuid(msg.id) ? msg.id : generateCommunityUuid(),
+        room_id: msg.containerId,
+        sender_id: msg.senderId,
+        content: msg.content,
+        is_deleted: Boolean(msg.isDeleted),
+        deleted_by: isCommunityUuid(msg.deletedBy) ? msg.deletedBy : null,
+        created_at: msg.createdAt,
+      },
+      { onConflict: 'id' },
+    );
+    if (error) return { ok: false, error: error.message || 'Failed saving room message.' };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+async function persistFriendRequestToSupabase(
+  req: FriendRequestRecord,
+): Promise<{ ok: boolean; error?: string }> {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(req.senderId) ||
+    !isCommunityUuid(req.recipientId)
+  ) {
+    return { ok: true };
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return { ok: true };
+  try {
+    const { error } = await (
+      supabase.from('friend_requests') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<{ error: { message?: string } | null }>;
+      }
+    ).upsert(
+      {
+        id: isCommunityUuid(req.id) ? req.id : generateCommunityUuid(),
+        sender_id: req.senderId,
+        recipient_id: req.recipientId,
+        status: req.status,
+        message: req.message ?? null,
+        responded_at: req.respondedAt ?? null,
+        created_at: req.createdAt,
+        updated_at: req.updatedAt,
+      },
+      { onConflict: 'id' },
+    );
+    if (error) return { ok: false, error: error.message || 'Failed saving friend request.' };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+async function persistFriendRequestResponseToSupabase(
+  req: FriendRequestRecord,
+  decision: 'accept' | 'decline',
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured() || !isCommunityUuid(req.id)) {
+    return { ok: true };
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: true };
+  try {
+    if (decision === 'accept' && typeof supabase.rpc === 'function') {
+      const { data, error } = await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{
+            data: { ok?: boolean; error?: string } | null;
+            error: { code?: string; message?: string } | null;
+          }>;
+        }
+      ).rpc('accept_friend_request_atomic', { p_request_id: req.id });
+      if (!error && data) {
+        if (data.ok === false) {
+          return { ok: false, error: data.error || 'Could not accept friend request.' };
+        }
+        return { ok: true };
+      }
+      // Fallback if atomic RPC is not yet available: updating friend_requests.status = 'accepted'
+      // triggers trg_friend_requests_create_friendship (SECURITY DEFINER) to create canonical
+      // public.friendships(user_a_id, user_b_id) without violating friendships INSERT RLS.
+    }
+
+    const { error: reqErr } = await (
+      supabase.from('friend_requests') as unknown as {
+        update: (row: Record<string, unknown>) => {
+          eq: (col: string, val: string) => Promise<{ error: { message?: string } | null }>;
+        };
+      }
+    )
+      .update({
+        status: req.status,
+        responded_at: req.respondedAt ?? new Date().toISOString(),
+        updated_at: req.updatedAt,
+      })
+      .eq('id', req.id);
+    if (reqErr) {
+      return { ok: false, error: reqErr.message || 'Failed updating friend request.' };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+function syncFriendshipDeleteToSupabase(userA: string, userB: string): void {
+  if (!isSupabaseConfigured() || !isCommunityUuid(userA) || !isCommunityUuid(userB)) return;
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  const [userAId, userBId] = userA < userB ? [userA, userB] : [userB, userA];
+  void Promise.resolve(
+    (
+      supabase.from('friendships') as unknown as {
+        delete: () => {
+          eq: (c1: string, v1: string) => {
+            eq: (c2: string, v2: string) => Promise<unknown>;
+          };
+        };
+      }
+    )
+      .delete()
+      .eq('user_a_id', userAId)
+      .eq('user_b_id', userBId),
+  ).catch(() => undefined);
+}
+
+function syncBlockToSupabase(block: UserBlockRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(block.blockerId) ||
+    !isCommunityUuid(block.blockedId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('user_blocks') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        blocker_id: block.blockerId,
+        blocked_id: block.blockedId,
+        reason: block.reason ?? null,
+        created_at: block.createdAt,
+      },
+      { onConflict: 'blocker_id,blocked_id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncUnblockToSupabase(blockerId: string, blockedId: string): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(blockerId) ||
+    !isCommunityUuid(blockedId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('user_blocks') as unknown as {
+        delete: () => {
+          eq: (c1: string, v1: string) => {
+            eq: (c2: string, v2: string) => Promise<unknown>;
+          };
+        };
+      }
+    )
+      .delete()
+      .eq('blocker_id', blockerId)
+      .eq('blocked_id', blockedId),
+  ).catch(() => undefined);
+}
+
+function syncCircleToSupabase(
+  circle: StudyCircleRecord,
+  ownerMember?: StudyCircleMemberRecord,
+): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(circle.id) ||
+    !isCommunityUuid(circle.ownerId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  const fromAny = supabase.from.bind(supabase) as unknown as (table: string) => {
+    upsert: (
+      row: Record<string, unknown>,
+      opts?: { onConflict?: string },
+    ) => Promise<unknown>;
+  };
+  void (async () => {
+    try {
+      await fromAny('study_circles').upsert(
+        {
+          id: circle.id,
+          owner_id: circle.ownerId,
+          name: circle.name,
+          description: circle.description ?? '',
+          avatar_key: circle.avatarKey || 'circle_orbit',
+          target_exam: circle.targetExam ?? null,
+          subject_tags: circle.subjectTags ?? [],
+          preferred_language: circle.preferredLanguage || 'en',
+          study_objective: circle.studyObjective ?? null,
+          visibility: circle.visibility,
+          join_policy: circle.joinPolicy,
+          max_members: circle.maxMembers,
+          group_rules: circle.groupRules ?? null,
+          weekly_study_target_minutes: circle.weeklyStudyTargetMinutes ?? null,
+          meeting_schedule: circle.meetingSchedule ?? null,
+          allow_member_invites: Boolean(circle.allowMemberInvites),
+          is_archived: Boolean(circle.isArchived),
+          created_at: circle.createdAt,
+          updated_at: circle.updatedAt,
+        },
+        { onConflict: 'id' },
+      );
+      if (ownerMember) {
+        await fromAny('study_circle_members').upsert(
+          {
+            circle_id: ownerMember.circleId,
+            user_id: ownerMember.userId,
+            role: ownerMember.role,
+            status: ownerMember.status,
+            share_goal_contributions: Boolean(ownerMember.shareGoalContributions),
+            joined_at: ownerMember.joinedAt,
+            updated_at: ownerMember.updatedAt,
+          },
+          { onConflict: 'circle_id,user_id' },
+        );
+      }
+    } catch {
+      // Non-blocking remote circle persistence
+    }
+  })();
+}
+
+function syncCircleMemberToSupabase(member: StudyCircleMemberRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(member.circleId) ||
+    !isCommunityUuid(member.userId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_circle_members') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        circle_id: member.circleId,
+        user_id: member.userId,
+        role: member.role,
+        status: member.status,
+        share_goal_contributions: Boolean(member.shareGoalContributions),
+        joined_at: member.joinedAt,
+        updated_at: member.updatedAt,
+      },
+      { onConflict: 'circle_id,user_id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncCircleJoinRequestToSupabase(req: StudyCircleJoinRequestRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(req.id) ||
+    !isCommunityUuid(req.circleId) ||
+    !isCommunityUuid(req.requesterId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_circle_join_requests') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        id: req.id,
+        circle_id: req.circleId,
+        requester_id: req.requesterId,
+        note: req.note ?? null,
+        status: req.status,
+        reviewed_by: isCommunityUuid(req.reviewedBy) ? req.reviewedBy : null,
+        reviewed_at: req.reviewedAt ?? null,
+        created_at: req.createdAt,
+      },
+      { onConflict: 'id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncCircleInvitationToSupabase(inv: StudyCircleInvitationRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(inv.id) ||
+    !isCommunityUuid(inv.circleId) ||
+    !isCommunityUuid(inv.inviterId) ||
+    !isCommunityUuid(inv.inviteeId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_circle_invitations') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        id: inv.id,
+        circle_id: inv.circleId,
+        inviter_id: inv.inviterId,
+        invitee_id: inv.inviteeId,
+        status: inv.status,
+        created_at: inv.createdAt,
+        responded_at: inv.respondedAt ?? null,
+      },
+      { onConflict: 'id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncCircleGoalToSupabase(goal: StudyCircleGoalRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(goal.id) ||
+    !isCommunityUuid(goal.circleId) ||
+    !isCommunityUuid(goal.createdBy)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_circle_goals') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        id: goal.id,
+        circle_id: goal.circleId,
+        created_by: goal.createdBy,
+        title: goal.title,
+        description: goal.description ?? null,
+        unit: goal.unit,
+        target_value: goal.targetValue,
+        current_value: goal.currentValue,
+        deadline_date: goal.deadlineDate ?? null,
+        status: goal.status,
+        member_contributions: goal.memberContributions ?? {},
+        created_at: goal.createdAt,
+        updated_at: goal.updatedAt,
+      },
+      { onConflict: 'id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncCircleMessageToSupabase(msg: CommunityChatMessage): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(msg.id) ||
+    !isCommunityUuid(msg.containerId) ||
+    !isCommunityUuid(msg.senderId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('study_circle_messages') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        id: msg.id,
+        circle_id: msg.containerId,
+        sender_id: msg.senderId,
+        content: msg.content,
+        is_edited: Boolean(msg.isEdited),
+        edited_at: msg.editedAt ?? null,
+        is_deleted: Boolean(msg.isDeleted),
+        deleted_by: isCommunityUuid(msg.deletedBy) ? msg.deletedBy : null,
+        deletion_reason: msg.deletionReason ?? null,
+        created_at: msg.createdAt,
+      },
+      { onConflict: 'id' },
+    ),
+  ).catch(() => undefined);
+}
+
+function syncReportToSupabase(report: CommunityReportRecord): void {
+  if (
+    !isSupabaseConfigured() ||
+    !isCommunityUuid(report.id) ||
+    !isCommunityUuid(report.reporterId)
+  ) {
+    return;
+  }
+  const supabase = getSupabaseClient();
+  if (!supabase || typeof supabase.from !== 'function') return;
+  void Promise.resolve(
+    (
+      supabase.from('community_reports') as unknown as {
+        upsert: (
+          row: Record<string, unknown>,
+          opts: { onConflict: string },
+        ) => Promise<unknown>;
+      }
+    ).upsert(
+      {
+        id: report.id,
+        reporter_id: report.reporterId,
+        target_type: report.targetType,
+        target_id: report.targetId,
+        reason: report.reason,
+        description: report.description ?? null,
+        status: report.status,
+        created_at: report.createdAt,
+      },
+      { onConflict: 'id' },
+    ),
+  ).catch(() => undefined);
+}
+
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
@@ -441,8 +974,10 @@ export const communityRepository = {
   },
 
   /**
-   * Pulls Supabase community_profiles, study_rooms, study_room_members, and study_room_sessions
-   * into the active user's isolated community store so Study Rooms persist across environments.
+   * Pulls ALL community data (profiles + real avatars/XP/levels, friends, friend requests,
+   * blocks, study rooms, room members, room sessions, room messages, study circles,
+   * circle members/invitations/join requests/goals/messages, and reports) from Supabase
+   * into the active user's isolated community store.
    */
   async syncStudyRoomsFromSupabase(userId: string): Promise<boolean> {
     ensureDbMatchesActiveNamespace();
@@ -451,13 +986,35 @@ export const communityRepository = {
     if (!supabase || typeof supabase.from !== 'function') return false;
 
     try {
-      const [profileRes, roomsRes, membersRes, sessionsRes] = await Promise.all([
+      const [
+        profileRes,
+        discoverProfilesRes,
+        roomsRes,
+        membersRes,
+        sessionsRes,
+        roomMessagesRes,
+        friendReqsRes,
+        friendshipsRes,
+        blocksRes,
+        circlesRes,
+        circleMembersRes,
+        circleInvsRes,
+        circleGoalsRes,
+        circleMsgsRes,
+      ] = await Promise.all([
         Promise.resolve(
           supabase
             .from('community_profiles')
             .select('*')
             .eq('user_id', userId)
             .maybeSingle(),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('community_profiles')
+            .select('*')
+            .eq('is_discoverable', true)
+            .limit(100),
         ).catch(() => ({ data: null, error: null })),
         Promise.resolve(
           supabase
@@ -477,11 +1034,72 @@ export const communityRepository = {
         Promise.resolve(
           supabase.from('study_room_sessions').select('*').limit(100),
         ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_room_messages')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .limit(300),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('friend_requests')
+            .select('*')
+            .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+            .order('created_at', { ascending: false })
+            .limit(100),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('friendships')
+            .select('*')
+            .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
+            .limit(200),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('user_blocks')
+            .select('*')
+            .eq('blocker_id', userId)
+            .limit(100),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_circles')
+            .select('*')
+            .eq('is_archived', false)
+            .order('created_at', { ascending: false })
+            .limit(100),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_circle_members')
+            .select('*')
+            .eq('status', 'active')
+            .limit(250),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_circle_invitations')
+            .select('*')
+            .or(`inviter_id.eq.${userId},invitee_id.eq.${userId}`)
+            .limit(100),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase.from('study_circle_goals').select('*').limit(150),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_circle_messages')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .limit(250),
+        ).catch(() => ({ data: null, error: null })),
       ]);
 
       let changed = false;
 
-      const remoteProf = profileRes.data as {
+      type RemoteProfileRow = {
         user_id: string;
         display_name: string;
         avatar_id?: string | null;
@@ -497,81 +1115,47 @@ export const communityRepository = {
         show_online_presence?: boolean;
         created_at: string;
         updated_at: string;
-      } | null;
+      };
 
-      if (remoteProf) {
-        memoryDb.profiles[remoteProf.user_id] = {
-          userId: remoteProf.user_id,
-          displayName: remoteProf.display_name || 'Student',
-          avatarId: remoteProf.avatar_id ?? 'avatar_cyan',
-          bio: remoteProf.bio ?? null,
-          examInterests: Array.isArray(remoteProf.exam_interests)
-            ? remoteProf.exam_interests
+      const mergeRemoteCommunityProfile = (row: RemoteProfileRow) => {
+        const prev = memoryDb.profiles[row.user_id];
+        memoryDb.profiles[row.user_id] = {
+          userId: row.user_id,
+          displayName: row.display_name?.trim() || prev?.displayName || 'Student',
+          avatarId: row.avatar_id ?? prev?.avatarId ?? 'avatar_cyan',
+          avatarConfig: prev?.avatarConfig ?? null,
+          level: prev?.level,
+          totalXp: prev?.totalXp,
+          todayStudyMinutes: prev?.todayStudyMinutes,
+          bio: row.bio ?? null,
+          examInterests: Array.isArray(row.exam_interests)
+            ? row.exam_interests
             : [],
-          subjectInterests: Array.isArray(remoteProf.subject_interests)
-            ? remoteProf.subject_interests
+          subjectInterests: Array.isArray(row.subject_interests)
+            ? row.subject_interests
             : [],
-          studyGoalsSummary: remoteProf.study_goals_summary ?? null,
-          preferredLanguage: remoteProf.preferred_language ?? 'en',
-          studyAvailability: remoteProf.study_availability ?? null,
-          visibility: remoteProf.visibility ?? 'members_only',
-          isDiscoverable: Boolean(remoteProf.is_discoverable),
-          allowFriendRequests: remoteProf.allow_friend_requests ?? 'everyone',
-          showOnlinePresence: remoteProf.show_online_presence ?? true,
-          createdAt: remoteProf.created_at,
-          updatedAt: remoteProf.updated_at,
+          studyGoalsSummary: row.study_goals_summary ?? null,
+          preferredLanguage: row.preferred_language ?? 'en',
+          studyAvailability: row.study_availability ?? null,
+          visibility: row.visibility ?? 'members_only',
+          isDiscoverable: Boolean(row.is_discoverable),
+          allowFriendRequests: row.allow_friend_requests ?? 'everyone',
+          showOnlinePresence: row.show_online_presence ?? true,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
         };
+      };
+
+      const remoteProf = profileRes.data as RemoteProfileRow | null;
+      if (remoteProf) {
+        mergeRemoteCommunityProfile(remoteProf);
         changed = true;
       }
-
-      const remoteMembers = (membersRes.data ?? []) as Array<{
-        room_id: string;
-        user_id: string;
-        role: StudyRoomMemberRole;
-        status: StudyRoomMemberRecord['status'];
-        personal_study_goal?: string | null;
-        joined_at: string;
-        left_at?: string | null;
-        updated_at: string;
-      }>;
-
-      const joinedCountByRoom = new Map<string, number>();
-      if (remoteMembers.length > 0) {
-        const existingByKey = new Map<string, StudyRoomMemberRecord>(
-          memoryDb.roomMembers.map((m) => [`${m.roomId}::${m.userId}`, m]),
-        );
-        for (const row of remoteMembers) {
-          if (row.status === 'joined') {
-            joinedCountByRoom.set(
-              row.room_id,
-              (joinedCountByRoom.get(row.room_id) ?? 0) + 1,
-            );
-          }
-          const key = `${row.room_id}::${row.user_id}`;
-          const prev = existingByKey.get(key);
-          const knownName =
-            prev?.displayName ||
-            memoryDb.profiles[row.user_id]?.displayName ||
-            'Student';
-          existingByKey.set(key, {
-            roomId: row.room_id,
-            userId: row.user_id,
-            displayName: knownName,
-            role: row.role,
-            status: row.status,
-            personalStudyGoal: row.personal_study_goal ?? null,
-            activeSubjectId: prev?.activeSubjectId ?? null,
-            activeSubjectName: prev?.activeSubjectName ?? null,
-            todayStudyMinutes: prev?.todayStudyMinutes ?? 0,
-            userLevel: prev?.userLevel ?? 1,
-            userTotalXp: prev?.userTotalXp ?? 0,
-            joinedAt: row.joined_at,
-            leftAt: row.left_at ?? null,
-            updatedAt: row.updated_at,
-          });
+      for (const row of (discoverProfilesRes.data ?? []) as RemoteProfileRow[]) {
+        if (row?.user_id) {
+          mergeRemoteCommunityProfile(row);
+          changed = true;
         }
-        memoryDb.roomMembers = Array.from(existingByKey.values());
-        changed = true;
       }
 
       const remoteRooms = (roomsRes.data ?? []) as Array<{
@@ -596,20 +1180,208 @@ export const communityRepository = {
         updated_at: string;
       }>;
 
+      const remoteMembers = (membersRes.data ?? []) as Array<{
+        room_id: string;
+        user_id: string;
+        role: StudyRoomMemberRole;
+        status: StudyRoomMemberRecord['status'];
+        personal_study_goal?: string | null;
+        joined_at: string;
+        left_at?: string | null;
+        updated_at: string;
+      }>;
+
+      const remoteRoomMsgs = (roomMessagesRes.data ?? []) as Array<{
+        id: string;
+        room_id: string;
+        sender_id: string;
+        content: string;
+        is_edited?: boolean;
+        edited_at?: string | null;
+        is_deleted?: boolean;
+        deleted_by?: string | null;
+        deletion_reason?: string | null;
+        created_at: string;
+      }>;
+
+      const remoteFriendReqs = (friendReqsRes.data ?? []) as Array<{
+        id: string;
+        sender_id: string;
+        recipient_id: string;
+        status: FriendRequestRecord['status'];
+        message?: string | null;
+        responded_at?: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
+
+      const remoteFriendships = (friendshipsRes.data ?? []) as Array<{
+        id?: string;
+        user_a_id: string;
+        user_b_id: string;
+        created_at: string;
+      }>;
+
+      const remoteCircleMembers = (circleMembersRes.data ?? []) as Array<{
+        circle_id: string;
+        user_id: string;
+        role: StudyCircleRole;
+        status: StudyCircleMemberRecord['status'];
+        share_goal_contributions?: boolean;
+        joined_at: string;
+        updated_at: string;
+      }>;
+
+      // Batch-hydrate REAL public profiles (display_name, avatar_config, level, total_xp, today_study_minutes)
+      // for all referenced user IDs via privacy-safe SECURITY DEFINER RPC so we NEVER display "StudentHost" / 0 XP!
+      const referencedUserIds = new Set<string>([userId]);
+      for (const r of remoteRooms) if (isCommunityUuid(r.host_id)) referencedUserIds.add(r.host_id);
+      for (const m of remoteMembers) if (isCommunityUuid(m.user_id)) referencedUserIds.add(m.user_id);
+      for (const msg of remoteRoomMsgs) if (isCommunityUuid(msg.sender_id)) referencedUserIds.add(msg.sender_id);
+      for (const fq of remoteFriendReqs) {
+        if (isCommunityUuid(fq.sender_id)) referencedUserIds.add(fq.sender_id);
+        if (isCommunityUuid(fq.recipient_id)) referencedUserIds.add(fq.recipient_id);
+      }
+      for (const fr of remoteFriendships) {
+        if (isCommunityUuid(fr.user_a_id)) referencedUserIds.add(fr.user_a_id);
+        if (isCommunityUuid(fr.user_b_id)) referencedUserIds.add(fr.user_b_id);
+      }
+      for (const cm of remoteCircleMembers) {
+        if (isCommunityUuid(cm.user_id)) referencedUserIds.add(cm.user_id);
+      }
+
+      type PublicProfileRpcRow = {
+        user_id: string;
+        display_name?: string | null;
+        avatar_id?: string | null;
+        avatar_config?: CommunityProfile['avatarConfig'];
+        level?: number | null;
+        total_xp?: number | null;
+        today_study_minutes?: number | null;
+        bio?: string | null;
+      };
+
+      const publicStatsByUser = new Map<string, PublicProfileRpcRow>();
+      if (referencedUserIds.size > 0 && typeof supabase.rpc === 'function') {
+        try {
+          const { data: pubRows } = await (
+            supabase as unknown as {
+              rpc: (
+                fn: string,
+                args: Record<string, unknown>,
+              ) => Promise<{ data: PublicProfileRpcRow[] | null; error: unknown }>;
+            }
+          ).rpc('get_community_public_profiles', {
+            p_user_ids: Array.from(referencedUserIds),
+          });
+          if (Array.isArray(pubRows)) {
+            const nowIso = new Date().toISOString();
+            for (const row of pubRows) {
+              if (!row?.user_id) continue;
+              publicStatsByUser.set(row.user_id, row);
+              const prev = memoryDb.profiles[row.user_id];
+              const resolvedName =
+                row.display_name?.trim() || prev?.displayName || 'Learner';
+              memoryDb.profiles[row.user_id] = {
+                userId: row.user_id,
+                displayName: resolvedName,
+                avatarId: row.avatar_id ?? prev?.avatarId ?? 'avatar_cyan',
+                avatarConfig: row.avatar_config ?? prev?.avatarConfig ?? null,
+                level: Number(row.level ?? prev?.level ?? 1),
+                totalXp: Number(row.total_xp ?? prev?.totalXp ?? 0),
+                todayStudyMinutes: Number(
+                  row.today_study_minutes ?? prev?.todayStudyMinutes ?? 0,
+                ),
+                bio: row.bio ?? prev?.bio ?? null,
+                examInterests: prev?.examInterests ?? [],
+                subjectInterests: prev?.subjectInterests ?? [],
+                studyGoalsSummary: prev?.studyGoalsSummary ?? null,
+                preferredLanguage: prev?.preferredLanguage ?? 'en',
+                studyAvailability: prev?.studyAvailability ?? null,
+                visibility: prev?.visibility ?? 'members_only',
+                isDiscoverable: prev?.isDiscoverable ?? false,
+                allowFriendRequests: prev?.allowFriendRequests ?? 'everyone',
+                showOnlinePresence: prev?.showOnlinePresence ?? true,
+                createdAt: prev?.createdAt ?? nowIso,
+                updatedAt: prev?.updatedAt ?? nowIso,
+              };
+            }
+            changed = true;
+          }
+        } catch {
+          // Graceful fallback if migration not yet applied
+        }
+      }
+
+      // Merge room members with real profile names, avatars, levels, XP & study minutes
+      const joinedCountByRoom = new Map<string, number>();
+      if (remoteMembers.length > 0) {
+        const existingByKey = new Map<string, StudyRoomMemberRecord>(
+          memoryDb.roomMembers.map((m) => [`${m.roomId}::${m.userId}`, m]),
+        );
+        for (const row of remoteMembers) {
+          if (row.status === 'joined') {
+            joinedCountByRoom.set(
+              row.room_id,
+              (joinedCountByRoom.get(row.room_id) ?? 0) + 1,
+            );
+          }
+          const key = `${row.room_id}::${row.user_id}`;
+          const prev = existingByKey.get(key);
+          const pub = publicStatsByUser.get(row.user_id);
+          const prof = memoryDb.profiles[row.user_id];
+          const knownName =
+            pub?.display_name?.trim() ||
+            prof?.displayName ||
+            (prev?.displayName && prev.displayName !== 'Student' ? prev.displayName : null) ||
+            'Learner';
+          existingByKey.set(key, {
+            roomId: row.room_id,
+            userId: row.user_id,
+            displayName: knownName,
+            avatarId: pub?.avatar_id ?? prof?.avatarId ?? prev?.avatarId ?? null,
+            avatarConfig: pub?.avatar_config ?? prof?.avatarConfig ?? prev?.avatarConfig ?? null,
+            role: row.role,
+            status: row.status,
+            personalStudyGoal: row.personal_study_goal ?? null,
+            activeSubjectId: prev?.activeSubjectId ?? null,
+            activeSubjectName: prev?.activeSubjectName ?? null,
+            todayStudyMinutes:
+              pub?.today_study_minutes ?? prof?.todayStudyMinutes ?? prev?.todayStudyMinutes ?? 0,
+            userLevel: pub?.level ?? prof?.level ?? prev?.userLevel ?? 1,
+            userTotalXp: pub?.total_xp ?? prof?.totalXp ?? prev?.userTotalXp ?? 0,
+            joinedAt: row.joined_at,
+            leftAt: row.left_at ?? null,
+            updatedAt: row.updated_at,
+          });
+        }
+        memoryDb.roomMembers = Array.from(existingByKey.values());
+        changed = true;
+      }
+
       if (remoteRooms.length > 0) {
         for (const row of remoteRooms) {
           const prev = memoryDb.rooms[row.id];
+          const hostPub = publicStatsByUser.get(row.host_id);
+          const hostProf = memoryDb.profiles[row.host_id];
           const hostName =
-            prev?.hostDisplayName ||
-            memoryDb.profiles[row.host_id]?.displayName ||
-            'Student';
+            hostPub?.display_name?.trim() ||
+            hostProf?.displayName ||
+            (prev?.hostDisplayName && prev.hostDisplayName !== 'Student'
+              ? prev.hostDisplayName
+              : null) ||
+            'Learner';
           const visibility: StudyRoomRecord['visibility'] =
             row.room_type === 'private' ? 'private' : 'public';
           memoryDb.rooms[row.id] = {
             id: row.id,
             hostId: row.host_id,
             hostDisplayName: hostName,
-            hostLevel: prev?.hostLevel ?? 1,
+            hostAvatarId: hostPub?.avatar_id ?? hostProf?.avatarId ?? prev?.hostAvatarId ?? null,
+            hostAvatarConfig:
+              hostPub?.avatar_config ?? hostProf?.avatarConfig ?? prev?.hostAvatarConfig ?? null,
+            hostLevel: hostPub?.level ?? hostProf?.level ?? prev?.hostLevel ?? 1,
+            hostTotalXp: hostPub?.total_xp ?? hostProf?.totalXp ?? prev?.hostTotalXp ?? 0,
             circleId: row.circle_id ?? null,
             name: row.name,
             description: row.description ?? '',
@@ -691,6 +1463,552 @@ export const communityRepository = {
             updatedAt: row.updated_at,
           };
         }
+        changed = true;
+      }
+
+      // Merge study_room_messages
+      if (remoteRoomMsgs.length > 0) {
+        const msgById = new Map<string, CommunityChatMessage>(
+          memoryDb.roomMessages.map((m) => [m.id, m]),
+        );
+        for (const row of remoteRoomMsgs) {
+          const senderPub = publicStatsByUser.get(row.sender_id);
+          const senderProf = memoryDb.profiles[row.sender_id];
+          msgById.set(row.id, {
+            id: row.id,
+            containerId: row.room_id,
+            containerType: 'room',
+            senderId: row.sender_id,
+            senderDisplayName:
+              senderPub?.display_name?.trim() || senderProf?.displayName || 'Learner',
+            senderAvatarId: senderPub?.avatar_id ?? senderProf?.avatarId ?? null,
+            senderAvatarConfig:
+              senderPub?.avatar_config ?? senderProf?.avatarConfig ?? null,
+            content: row.content,
+            isEdited: Boolean(row.is_edited),
+            editedAt: row.edited_at ?? null,
+            isDeleted: Boolean(row.is_deleted),
+            deletedBy: row.deleted_by ?? null,
+            deletionReason: row.deletion_reason ?? null,
+            createdAt: row.created_at,
+          });
+        }
+        memoryDb.roomMessages = Array.from(msgById.values()).sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt),
+        );
+        changed = true;
+      }
+
+      // Merge friend_requests
+      if (!friendReqsRes.error && Array.isArray(friendReqsRes.data)) {
+        const reqById = new Map<string, FriendRequestRecord>(
+          memoryDb.friendRequests.map((r) => [r.id, r]),
+        );
+        for (const row of remoteFriendReqs) {
+          const senderProf = memoryDb.profiles[row.sender_id];
+          const recipientProf = memoryDb.profiles[row.recipient_id];
+          reqById.set(row.id, {
+            id: row.id,
+            senderId: row.sender_id,
+            senderDisplayName:
+              publicStatsByUser.get(row.sender_id)?.display_name?.trim() ||
+              senderProf?.displayName ||
+              'Learner',
+            recipientId: row.recipient_id,
+            recipientDisplayName:
+              publicStatsByUser.get(row.recipient_id)?.display_name?.trim() ||
+              recipientProf?.displayName ||
+              'Learner',
+            status: row.status,
+            message: row.message ?? null,
+            respondedAt: row.responded_at ?? null,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          });
+        }
+        memoryDb.friendRequests = Array.from(reqById.values()).sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        );
+        changed = true;
+      }
+
+      // Merge friendships
+      if (!friendshipsRes.error && Array.isArray(friendshipsRes.data)) {
+        const frByPair = new Map<string, FriendshipRecord>();
+        for (const f of memoryDb.friendships) {
+          const key = f.userAId < f.userBId ? `${f.userAId}::${f.userBId}` : `${f.userBId}::${f.userAId}`;
+          frByPair.set(key, f);
+        }
+        for (const row of remoteFriendships) {
+          const [low, high] =
+            row.user_a_id < row.user_b_id
+              ? [row.user_a_id, row.user_b_id]
+              : [row.user_b_id, row.user_a_id];
+          const otherId = low === userId ? high : low;
+          const otherProf = memoryDb.profiles[otherId];
+          const otherName =
+            publicStatsByUser.get(otherId)?.display_name?.trim() ||
+            otherProf?.displayName ||
+            'Learner';
+          frByPair.set(`${low}::${high}`, {
+            id: row.id ?? `friend_${low}_${high}`,
+            userAId: low,
+            userBId: high,
+            friendUserId: otherId,
+            friendDisplayName: otherName,
+            friendExamInterests: otherProf?.examInterests ?? [],
+            friendSubjectInterests: otherProf?.subjectInterests ?? [],
+            createdAt: row.created_at,
+          });
+        }
+        memoryDb.friendships = Array.from(frByPair.values());
+        changed = true;
+      }
+
+      // Merge user_blocks
+      const remoteBlocks = (blocksRes.data ?? []) as Array<{
+        blocker_id: string;
+        blocked_id: string;
+        reason?: string | null;
+        created_at: string;
+      }>;
+      if (remoteBlocks.length > 0) {
+        const blockByPair = new Map<string, UserBlockRecord>(
+          memoryDb.blocks.map((b) => [`${b.blockerId}::${b.blockedId}`, b]),
+        );
+        for (const row of remoteBlocks) {
+          blockByPair.set(`${row.blocker_id}::${row.blocked_id}`, {
+            blockerId: row.blocker_id,
+            blockedId: row.blocked_id,
+            blockedDisplayName:
+              memoryDb.profiles[row.blocked_id]?.displayName ?? 'Blocked User',
+            reason: row.reason ?? null,
+            createdAt: row.created_at,
+          });
+        }
+        memoryDb.blocks = Array.from(blockByPair.values());
+        changed = true;
+      }
+
+      // Merge study_circles & members
+      const circleMemberCounts = new Map<string, number>();
+      if (remoteCircleMembers.length > 0) {
+        const cmByKey = new Map<string, StudyCircleMemberRecord>(
+          memoryDb.circleMembers.map((m) => [`${m.circleId}::${m.userId}`, m]),
+        );
+        for (const row of remoteCircleMembers) {
+          if (row.status === 'active') {
+            circleMemberCounts.set(
+              row.circle_id,
+              (circleMemberCounts.get(row.circle_id) ?? 0) + 1,
+            );
+          }
+          const prof = memoryDb.profiles[row.user_id];
+          cmByKey.set(`${row.circle_id}::${row.user_id}`, {
+            circleId: row.circle_id,
+            userId: row.user_id,
+            displayName:
+              publicStatsByUser.get(row.user_id)?.display_name?.trim() ||
+              prof?.displayName ||
+              'Learner',
+            role: row.role,
+            status: row.status,
+            shareGoalContributions: row.share_goal_contributions ?? true,
+            joinedAt: row.joined_at,
+            updatedAt: row.updated_at,
+          });
+        }
+        memoryDb.circleMembers = Array.from(cmByKey.values());
+        changed = true;
+      }
+
+      const remoteCircles = (circlesRes.data ?? []) as Array<{
+        id: string;
+        owner_id: string;
+        name: string;
+        description?: string;
+        avatar_key?: string;
+        target_exam?: string | null;
+        subject_tags?: string[];
+        preferred_language?: StudyCircleRecord['preferredLanguage'];
+        study_objective?: string | null;
+        visibility: StudyCircleRecord['visibility'];
+        join_policy: StudyCircleRecord['joinPolicy'];
+        max_members: number;
+        group_rules?: string | null;
+        weekly_study_target_minutes?: number | null;
+        meeting_schedule?: string | null;
+        allow_member_invites?: boolean;
+        is_archived?: boolean;
+        created_at: string;
+        updated_at: string;
+      }>;
+      if (remoteCircles.length > 0) {
+        for (const row of remoteCircles) {
+          memoryDb.circles[row.id] = {
+            id: row.id,
+            ownerId: row.owner_id,
+            name: row.name,
+            description: row.description ?? '',
+            avatarKey: row.avatar_key ?? 'circle_orbit',
+            targetExam: row.target_exam ?? null,
+            subjectTags: Array.isArray(row.subject_tags) ? row.subject_tags : [],
+            preferredLanguage: row.preferred_language ?? 'en',
+            studyObjective: row.study_objective ?? null,
+            visibility: row.visibility,
+            joinPolicy: row.join_policy,
+            maxMembers: row.max_members,
+            groupRules: row.group_rules ?? null,
+            weeklyStudyTargetMinutes: row.weekly_study_target_minutes ?? null,
+            meetingSchedule: row.meeting_schedule ?? null,
+            allowMemberInvites: row.allow_member_invites ?? true,
+            isArchived: Boolean(row.is_archived),
+            memberCount: circleMemberCounts.get(row.id) ?? 1,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          };
+        }
+        changed = true;
+      }
+
+      const remoteCircleInvs = (circleInvsRes.data ?? []) as Array<{
+        id: string;
+        circle_id: string;
+        inviter_id: string;
+        invitee_id: string;
+        status: StudyCircleInvitationRecord['status'];
+        created_at: string;
+        responded_at?: string | null;
+      }>;
+      if (remoteCircleInvs.length > 0) {
+        const invById = new Map<string, StudyCircleInvitationRecord>(
+          memoryDb.circleInvitations.map((i) => [i.id, i]),
+        );
+        for (const row of remoteCircleInvs) {
+          invById.set(row.id, {
+            id: row.id,
+            circleId: row.circle_id,
+            circleName: memoryDb.circles[row.circle_id]?.name ?? 'Study Circle',
+            inviterId: row.inviter_id,
+            inviterDisplayName:
+              memoryDb.profiles[row.inviter_id]?.displayName ?? 'Learner',
+            inviteeId: row.invitee_id,
+            status: row.status,
+            createdAt: row.created_at,
+            respondedAt: row.responded_at ?? null,
+          });
+        }
+        memoryDb.circleInvitations = Array.from(invById.values());
+        changed = true;
+      }
+
+      const remoteCircleGoals = (circleGoalsRes.data ?? []) as Array<{
+        id: string;
+        circle_id: string;
+        created_by: string;
+        title: string;
+        description?: string | null;
+        unit: StudyCircleGoalRecord['unit'];
+        target_value: number;
+        current_value: number;
+        deadline_date?: string | null;
+        status: StudyCircleGoalRecord['status'];
+        member_contributions?: Record<string, number>;
+        created_at: string;
+        updated_at: string;
+      }>;
+      if (remoteCircleGoals.length > 0) {
+        const goalById = new Map<string, StudyCircleGoalRecord>(
+          memoryDb.circleGoals.map((g) => [g.id, g]),
+        );
+        for (const row of remoteCircleGoals) {
+          goalById.set(row.id, {
+            id: row.id,
+            circleId: row.circle_id,
+            createdBy: row.created_by,
+            title: row.title,
+            description: row.description ?? null,
+            unit: row.unit,
+            targetValue: Number(row.target_value ?? 0),
+            currentValue: Number(row.current_value ?? 0),
+            deadlineDate: row.deadline_date ?? null,
+            status: row.status,
+            memberContributions: row.member_contributions ?? {},
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          });
+        }
+        memoryDb.circleGoals = Array.from(goalById.values());
+        changed = true;
+      }
+
+      const remoteCircleMsgs = (circleMsgsRes.data ?? []) as Array<{
+        id: string;
+        circle_id: string;
+        sender_id: string;
+        content: string;
+        is_edited?: boolean;
+        edited_at?: string | null;
+        is_deleted?: boolean;
+        deleted_by?: string | null;
+        deletion_reason?: string | null;
+        created_at: string;
+      }>;
+      if (remoteCircleMsgs.length > 0) {
+        const cmById = new Map<string, CommunityChatMessage>(
+          memoryDb.circleMessages.map((m) => [m.id, m]),
+        );
+        for (const row of remoteCircleMsgs) {
+          cmById.set(row.id, {
+            id: row.id,
+            containerId: row.circle_id,
+            containerType: 'circle',
+            senderId: row.sender_id,
+            senderDisplayName:
+              memoryDb.profiles[row.sender_id]?.displayName ?? 'Learner',
+            content: row.content,
+            isEdited: Boolean(row.is_edited),
+            editedAt: row.edited_at ?? null,
+            isDeleted: Boolean(row.is_deleted),
+            deletedBy: row.deleted_by ?? null,
+            deletionReason: row.deletion_reason ?? null,
+            createdAt: row.created_at,
+          });
+        }
+        memoryDb.circleMessages = Array.from(cmById.values()).sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt),
+        );
+        changed = true;
+      }
+
+      if (changed) {
+        saveDb();
+      }
+      return changed;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Targeted live room sync: fetches real participant profiles (name, avatar, XP, level, today minutes)
+   * via `get_study_room_participants_public`, plus latest room session & room discussion messages.
+   */
+  async syncRoomDetailFromSupabase(roomId: string): Promise<boolean> {
+    ensureDbMatchesActiveNamespace();
+    if (!isSupabaseConfigured() || !isCommunityUuid(roomId)) return false;
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.from !== 'function') return false;
+
+    try {
+      const [participantsRpcRes, sessionRes, messagesRes] = await Promise.all([
+        typeof supabase.rpc === 'function'
+          ? Promise.resolve(
+              (
+                supabase as unknown as {
+                  rpc: (
+                    fn: string,
+                    args: Record<string, unknown>,
+                  ) => Promise<{
+                    data: Array<{
+                      room_id: string;
+                      user_id: string;
+                      display_name?: string | null;
+                      avatar_id?: string | null;
+                      avatar_config?: CommunityProfile['avatarConfig'];
+                      level?: number | null;
+                      total_xp?: number | null;
+                      today_study_minutes?: number | null;
+                      role: StudyRoomMemberRole;
+                      status: StudyRoomMemberRecord['status'];
+                      personal_study_goal?: string | null;
+                      joined_at: string;
+                      last_active_at?: string;
+                    }> | null;
+                    error: unknown;
+                  }>;
+                }
+              ).rpc('get_study_room_participants_public', { p_room_id: roomId }),
+            ).catch(() => ({ data: null, error: null }))
+          : Promise.resolve({ data: null, error: null }),
+        Promise.resolve(
+          supabase
+            .from('study_room_sessions')
+            .select('*')
+            .eq('room_id', roomId)
+            .maybeSingle(),
+        ).catch(() => ({ data: null, error: null })),
+        Promise.resolve(
+          supabase
+            .from('study_room_messages')
+            .select('*')
+            .eq('room_id', roomId)
+            .order('created_at', { ascending: true })
+            .limit(200),
+        ).catch(() => ({ data: null, error: null })),
+      ]);
+
+      let changed = false;
+
+      if (Array.isArray(participantsRpcRes.data) && participantsRpcRes.data.length > 0) {
+        const otherRoomMembers = memoryDb.roomMembers.filter(
+          (m) => m.roomId !== roomId,
+        );
+        const prevMap = new Map(
+          memoryDb.roomMembers
+            .filter((m) => m.roomId === roomId)
+            .map((m) => [m.userId, m]),
+        );
+
+        const freshMembers: StudyRoomMemberRecord[] = participantsRpcRes.data.map(
+          (row) => {
+            const prev = prevMap.get(row.user_id);
+            const resolvedName =
+              row.display_name?.trim() ||
+              memoryDb.profiles[row.user_id]?.displayName ||
+              'Learner';
+            // Keep profile cache synchronized with real stats
+            const existingProf = memoryDb.profiles[row.user_id];
+            memoryDb.profiles[row.user_id] = {
+              userId: row.user_id,
+              displayName: resolvedName,
+              avatarId: row.avatar_id ?? existingProf?.avatarId ?? 'avatar_cyan',
+              avatarConfig: row.avatar_config ?? existingProf?.avatarConfig ?? null,
+              level: Number(row.level ?? 1),
+              totalXp: Number(row.total_xp ?? 0),
+              todayStudyMinutes: Number(row.today_study_minutes ?? 0),
+              bio: existingProf?.bio ?? null,
+              examInterests: existingProf?.examInterests ?? [],
+              subjectInterests: existingProf?.subjectInterests ?? [],
+              studyGoalsSummary: existingProf?.studyGoalsSummary ?? null,
+              preferredLanguage: existingProf?.preferredLanguage ?? 'en',
+              studyAvailability: existingProf?.studyAvailability ?? null,
+              visibility: existingProf?.visibility ?? 'members_only',
+              isDiscoverable: existingProf?.isDiscoverable ?? false,
+              allowFriendRequests: existingProf?.allowFriendRequests ?? 'everyone',
+              showOnlinePresence: existingProf?.showOnlinePresence ?? true,
+              createdAt: existingProf?.createdAt ?? row.joined_at,
+              updatedAt: row.last_active_at ?? row.joined_at,
+            };
+
+            if (row.role === 'host' && memoryDb.rooms[roomId]) {
+              memoryDb.rooms[roomId].hostDisplayName = resolvedName;
+              memoryDb.rooms[roomId].hostAvatarId =
+                row.avatar_id ?? memoryDb.rooms[roomId].hostAvatarId ?? null;
+              memoryDb.rooms[roomId].hostAvatarConfig =
+                row.avatar_config ?? memoryDb.rooms[roomId].hostAvatarConfig ?? null;
+              memoryDb.rooms[roomId].hostLevel = Number(row.level ?? 1);
+              memoryDb.rooms[roomId].hostTotalXp = Number(row.total_xp ?? 0);
+            }
+
+            return {
+              roomId: row.room_id,
+              userId: row.user_id,
+              displayName: resolvedName,
+              avatarId: row.avatar_id ?? prev?.avatarId ?? null,
+              avatarConfig: row.avatar_config ?? prev?.avatarConfig ?? null,
+              role: row.role,
+              status: row.status,
+              personalStudyGoal: row.personal_study_goal ?? null,
+              activeSubjectId: prev?.activeSubjectId ?? null,
+              activeSubjectName: prev?.activeSubjectName ?? null,
+              todayStudyMinutes: Number(
+                row.today_study_minutes ?? prev?.todayStudyMinutes ?? 0,
+              ),
+              userLevel: Number(row.level ?? prev?.userLevel ?? 1),
+              userTotalXp: Number(row.total_xp ?? prev?.userTotalXp ?? 0),
+              joinedAt: row.joined_at,
+              leftAt: null,
+              updatedAt: row.last_active_at ?? row.joined_at,
+            };
+          },
+        );
+
+        memoryDb.roomMembers = [...otherRoomMembers, ...freshMembers];
+        if (memoryDb.rooms[roomId]) {
+          memoryDb.rooms[roomId].participantCount = freshMembers.filter(
+            (m) => m.status === 'joined',
+          ).length;
+        }
+        changed = true;
+      }
+
+      if (sessionRes.data) {
+        const sRow = sessionRes.data as {
+          id: string;
+          room_id: string;
+          host_id: string;
+          phase: SharedRoomSessionRecord['phase'];
+          previous_active_phase?: SharedRoomSessionRecord['previousActivePhase'];
+          cycle_number: number;
+          phase_started_at?: string | null;
+          phase_ends_at?: string | null;
+          remaining_ms_when_paused?: number | null;
+          focus_duration_minutes: number;
+          break_duration_minutes: number;
+          status: SharedRoomSessionRecord['status'];
+          version: number;
+          updated_at: string;
+        };
+        memoryDb.roomSessions[roomId] = {
+          id: sRow.id,
+          roomId: sRow.room_id,
+          hostId: sRow.host_id,
+          phase: sRow.phase,
+          previousActivePhase: sRow.previous_active_phase ?? null,
+          cycleNumber: sRow.cycle_number,
+          phaseStartedAt: sRow.phase_started_at ?? null,
+          phaseEndsAt: sRow.phase_ends_at ?? null,
+          remainingMsWhenPaused: sRow.remaining_ms_when_paused ?? null,
+          focusDurationMinutes: sRow.focus_duration_minutes,
+          breakDurationMinutes: sRow.break_duration_minutes,
+          status: sRow.status,
+          version: sRow.version,
+          updatedAt: sRow.updated_at,
+        };
+        changed = true;
+      }
+
+      const msgs = (messagesRes.data ?? []) as Array<{
+        id: string;
+        room_id: string;
+        sender_id: string;
+        content: string;
+        is_edited?: boolean;
+        edited_at?: string | null;
+        is_deleted?: boolean;
+        deleted_by?: string | null;
+        deletion_reason?: string | null;
+        created_at: string;
+      }>;
+      if (!messagesRes.error && Array.isArray(messagesRes.data)) {
+        const otherMsgs = memoryDb.roomMessages.filter(
+          (m) => m.containerId !== roomId || m.containerType !== 'room',
+        );
+        const mappedMsgs: CommunityChatMessage[] = msgs.map((row) => {
+          const prof = memoryDb.profiles[row.sender_id];
+          const member = memoryDb.roomMembers.find(
+            (m) => m.roomId === roomId && m.userId === row.sender_id,
+          );
+          return {
+            id: row.id,
+            containerId: row.room_id,
+            containerType: 'room',
+            senderId: row.sender_id,
+            senderDisplayName:
+              member?.displayName || prof?.displayName || 'Learner',
+            senderAvatarId: member?.avatarId ?? prof?.avatarId ?? null,
+            senderAvatarConfig: member?.avatarConfig ?? prof?.avatarConfig ?? null,
+            content: row.content,
+            isEdited: Boolean(row.is_edited),
+            editedAt: row.edited_at ?? null,
+            isDeleted: Boolean(row.is_deleted),
+            deletedBy: row.deleted_by ?? null,
+            deletionReason: row.deletion_reason ?? null,
+            createdAt: row.created_at,
+          };
+        });
+        memoryDb.roomMessages = [...otherMsgs, ...mappedMsgs];
         changed = true;
       }
 
@@ -956,7 +2274,7 @@ export const communityRepository = {
     const senderProfile = this.getOrCreateProfile(senderId);
     const now = new Date().toISOString();
     const record: FriendRequestRecord = {
-      id: makeId('freq'),
+      id: isCommunityUuid(senderId) ? generateCommunityUuid() : makeId('freq'),
       senderId,
       senderDisplayName: senderProfile.displayName,
       recipientId,
@@ -970,7 +2288,31 @@ export const communityRepository = {
 
     memoryDb.friendRequests.unshift(record);
     saveDb();
+    void persistFriendRequestToSupabase(record);
     return { ...record };
+  },
+
+  async sendFriendRequestConfirmed(params: {
+    senderId: string;
+    recipientId: string;
+    message?: string | null;
+  }): Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }> {
+    try {
+      const record = this.sendFriendRequest(params);
+      const remote = await persistFriendRequestToSupabase(record);
+      if (!remote.ok) {
+        // Roll back local optimistic entry so UI never claims success when server rejected
+        memoryDb.friendRequests = memoryDb.friendRequests.filter((r) => r.id !== record.id);
+        saveDb();
+        return { ok: false, error: remote.error ?? 'Failed to send friend request.' };
+      }
+      return { ok: true, record };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send friend request.',
+      };
+    }
   },
 
   respondToFriendRequest(params: {
@@ -1017,7 +2359,28 @@ export const communityRepository = {
     }
 
     saveDb();
+    void persistFriendRequestResponseToSupabase(req, params.decision);
     return { ...req };
+  },
+
+  async respondToFriendRequestConfirmed(params: {
+    requestId: string;
+    actorUserId: string;
+    decision: 'accept' | 'decline';
+  }): Promise<{ ok: boolean; record?: FriendRequestRecord; error?: string }> {
+    try {
+      const record = this.respondToFriendRequest(params);
+      const remote = await persistFriendRequestResponseToSupabase(record, params.decision);
+      if (!remote.ok) {
+        return { ok: false, error: remote.error ?? 'Failed to update friend request.' };
+      }
+      return { ok: true, record };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to respond to friend request.',
+      };
+    }
   },
 
   cancelFriendRequest(params: {
@@ -1040,6 +2403,7 @@ export const communityRepository = {
     req.respondedAt = now;
     req.updatedAt = now;
     saveDb();
+    void persistFriendRequestToSupabase(req);
     return { ...req };
   },
 
@@ -1081,6 +2445,7 @@ export const communityRepository = {
         ),
     );
     saveDb();
+    syncFriendshipDeleteToSupabase(userId, friendUserId);
   },
 
   blockUser(params: {
@@ -1107,6 +2472,7 @@ export const communityRepository = {
         req.status = 'cancelled';
         req.respondedAt = now;
         req.updatedAt = now;
+        void persistFriendRequestToSupabase(req);
       }
     }
 
@@ -1119,6 +2485,7 @@ export const communityRepository = {
       ) {
         inv.status = 'cancelled';
         inv.respondedAt = now;
+        syncCircleInvitationToSupabase(inv);
       }
     }
 
@@ -1138,6 +2505,7 @@ export const communityRepository = {
 
     memoryDb.blocks.push(record);
     saveDb();
+    syncBlockToSupabase(record);
     return { ...record };
   },
 
@@ -1146,6 +2514,7 @@ export const communityRepository = {
       (b) => !(b.blockerId === blockerId && b.blockedId === blockedId),
     );
     saveDb();
+    syncUnblockToSupabase(blockerId, blockedId);
   },
 
   listBlockedUsers(blockerId: string): UserBlockRecord[] {
@@ -1164,7 +2533,9 @@ export const communityRepository = {
     const validated = createStudyCircleSchema.parse(input);
     const ownerProfile = this.getOrCreateProfile(ownerId);
     const now = new Date().toISOString();
-    const circleId = makeId('circle');
+    const circleId = isCommunityUuid(ownerId)
+      ? generateCommunityUuid()
+      : makeId('circle');
 
     const circle: StudyCircleRecord = {
       id: circleId,
@@ -1189,8 +2560,7 @@ export const communityRepository = {
       updatedAt: now,
     };
 
-    memoryDb.circles[circleId] = circle;
-    memoryDb.circleMembers.push({
+    const ownerMember: StudyCircleMemberRecord = {
       circleId,
       userId: ownerId,
       displayName: ownerProfile.displayName,
@@ -1199,9 +2569,13 @@ export const communityRepository = {
       shareGoalContributions: true,
       joinedAt: now,
       updatedAt: now,
-    });
+    };
+
+    memoryDb.circles[circleId] = circle;
+    memoryDb.circleMembers.push(ownerMember);
 
     saveDb();
+    syncCircleToSupabase(circle, ownerMember);
     return { ...circle };
   },
 
@@ -1423,6 +2797,7 @@ export const communityRepository = {
     memoryDb.circleMembers.push(record);
     recomputeCircleMemberCount(circleId);
     saveDb();
+    syncCircleMemberToSupabase(record);
     return { ...record };
   },
 
@@ -1454,7 +2829,7 @@ export const communityRepository = {
 
     const profile = this.getOrCreateProfile(params.userId);
     const record: StudyCircleJoinRequestRecord = {
-      id: makeId('cjoin'),
+      id: isCommunityUuid(params.userId) ? generateCommunityUuid() : makeId('cjoin'),
       circleId: params.circleId,
       requesterId: params.userId,
       requesterDisplayName: profile.displayName,
@@ -1467,6 +2842,7 @@ export const communityRepository = {
 
     memoryDb.circleJoinRequests.unshift(record);
     saveDb();
+    syncCircleJoinRequestToSupabase(record);
     return { ...record };
   },
 
@@ -1527,7 +2903,7 @@ export const communityRepository = {
       memoryDb.circleMembers = memoryDb.circleMembers.filter(
         (m) => !(m.circleId === req.circleId && m.userId === req.requesterId),
       );
-      memoryDb.circleMembers.push({
+      const approvedMember: StudyCircleMemberRecord = {
         circleId: req.circleId,
         userId: req.requesterId,
         displayName: requesterProfile.displayName,
@@ -1536,11 +2912,14 @@ export const communityRepository = {
         shareGoalContributions: true,
         joinedAt: now,
         updatedAt: now,
-      });
+      };
+      memoryDb.circleMembers.push(approvedMember);
       recomputeCircleMemberCount(req.circleId);
+      syncCircleMemberToSupabase(approvedMember);
     }
 
     saveDb();
+    syncCircleJoinRequestToSupabase(req);
     return { ...req };
   },
 
@@ -1589,7 +2968,7 @@ export const communityRepository = {
 
     const inviterProfile = this.getOrCreateProfile(params.inviterId);
     const record: StudyCircleInvitationRecord = {
-      id: makeId('cinv'),
+      id: isCommunityUuid(params.inviterId) ? generateCommunityUuid() : makeId('cinv'),
       circleId: params.circleId,
       circleName: circle.name,
       inviterId: params.inviterId,
@@ -1602,6 +2981,7 @@ export const communityRepository = {
 
     memoryDb.circleInvitations.unshift(record);
     saveDb();
+    syncCircleInvitationToSupabase(record);
     return { ...record };
   },
 
@@ -1645,7 +3025,7 @@ export const communityRepository = {
         (m) =>
           !(m.circleId === inv.circleId && m.userId === params.actorUserId),
       );
-      memoryDb.circleMembers.push({
+      const acceptedMember: StudyCircleMemberRecord = {
         circleId: inv.circleId,
         userId: params.actorUserId,
         displayName: profile.displayName,
@@ -1654,9 +3034,12 @@ export const communityRepository = {
         shareGoalContributions: true,
         joinedAt: now,
         updatedAt: now,
-      });
+      };
+      memoryDb.circleMembers.push(acceptedMember);
       recomputeCircleMemberCount(inv.circleId);
+      syncCircleMemberToSupabase(acceptedMember);
     }
+    syncCircleInvitationToSupabase(inv);
 
     saveDb();
     return { ...inv };
@@ -1816,7 +3199,7 @@ export const communityRepository = {
     const validated = createCircleGoalSchema.parse(params.input);
     const now = new Date().toISOString();
     const goal: StudyCircleGoalRecord = {
-      id: makeId('cgoal'),
+      id: isCommunityUuid(params.actorUserId) ? generateCommunityUuid() : makeId('cgoal'),
       circleId: params.circleId,
       createdBy: params.actorUserId,
       title: validated.title,
@@ -1833,6 +3216,7 @@ export const communityRepository = {
 
     memoryDb.circleGoals.unshift(goal);
     saveDb();
+    syncCircleGoalToSupabase(goal);
     return { ...goal };
   },
 
@@ -1862,6 +3246,7 @@ export const communityRepository = {
     }
     goal.updatedAt = new Date().toISOString();
     saveDb();
+    syncCircleGoalToSupabase(goal);
     return { ...goal, memberContributions: { ...goal.memberContributions } };
   },
 
@@ -1906,7 +3291,7 @@ export const communityRepository = {
     const validated = communityMessageSchema.parse({ content: params.content });
     const now = new Date().toISOString();
     const msg: CommunityChatMessage = {
-      id: makeId('cmsg'),
+      id: isCommunityUuid(params.senderId) ? generateCommunityUuid() : makeId('cmsg'),
       containerId: params.circleId,
       containerType: 'circle',
       senderId: params.senderId,
@@ -1922,6 +3307,7 @@ export const communityRepository = {
 
     memoryDb.circleMessages.push(msg);
     saveDb();
+    syncCircleMessageToSupabase(msg);
     return { ...msg };
   },
 
@@ -2075,11 +3461,18 @@ export const communityRepository = {
       validated.visibility ??
       (validated.roomType === 'private' ? 'private' : 'public');
 
+    const hostLevel = hostProfile.level ?? 1;
+    const hostTotalXp = hostProfile.totalXp ?? 0;
+    const hostTodayMinutes = hostProfile.todayStudyMinutes ?? 0;
+
     const room: StudyRoomRecord = {
       id: roomId,
       hostId,
       hostDisplayName: hostProfile.displayName,
-      hostLevel: 5,
+      hostAvatarId: hostProfile.avatarId ?? null,
+      hostAvatarConfig: hostProfile.avatarConfig ?? null,
+      hostLevel,
+      hostTotalXp,
       circleId: validated.circleId ?? null,
       name: validated.name,
       description: validated.description,
@@ -2126,14 +3519,16 @@ export const communityRepository = {
       roomId,
       userId: hostId,
       displayName: hostProfile.displayName,
+      avatarId: hostProfile.avatarId ?? null,
+      avatarConfig: hostProfile.avatarConfig ?? null,
       role: 'host',
       status: 'joined',
       personalStudyGoal: null,
       activeSubjectId: null,
       activeSubjectName: null,
-      todayStudyMinutes: 0,
-      userLevel: 5,
-      userTotalXp: 450,
+      todayStudyMinutes: hostTodayMinutes,
+      userLevel: hostLevel,
+      userTotalXp: hostTotalXp,
       joinedAt: now,
       leftAt: null,
       updatedAt: now,
@@ -2661,11 +4056,16 @@ export const communityRepository = {
       roomId: params.roomId,
       userId: params.userId,
       displayName: profile.displayName,
+      avatarId: profile.avatarId ?? null,
+      avatarConfig: profile.avatarConfig ?? null,
       role,
       status: 'joined',
       personalStudyGoal: params.personalStudyGoal
         ? sanitizeCommunityText(params.personalStudyGoal)
         : null,
+      todayStudyMinutes: profile.todayStudyMinutes ?? 0,
+      userLevel: profile.level ?? 1,
+      userTotalXp: profile.totalXp ?? 0,
       joinedAt: now,
       leftAt: null,
       updatedAt: now,
@@ -2677,7 +4077,66 @@ export const communityRepository = {
     memoryDb.roomMembers.push(record);
     recomputeRoomParticipantCount(params.roomId);
     saveDb();
-    syncRoomMembershipToSupabase(record);
+    // Use atomic server capacity RPC when available; only fall back to direct upsert
+    // if the RPC is not yet deployed (42883 / PGRST202). Never bypass server capacity/lock rejections.
+    if (
+      isSupabaseConfigured() &&
+      isCommunityUuid(params.roomId) &&
+      isCommunityUuid(params.userId)
+    ) {
+      const supabase = getSupabaseClient();
+      if (supabase && typeof supabase.rpc === 'function') {
+        void Promise.resolve(
+          (
+            supabase as unknown as {
+              rpc: (
+                fn: string,
+                args: Record<string, unknown>,
+              ) => Promise<{
+                data?: { ok?: boolean; error?: string } | null;
+                error: { code?: string; message?: string } | null;
+              }>;
+            }
+          ).rpc('join_study_room_atomic', {
+            p_room_id: params.roomId,
+            p_personal_study_goal: record.personalStudyGoal,
+          }),
+        )
+          .then(({ data, error }) => {
+            if (error) {
+              const code = String(error.code ?? '');
+              const msg = String(error.message ?? '').toLowerCase();
+              const isMissingRpc =
+                code === '42883' ||
+                code === 'PGRST202' ||
+                msg.includes('could not find the function') ||
+                msg.includes('does not exist');
+              if (isMissingRpc) {
+                syncRoomMembershipToSupabase(record);
+              } else {
+                console.warn('[communityRepository] join_study_room_atomic failed:', error);
+              }
+              return;
+            }
+            if (data && data.ok === false) {
+              console.warn(
+                '[communityRepository] join_study_room_atomic rejected:',
+                data.error ?? 'Unknown rejection',
+              );
+              memoryDb.roomMembers = memoryDb.roomMembers.filter(
+                (m) => !(m.roomId === params.roomId && m.userId === params.userId),
+              );
+              recomputeRoomParticipantCount(params.roomId);
+              saveDb();
+            }
+          })
+          .catch((err) => {
+            console.warn('[communityRepository] join_study_room_atomic network error:', err);
+          });
+      } else {
+        syncRoomMembershipToSupabase(record);
+      }
+    }
     return { ...record };
   },
 
@@ -2734,12 +4193,15 @@ export const communityRepository = {
     if (params.action === 'end_session') {
       room.status = 'ended';
       room.updatedAt = updatedSession.updatedAt;
+      syncRoomUpdateToSupabase(room);
     } else if (room.status === 'scheduled') {
       room.status = 'active';
       room.updatedAt = updatedSession.updatedAt;
+      syncRoomUpdateToSupabase(room);
     }
 
     saveDb();
+    void persistRoomSessionToSupabase(updatedSession);
     return { ...updatedSession };
   },
 
@@ -2882,12 +4344,15 @@ export const communityRepository = {
     }
 
     const now = new Date().toISOString();
+    const senderProf = memoryDb.profiles[params.senderId];
     const msg: CommunityChatMessage = {
-      id: makeId('rmsg'),
+      id: isCommunityUuid(params.senderId) ? generateCommunityUuid() : makeId('rmsg'),
       containerId: params.roomId,
       containerType: 'room',
       senderId: params.senderId,
       senderDisplayName: member.displayName,
+      senderAvatarId: member.avatarId ?? senderProf?.avatarId ?? null,
+      senderAvatarConfig: member.avatarConfig ?? senderProf?.avatarConfig ?? null,
       content: modResult.sanitized,
       isEdited: false,
       editedAt: null,
@@ -2899,7 +4364,30 @@ export const communityRepository = {
 
     memoryDb.roomMessages.push(msg);
     saveDb();
+    void persistRoomMessageToSupabase(msg);
     return { ...msg };
+  },
+
+  async sendRoomMessageConfirmed(params: {
+    senderId: string;
+    roomId: string;
+    content: string;
+  }): Promise<{ ok: boolean; message?: CommunityChatMessage; error?: string }> {
+    try {
+      const message = this.sendRoomMessage(params);
+      const remote = await persistRoomMessageToSupabase(message);
+      if (!remote.ok) {
+        memoryDb.roomMessages = memoryDb.roomMessages.filter((m) => m.id !== message.id);
+        saveDb();
+        return { ok: false, error: remote.error ?? 'Failed to deliver room message.' };
+      }
+      return { ok: true, message };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send message.',
+      };
+    }
   },
 
   listRoomMessages(viewerId: string, roomId: string): CommunityChatMessage[] {
@@ -2929,7 +4417,7 @@ export const communityRepository = {
     const validated = createCommunityReportSchema.parse(input);
     const now = new Date().toISOString();
     const report: CommunityReportRecord = {
-      id: makeId('rep'),
+      id: isCommunityUuid(reporterId) ? generateCommunityUuid() : makeId('rep'),
       reporterId,
       targetType: validated.targetType,
       targetId: validated.targetId,
@@ -2944,6 +4432,7 @@ export const communityRepository = {
 
     memoryDb.reports.unshift(report);
     saveDb();
+    syncReportToSupabase(report);
     return { ...report };
   },
 

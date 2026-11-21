@@ -3,7 +3,6 @@ import { useAuthStore } from '@/store/useAuthStore';
 
 export const ALLOWLISTED_ADMIN_EMAILS = Object.freeze([
   'sharshitsingh007@gmail.com',
-  'sharshitsingh015@gmail.com',
 ]);
 
 export const ADMIN_AUTH_TIMEOUT_MS = 7500;
@@ -146,7 +145,7 @@ let inFlightVerification: Promise<AdminAuthCheckResult> | null = null;
 /**
  * Authoritative admin verification.
  * 1. Checks Supabase session & queries `public.admin_roles` and `public.is_admin()` RPC.
- * 2. Strict defense-in-depth: Requires verified email to match allowlist (`sharshitsingh007@gmail.com` or `sharshitsingh015@gmail.com`).
+ * 2. Strict defense-in-depth: Requires verified email to match the strict allowlist (`sharshitsingh007@gmail.com`).
  * 3. Never hangs indefinitely: enforces an explicit timeout and classifies missing-migration (`PGRST205`/`PGRST202`), RLS, or network errors into a terminal `'error'` status.
  */
 export async function verifyAdminStatus(options?: {

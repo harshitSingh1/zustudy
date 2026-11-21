@@ -28,6 +28,8 @@ import { useAdminStore } from '@/store/useAdminStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { useFocusStore } from '@/store/useFocusStore';
+import { StudentAvatarRenderer } from '@/features/gamification/components/StudentAvatarRenderer';
+import { createDefaultAvatarConfig } from '@/services/gamification/rewardEngine';
 import { communityRepository } from '../repositories/communityRepository';
 import {
   buildSafePresencePayload,
@@ -61,17 +63,20 @@ export const StudyRoomWorkspacePage: React.FC = () => {
     currentUserId,
     myProfile,
     friends,
+    incomingFriendRequests,
+    outgoingFriendRequests,
     initializeForUser,
+    syncRoomDetail,
     joinRoom,
     leaveRoom,
     controlRoomTimer,
     updateRoom,
     deleteRoom,
-    sendRoomMessage,
+    sendRoomMessageConfirmed,
     inviteToRoom,
     setParticipantActiveSubject,
     recordRoomStudyMinutes,
-    sendFriendRequest,
+    sendFriendRequestConfirmed,
   } = useCommunityStore();
 
   const [room, setRoom] = useState<StudyRoomRecord | null>(null);
@@ -173,7 +178,19 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       setErrorBanner(err instanceof Error ? err.message : 'Unable to join room.');
     }
     loadRoomState();
-  }, [roomId, currentUserId, joinRoom, loadRoomState]);
+    void syncRoomDetail(roomId).then(() => {
+      loadRoomState();
+    });
+  }, [roomId, currentUserId, joinRoom, loadRoomState, syncRoomDetail]);
+
+  useEffect(() => {
+    if (!roomId) return;
+    if (activeTab === 'participants' || activeTab === 'discussion') {
+      void syncRoomDetail(roomId).then(() => {
+        loadRoomState();
+      });
+    }
+  }, [activeTab, roomId, syncRoomDetail, loadRoomState]);
 
   // Clock tick & Auto-transition watcher
   useEffect(() => {
@@ -250,14 +267,21 @@ export const StudyRoomWorkspacePage: React.FC = () => {
     const unsubscribe = subscribeToStudyRoomRealtime({
       roomId,
       currentUserPresence: presencePayload,
-      onSessionUpdated: () => loadRoomState(),
-      onMessageReceived: () => loadRoomState(),
+      onSessionUpdated: () => {
+        void syncRoomDetail(roomId).then(() => loadRoomState());
+      },
+      onMembersUpdated: () => {
+        void syncRoomDetail(roomId).then(() => loadRoomState());
+      },
+      onMessageReceived: () => {
+        void syncRoomDetail(roomId).then(() => loadRoomState());
+      },
     });
 
     return () => {
       unsubscribe();
     };
-  }, [roomId, currentUserId, myProfile, members, loadRoomState]);
+  }, [roomId, currentUserId, myProfile, members, loadRoomState, syncRoomDetail]);
 
   if (!room || !session) {
     return (
@@ -327,16 +351,16 @@ export const StudyRoomWorkspacePage: React.FC = () => {
     }
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
     setErrorBanner(null);
-    try {
-      sendRoomMessage(room.id, chatInput);
+    const result = await sendRoomMessageConfirmed(room.id, chatInput);
+    if (result.ok) {
       setChatInput('');
       loadRoomState();
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Unable to send message.');
+    } else {
+      setErrorBanner(result.error ?? 'Unable to send message.');
     }
   };
 
@@ -805,6 +829,12 @@ export const StudyRoomWorkspacePage: React.FC = () => {
               const isAlreadyFriend = friends.some(
                 (f) => f.userAId === p.userId || f.userBId === p.userId,
               );
+              const hasOutgoingPending = outgoingFriendRequests.some(
+                (r) => r.recipientId === p.userId && r.status === 'pending',
+              );
+              const hasIncomingPending = incomingFriendRequests.some(
+                (r) => r.senderId === p.userId && r.status === 'pending',
+              );
 
               return (
                 <div
@@ -815,13 +845,19 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                       : 'border-slate-900 bg-surface shadow-[3px_3px_0px_0px_#0284c7] dark:border-sky-500/40'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-black text-foreground">
-                        <span>{p.displayName}</span>
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0">
+                      <StudentAvatarRenderer
+                        config={p.avatarConfig ?? createDefaultAvatarConfig()}
+                        size="md"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-black text-foreground">
+                        <span className="truncate">{p.displayName}</span>
                         {isThisHost && (
                           <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                            {t('community.workspace.host') || 'Host'}
+                            {' '}{t('community.workspace.host') || 'Host'}
                           </span>
                         )}
                         {isMe && (
@@ -830,7 +866,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex items-center gap-2 text-[11px] text-foreground-soft">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-foreground-soft">
                         <span>Lv. {p.userLevel ?? 1}</span>
                         <span>•</span>
                         <span>{p.userTotalXp ?? 0} XP</span>
@@ -838,26 +874,54 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                         <span>{p.todayStudyMinutes ?? 0}m studied today</span>
                       </div>
                       {p.activeSubjectName && (
-                        <div className="mt-1 text-[10px] text-sky-600 dark:text-cyan-400 font-bold">
+                        <div className="mt-1 text-[10px] font-bold text-sky-600 dark:text-cyan-400">
                           {t('community.workspace.studyingBadge') || 'Studying'}: {p.activeSubjectName}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {!isMe && !isAlreadyFriend && (
+                  {!isMe && (
                     <div className="mt-3 border-t border-border pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sendFriendRequest(p.userId, `Met in Study Room "${room.name}"`);
-                          setFeedbackBanner(`Friend request sent to ${p.displayName}.`);
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-cyan-400"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        <span>{t('community.workspace.addFriendAction') || 'Add Friend'}</span>
-                      </button>
+                      {isAlreadyFriend ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Friends</span>
+                        </span>
+                      ) : hasOutgoingPending ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                          <span>Friend Request Pending</span>
+                        </span>
+                      ) : hasIncomingPending ? (
+                        <Link
+                          to={ROUTES.communityFriendsRequests}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+                        >
+                          <span>Respond to Friend Request</span>
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setErrorBanner(null);
+                            const result = await sendFriendRequestConfirmed(
+                              p.userId,
+                              `Met in Study Room "${room.name}"`,
+                            );
+                            if (result.ok) {
+                              setFeedbackBanner(`Friend request sent to ${p.displayName}.`);
+                            } else {
+                              setErrorBanner(
+                                result.error ?? `Could not send friend request to ${p.displayName}.`,
+                              );
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-cyan-400"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          <span>{t('community.workspace.addFriendAction') || 'Add Friend'}</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

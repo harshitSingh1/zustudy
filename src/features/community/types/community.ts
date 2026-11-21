@@ -1,3 +1,5 @@
+import type { StudentAvatarConfig } from '@/types/domain';
+
 export type CommunityVisibility = 'opt_out' | 'friends_only' | 'members_only';
 
 export type FriendRequestPermission = 'everyone' | 'circle_members' | 'nobody';
@@ -6,6 +8,10 @@ export interface CommunityProfile {
   userId: string;
   displayName: string;
   avatarId: string | null;
+  avatarConfig?: StudentAvatarConfig | null;
+  level?: number;
+  totalXp?: number;
+  todayStudyMinutes?: number;
   bio: string | null;
   examInterests: string[];
   subjectInterests: string[];
@@ -144,6 +150,8 @@ export interface CommunityChatMessage {
   containerType: 'circle' | 'room';
   senderId: string;
   senderDisplayName: string;
+  senderAvatarId?: string | null;
+  senderAvatarConfig?: StudentAvatarConfig | null;
   content: string;
   isEdited: boolean;
   editedAt: string | null;
@@ -179,7 +187,10 @@ export interface StudyRoomRecord {
   id: string;
   hostId: string;
   hostDisplayName: string;
+  hostAvatarId?: string | null;
+  hostAvatarConfig?: StudentAvatarConfig | null;
   hostLevel?: number;
+  hostTotalXp?: number;
   circleId: string | null;
   name: string;
   description: string;
@@ -207,6 +218,8 @@ export interface StudyRoomMemberRecord {
   roomId: string;
   userId: string;
   displayName: string;
+  avatarId?: string | null;
+  avatarConfig?: StudentAvatarConfig | null;
   role: StudyRoomMemberRole;
   status: 'joined' | 'left' | 'removed';
   personalStudyGoal: string | null;

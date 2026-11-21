@@ -146,6 +146,8 @@ export interface AdminStudentDetail {
     pinnedShowcaseBadges?: CanonicalPinnedShowcaseBadge[];
     quizAccuracyPercentage?: number;
   };
+  dataStatus?: 'loaded' | 'missing_record' | 'permission_denied' | 'sync_error';
+  syncWarnings?: string[];
 }
 
 export interface StudentQueryFilters {
@@ -1978,6 +1980,23 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
       (authUser?.id === typedRow.id ? authUser.email : null) ||
       'Email unavailable';
 
+    const syncWarnings: string[] = [];
+    if (adminEmailsRes.error) {
+      syncWarnings.push(
+        `Auth email lookup unavailable (${translateSupabaseError(adminEmailsRes.error)}).`,
+      );
+    }
+    if (!ap) {
+      syncWarnings.push(
+        'Academic onboarding record (academic_profiles) has not been synced yet for this student.',
+      );
+    }
+    if (!gamificationRes.data) {
+      syncWarnings.push(
+        'Gamification profile row (gamification_profiles) has not been created yet for this student.',
+      );
+    }
+
     const detailErrors = [
       sessionsRes.error ? `study_sessions: ${translateSupabaseError(sessionsRes.error)}` : null,
       quizzesRes.error ? `quiz_attempts: ${translateSupabaseError(quizzesRes.error)}` : null,
@@ -1988,7 +2007,22 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
     ].filter((msg): msg is string => Boolean(msg));
 
     if (detailErrors.length > 0) {
-      throw new Error(`Failed loading student study records from Supabase (${detailErrors.join('; ')})`);
+      const hasPermissionErr = [
+        sessionsRes.error,
+        quizzesRes.error,
+        goalsRes.error,
+        subjectsRes.error,
+        xpRes.error,
+        gamificationRes.error,
+      ].some((e) => {
+        const code = String((e as { code?: string } | null)?.code ?? '').toUpperCase();
+        return code === '42501' || code === 'PGRST301';
+      });
+      throw new Error(
+        hasPermissionErr
+          ? `Permission denied reading student records from Supabase (${detailErrors.join('; ')})`
+          : `Failed loading student study records from Supabase (${detailErrors.join('; ')})`,
+      );
     }
 
     const remoteUserSubjects: Array<{
@@ -2283,6 +2317,8 @@ export async function fetchAdminStudentDetail(studentId: string): Promise<AdminS
         pinnedShowcaseBadges: gamSummary.pinnedShowcaseBadges,
         quizAccuracyPercentage: metrics.quizAccuracyPercentage,
       },
+      dataStatus: !ap && !gamificationRes.data ? 'missing_record' : 'loaded',
+      syncWarnings,
     };
   }
 

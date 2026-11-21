@@ -798,15 +798,28 @@ export function KnockoutArenaView() {
 
           <div className="space-y-2">
             <Badge variant="primary" className="uppercase tracking-widest">
-              {ui.searching}
+              {elapsedSec < 15
+                ? `${ui.searching} • Real Students First`
+                : 'Expanding Matchmaking Pool'}
             </Badge>
             <h2 className="text-2xl font-black text-text-primary">
-              Searching for a {profile.tier} Opponent...
+              {elapsedSec < 15
+                ? `Searching for a Live ${profile.tier} Student...`
+                : `Finalizing ${profile.tier} Opponent...`}
             </h2>
             <p className="text-sm text-text-secondary">
-              Scanning live players near rating{' '}
-              <strong>{profile.rating}</strong> for a 2-minute Speed Maths
-              battle.
+              {elapsedSec < 15 ? (
+                <>
+                  Searching real available students within{' '}
+                  <strong>±150</strong> of rating <strong>{profile.rating}</strong>{' '}
+                  before fallback ({Math.max(0, 15 - elapsedSec)}s remaining in live window).
+                </>
+              ) : (
+                <>
+                  Continuing to check live players and preparing a calibrated{' '}
+                  <strong>{profile.tier}</strong> opponent so your match starts right away.
+                </>
+              )}
             </p>
           </div>
 

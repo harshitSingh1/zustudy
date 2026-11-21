@@ -562,7 +562,7 @@ export const leagueRepository = {
           supabase
             .from('league_matches')
             .select('*')
-            .eq('participant_one_id', userId)
+            .or(`participant_one_id.eq.${userId},participant_two_id.eq.${userId}`)
             .order('created_at', { ascending: false })
             .limit(MAX_KNOCKOUT_HISTORY_COUNT),
         ).catch((err) => ({ data: null, error: err })),
@@ -955,7 +955,7 @@ export const leagueRepository = {
     return found ?? null;
   },
 
-  async cancelMatchmakingForUser(userId: string): Promise<void> {
+  async cancelMatchmakingForUser(userId: string, queueId?: string): Promise<void> {
     const all = await this.getMatchmakingQueue();
     const next = all.map((q) =>
       q.userId === userId && q.status === 'searching'
@@ -963,6 +963,213 @@ export const leagueRepository = {
         : q,
     );
     matchmakingQueueStore.write(next);
+
+    if (isLeagueUuid(userId) && isSupabaseConfigured()) {
+      await this.cancelRemoteMatchmaking(queueId);
+    }
+  },
+
+  /**
+   * Server-authoritative atomic enqueue RPC (`enqueue_knockout_matchmaking`).
+   * Immediately pairs compatible real players (`+-150` rating preferred); NEVER assigns a bot at 0s.
+   */
+  async enqueueRemoteMatchmaking(params: {
+    idempotencyKey?: string;
+    questionIds?: string[];
+  }): Promise<{
+    supported: boolean;
+    status?: 'searching' | 'matched' | 'cancelled' | 'expired';
+    matchType?: 'real' | 'bot' | null;
+    queueId?: string;
+    matchId?: string;
+    createdAt?: string;
+    expiresAt?: string;
+    elapsedSeconds?: number;
+    match?: Record<string, unknown> | null;
+    error?: string;
+  }> {
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.rpc !== 'function') {
+      return { supported: false };
+    }
+    try {
+      const { data, error } = await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string } | null }>;
+        }
+      ).rpc('enqueue_knockout_matchmaking', {
+        p_idempotency_key: params.idempotencyKey ?? null,
+        p_question_ids: params.questionIds ?? [],
+      });
+      if (error) {
+        const msg = error.message ?? '';
+        if (
+          error.code === 'PGRST202' ||
+          error.code === '42883' ||
+          /could not find the function|does not exist/i.test(msg)
+        ) {
+          return { supported: false, error: msg };
+        }
+        return { supported: true, error: msg || 'Matchmaking enqueue failed' };
+      }
+      if (!data) return { supported: true, error: 'Empty matchmaking response' };
+      return {
+        supported: true,
+        status: data.status as 'searching' | 'matched' | 'cancelled' | 'expired',
+        matchType: (data.match_type as 'real' | 'bot' | null) ?? null,
+        queueId: typeof data.queue_id === 'string' ? data.queue_id : undefined,
+        matchId: typeof data.match_id === 'string' ? data.match_id : undefined,
+        createdAt: typeof data.created_at === 'string' ? data.created_at : undefined,
+        expiresAt: typeof data.expires_at === 'string' ? data.expires_at : undefined,
+        elapsedSeconds:
+          typeof data.elapsed_seconds === 'number' ? data.elapsed_seconds : 0,
+        match: (data.match as Record<string, unknown> | null) ?? null,
+      };
+    } catch (err) {
+      return {
+        supported: false,
+        error: err instanceof Error ? err.message : 'Network error',
+      };
+    }
+  },
+
+  /**
+   * Server-authoritative polling RPC (`poll_knockout_matchmaking`).
+   * Server enforces: 0-15s real players ONLY; >=15s real-first then calibrated bot fallback.
+   */
+  async pollRemoteMatchmaking(params: {
+    queueId: string;
+    questionIds?: string[];
+    fallbackBotId?: string;
+  }): Promise<{
+    supported: boolean;
+    status?: 'searching' | 'matched' | 'cancelled' | 'expired';
+    matchType?: 'real' | 'bot' | null;
+    queueId?: string;
+    matchId?: string;
+    elapsedSeconds?: number;
+    realOnlyWindow?: boolean;
+    botProfile?: Record<string, unknown> | null;
+    match?: Record<string, unknown> | null;
+    error?: string;
+  }> {
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.rpc !== 'function') {
+      return { supported: false };
+    }
+    try {
+      const { data, error } = await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string } | null }>;
+        }
+      ).rpc('poll_knockout_matchmaking', {
+        p_queue_id: params.queueId,
+        p_question_ids: params.questionIds ?? [],
+        p_fallback_bot_id: params.fallbackBotId ?? null,
+      });
+      if (error) {
+        const msg = error.message ?? '';
+        if (
+          error.code === 'PGRST202' ||
+          error.code === '42883' ||
+          /could not find the function|does not exist/i.test(msg)
+        ) {
+          return { supported: false, error: msg };
+        }
+        return { supported: true, error: msg || 'Matchmaking poll failed' };
+      }
+      if (!data) return { supported: true, error: 'Empty matchmaking poll response' };
+      return {
+        supported: true,
+        status: data.status as 'searching' | 'matched' | 'cancelled' | 'expired',
+        matchType: (data.match_type as 'real' | 'bot' | null) ?? null,
+        queueId: typeof data.queue_id === 'string' ? data.queue_id : undefined,
+        matchId: typeof data.match_id === 'string' ? data.match_id : undefined,
+        elapsedSeconds:
+          typeof data.elapsed_seconds === 'number' ? data.elapsed_seconds : 0,
+        realOnlyWindow: Boolean(data.real_only_window),
+        botProfile: (data.bot_profile as Record<string, unknown> | null) ?? null,
+        match: (data.match as Record<string, unknown> | null) ?? null,
+      };
+    } catch (err) {
+      return {
+        supported: false,
+        error: err instanceof Error ? err.message : 'Network error',
+      };
+    }
+  },
+
+  async cancelRemoteMatchmaking(queueId?: string): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (!supabase || typeof supabase.rpc !== 'function') return;
+    try {
+      await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ error: unknown }>;
+        }
+      ).rpc('cancel_knockout_matchmaking', {
+        p_queue_id: queueId ?? null,
+      });
+    } catch {
+      // Non-blocking cancellation cleanup
+    }
+  },
+
+  async resolveRemoteOpponentProfile(
+    opponentUserId: string,
+  ): Promise<LeagueProfileRecord | null> {
+    const allLocal = leagueProfilesStore.read() ?? [];
+    const localHit = allLocal.find((p) => p.userId === opponentUserId);
+    const supabase = getSupabaseClient();
+    if (!supabase || !isLeagueUuid(opponentUserId)) {
+      return localHit ?? null;
+    }
+    try {
+      const { data } = await supabase
+        .from('league_profiles')
+        .select('*')
+        .eq('user_id', opponentUserId)
+        .maybeSingle();
+      if (data) {
+        const row = data as {
+          user_id: string;
+          student_id?: string | null;
+          rating?: number | null;
+          tier?: string | null;
+          wins?: number | null;
+          losses?: number | null;
+          draws?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        const rating = Number(row.rating ?? INITIAL_LEAGUE_RATING);
+        return {
+          userId: row.user_id,
+          studentId:
+            row.student_id?.trim() ||
+            generatePermanentStudentId({ existingStudentIds: new Set(), seed: row.user_id }),
+          rating,
+          tier: (row.tier as LeagueTierName) || getLeagueTierName(rating),
+          wins: Number(row.wins ?? 0),
+          losses: Number(row.losses ?? 0),
+          draws: Number(row.draws ?? 0),
+          createdAt: row.created_at ?? new Date().toISOString(),
+          updatedAt: row.updated_at ?? new Date().toISOString(),
+        };
+      }
+    } catch {
+      // fall through
+    }
+    return localHit ?? null;
   },
 
   async getAllKnockoutMatches(): Promise<KnockoutMatchRecord[]> {

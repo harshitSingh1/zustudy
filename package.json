@@ -76,5 +76,14 @@
     "vite": "^7.3.7",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.0.5"
-  }
+  },
+  "description": "<div align=\"center\">   <img src=\"public/assets/aistudio/zustudy_full_design_244f7a80.png\" alt=\"ZUSTUDY Logo\" width=\"280\" />",
+  "main": "eslint.config.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
 }

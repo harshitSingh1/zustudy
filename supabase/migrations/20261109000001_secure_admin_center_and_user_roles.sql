@@ -45,11 +45,6 @@ REVOKE ALL ON public.admin_roles FROM anon, authenticated;
 GRANT SELECT ON public.admin_roles TO authenticated;
 GRANT ALL ON public.admin_roles TO service_role;
 
-DROP POLICY IF EXISTS admin_roles_select_own ON public.admin_roles;
-CREATE POLICY admin_roles_select_own ON public.admin_roles
-  FOR SELECT TO authenticated
-  USING (auth.uid() = user_id OR public.is_admin());
-
 -- 2. Authoritative is_admin() and get_my_admin_role() functions
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN
@@ -75,6 +70,11 @@ $$;
 REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_admin() FROM anon;
 GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
+
+DROP POLICY IF EXISTS admin_roles_select_own ON public.admin_roles;
+CREATE POLICY admin_roles_select_own ON public.admin_roles
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id OR public.is_admin());
 
 CREATE OR REPLACE FUNCTION public.get_my_admin_role()
 RETURNS TEXT
