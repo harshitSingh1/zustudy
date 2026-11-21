@@ -44,6 +44,7 @@ import type { Database } from '@/lib/supabase/database.types';
 import type {
   DailySubjectStoryRecord,
   DailySubjectTarget,
+  QuizAttemptRecord,
   StudentOnboardingProfile,
   StudyActivityRecord,
   UnlockedAchievementRecord,
@@ -67,6 +68,50 @@ type RevisionScheduleRow = Database['public']['Tables']['revision_schedules']['R
 type DailySubjectStoryRow = Database['public']['Tables']['daily_subject_stories']['Row'];
 type DailySubjectTargetRow = Database['public']['Tables']['daily_subject_targets']['Row'];
 type StudyActivityRecordRow = Database['public']['Tables']['study_activity_records']['Row'];
+
+/**
+ * Merge quiz state across devices using the freshest progress snapshot,
+ * without allowing an in-progress copy to erase a finalized result.
+ * When two completed results exist, the later submitted result wins.
+ */
+export function mergeRemoteQuizAttempts(
+  local: QuizAttemptRecord[],
+  remote: QuizAttemptRecord[],
+): QuizAttemptRecord[] {
+  const merged = new Map(local.map((attempt) => [attempt.id, attempt]));
+  const finalized = (status: QuizAttemptRecord['status']) =>
+    status === 'completed' || status === 'expired' || status === 'abandoned';
+  const timestamp = (value: string | null | undefined) => {
+    const parsed = value ? Date.parse(value) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  for (const incoming of remote) {
+    const existing = merged.get(incoming.id);
+    if (!existing) {
+      merged.set(incoming.id, incoming);
+      continue;
+    }
+    const remoteFinal = finalized(incoming.status);
+    const localFinal = finalized(existing.status);
+    if (remoteFinal !== localFinal) {
+      if (remoteFinal) merged.set(incoming.id, incoming);
+      continue;
+    }
+    const remoteTime = Math.max(
+      timestamp(incoming.updatedAt),
+      timestamp(incoming.submittedAt),
+    );
+    const localTime = Math.max(
+      timestamp(existing.updatedAt),
+      timestamp(existing.submittedAt),
+    );
+    if (remoteTime > localTime) {
+      merged.set(incoming.id, incoming);
+    }
+  }
+  return Array.from(merged.values());
+}
 
 function mergeByUpdatedAtOrId<T extends { id: string; updatedAt?: string }>(
   localItems: T[],
@@ -326,16 +371,7 @@ export async function pullAndReconcileRemoteStudentData(
     if (remoteQuizRows.length > 0) {
       const localQuizzes = quizAttemptsStore.read() ?? [];
       const mappedQuizzes = remoteQuizRows.map(mapRowToQuizAttempt);
-      const mergedQuizzes = new Map(localQuizzes.map((q) => [q.id, q]));
-      for (const rq of mappedQuizzes) {
-        const existing = mergedQuizzes.get(rq.id);
-        if (!existing) {
-          mergedQuizzes.set(rq.id, rq);
-        } else if (existing.status === 'in_progress' && rq.status !== 'in_progress') {
-          mergedQuizzes.set(rq.id, rq);
-        }
-      }
-      quizAttemptsStore.write(Array.from(mergedQuizzes.values()));
+      quizAttemptsStore.write(mergeRemoteQuizAttempts(localQuizzes, mappedQuizzes));
     }
 
     const remotePref = prefsRes.data as UserPreferenceRow | null;
