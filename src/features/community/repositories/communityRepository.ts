@@ -1565,6 +1565,31 @@ export const communityRepository = {
         changed = true;
       }
 
+      // Accepted friends receive a permanent Student ID and an official name
+      // without disclosing arbitrary users' auth UUIDs or private profiles.
+      try {
+        const cardsRes = await supabase.rpc('get_my_friend_identity_cards');
+        if (!cardsRes.error && Array.isArray(cardsRes.data)) {
+          const cards = new Map(cardsRes.data.map((card) => [card.user_id, card]));
+          memoryDb.friendships = memoryDb.friendships.map((friend) => {
+            const otherId = friend.userAId === userId ? friend.userBId : friend.userAId;
+            const card = cards.get(otherId);
+            if (!card) return friend;
+            const officialName = card.display_name?.trim() || friend.friendDisplayName || 'Learner';
+            return {
+              ...friend,
+              friendDisplayName: officialName,
+              friendStudentId: card.student_id,
+              userADisplayName: friend.userAId === otherId ? officialName : friend.userADisplayName,
+              userBDisplayName: friend.userBId === otherId ? officialName : friend.userBDisplayName,
+            };
+          });
+          changed = true;
+        }
+      } catch (err) {
+        console.warn('[community] Unable to load accepted friends Student IDs:', err);
+      }
+
       // Merge user_blocks
       const remoteBlocks = (blocksRes.data ?? []) as Array<{
         blocker_id: string;
@@ -2433,6 +2458,7 @@ export const communityRepository = {
             friendProfile.displayName && !['student', 'learner'].includes(friendProfile.displayName.trim().toLowerCase())
               ? friendProfile.displayName
               : f.friendDisplayName || 'Learner',
+          friendStudentId: f.friendStudentId,
           friendExamInterests: friendProfile.examInterests,
           friendSubjectInterests: friendProfile.subjectInterests,
         };
