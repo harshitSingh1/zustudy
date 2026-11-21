@@ -1277,7 +1277,7 @@ export const leagueRepository = {
       });
     }
     // Fetch exact server-selected questions if local bank IDs are unavailable.
-    if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.started_at))) {
+    if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.countdown_ends_at ?? row.started_at))) {
       const { data: safeQuestions, error: questionError } = await rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
       if (questionError) throw new Error(questionError.message);
       const sorted = (safeQuestions ?? []) as unknown as Array<{
