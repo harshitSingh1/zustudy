@@ -1000,7 +1000,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
               ) : (
                 friends.map((f) => {
                   const friendId = f.userAId === currentUserId ? f.userBId : f.userAId;
-                  const friendName = f.userAId === currentUserId ? f.userBDisplayName : f.userADisplayName;
+                  const friendName = f.friendDisplayName || (f.userAId === currentUserId ? f.userBDisplayName : f.userADisplayName) || 'Learner';
 
                   return (
                     <div
@@ -1012,7 +1012,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           inviteToRoom(room.id, friendId);
-                          setFeedbackBanner(`Invited ${friendName}!`);
+                          setFeedbackBanner(`Invite saved for ${friendName}. Share the Room ID directly until cross-device invitations are enabled.`);
                           setIsInviteOpen(false);
                         }}
                         className="rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:bg-sky-600"
