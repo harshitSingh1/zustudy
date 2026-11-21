@@ -1361,6 +1361,10 @@ export interface Database {
       };
     };
     Functions: {
+      get_my_friend_identity_cards: {
+        Args: Record<PropertyKey, never>;
+        Returns: { user_id: string; display_name: string; student_id: string }[];
+      };
       is_admin: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
