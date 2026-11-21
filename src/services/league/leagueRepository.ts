@@ -1202,7 +1202,7 @@ export const leagueRepository = {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
     const optionLetter = selectedOptionId ? selectedOptionId.replace(/^opt_/i, '').toUpperCase() : null;
-    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
     const { error } = await rpc('submit_knockout_answer', {
       p_match_id: matchId,
       p_question_index: questionIndex,
@@ -1214,7 +1214,7 @@ export const leagueRepository = {
   async finishRemoteKnockoutMatch(matchId: string, forfeit: boolean): Promise<void> {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
-    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
     const { error } = await rpc('finish_knockout_match_server', {
       p_match_id: matchId,
       p_forfeit: forfeit,
@@ -1225,7 +1225,7 @@ export const leagueRepository = {
   async syncRemoteKnockoutMatch(match: KnockoutMatchRecord): Promise<KnockoutMatchRecord> {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(match.id)) return match;
-    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
     const { data, error } = await rpc('get_knockout_live_state', { p_match_id: match.id });
     if (error) throw new Error(error.message || 'Unable to synchronize Knockout match');
     const state = data as unknown as {
