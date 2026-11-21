@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
-import { leagueQuestionBankService, leagueQuestionToSnapshot } from '@/services/league/leagueQuestionBankService';
+import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import {
   getLeagueTierName,
