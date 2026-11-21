@@ -462,12 +462,11 @@ async function persistFriendRequestToSupabase(
   try {
     const { error } = await (
       supabase.from('friend_requests') as unknown as {
-        upsert: (
+        insert: (
           row: Record<string, unknown>,
-          opts: { onConflict: string },
-        ) => Promise<{ error: { message?: string } | null }>;
+        ) => Promise<{ error: { message?: string; code?: string } | null }>;
       }
-    ).upsert(
+    ).insert(
       {
         id: isCommunityUuid(req.id) ? req.id : generateCommunityUuid(),
         sender_id: req.senderId,
@@ -478,7 +477,6 @@ async function persistFriendRequestToSupabase(
         created_at: req.createdAt,
         updated_at: req.updatedAt,
       },
-      { onConflict: 'id' },
     );
     if (error) return { ok: false, error: error.message || 'Failed saving friend request.' };
     return { ok: true };
@@ -2354,7 +2352,8 @@ export const communityRepository = {
 
     memoryDb.friendRequests.unshift(record);
     saveDb();
-    void persistFriendRequestToSupabase(record);
+    // Local-only helper: confirmed send performs exactly one awaited server write.
+    // Sending here as well caused duplicate upserts and a subsequent RLS denial.
     return { ...record };
   },
 
