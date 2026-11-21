@@ -1,0 +1,35 @@
+name: Repair staging npm lockfile once
+
+on:
+  push:
+    branches:
+      - fix/staging-social-match-lifecycle
+    paths:
+      - .github/workflows/staging-lockfile-repair.yml
+
+permissions:
+  contents: write
+
+jobs:
+  repair-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.17.0'
+      - name: Regenerate committed npm lockfile without installing packages
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify reproducible clean install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfile repair to staging branch (if needed)
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(lockfile): synchronize npm dependencies for strict CI"
+            git push origin HEAD:fix/staging-social-match-lifecycle
+          fi
