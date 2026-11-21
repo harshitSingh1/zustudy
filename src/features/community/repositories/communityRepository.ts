@@ -4023,6 +4023,37 @@ export const communityRepository = {
     return { ...inv };
   },
 
+  async cancelRoomInvitationConfirmed(params: {
+    actorUserId: string;
+    invitationId: string;
+  }): Promise<StudyRoomInvitationRecord> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isCommunityUuid(params.actorUserId) ||
+        !isCommunityUuid(params.invitationId)) {
+      return this.cancelRoomInvitation(params);
+    }
+    const { data, error } = await supabase.rpc('cancel_study_room_invitation', {
+      p_invitation_id: params.invitationId,
+    });
+    if (error) throw new Error(error.message || 'Could not cancel Study Room invitation');
+    const row = data as Record<string, unknown> | null;
+    if (!row?.id) throw new Error('Invitation cancellation was not confirmed');
+    const inv: StudyRoomInvitationRecord = {
+      id: String(row.id), roomId: String(row.room_id),
+      roomName: String(row.room_name ?? 'Study Room'),
+      inviterId: String(row.inviter_id),
+      inviterDisplayName: String(row.inviter_display_name ?? 'Learner'),
+      inviteeId: String(row.invitee_id),
+      inviteeDisplayName: String(row.invitee_display_name ?? 'Learner'),
+      status: 'cancelled', createdAt: String(row.created_at),
+      respondedAt: String(row.responded_at ?? new Date().toISOString()),
+    };
+    memoryDb.roomInvitations = memoryDb.roomInvitations.filter((item) => item.id !== inv.id);
+    memoryDb.roomInvitations.unshift(inv);
+    saveDb();
+    return inv;
+  },
+
   cancelRoomInvitation(params: {
     actorUserId: string;
     invitationId: string;
