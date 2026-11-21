@@ -1288,7 +1288,7 @@ export const leagueRepository = {
       questionSnapshots = sorted.sort((a,b) => a.question_index - b.question_index).map(q => ({
         questionId: q.question_id, version: 1, type: 'single_choice' as const,
         difficulty: q.difficulty as 'easy' | 'medium' | 'hard',
-        language: 'en', subjectId: 'league_bank_knockout_1v1',
+        language: 'en' as const, subjectId: 'league_bank_knockout_1v1',
         subjectName: '1v1 Knockout Question Bank',
         topicId: 'league_cat_' + q.category.toLowerCase().replace(/[^a-z0-9]+/g,'_'),
         topicCode: q.question_id, topicName: q.category,
