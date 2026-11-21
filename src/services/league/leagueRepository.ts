@@ -1226,7 +1226,7 @@ export const leagueRepository = {
     if (!supabase || !isLeagueUuid(match.id)) return match;
     const { data, error } = await supabase.rpc('get_knockout_live_state', { p_match_id: match.id });
     if (error) throw new Error(error.message || 'Unable to synchronize Knockout match');
-    const state = data as {
+    const state = data as unknown as {
       match?: Record<string, unknown>;
       participant_one_answers?: Array<Record<string, unknown>>;
       participant_two_answers?: Array<Record<string, unknown>>;
@@ -1278,7 +1278,7 @@ export const leagueRepository = {
     if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.started_at))) {
       const { data: safeQuestions, error: questionError } = await supabase.rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
       if (questionError) throw new Error(questionError.message);
-      const sorted = (safeQuestions ?? []) as Array<{
+      const sorted = (safeQuestions ?? []) as unknown as Array<{
         question_index: number; question_id: string; category: string; difficulty: string;
         statement_en: string; statement_hi: string; options_json: Array<{
           letter: string; text_en: string; text_hi: string;
