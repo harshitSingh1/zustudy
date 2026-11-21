@@ -23,6 +23,7 @@ export type SyncEntityType =
   | 'daily_subject_story'
   | 'daily_subject_target'
   | 'study_activity_record'
+  | 'module_snapshot'
   | 'notification_preference'
   | 'tour_state';
 
