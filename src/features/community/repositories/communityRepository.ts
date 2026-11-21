@@ -1569,8 +1569,14 @@ export const communityRepository = {
       // without disclosing arbitrary users' auth UUIDs or private profiles.
       try {
         const cardsRes = await supabase.rpc('get_my_friend_identity_cards');
-        if (!cardsRes.error && Array.isArray(cardsRes.data)) {
-          const cards = new Map(cardsRes.data.map((card) => [card.user_id, card]));
+        const friendCards = (cardsRes.data ?? []) as unknown as Array<{
+          user_id: string;
+          display_name: string;
+          student_id: string;
+          is_online?: boolean;
+        }>;
+        if (!cardsRes.error && Array.isArray(friendCards)) {
+          const cards = new Map(friendCards.map((card) => [card.user_id, card] as const));
           memoryDb.friendships = memoryDb.friendships.map((friend) => {
             const otherId = friend.userAId === userId ? friend.userBId : friend.userAId;
             const card = cards.get(otherId);
@@ -1814,12 +1820,18 @@ export const communityRepository = {
           .or('inviter_id.eq.' + userId + ',invitee_id.eq.' + userId)
           .order('created_at', { ascending: false })
           .limit(100);
-        if (!invitationRes.error && Array.isArray(invitationRes.data)) {
+        const remoteInvitations = (invitationRes.data ?? []) as unknown as Array<{
+          id: string; room_id: string; room_name: string;
+          inviter_id: string; inviter_display_name: string;
+          invitee_id: string; invitee_display_name: string;
+          status: string; created_at: string; responded_at: string | null;
+        }>;
+        if (!invitationRes.error && Array.isArray(remoteInvitations)) {
           const byId = new Map<string, StudyRoomInvitationRecord>();
           for (const local of memoryDb.roomInvitations) {
             if (!isCommunityUuid(local.id)) byId.set(local.id, local);
           }
-          for (const row of invitationRes.data) {
+          for (const row of remoteInvitations) {
             byId.set(row.id, {
               id: row.id, roomId: row.room_id, roomName: row.room_name,
               inviterId: row.inviter_id, inviterDisplayName: row.inviter_display_name,
@@ -3872,7 +3884,10 @@ export const communityRepository = {
         !isCommunityUuid(params.roomId) || !isCommunityUuid(params.inviteeId)) {
       return this.inviteToRoom(params);
     }
-    const { data, error } = await supabase.rpc('send_study_room_invitation', {
+    const rpc = supabase.rpc.bind(supabase) as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc('send_study_room_invitation', {
       p_room_id: params.roomId,
       p_invitee_id: params.inviteeId,
     });
@@ -3909,7 +3924,10 @@ export const communityRepository = {
         !isCommunityUuid(params.invitationId)) {
       return this.respondToRoomInvitation(params);
     }
-    const { data, error } = await supabase.rpc('respond_study_room_invitation', {
+    const rpc = supabase.rpc.bind(supabase) as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc('respond_study_room_invitation', {
       p_invitation_id: params.invitationId,
       p_decision: params.decision,
     });
@@ -4034,7 +4052,10 @@ export const communityRepository = {
         !isCommunityUuid(params.invitationId)) {
       return this.cancelRoomInvitation(params);
     }
-    const { data, error } = await supabase.rpc('cancel_study_room_invitation', {
+    const rpc = supabase.rpc.bind(supabase) as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await rpc('cancel_study_room_invitation', {
       p_invitation_id: params.invitationId,
     });
     if (error) throw new Error(error.message || 'Could not cancel Study Room invitation');
