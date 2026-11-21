@@ -664,7 +664,11 @@ export const leagueRepository = {
           localMatches.map((m) => [m.id, m]),
         );
         for (const row of remoteMatches) {
-          if (byId.has(row.id)) continue;
+          // The database is authoritative for a match's terminal state.
+          // A cached in-progress copy must not survive a server-side forfeit
+          // or completion after a refresh.
+          const localCopy = byId.get(row.id);
+          if (localCopy && row.status === 'in_progress') continue;
           const finalScores = (row.final_scores ?? {}) as Partial<
             NonNullable<KnockoutMatchRecord['finalSummary']>
           > & {
@@ -731,7 +735,13 @@ export const leagueRepository = {
                 : null,
             ratingApplied: row.status === 'completed',
           };
-          byId.set(row.id, mappedMatch);
+          byId.set(row.id, localCopy
+            ? { ...localCopy, ...mappedMatch,
+                questionSnapshots: localCopy.questionSnapshots,
+                participantOneAnswers: localCopy.participantOneAnswers,
+                participantTwoScheduledAnswers: localCopy.participantTwoScheduledAnswers,
+              }
+            : mappedMatch);
         }
         knockoutMatchesStore.write(
           pruneKnockoutMatchesToMaxSeven(Array.from(byId.values())),
