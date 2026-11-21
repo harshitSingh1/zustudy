@@ -1361,6 +1361,14 @@ export interface Database {
       };
     };
     Functions: {
+      send_study_room_invitation: {
+        Args: { p_room_id: string; p_invitee_id: string };
+        Returns: Json;
+      };
+      respond_study_room_invitation: {
+        Args: { p_invitation_id: string; p_decision: string };
+        Returns: Json;
+      };
       get_my_friend_identity_cards: {
         Args: Record<PropertyKey, never>;
         Returns: { user_id: string; display_name: string; student_id: string }[];
