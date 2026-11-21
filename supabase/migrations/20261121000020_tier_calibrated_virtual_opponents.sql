@@ -65,27 +65,31 @@ VALUES
   ('vopp_elite_6','veerjoshi40','Veer Joshi 40',2421,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true)
 ON CONFLICT DO NOTHING;
 
+-- Explicit PL/pgSQL branches avoid SQL statement-splitter ambiguity in
+-- nested inline CASE expressions while keeping scoring authoritative.
 CREATE OR REPLACE FUNCTION public._advance_virtual_knockout_answers(p_match_id UUID)
 RETURNS INTEGER
 LANGUAGE plpgsql SECURITY DEFINER
-SET search_path=public,pg_catalog
-AS $$
+SET search_path = public, pg_catalog
+AS $virtual_scoring$
 DECLARE
   v_match public.league_matches%ROWTYPE;
   v_profile JSONB;
   v_bot_key TEXT;
-  v_due INTEGER:=0;
   v_idx INTEGER;
   v_qid TEXT;
   v_correct TEXT;
   v_difficulty TEXT;
-  v_elapsed INTEGER:=0;
+  v_elapsed INTEGER := 0;
   v_duration INTEGER;
   v_min INTEGER;
   v_max INTEGER;
   v_accuracy NUMERIC;
   v_skip NUMERIC;
   v_stall NUMERIC;
+  v_multiplier NUMERIC;
+  v_skip_multiplier NUMERIC;
+  v_stall_multiplier NUMERIC;
   v_base_accuracy NUMERIC;
   v_easy_bonus NUMERIC;
   v_hard_penalty NUMERIC;
@@ -99,94 +103,147 @@ DECLARE
   v_is_correct BOOLEAN;
   v_points INTEGER;
   v_bonus INTEGER;
-  v_count INTEGER:=0;
+  v_count INTEGER := 0;
 BEGIN
-  SELECT * INTO v_match FROM public.league_matches WHERE id=p_match_id FOR UPDATE;
-  IF NOT FOUND OR v_match.status<>'in_progress' OR NOT v_match.is_virtual_opponent THEN
+  SELECT * INTO v_match
+  FROM public.league_matches
+  WHERE id = p_match_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
     RETURN 0;
   END IF;
-  IF clock_timestamp()<v_match.started_at THEN RETURN 0; END IF;
-  SELECT vo.skill_profile INTO v_profile FROM public.virtual_opponents vo
-  WHERE vo.id=v_match.virtual_opponent_id; -- preserve active match if admin later disables this bot
-  IF v_profile IS NULL THEN
-    RAISE EXCEPTION 'No active server skill profile for this virtual opponent';
+  IF v_match.status <> 'in_progress' OR NOT v_match.is_virtual_opponent THEN
+    RETURN 0;
   END IF;
-  v_min:=GREATEST(1800,COALESCE((v_profile->>'minResponseTimeMs')::INTEGER,8500));
-  v_max:=GREATEST(v_min+800,COALESCE((v_profile->>'maxResponseTimeMs')::INTEGER,16200));
-  v_base_accuracy:=COALESCE((v_profile->>'baseAccuracy')::NUMERIC,0.52);
-  v_easy_bonus:=COALESCE((v_profile->>'easyAccuracyBonus')::NUMERIC,0.1);
-  v_hard_penalty:=COALESCE((v_profile->>'hardAccuracyPenalty')::NUMERIC,0.14);
-  v_skip:=COALESCE((v_profile->>'skipProbability')::NUMERIC,0.14);
-  v_stall:=COALESCE((v_profile->>'stallProbability')::NUMERIC,0.16);
-  v_bot_key:=v_match.virtual_opponent_id;
+  IF clock_timestamp() < v_match.started_at THEN
+    RETURN 0;
+  END IF;
 
-  -- Reproduce a cumulative deterministic schedule from the assigned 15
-  -- questions. Skips consume time; later questions remain unanswered if the
-  -- opponent runs out of time. Re-running never creates duplicate answers.
-  FOR v_idx IN 0..(jsonb_array_length(v_match.question_ids)-1) LOOP
-    v_qid:=v_match.question_ids->>v_idx;
-    SELECT q.correct_option,q.difficulty INTO v_correct,v_difficulty
-    FROM public.league_questions q WHERE q.id=v_qid
-      AND q.bank_id='knockout_1v1' AND q.status='published';
+  SELECT vo.skill_profile INTO v_profile
+  FROM public.virtual_opponents AS vo
+  WHERE vo.id = v_match.virtual_opponent_id;
+  IF v_profile IS NULL THEN
+    RAISE EXCEPTION 'Virtual opponent is missing a server skill profile';
+  END IF;
+
+  v_min := GREATEST(1800, COALESCE((v_profile->>'minResponseTimeMs')::INTEGER, 8500));
+  v_max := GREATEST(v_min + 800, COALESCE((v_profile->>'maxResponseTimeMs')::INTEGER, 16200));
+  v_base_accuracy := COALESCE((v_profile->>'baseAccuracy')::NUMERIC, 0.52);
+  v_easy_bonus := COALESCE((v_profile->>'easyAccuracyBonus')::NUMERIC, 0.1);
+  v_hard_penalty := COALESCE((v_profile->>'hardAccuracyPenalty')::NUMERIC, 0.14);
+  v_skip := COALESCE((v_profile->>'skipProbability')::NUMERIC, 0.14);
+  v_stall := COALESCE((v_profile->>'stallProbability')::NUMERIC, 0.16);
+  v_bot_key := v_match.virtual_opponent_id;
+
+  FOR v_idx IN 0..(jsonb_array_length(v_match.question_ids) - 1) LOOP
+    v_qid := v_match.question_ids->>v_idx;
+
+    SELECT q.correct_option, q.difficulty
+      INTO v_correct, v_difficulty
+    FROM public.league_questions AS q
+    WHERE q.id = v_qid
+      AND q.bank_id = 'knockout_1v1'
+      AND q.status = 'published';
     IF v_correct IS NULL THEN
-      RAISE EXCEPTION 'Virtual match has an unscorable assigned question';
+      RAISE EXCEPTION 'Virtual match references an unscorable question';
     END IF;
-    v_seed:=md5(p_match_id::TEXT||':'||v_bot_key||':'||v_idx::TEXT);
-    v_a:=get_byte(decode(substr(v_seed,1,2),'hex'),0);
-    v_b:=get_byte(decode(substr(v_seed,3,2),'hex'),0);
-    v_c:=get_byte(decode(substr(v_seed,5,2),'hex'),0);
-    v_d:=get_byte(decode(substr(v_seed,7,2),'hex'),0);
-    v_e:=get_byte(decode(substr(v_seed,9,2),'hex'),0);
-    v_duration:=ROUND(
-      (v_min+((v_a+v_b)::NUMERIC/510)*(v_max-v_min))
-      *CASE WHEN v_difficulty='easy' THEN 0.92
-            WHEN v_difficulty='hard' THEN 1.38 ELSE 1.08 END
-    )::INTEGER;
-    IF v_c::NUMERIC/256 < v_stall *
-       CASE WHEN v_difficulty='hard' THEN 1.5
-            WHEN v_difficulty='easy' THEN 0.6 ELSE 1 END THEN
-      v_duration:=v_duration+2400+v_e*12;
-    END IF;
-    v_duration:=GREATEST(1800,v_duration);
-    IF v_elapsed+v_duration>120000 THEN EXIT; END IF;
-    v_elapsed:=v_elapsed+v_duration;
-    -- Nothing is recorded until the scheduled answer's server time.
-    IF v_match.started_at+(v_elapsed*INTERVAL '1 millisecond') >
-       LEAST(clock_timestamp(),v_match.ends_at) THEN EXIT; END IF;
 
-    v_choice:=NULL;
-    v_is_correct:=FALSE;
-    IF v_d::NUMERIC/256 >= LEAST(0.55,v_skip *
-       CASE WHEN v_difficulty='hard' THEN 1.55
-            WHEN v_difficulty='easy' THEN 0.65 ELSE 1 END) THEN
-      v_accuracy:=LEAST(0.95,GREATEST(0.20,v_base_accuracy +
-        CASE WHEN v_difficulty='easy' THEN v_easy_bonus
-             WHEN v_difficulty='hard' THEN -v_hard_penalty ELSE 0 END));
-      v_is_correct:=get_byte(decode(substr(v_seed,11,2),'hex'),0)::NUMERIC/256<v_accuracy;
+    v_seed := md5(p_match_id::TEXT || ':' || v_bot_key || ':' || v_idx::TEXT);
+    v_a := get_byte(decode(substr(v_seed, 1, 2), 'hex'), 0);
+    v_b := get_byte(decode(substr(v_seed, 3, 2), 'hex'), 0);
+    v_c := get_byte(decode(substr(v_seed, 5, 2), 'hex'), 0);
+    v_d := get_byte(decode(substr(v_seed, 7, 2), 'hex'), 0);
+    v_e := get_byte(decode(substr(v_seed, 9, 2), 'hex'), 0);
+
+    v_multiplier := 1.08;
+    v_stall_multiplier := 1;
+    v_skip_multiplier := 1;
+    IF v_difficulty = 'easy' THEN
+      v_multiplier := 0.92;
+      v_stall_multiplier := 0.6;
+      v_skip_multiplier := 0.65;
+    ELSIF v_difficulty = 'hard' THEN
+      v_multiplier := 1.38;
+      v_stall_multiplier := 1.5;
+      v_skip_multiplier := 1.55;
+    END IF;
+
+    v_duration := ROUND(
+      (v_min + ((v_a + v_b)::NUMERIC / 510) * (v_max - v_min)) * v_multiplier
+    )::INTEGER;
+    IF (v_c::NUMERIC / 256) < (v_stall * v_stall_multiplier) THEN
+      v_duration := v_duration + 2400 + v_e * 12;
+    END IF;
+    v_duration := GREATEST(1800, v_duration);
+
+    IF v_elapsed + v_duration > 120000 THEN
+      EXIT;
+    END IF;
+    v_elapsed := v_elapsed + v_duration;
+    IF v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+       > LEAST(clock_timestamp(), v_match.ends_at) THEN
+      EXIT;
+    END IF;
+
+    v_choice := NULL;
+    v_is_correct := FALSE;
+    IF (v_d::NUMERIC / 256) >= LEAST(0.55, v_skip * v_skip_multiplier) THEN
+      v_accuracy := v_base_accuracy;
+      IF v_difficulty = 'easy' THEN
+        v_accuracy := v_accuracy + v_easy_bonus;
+      ELSIF v_difficulty = 'hard' THEN
+        v_accuracy := v_accuracy - v_hard_penalty;
+      END IF;
+      v_accuracy := LEAST(0.95, GREATEST(0.20, v_accuracy));
+      v_is_correct :=
+        (get_byte(decode(substr(v_seed, 11, 2), 'hex'), 0)::NUMERIC / 256)
+          < v_accuracy;
       IF v_is_correct THEN
-        v_choice:=v_correct;
+        v_choice := v_correct;
       ELSE
-        v_choice:=substr('ABCD',
-          ((strpos('ABCD',v_correct)+get_byte(decode(substr(v_seed,13,2),'hex'),0)%3)%4)+1,1);
+        v_choice := substr(
+          'ABCD',
+          ((strpos('ABCD', v_correct) +
+             get_byte(decode(substr(v_seed, 13, 2), 'hex'), 0) % 3) % 4) + 1,
+          1
+        );
       END IF;
     END IF;
-    v_bonus:=CASE WHEN v_is_correct AND v_duration<=3000 THEN 15
-                  WHEN v_is_correct AND v_duration<=6000 THEN 10 ELSE 0 END;
-    v_points:=CASE WHEN v_choice IS NULL THEN 0
-                   WHEN v_is_correct THEN 100 ELSE -25 END;
+
+    v_bonus := 0;
+    v_points := 0;
+    IF v_choice IS NOT NULL THEN
+      IF v_is_correct THEN
+        v_points := 100;
+        IF v_duration <= 3000 THEN
+          v_bonus := 15;
+        ELSIF v_duration <= 6000 THEN
+          v_bonus := 10;
+        END IF;
+      ELSE
+        v_points := -25;
+      END IF;
+    END IF;
+
     INSERT INTO public.league_match_answers(
-      match_id,participant_id,is_virtual,question_id,question_index,
-      selected_option_id,is_correct,response_time_ms,
-      base_points,speed_bonus,points_awarded,submitted_at)
-    VALUES(p_match_id,v_bot_key,true,v_qid,v_idx,v_choice,v_is_correct,v_duration,
-      v_points,v_bonus,v_points+v_bonus,
-      v_match.started_at+v_elapsed*INTERVAL '1 millisecond')
-    ON CONFLICT(match_id,participant_id,question_id) DO NOTHING;
-    v_count:=v_count+1;
+      match_id, participant_id, is_virtual, question_id, question_index,
+      selected_option_id, is_correct, response_time_ms,
+      base_points, speed_bonus, points_awarded, submitted_at
+    ) VALUES (
+      p_match_id, v_bot_key, TRUE, v_qid, v_idx,
+      v_choice, v_is_correct, v_duration,
+      v_points, v_bonus, v_points + v_bonus,
+      v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+    )
+    ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+    v_count := v_count + 1;
   END LOOP;
+
   RETURN v_count;
 END;
-$$;
+$virtual_scoring$;
 
 REVOKE ALL ON FUNCTION public._advance_virtual_knockout_answers(UUID) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public._advance_virtual_knockout_answers(UUID) TO service_role;
