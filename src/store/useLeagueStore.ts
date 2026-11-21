@@ -758,6 +758,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
                 });
               }
 
+              // Never show locally generated questions for a server-owned match.
+              // The exact question list must be loaded from the server.
+              match = await leagueRepository.syncRemoteKnockoutMatch({ ...match, questionSnapshots: [] });
               await leagueRepository.saveKnockoutMatch(match);
               set({
                 profile,
@@ -1006,6 +1009,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
               status: 'matched',
               matchedMatchId: match.id,
             });
+            // The match server chooses the actual question IDs; local fallback
+            // questions must not be displayed as though they were selected.
+            match = await leagueRepository.syncRemoteKnockoutMatch({ ...match, questionSnapshots: [] });
             await leagueRepository.saveKnockoutMatch(match);
 
             set({
