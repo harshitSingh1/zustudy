@@ -38,6 +38,7 @@ export interface Database {
           skill_profile?: Json;
           is_active?: boolean;
         };
+        Relationships: [];
       };
       study_room_invitations: {
         Row: {
