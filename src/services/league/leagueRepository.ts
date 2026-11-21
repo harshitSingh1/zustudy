@@ -658,6 +658,7 @@ export const leagueRepository = {
         status: KnockoutMatchRecord['status'];
         started_at: string;
         ends_at: string;
+        countdown_ends_at?: string | null;
         ended_at?: string | null;
         ended_reason?: KnockoutMatchRecord['endedReason'];
         winner_id?: string | null;
@@ -676,7 +677,7 @@ export const leagueRepository = {
           // A cached in-progress copy must not survive a server-side forfeit
           // or completion after a refresh.
           const localCopy = byId.get(row.id);
-          if (localCopy && row.status === 'in_progress') continue;
+          const selfIsP2 = row.participant_two_id === userId;
           const finalScores = (row.final_scores ?? {}) as Partial<
             NonNullable<KnockoutMatchRecord['finalSummary']>
           > & {
@@ -706,19 +707,19 @@ export const leagueRepository = {
             INITIAL_LEAGUE_RATING;
           const mappedMatch: KnockoutMatchRecord = {
             id: row.id,
-            participantOneId: row.participant_one_id,
-            participantOneStudentId: row.participant_one_student_id,
-            participantOneRating: p1RatingBefore,
+            participantOneId: selfIsP2 ? userId : row.participant_one_id,
+            participantOneStudentId: selfIsP2 ? row.participant_two_student_id : row.participant_one_student_id,
+            participantOneRating: selfIsP2 ? p2RatingBefore : p1RatingBefore,
             participantOneTier:
-              ratingChanges.playerOneTierBefore ??
-              getLeagueTierName(p1RatingBefore),
+              (selfIsP2 ? ratingChanges.playerTwoTierBefore : ratingChanges.playerOneTierBefore) ??
+              getLeagueTierName(selfIsP2 ? p2RatingBefore : p1RatingBefore),
             participantTwoId:
-              row.participant_two_id || row.virtual_opponent_id || 'virtual_opponent',
-            participantTwoStudentId: row.participant_two_student_id,
-            participantTwoRating: p2RatingBefore,
+              selfIsP2 ? row.participant_one_id : (row.participant_two_id || row.virtual_opponent_id || 'virtual_opponent'),
+            participantTwoStudentId: selfIsP2 ? row.participant_one_student_id : row.participant_two_student_id,
+            participantTwoRating: selfIsP2 ? p1RatingBefore : p2RatingBefore,
             participantTwoTier:
-              ratingChanges.playerTwoTierBefore ??
-              getLeagueTierName(p2RatingBefore),
+              (selfIsP2 ? ratingChanges.playerOneTierBefore : ratingChanges.playerTwoTierBefore) ??
+              getLeagueTierName(selfIsP2 ? p1RatingBefore : p2RatingBefore),
             isVirtualOpponent: Boolean(row.is_virtual_opponent),
             questionIds: Array.isArray(row.question_ids) ? row.question_ids : [],
             questionSnapshots: [],
@@ -732,15 +733,18 @@ export const leagueRepository = {
             createdAt: row.created_at,
             startedAt: row.started_at,
             startedAtMs,
+            countdownEndsAt: row.countdown_ends_at ?? null,
+            countdownEndsAtMs: row.countdown_ends_at ? Date.parse(row.countdown_ends_at) : undefined,
             endsAt: row.ends_at,
             endsAtMs,
             endedAt: row.ended_at ?? null,
             endedReason: row.ended_reason ?? null,
             winnerId: row.winner_id ?? null,
             outcomeForPlayerOne:
-              finalScores.outcomeForPlayerOne ?? ratingChanges.outcome ?? null,
-            finalSummary:
-              finalScores.playerOne && finalScores.playerTwo
+              row.status === 'completed'
+                ? (row.winner_id === null ? 'draw' : row.winner_id === userId ? 'win' : 'loss')
+                : null,
+            finalSummary: !selfIsP2 && finalScores.playerOne && finalScores.playerTwo
                 ? (finalScores as KnockoutMatchRecord['finalSummary'])
                 : null,
             ratingApplied: row.status === 'completed',
