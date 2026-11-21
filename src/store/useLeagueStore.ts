@@ -1224,6 +1224,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         matchLifecycleState: 'active_match',
       });
       return updated;
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Unable to save your answer to the match server.' });
+      return null;
     } finally {
       answerSubmitInFlight = false;
       set({ isSubmittingAnswer: false });
