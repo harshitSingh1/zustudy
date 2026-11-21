@@ -1401,6 +1401,30 @@ export interface Database {
         Args: { p_match_id: string; p_ended_reason?: string };
         Returns: Json;
       };
+      expire_stale_knockout_matches: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      finish_knockout_match_server: {
+        Args: { p_match_id: string; p_forfeit?: boolean };
+        Returns: Json;
+      };
+      get_knockout_live_state: {
+        Args: { p_match_id: string };
+        Returns: Json;
+      };
+      submit_knockout_answer: {
+        Args: { p_match_id: string; p_question_index: number; p_selected_option_id?: string | null };
+        Returns: { is_correct: boolean; base_points: number; speed_bonus: number; points_awarded: number }[];
+      };
+      get_knockout_match_questions_safe: {
+        Args: { p_match_id: string };
+        Returns: {
+          question_index: number; question_id: string; category: string; difficulty: string;
+          statement_en: string; statement_hi: string;
+          options_json: Json; correct_option: string | null;
+        }[];
+      };
       record_knockout_match_result: {
         Args: {
           p_match_id: string;
