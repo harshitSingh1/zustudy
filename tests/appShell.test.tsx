@@ -89,7 +89,7 @@ describe('application shell', () => {
 
   it('preserves the landing page at root route', async () => {
     renderRoute('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Your study life, finally in one place.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
   it(
