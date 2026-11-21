@@ -17,6 +17,7 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
+import { useNotificationStore } from '@/store/useNotificationStore';
 
 export function AppLayout() {
   useStudyEngagementTracker();
@@ -84,6 +85,33 @@ export function AppLayout() {
     return () => {
       window.clearInterval(heartbeat);
       document.removeEventListener('visibilitychange', touch);
+    };
+  }, [authUser?.id]);
+
+  // Recipient notifications are stored in Supabase so they arrive on a
+  // different browser or after signing back in, not just in the sender's tab.
+  useEffect(() => {
+    if (!authUser?.id) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    const recipientId = authUser.id;
+    const refreshInbox = () => {
+      void useNotificationStore.getState().syncSocialInbox(recipientId);
+    };
+    refreshInbox();
+    const channel = client.channel('social_inbox_' + recipientId)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'social_inbox_notifications',
+        filter: 'recipient_id=eq.' + recipientId,
+      }, refreshInbox)
+      .subscribe();
+    // Polling also covers browsers where Realtime is temporarily unavailable.
+    const fallback = window.setInterval(refreshInbox, 30_000);
+    return () => {
+      window.clearInterval(fallback);
+      void client.removeChannel(channel);
     };
   }, [authUser?.id]);
 
