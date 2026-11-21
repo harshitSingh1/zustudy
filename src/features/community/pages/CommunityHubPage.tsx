@@ -19,6 +19,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -96,6 +97,7 @@ export const CommunityHubPage: React.FC = () => {
   // Add Friend state
   const [targetFriendId, setTargetFriendId] = useState('');
   const [friendMessage, setFriendMessage] = useState('');
+  const [myStudentId, setMyStudentId] = useState<string | null>(null);
 
   useEffect(() => {
     const uid = user?.id || currentUserId || 'local_student';
@@ -113,6 +115,17 @@ export const CommunityHubPage: React.FC = () => {
     refresh();
     const interval = window.setInterval(refresh, 30_000);
     return () => window.clearInterval(interval);
+  }, [activeTab, user?.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'friends' || !user?.id) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    let cancelled = false;
+    void client.rpc('get_my_permanent_student_id').then(({ data, error }) => {
+      if (!cancelled && !error) setMyStudentId(data);
+    });
+    return () => { cancelled = true; };
   }, [activeTab, user?.id]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -637,6 +650,24 @@ export const CommunityHubPage: React.FC = () => {
       {/* 5. TAB 3: FRIENDS */}
       {activeTab === 'friends' && (
         <div className="space-y-8">
+          <div className="rounded-xl border border-border bg-surface p-4 text-xs">
+            <div className="font-bold text-foreground">Your permanent Student ID</div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="font-mono text-sm font-black text-foreground">
+                {myStudentId || 'Syncing…'}
+              </span>
+              {myStudentId && (
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(myStudentId)}
+                  className="rounded-lg border border-border bg-surface-elevated px-3 py-1 font-semibold"
+                >
+                  Copy ID
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-foreground-soft">Share this ID so friends can find you without your account UUID.</p>
+          </div>
           {/* Add Friend by ID */}
           <form
             onSubmit={handleSendFriend}
