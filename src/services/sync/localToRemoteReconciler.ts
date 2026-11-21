@@ -331,7 +331,7 @@ export async function reconcileLocalStudentDataToSupabase(
       .eq('user_id', userId),
     client
       .from('quiz_attempts')
-      .select('id, status, completed_at')
+      .select('id, status, completed_at, payload')
       .eq('user_id', userId),
     client
       .from('mistake_notebook_entries')
@@ -789,24 +789,37 @@ export async function reconcileLocalStudentDataToSupabase(
       Array.isArray(q.questionIds) &&
       q.questionIds.length > 0,
   );
-  const remoteQuizMap = new Map<string, { status: string; completedAt: string | null }>();
+  const remoteQuizMap = new Map<string, {
+    status: string;
+    completedAt: string | null;
+    updatedAt: string | null;
+  }>();
   for (const r of (remoteQuizzesRes.data ?? []) as Array<{
     id: string;
     status: string;
     completed_at: string | null;
+    payload?: { updatedAt?: string } | null;
   }>) {
     remoteQuizMap.set(r.id, {
       status: r.status,
       completedAt: r.completed_at,
+      updatedAt: r.payload?.updatedAt ?? null,
     });
   }
   const quizzesToUpload = rawQuizzes.filter((q) => {
     const remote = remoteQuizMap.get(q.id);
     if (!remote) return true;
-    if (remote.status === 'in_progress' && q.status !== 'in_progress') {
-      return true;
-    }
-    return false;
+
+    // Finalized server attempts are immutable historical records. Never
+    // replace them with a stale local in-progress or paused copy.
+    if (remote.status !== 'in_progress') return false;
+    if (q.status !== 'in_progress' && q.status !== 'paused') return true;
+
+    // Resume unfinished work across devices, including legacy local
+    // progress that predates the sync queue, only when local is newer.
+    const localTime = q.updatedAt ? Date.parse(q.updatedAt) : 0;
+    const remoteTime = remote.updatedAt ? Date.parse(remote.updatedAt) : 0;
+    return Number.isFinite(localTime) && localTime > remoteTime;
   });
   if (quizzesToUpload.length > 0) {
     try {
