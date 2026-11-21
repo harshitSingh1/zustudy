@@ -491,14 +491,13 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
         screen.queryByTestId('subject-discovery-card-tax_subj_mathematics'),
       ).not.toBeInTheDocument();
 
-      // Quick Practice & History utility bar remains accessible
+      // The competitive arena now exposes History here; Quick Practice
+      // was intentionally removed from this utility bar.
       expect(screen.getByTestId('league-utility-actions')).toBeInTheDocument();
-      expect(
-        screen.getByTestId('mode-card-quick-practice-btn'),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId('league-practice-history-link')).toBeInTheDocument();
     });
 
-    it('immediately starts a 50-question topic quiz when a topic is clicked without showing Configure Practice Session', async () => {
+    it('immediately starts a tier-entitled topic quiz without the configuration dialog', async () => {
       createDemoSession(); // This is an authenticated-route UI test, not a login test.
       await usePracticeStore.getState().seedStarterPracticeQuestions();
       renderRoute('/app/practice/subject/tax_subj_speed_maths');
@@ -512,7 +511,8 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
       );
       fireEvent.click(topicBtn);
 
-      // Should navigate directly to Quiz Session Page with 50 questions and right-side question palette
+      // The free membership policy allows 25 topic questions; Pro has 50.
+      // Do not accidentally bypass entitlements in an integration test.
       expect(
         await screen.findByTestId('quiz-session-page', {}, { timeout: 4000 }),
       ).toBeInTheDocument();
@@ -521,7 +521,8 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
       ).not.toBeInTheDocument();
       expect(screen.getByTestId('quiz-question-navigator')).toBeInTheDocument();
       expect(screen.getByTestId('navigator-q-1')).toBeInTheDocument();
-      expect(screen.getByTestId('navigator-q-50')).toBeInTheDocument();
+      expect(screen.getByTestId('navigator-q-25')).toBeInTheDocument();
+      expect(screen.queryByTestId('navigator-q-50')).not.toBeInTheDocument();
       expect(
         screen.getByTestId('navigator-submit-quiz-button'),
       ).toBeInTheDocument();
