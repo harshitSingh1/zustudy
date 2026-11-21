@@ -13,6 +13,7 @@ import { useStudyEngagementTracker } from '@/hooks/useStudyEngagementTracker';
 import { useDocumentHeadSeo } from '@/hooks/useDocumentHeadSeo';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
@@ -61,6 +62,30 @@ export function AppLayout() {
     resetMembershipToGuest,
     hydrateCommerce,
   ]);
+
+  // A single heartbeat per signed-in app shell. The server respects the
+  // student's showOnlinePresence privacy preference and expires stale sessions.
+  useEffect(() => {
+    if (!authUser?.id) return;
+    const touch = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const client = getSupabaseClient();
+      if (client) {
+        void client.rpc('touch_zustudy_global_presence').then(({ error }) => {
+          if (error && !['PGRST202', '42883'].includes(error.code ?? '')) {
+            console.warn('[presence] Unable to update global online status:', error.message);
+          }
+        });
+      }
+    };
+    touch();
+    const heartbeat = window.setInterval(touch, 30_000);
+    document.addEventListener('visibilitychange', touch);
+    return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', touch);
+    };
+  }, [authUser?.id]);
 
   return (
     <div className="flex min-h-dvh bg-background">
