@@ -178,6 +178,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
   profile: null,
 
   loadConsistencyModule: async (options) => {
+    const activeUserId = resolveEffectiveStudentUserId();
     const refKey =
       options?.referenceDateKey ||
       get().referenceDateKey ||
@@ -205,17 +206,19 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       ] = await Promise.all([
         focusSessionRepository.getRecordedSessions(),
         timetableRepository.getMasterBlocks(),
-        subjectRepository.getSubjectsWithMetrics(resolveEffectiveStudentUserId()),
-        onboardingRepository.getProfile(resolveEffectiveStudentUserId()),
-        onboardingRepository.getDraft(resolveEffectiveStudentUserId()),
-        goalRepository.getGoals(resolveEffectiveStudentUserId()),
-        missionRepository.getAllMissions(resolveEffectiveStudentUserId()),
-        consistencyRepository.getPreferences(resolveEffectiveStudentUserId()),
-        consistencyRepository.getComebackState(resolveEffectiveStudentUserId()),
-        consistencyRepository.getNotifications(resolveEffectiveStudentUserId()),
+        subjectRepository.getSubjectsWithMetrics(activeUserId),
+        onboardingRepository.getProfile(activeUserId),
+        onboardingRepository.getDraft(activeUserId),
+        goalRepository.getGoals(activeUserId),
+        missionRepository.getAllMissions(activeUserId),
+        consistencyRepository.getPreferences(activeUserId),
+        consistencyRepository.getComebackState(activeUserId),
+        consistencyRepository.getNotifications(activeUserId),
         quizAttemptRepository.getAll(),
         revisionRepository.getSchedules(),
       ]);
+
+      if (resolveEffectiveStudentUserId() !== activeUserId) return;
 
       const subjects = subjectsWithMetrics.map((m) => m.subject);
       const topics = subjectsWithMetrics.flatMap((m) => m.topics);
@@ -225,13 +228,13 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let goals = storedGoals;
       if (goals.length === 0 && profile && profile.onboardingCompleted) {
         const seeded = buildInitialGoalsFromProfile({
-          userId: resolveEffectiveStudentUserId(),
+          userId: activeUserId,
           profile,
           subjects,
           referenceDateKey: refKey,
         });
         if (seeded.length > 0) {
-          goals = await goalRepository.replaceAllGoals(resolveEffectiveStudentUserId(), seeded);
+          goals = await goalRepository.replaceAllGoals(activeUserId, seeded);
           for (const g of goals) {
             try {
               await syncEngine.trackMutation(
@@ -248,7 +251,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       }
 
       const activityRecords = (studyActivityRecordsStore.read() ?? []).filter(
-        (rec) => recordBelongsToLocalUser(rec.userId, resolveEffectiveStudentUserId()),
+        (rec) => recordBelongsToLocalUser(rec.userId, activeUserId),
       );
       const allValidSlices = buildMergedNormalizedStudySlices({
         recordedSessions: rawSessions,
@@ -256,7 +259,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         subjects,
         profile,
         referenceDateKey: refKey,
-        userId: resolveEffectiveStudentUserId(),
+        userId: activeUserId,
       }).combinedSlices;
       const dailyStatsMap = aggregateDailyStudyStatsByDate(
         allValidSlices,
@@ -272,7 +275,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let comebackState = comebackEval.updatedState;
       if (comebackState.status !== storedComeback.status) {
         comebackState = await consistencyRepository.saveComebackState(
-          resolveEffectiveStudentUserId(),
+          activeUserId,
           comebackState,
         );
       }
@@ -289,7 +292,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       let missionsToPersist = [...storedMissions];
       if (existingDailyForToday.length < 4) {
         const generatedDaily = generateDailyMissionsForDate({
-          userId: resolveEffectiveStudentUserId(),
+          userId: activeUserId,
           referenceDateKey: refKey,
           profile,
           subjects,
@@ -325,7 +328,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
       if (existingWeeklyForWeek.length === 0) {
         const generatedWeekly = generateWeeklyMissionsForWeek({
-          userId: resolveEffectiveStudentUserId(),
+          userId: activeUserId,
           referenceDateKey: refKey,
           profile,
           subjects,
@@ -375,7 +378,7 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
       });
 
       const savedAllMissions = await missionRepository.saveMissions(
-        resolveEffectiveStudentUserId(),
+        activeUserId,
         recomputedMissions,
       );
 
@@ -551,17 +554,19 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
 
         if (newEventKeys.length > 0) {
           updatedPreferences = await consistencyRepository.savePreferences(
-            resolveEffectiveStudentUserId(),
+            activeUserId,
             {
               notifiedEventKeys: Array.from(notifiedSet),
             },
           );
           updatedNotifications = await consistencyRepository.saveNotifications(
-            resolveEffectiveStudentUserId(),
+            activeUserId,
             [...newNotifItems, ...storedNotifications],
           );
         }
       }
+
+      if (resolveEffectiveStudentUserId() !== activeUserId) return;
 
       set({
         status: 'ready',
@@ -589,7 +594,9 @@ export const useConsistencyStore = create<ConsistencyStoreState>((set, get) => (
         profile,
       });
     } catch {
-      set({ status: 'error' });
+      if (resolveEffectiveStudentUserId() === activeUserId) {
+        set({ status: 'error' });
+      }
     }
   },
 
