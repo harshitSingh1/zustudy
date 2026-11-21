@@ -103,6 +103,18 @@ export const CommunityHubPage: React.FC = () => {
     initializeForUser(uid, name);
   }, [user?.id, user?.fullName, currentUserId, myProfile?.displayName, initializeForUser]);
 
+  // Global online indicators are derived from short-lived server heartbeats.
+  // Refresh while Friends is open, even if no friendship event fires.
+  useEffect(() => {
+    if (activeTab !== 'friends' || !user?.id) return;
+    const refresh = () => {
+      void useCommunityStore.getState().syncCommunityFromSupabase();
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 30_000);
+    return () => window.clearInterval(interval);
+  }, [activeTab, user?.id]);
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     refreshCommunityState({ query: searchQuery });
