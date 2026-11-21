@@ -1257,11 +1257,16 @@ export const leagueRepository = {
       (list ?? []).map((ans) => {
         const stamp = String(ans.submitted_at ?? new Date().toISOString());
         const letter = ans.selected_option_id ? String(ans.selected_option_id).toLowerCase() : null;
+        const virtual = Boolean(ans.is_virtual);
+        // A live bot answer is intentionally masked by the server. Preserve
+        // its *answered* state without revealing the actual A/B/C/D choice:
+        // a null choice means skipped, not every privacy-masked bot answer.
+        const answered = ans.did_answer === true || letter !== null;
         return {
           id: String(ans.id ?? ''), matchId: match.id, participantId: owner,
-          isVirtual: false, questionId: String(ans.question_id ?? ''),
+          isVirtual: virtual, questionId: String(ans.question_id ?? ''),
           questionIndex: Number(ans.question_index ?? 0),
-          selectedOptionId: letter ? 'opt_' + letter : null,
+          selectedOptionId: letter ? 'opt_' + letter : (virtual && answered ? '__hidden_bot_choice__' : null),
           isCorrect: Boolean(ans.is_correct), responseTimeMs: Number(ans.response_time_ms ?? 0),
           basePoints: Number(ans.base_points ?? 0), speedBonus: Number(ans.speed_bonus ?? 0),
           pointsAwarded: Number(ans.points_awarded ?? 0),
@@ -1337,7 +1342,15 @@ export const leagueRepository = {
     const oppBefore = Number(changes[actorIsP1 ? 'playerTwoRatingBefore' : 'playerOneRatingBefore'] ?? match.participantTwoRating);
     const next: KnockoutMatchRecord = {
       ...match, questionIds: serverQuestionIds, questionSnapshots,
-      participantOneRating: ownBefore, participantTwoRating: oppBefore,
+      participantOneRating: ownBefore,
+      participantTwoRating: Boolean(row.is_virtual_opponent)
+        ? Number(state.participant_two_rating ?? oppBefore) : oppBefore,
+      participantTwoId: Boolean(row.is_virtual_opponent)
+        ? String(row.virtual_opponent_id ?? 'virtual_' + match.id) : match.participantTwoId,
+      participantTwoStudentId: Boolean(row.is_virtual_opponent)
+        ? String(row.participant_two_student_id ?? match.participantTwoStudentId) : match.participantTwoStudentId,
+      participantTwoTier: Boolean(row.is_virtual_opponent)
+        ? getLeagueTierName(Number(state.participant_two_rating ?? oppBefore)) : match.participantTwoTier,
       participantOneAnswers: ownAnswers, participantTwoScheduledAnswers: opponentAnswers,
       startedAt: start, startedAtMs: Date.parse(start), endsAt: end, endsAtMs: Date.parse(end),
       countdownEndsAt: row.countdown_ends_at ? String(row.countdown_ends_at) : null,
