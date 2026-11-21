@@ -31,5 +31,6 @@ describe('routing', () => {
   it('shows the 404 page for unknown application routes', async () => {
     renderRoute('/app/does-not-exist');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('404')).toBeInTheDocument();
   });
 });
