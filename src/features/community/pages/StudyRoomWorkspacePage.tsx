@@ -34,6 +34,7 @@ import { communityRepository } from '../repositories/communityRepository';
 import {
   buildSafePresencePayload,
   subscribeToStudyRoomRealtime,
+  touchStudyRoomMembership,
 } from '../services/roomPresenceService';
 import {
   computeSharedTimerSnapshot,
@@ -266,6 +267,35 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       }
     };
   }, [roomId]);
+
+  // Periodic server heartbeat prevents membership from remaining "joined"
+  // indefinitely after a crash, tab close, or network loss. It never uses
+  // beforeunload, which is unreliable on mobile and in modern browsers.
+  useEffect(() => {
+    if (!roomId || !user?.id) return;
+    let cancelled = false;
+    const pulse = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const result = await touchStudyRoomMembership(roomId);
+        if (!cancelled && result.expiredCount > 0) {
+          await syncRoomDetail(roomId);
+          if (!cancelled) loadRoomState();
+        }
+      } catch (error) {
+        console.warn('[room] Could not refresh server membership:', error);
+      }
+    };
+    const initial = window.setTimeout(() => void pulse(), 1500);
+    const interval = window.setInterval(() => void pulse(), 30_000);
+    document.addEventListener('visibilitychange', pulse);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', pulse);
+    };
+  }, [roomId, user?.id, syncRoomDetail, loadRoomState]);
 
   // Realtime subscription
   useEffect(() => {
