@@ -252,6 +252,21 @@ export const StudyRoomWorkspacePage: React.FC = () => {
     return () => window.clearInterval(interval);
   }, [session, room, currentUserId, roomId, focusPhaseStartMs, selectedSubjectId, userEnrolledSubjects, recordRoomStudyMinutes, logManualStudySession, controlRoomTimer]);
 
+  // Leaving via sidebar, browser back, or a link should also mark the
+  // membership as left, not only clicking the explicit Leave button.
+  // The pathname guard avoids React Strict Mode effect-cleanup false exits.
+  useEffect(() => {
+    const openedRoomId = roomId;
+    return () => {
+      if (!openedRoomId || typeof window === 'undefined') return;
+      const expectedPath = '/app/community/rooms/' + openedRoomId;
+      const path = window.location.pathname;
+      if (path !== expectedPath && !path.startsWith(expectedPath + '/')) {
+        useCommunityStore.getState().leaveRoom(openedRoomId);
+      }
+    };
+  }, [roomId]);
+
   // Realtime subscription
   useEffect(() => {
     if (!roomId || !myProfile) return;
