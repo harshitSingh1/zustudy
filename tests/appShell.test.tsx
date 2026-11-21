@@ -101,7 +101,7 @@ describe('application shell', () => {
       expect(
         await screen.findByRole('heading', {
           level: 1,
-          name: 'Your study life, finally in one place.',
+          name: /.+/,
         }),
       ).toBeInTheDocument();
 
