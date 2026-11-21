@@ -247,6 +247,16 @@ export const leagueRepository = {
       ...profilePatch,
     };
 
+    // Calibrated bot matches run in Supabase. Admin edits must update the
+    // authoritative server pool, not only browser-local settings.
+    const server = getSupabaseClient();
+    if (server && adminMeta) {
+      const { error } = await server.from('virtual_opponents')
+        .update({ skill_profile: nextTierProfile })
+        .eq('tier', tier);
+      if (error) throw new Error(error.message || 'Unable to save server opponent calibration');
+    }
+
     const updated = await this.saveVirtualOpponentConfig(
       {
         tierProfiles: {
@@ -268,10 +278,39 @@ export const leagueRepository = {
   },
 
   async getVirtualOpponents(): Promise<VirtualOpponentRecord[]> {
-    const existing = virtualOpponentsStore.read();
-    if (existing && existing.length > 0) {
-      return existing;
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        const { data, error } = await client.from('virtual_opponents')
+          .select('id,student_id,display_identity,rating,tier,skill_profile,is_active,created_at');
+        if (!error && data && data.length > 0) {
+          const remote = data.map((bot): VirtualOpponentRecord => {
+            const tier = bot.tier as LeagueTierName;
+            const canonicalTier = TIER_SKILL_PROFILES[tier] ? tier : getLeagueTierName(bot.rating);
+            return {
+              id: bot.id,
+              studentId: bot.student_id,
+              displayIdentity: bot.display_identity,
+              rating: bot.rating,
+              tier: canonicalTier,
+              skillProfile: {
+                ...TIER_SKILL_PROFILES[canonicalTier],
+                ...(bot.skill_profile as Partial<VirtualOpponentSkillProfile>),
+              },
+              isActive: bot.is_active,
+              createdAt: bot.created_at,
+            };
+          });
+          virtualOpponentsStore.write(remote);
+          return remote;
+        }
+        if (error) console.warn('[league] Unable to load server virtual opponents:', error.message);
+      } catch (error) {
+        console.warn('[league] Unable to synchronize virtual opponents:', error);
+      }
     }
+    const existing = virtualOpponentsStore.read();
+    if (existing && existing.length > 0) return existing;
     const seeded = buildDefaultVirtualOpponentsPool();
     virtualOpponentsStore.write(seeded);
     return seeded;
@@ -283,6 +322,13 @@ export const leagueRepository = {
     adminMeta?: { adminId: string; adminEmail: string },
   ): Promise<VirtualOpponentRecord[]> {
     const pool = await this.getVirtualOpponents();
+    const client = getSupabaseClient();
+    if (client && adminMeta) {
+      const { error } = await client.from('virtual_opponents')
+        .update({ is_active: isActive })
+        .eq('id', opponentId);
+      if (error) throw new Error(error.message || 'Unable to update server opponent status');
+    }
     const next = pool.map((v) =>
       v.id === opponentId ? { ...v, isActive } : v,
     );
