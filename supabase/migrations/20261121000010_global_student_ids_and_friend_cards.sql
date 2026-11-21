@@ -64,4 +64,37 @@ $$;
 REVOKE ALL ON FUNCTION public.get_my_friend_identity_cards() FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.get_my_friend_identity_cards() TO authenticated;
 
+
+-- Exact-ID lookup is intentionally opt-in: a student may decline requests.
+-- Never expose arbitrary student directory enumeration.
+CREATE OR REPLACE FUNCTION public.resolve_student_id_for_friend_request(p_student_id TEXT)
+RETURNS UUID
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $
+DECLARE
+  v_caller UUID := auth.uid();
+  v_target UUID;
+BEGIN
+  IF v_caller IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  IF p_student_id IS NULL OR char_length(trim(p_student_id)) NOT BETWEEN 3 AND 80 THEN
+    RETURN NULL;
+  END IF;
+  SELECT l.user_id INTO v_target
+  FROM public.league_profiles l
+  LEFT JOIN public.community_profiles cp ON cp.user_id=l.user_id
+  WHERE LOWER(l.student_id)=LOWER(trim(p_student_id))
+    AND l.user_id <> v_caller
+    AND COALESCE(cp.visibility,'members_only') <> 'opt_out'
+    AND COALESCE(cp.allow_friend_requests,'everyone') <> 'nobody'
+    AND NOT public.is_blocked_between(v_caller,l.user_id)
+  LIMIT 1;
+  RETURN v_target;
+END;
+$;
+REVOKE ALL ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) TO authenticated;
+
 COMMIT;
