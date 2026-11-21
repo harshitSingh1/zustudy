@@ -538,6 +538,26 @@ export function KnockoutArenaView() {
     );
   }
 
+  // Server matchmaking may resolve before question details are hydrated.
+  // Missing questions must never render as a completed quiz.
+  if (
+    activeMatch &&
+    activeMatch.status === 'in_progress' &&
+    phaseInfo?.phase === 'active_match' &&
+    (activeMatch.questionSnapshots.length !== 15 ||
+      activeMatch.questionSnapshots.some((q) => q.options.length !== 4))
+  ) {
+    return (
+      <Card className="border-2 border-indigo-500/40 bg-surface p-8 text-center shadow-xl" data-testid="knockout-questions-loading">
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-indigo-500" />
+        <h2 className="mt-4 text-lg font-bold text-text-primary">Loading verified match questions…</h2>
+        <p className="mt-2 text-sm text-text-secondary">
+          Waiting for the server's exact 15-question set. Questions are not completed.
+        </p>
+      </Card>
+    );
+  }
+
   // 2B. LIVE 1V1 MATCH SCREEN (Questions revealed only when active_match)
   if (activeMatch && activeMatch.status === 'in_progress' && liveMatchState) {
     const totalQuestions = liveMatchState.totalQuestions;
