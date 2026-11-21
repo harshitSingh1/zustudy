@@ -21,6 +21,14 @@ import {
 } from '@/services/repositories';
 import { isQuietHoursActive, synthesizeDailyDigest } from '@/services/notifications/digestEngine';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
+import {
+  fetchSocialInboxForUser,
+  markSocialNotificationRead,
+  markAllSocialNotificationsRead,
+  deleteSocialNotification,
+  clearSocialNotifications,
+} from '@/services/notifications/socialInboxService';
 
 interface NotificationStoreState {
   notifications: NotificationItem[];
@@ -35,6 +43,7 @@ interface NotificationStoreState {
   // Lifecycle
   loadAll: () => Promise<void>;
   syncNotificationsFromModules: () => Promise<void>;
+  syncSocialInbox: (userId?: string) => Promise<void>;
 
   // Notification actions
   addNotification: (item: NotificationItem) => Promise<void>;
@@ -89,6 +98,7 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
 
       // Synchronize events into notifications deterministically
       await get().syncNotificationsFromModules();
+      await get().syncSocialInbox();
     } catch {
       set({ isLoading: false });
     }
@@ -210,6 +220,48 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
     }
   },
 
+  syncSocialInbox: async (userId) => {
+    const currentUserId = getActiveStorageUserNamespace();
+    const recipientId = userId ?? currentUserId;
+    if (!recipientId || recipientId !== currentUserId) return;
+    // Always use the current scoped store. The server is authoritative for
+    // social notifications so cleared messages stay cleared after refresh.
+    try {
+      const rows = await fetchSocialInboxForUser(recipientId);
+      if (getActiveStorageUserNamespace() !== recipientId) return;
+      const socialItems: NotificationItem[] = rows.map((row) => ({
+        id: 'social_' + row.id,
+        type: row.source_type,
+        category: 'community',
+        title: row.title,
+        message: row.body,
+        createdAt: row.created_at,
+        readAt: row.read_at,
+        isRead: row.is_read,
+        priority: 'important',
+        actionUrl: row.action_url,
+        sourceEntityId: row.source_id,
+        deduplicationKey: 'social_' + row.id,
+      }));
+      const socialIds = new Set(socialItems.map((item) => item.id));
+      const existing = await notificationRepository.getNotifications();
+      if (getActiveStorageUserNamespace() !== recipientId) return;
+      const retained = existing.filter((item) =>
+        !item.id.startsWith('social_') || socialIds.has(item.id),
+      ).filter((item) => !socialIds.has(item.id));
+      const saved = await notificationRepository.saveNotifications([
+        ...socialItems, ...retained,
+      ]);
+      if (getActiveStorageUserNamespace() === recipientId) {
+        set({ notifications: saved });
+      }
+    } catch (error) {
+      // A missing migration or offline browser must never suppress local
+      // reminders or break the Notification Center.
+      console.warn('[notifications] Social inbox synchronization failed:', error);
+    }
+  },
+
   addNotification: async (item: NotificationItem) => {
     const existing = get().notifications;
     const dedupKey = item.deduplicationKey || item.id;
@@ -228,6 +280,10 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
     );
     await notificationRepository.saveNotifications(next);
     set({ notifications: next });
+    if (id.startsWith('social_')) {
+      try { await markSocialNotificationRead(id.slice(7)); }
+      catch (err) { console.warn('[notifications] Could not update read status:', err); }
+    }
   },
 
   markAllAsRead: async () => {
@@ -238,17 +294,31 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
     }));
     await notificationRepository.saveNotifications(next);
     set({ notifications: next });
+    const userId = getActiveStorageUserNamespace();
+    if (userId) {
+      try { await markAllSocialNotificationsRead(userId); }
+      catch (err) { console.warn('[notifications] Could not mark remote inbox as read:', err); }
+    }
   },
 
   deleteNotification: async (id: string) => {
     const next = get().notifications.filter((n) => n.id !== id);
     await notificationRepository.saveNotifications(next);
     set({ notifications: next });
+    if (id.startsWith('social_')) {
+      try { await deleteSocialNotification(id.slice(7)); }
+      catch (err) { console.warn('[notifications] Could not delete remote notification:', err); }
+    }
   },
 
   clearAllNotifications: async () => {
     await notificationRepository.saveNotifications([]);
     set({ notifications: [] });
+    const userId = getActiveStorageUserNamespace();
+    if (userId) {
+      try { await clearSocialNotifications(userId); }
+      catch (err) { console.warn('[notifications] Could not clear remote inbox:', err); }
+    }
   },
 
   dismissReminder: async (reminderId: string) => {
