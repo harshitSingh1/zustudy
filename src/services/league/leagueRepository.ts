@@ -4,7 +4,6 @@ import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
 import { leagueQuestionBankService, leagueQuestionToSnapshot } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
-import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import {
   getLeagueTierName,
   INITIAL_LEAGUE_RATING,
@@ -1203,7 +1202,8 @@ export const leagueRepository = {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
     const optionLetter = selectedOptionId ? selectedOptionId.replace(/^opt_/i, '').toUpperCase() : null;
-    const { error } = await supabase.rpc('submit_knockout_answer', {
+    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const { error } = await rpc('submit_knockout_answer', {
       p_match_id: matchId,
       p_question_index: questionIndex,
       p_selected_option_id: optionLetter,
@@ -1214,7 +1214,8 @@ export const leagueRepository = {
   async finishRemoteKnockoutMatch(matchId: string, forfeit: boolean): Promise<void> {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
-    const { error } = await supabase.rpc('finish_knockout_match_server', {
+    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const { error } = await rpc('finish_knockout_match_server', {
       p_match_id: matchId,
       p_forfeit: forfeit,
     });
@@ -1224,7 +1225,8 @@ export const leagueRepository = {
   async syncRemoteKnockoutMatch(match: KnockoutMatchRecord): Promise<KnockoutMatchRecord> {
     const supabase = getSupabaseClient();
     if (!supabase || !isLeagueUuid(match.id)) return match;
-    const { data, error } = await supabase.rpc('get_knockout_live_state', { p_match_id: match.id });
+    const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{data: unknown; error: {message: string}|null}>;
+    const { data, error } = await rpc('get_knockout_live_state', { p_match_id: match.id });
     if (error) throw new Error(error.message || 'Unable to synchronize Knockout match');
     const state = data as unknown as {
       match?: Record<string, unknown>;
@@ -1276,7 +1278,7 @@ export const leagueRepository = {
     }
     // Fetch exact server-selected questions if local bank IDs are unavailable.
     if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.started_at))) {
-      const { data: safeQuestions, error: questionError } = await supabase.rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
+      const { data: safeQuestions, error: questionError } = await rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
       if (questionError) throw new Error(questionError.message);
       const sorted = (safeQuestions ?? []) as unknown as Array<{
         question_index: number; question_id: string; category: string; difficulty: string;
