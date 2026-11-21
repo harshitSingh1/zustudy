@@ -9,13 +9,21 @@ let failed = false;
 for (const file of files) {
   const contents = readFileSync(join(directory, file), 'utf8');
   const errors = [];
-  // Detect an unmatched single-dollar delimiter before any remote push.
-  if (/\b(?:AS|DO)\s+\$(?!\$)/i.test(contents)) {
-    errors.push('found single-dollar function body delimiter (expected $$)');
+  // PostgreSQL supports both $ and tagged $name$ dollar-quoted bodies.
+  // Check the matching delimiters independently; tagged bodies avoid
+  // accidental function-body splitting in migration tooling.
+  if (/\b(?:AS|DO)\s+\$(?!\$|[A-Za-z_])/i.test(contents)) {
+    errors.push('found invalid single-dollar function body delimiter');
   }
-  const dollarTokens = contents.match(/\$\$/g) ?? [];
-  if (dollarTokens.length % 2 !== 0) {
-    errors.push('unbalanced $$ quote delimiter');
+  const dollarTokens = contents.match(/\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$/g) ?? [];
+  const tokenCounts = new Map();
+  for (const token of dollarTokens) {
+    tokenCounts.set(token, (tokenCounts.get(token) ?? 0) + 1);
+  }
+  for (const [token, count] of tokenCounts) {
+    if (count % 2 !== 0) {
+      errors.push('unbalanced ' + token + ' quote delimiter');
+    }
   }
   if (!/^\s*BEGIN\s*;/mi.test(contents) || !/^\s*COMMIT\s*;/mi.test(contents)) {
     errors.push('missing transaction BEGIN/COMMIT');
