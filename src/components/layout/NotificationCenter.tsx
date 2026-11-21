@@ -17,6 +17,7 @@ import { Separator } from '@/components/ui/separator';
 import { EmptyState } from '@/components/ui/empty-state';
 import { cn } from '@/lib/utils/cn';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import type { TranslationKey } from '@/i18n';
 import type { NotificationItem } from '@/types/notification';
 
@@ -78,13 +79,14 @@ export function NotificationCenter() {
 
   const notifications = useNotificationStore((s) => s.notifications);
   const loadAll = useNotificationStore((s) => s.loadAll);
+  const activeUserId = useAuthStore((s) => s.user?.id);
   const markAllAsRead = useNotificationStore((s) => s.markAllAsRead);
   const clearAllNotifications = useNotificationStore((s) => s.clearAllNotifications);
 
   // Load existing notifications on mount without marking read
   useEffect(() => {
     void loadAll();
-  }, [loadAll]);
+  }, [loadAll, activeUserId]);
 
   // Compute unread count strictly from actual unread items belonging to authenticated user
   const unreadCount = useMemo(
