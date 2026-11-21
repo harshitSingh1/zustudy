@@ -169,8 +169,16 @@ export const useAdminStore = create<AdminState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       // 1. Verify admin status without triggering an unmount loop if already authorized
+      const authenticatedUserId =
+        useAuthStore.getState().status === 'authenticated'
+          ? useAuthStore.getState().user?.id ?? null
+          : null;
+      const currentAdmin = get();
       const isAdmin =
-        get().isAdmin && get().authCheckStatus === 'authorized'
+        authenticatedUserId !== null &&
+        currentAdmin.isAdmin &&
+        currentAdmin.authCheckStatus === 'authorized' &&
+        currentAdmin.adminUserId === authenticatedUserId
           ? true
           : await get().checkAdminStatus({ silentIfAuthorized: true });
       if (!isAdmin) {
