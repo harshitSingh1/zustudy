@@ -30,11 +30,12 @@
 3. Identity isolation: remote pull captures the storage namespace before the asynchronous query and discards stale results on account changes, rather than writing Account A data into Account B's cache.
 4. Membership: async entitlement hydration uses an epoch to prevent a delayed Account A response from overwriting Account B's Free/Pro privileges.
 5. Missions: remote pull now includes `mission_instances`, and the Consistency/Missions store resolves the authenticated UUID rather than hard-coded `DEMO_USER_ID`.
-6. Added regression unit tests for quiz reconciliation across devices.
+6. Consistency preference and Comeback Mode snapshots: added owner-only RLS schema (`00022`), queued writes, and timestamp-based cloud hydration, pending staging deployment and test.
+7. Added regression unit tests for quiz reconciliation across devices and delayed Free/Pro entitlement responses.
 
 ## Important unverified or incomplete areas
 
-- **Full cloud coverage is NOT achieved.** Consistency preferences, comeback settings, motivational notifications, and some focus/planner/revision UI preferences still have local-only stores. They require an audited per-user remote schema and a conflict-safe sync mechanism; never imply they will survive a device switch until implemented and tested.
+- **Full cloud coverage is NOT achieved.** Migration `20261121000022_user_consistency_snapshots.sql` now adds a tightly restricted `user_module_snapshots` table for Consistency preferences and Comeback Mode, with owner-only RLS and a last-write guard. Frontend writes use the existing retryable sync outbox, and account hydration reads only its own snapshots. **This is committed but NOT DEPLOYED/TESTED in staging.** Motivational notifications and some focus/planner/revision UI preferences remain browser-local. Never imply they will survive a device switch until implemented and verified.
 - **Free/Pro security:** UI gating is not a database security boundary. The current membership RLS protects membership records from normal user writes and the backend has an entitlement helper for quota and topic limit, but each premium data-mutation RPC and each premium source read still needs an actual authenticated Free-vs-Pro negative test. Avoid inventing an entitlement grant by modifying the browser.
 - **Legacy demo/local-only data:** data created without an authenticated Supabase account is not yet guaranteed to transfer across devices. Authenticate and verify sync before clearing browser storage.
 - **Offline:** failed mutations are queued locally. Clearing local browser storage before the outbox syncs can irretrievably remove unuploaded changes.
