@@ -353,7 +353,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 43 chronological Supabase migrations, 87 public tables, and dependency order', async () => {
+    it('verifies all 43 chronological Supabase migrations, 91 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -427,8 +427,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 87 public tables across all 43 chronological migrations.
-      expect(createdTables.size).toBe(87);
+      // Exact 91 public tables across all 43 chronological migrations.
+      expect(createdTables.size).toBe(91);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -487,6 +487,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'referral_rewards',
         'revision_schedules',
         'reward_redemption_transactions',
+        'social_inbox_notifications',
         'saved_questions',
         'study_activity_records',
         'study_circle_goals',
@@ -496,7 +497,9 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'study_circle_messages',
         'study_circles',
         'study_goals',
+        'study_room_invitations',
         'study_room_members',
+        'study_room_member_heartbeats',
         'study_room_messages',
         'study_room_sessions',
         'study_rooms',
@@ -516,6 +519,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'user_tour_progress',
         'virtual_opponents',
         'xp_transactions',
+        'zustudy_user_presence',
         'zcoin_reward_catalog',
       ]);
     });
