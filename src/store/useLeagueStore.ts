@@ -1172,7 +1172,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     }
 
     answerSubmitInFlight = true;
-    set({ isSubmittingAnswer: true });
+    set({ isSubmittingAnswer: true, error: null });
 
     try {
       if (isServerMatch(currentMatch)) {
