@@ -122,6 +122,7 @@ export function KnockoutArenaView() {
   const isStartingMatchmaking = useLeagueStore((s) => s.isStartingMatchmaking);
   const isSubmittingAnswer = useLeagueStore((s) => s.isSubmittingAnswer);
   const isProcessingResult = useLeagueStore((s) => s.isProcessingResult);
+  const matchSyncError = useLeagueStore((s) => s.error);
 
   const startMatchmaking = useLeagueStore((s) => s.startMatchmaking);
   const cancelMatchmaking = useLeagueStore((s) => s.cancelMatchmaking);
@@ -554,6 +555,11 @@ export function KnockoutArenaView() {
         <p className="mt-2 text-sm text-text-secondary">
           Waiting for the server's exact 15-question set. Questions are not completed.
         </p>
+        {matchSyncError && (
+          <p role="alert" className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-600 dark:text-rose-400">
+            {matchSyncError}
+          </p>
+        )}
       </Card>
     );
   }
