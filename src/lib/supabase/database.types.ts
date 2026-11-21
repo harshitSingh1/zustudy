@@ -1417,9 +1417,13 @@ export interface Database {
         Args: { p_student_id: string };
         Returns: string | null;
       };
+      touch_zustudy_global_presence: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       get_my_friend_identity_cards: {
         Args: Record<PropertyKey, never>;
-        Returns: { user_id: string; display_name: string; student_id: string }[];
+        Returns: { user_id: string; display_name: string; student_id: string; is_online: boolean }[];
       };
       is_admin: {
         Args: Record<PropertyKey, never>;
