@@ -683,6 +683,12 @@ export function KnockoutArenaView() {
           </div>
         </div>
 
+        {matchSyncError && (
+          <div role="alert" className="mx-4 mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-600 dark:text-rose-400">
+            Unable to save answer: {matchSyncError}
+          </div>
+        )}
+
         {/* Question Area (One question at a time) */}
         {currentQuestion ? (
           <div className="p-5 sm:p-7 space-y-6">
