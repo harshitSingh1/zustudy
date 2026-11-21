@@ -4,7 +4,39 @@ import type {
   StudyRoomMemberRole,
 } from '@/features/community/types/community';
 
-export const PRESENCE_TTL_MS = 60_000; // 60 seconds before heartbeat is considered stale
+export const PRESENCE_TTL_MS = 60_000;
+
+/**
+ * The server records the current authenticated participant's activity and
+ * retires timed-out members who previously sent a heartbeat.
+ * Call only while a room is actually being viewed.
+ */
+export async function touchStudyRoomMembership(
+  roomId: string,
+): Promise<{ ok: boolean; expiredCount: number }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, expiredCount: 0 };
+  const rpc = client.rpc.bind(client) as unknown as (
+    functionName: string,
+    args: Record<string, unknown>,
+  ) => Promise<{
+    data: { ok?: boolean; expired_count?: number } | null;
+    error: { message?: string; code?: string } | null;
+  }>;
+  const { data, error } = await rpc('touch_study_room_membership', {
+    p_room_id: roomId,
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') {
+      return { ok: false, expiredCount: 0 };
+    }
+    throw new Error(error.message || 'Unable to update Study Room presence.');
+  }
+  return {
+    ok: data?.ok === true,
+    expiredCount: Math.max(0, Number(data?.expired_count ?? 0)),
+  };
+} // 60 seconds before heartbeat is considered stale
 
 export type RealtimeChannelConnectionState =
   | 'live_connected'
