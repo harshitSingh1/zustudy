@@ -121,6 +121,12 @@ let pollTickInFlight = false;
 let answerSubmitInFlight = false;
 let finalizeInFlightPromise: Promise<KnockoutMatchRecord | null> | null = null;
 let playAgainInFlight = false;
+let remoteMatchPollInFlight = false;
+let lastRemoteMatchPollAt = 0;
+function isServerMatch(match: KnockoutMatchRecord): boolean {
+  return Boolean(getSupabaseClient()) && isLeagueUuid(match.id) && isLeagueUuid(match.participantOneId);
+}
+
 
 interface LeagueStoreState {
   isHydrated: boolean;
@@ -285,6 +291,25 @@ async function finalizeAndConfirmMatch(params: {
         isProcessingResult: true,
         matchLifecycleState: 'result_processing',
       });
+
+      if (isServerMatch(match)) {
+        await leagueRepository.finishRemoteKnockoutMatch(match.id, endedReason === 'forfeit');
+        const remote = await leagueRepository.syncRemoteKnockoutMatch(match);
+        const refreshedProfile = await leagueRepository.ensureLeagueProfile({ userId: match.participantOneId });
+        set({
+          profile: refreshedProfile,
+          tierProgress: getLeagueTierProgress(refreshedProfile.rating),
+          activeMatch: remote.status === 'in_progress' ? remote : null,
+          completedMatchForResult: remote.status === 'completed' ? remote : null,
+          activeQueueEntry: null,
+          isProcessingResult: false,
+          isSubmittingAnswer: false,
+          matchLifecycleState: remote.status === 'in_progress'
+            ? 'active_match' : remote.status === 'completed' ? 'result_displayed' : 'idle',
+          error: remote.status === 'abandoned' ? 'Match ended without a verified rating result.' : null,
+        });
+        return remote;
+      }
 
       const latestStored =
         (await leagueRepository.getKnockoutMatchById(match.id)) ?? match;
@@ -468,12 +493,32 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       );
 
       let currentActiveMatch = activeMatch;
+      if (currentActiveMatch && isServerMatch(currentActiveMatch)) {
+        try {
+          currentActiveMatch = await leagueRepository.syncRemoteKnockoutMatch(currentActiveMatch);
+        } catch (err) {
+          set({ syncError: err instanceof Error ? err.message : 'Server match hydration failed' });
+          currentActiveMatch = null;
+        }
+      }
       let latestProfile = profile;
       let completedMatchForResult = get().completedMatchForResult;
       let nextLifecycleState: MatchLifecycleState = 'idle';
 
       // Refresh recovery: resume active match or finalize if already expired
-      if (currentActiveMatch) {
+      if (currentActiveMatch && isServerMatch(currentActiveMatch)) {
+        if (currentActiveMatch.status === 'completed') {
+          latestProfile = await leagueRepository.ensureLeagueProfile({ userId });
+          completedMatchForResult = currentActiveMatch;
+          currentActiveMatch = null;
+          nextLifecycleState = 'result_displayed';
+        } else if (currentActiveMatch.status === 'abandoned') {
+          currentActiveMatch = null;
+          nextLifecycleState = 'idle';
+        } else {
+          nextLifecycleState = resolveMatchLifecyclePhase(currentActiveMatch, Date.now()).phase;
+        }
+      } else if (currentActiveMatch) {
         const nowMs = Date.now();
         const live = computeLiveMatchState(currentActiveMatch, nowMs);
         if (live.shouldFinalize && live.endedReason) {
@@ -1120,6 +1165,23 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     set({ isSubmittingAnswer: true });
 
     try {
+      if (isServerMatch(currentMatch)) {
+        await leagueRepository.submitRemoteKnockoutAnswer(currentMatch.id, questionIndex, selectedOptionId);
+        const updatedServerMatch = await leagueRepository.syncRemoteKnockoutMatch(currentMatch);
+        if (updatedServerMatch.status !== 'in_progress') {
+          return await finalizeAndConfirmMatch({
+            match: updatedServerMatch, endedReason: updatedServerMatch.endedReason ?? 'all_answered',
+            nowMs, set,
+          });
+        }
+        set({
+          activeMatch: updatedServerMatch,
+          isSubmittingAnswer: false,
+          matchLifecycleState: 'active_match',
+        });
+        return updatedServerMatch;
+      }
+
       const updated = submitPlayerKnockoutAnswer({
         match: currentMatch,
         questionIndex,
@@ -1165,6 +1227,35 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       return null;
     }
 
+    if (isServerMatch(currentMatch)) {
+      if (remoteMatchPollInFlight || nowMs - lastRemoteMatchPollAt < 1000) return currentMatch;
+      remoteMatchPollInFlight = true;
+      lastRemoteMatchPollAt = nowMs;
+      try {
+        const remote = await leagueRepository.syncRemoteKnockoutMatch(currentMatch);
+        if (remote.status === 'in_progress') {
+          set({ activeMatch: remote, matchLifecycleState: resolveMatchLifecyclePhase(remote, nowMs).phase });
+          return remote;
+        }
+        const refreshedProfile = await leagueRepository.ensureLeagueProfile({ userId: remote.participantOneId });
+        set({
+          profile: refreshedProfile,
+          tierProgress: getLeagueTierProgress(refreshedProfile.rating),
+          activeMatch: null,
+          activeQueueEntry: null,
+          completedMatchForResult: remote.status === 'completed' ? remote : null,
+          matchLifecycleState: remote.status === 'completed' ? 'result_displayed' : 'idle',
+          error: remote.status === 'abandoned' ? 'Match expired without a verified result.' : null,
+        });
+        return remote;
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : 'Unable to synchronize live match' });
+        return null;
+      } finally {
+        remoteMatchPollInFlight = false;
+      }
+    }
+
     const phaseInfo = resolveMatchLifecyclePhase(currentMatch, nowMs);
     if (
       currentMatch.lifecycleState !== phaseInfo.phase &&
@@ -1203,6 +1294,14 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     const currentMatch = get().activeMatch;
     if (!currentMatch || currentMatch.status !== 'in_progress') {
       return null;
+    }
+    if (isServerMatch(currentMatch)) {
+      return await finalizeAndConfirmMatch({
+        match: currentMatch,
+        endedReason: 'forfeit',
+        nowMs,
+        set,
+      });
     }
     return await finalizeAndConfirmMatch({
       match: currentMatch,
