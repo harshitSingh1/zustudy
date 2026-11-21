@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
+import { leagueQuestionBankService, leagueQuestionToSnapshot } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import {
@@ -21,6 +23,7 @@ import {
 import { createVersionedStore } from '@/services/storage/versionedStore';
 import type {
   KnockoutMatchRecord,
+  KnockoutAnswerRecord,
   LeagueProfileRecord,
   LeagueSeasonAvailability,
   LeagueTierName,
@@ -1187,6 +1190,150 @@ export const leagueRepository = {
       // fall through
     }
     return localHit ?? null;
+  },
+
+  /**
+   * Server-backed live scores, forfeits, and authoritative answer submission.
+   */
+  async submitRemoteKnockoutAnswer(matchId: string, questionIndex: number, selectedOptionId: string | null): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
+    const optionLetter = selectedOptionId ? selectedOptionId.replace(/^opt_/i, '').toUpperCase() : null;
+    const { error } = await supabase.rpc('submit_knockout_answer', {
+      p_match_id: matchId,
+      p_question_index: questionIndex,
+      p_selected_option_id: optionLetter,
+    });
+    if (error) throw new Error(error.message || 'Unable to submit Knockout answer');
+  },
+
+  async finishRemoteKnockoutMatch(matchId: string, forfeit: boolean): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isLeagueUuid(matchId)) throw new Error('Server Knockout is unavailable');
+    const { error } = await supabase.rpc('finish_knockout_match_server', {
+      p_match_id: matchId,
+      p_forfeit: forfeit,
+    });
+    if (error) throw new Error(error.message || 'Unable to finalize Knockout match');
+  },
+
+  async syncRemoteKnockoutMatch(match: KnockoutMatchRecord): Promise<KnockoutMatchRecord> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isLeagueUuid(match.id)) return match;
+    const { data, error } = await supabase.rpc('get_knockout_live_state', { p_match_id: match.id });
+    if (error) throw new Error(error.message || 'Unable to synchronize Knockout match');
+    const state = data as {
+      match?: Record<string, unknown>;
+      participant_one_answers?: Array<Record<string, unknown>>;
+      participant_two_answers?: Array<Record<string, unknown>>;
+      participant_one_rating?: number;
+      participant_two_rating?: number;
+    } | null;
+    if (!state?.match) throw new Error('Server returned an empty Knockout match');
+    const row = state.match;
+    const actorIsP1 = row.participant_one_id === match.participantOneId;
+    const serverP1 = String(row.participant_one_id ?? '');
+    const serverP2 = row.participant_two_id ? String(row.participant_two_id) : String(row.virtual_opponent_id ?? '');
+    if (match.participantOneId !== serverP1 && match.participantOneId !== serverP2) {
+      throw new Error('Local Knockout identity does not match the server');
+    }
+    const hydrateAnswers = (list: Array<Record<string, unknown>> | undefined, owner: string): KnockoutAnswerRecord[] =>
+      (list ?? []).map((ans) => {
+        const stamp = String(ans.submitted_at ?? new Date().toISOString());
+        const letter = ans.selected_option_id ? String(ans.selected_option_id).toLowerCase() : null;
+        return {
+          id: String(ans.id ?? ''), matchId: match.id, participantId: owner,
+          isVirtual: false, questionId: String(ans.question_id ?? ''),
+          questionIndex: Number(ans.question_index ?? 0),
+          selectedOptionId: letter ? 'opt_' + letter : null,
+          isCorrect: Boolean(ans.is_correct), responseTimeMs: Number(ans.response_time_ms ?? 0),
+          basePoints: Number(ans.base_points ?? 0), speedBonus: Number(ans.speed_bonus ?? 0),
+          pointsAwarded: Number(ans.points_awarded ?? 0),
+          submittedAt: stamp, submittedAtMs: Date.parse(stamp) || 0,
+        };
+      });
+    const ownAnswers = hydrateAnswers(
+      actorIsP1 ? state.participant_one_answers : state.participant_two_answers,
+      match.participantOneId,
+    );
+    const opponentAnswers = hydrateAnswers(
+      actorIsP1 ? state.participant_two_answers : state.participant_one_answers,
+      match.participantTwoId,
+    );
+    const serverQuestionIds = Array.isArray(row.question_ids) ? row.question_ids.map(String) : [];
+    let questionSnapshots = match.questionSnapshots;
+    if (questionSnapshots.length !== serverQuestionIds.length ||
+        questionSnapshots.some((q, i) => q.questionId !== serverQuestionIds[i])) {
+      const byId = new Map(leagueQuestionBankService.getBankQuestions({ bankId: 'knockout_1v1' }).map((q) => [q.questionId, q]));
+      questionSnapshots = serverQuestionIds.flatMap((id) => {
+        const question = byId.get(id);
+        return question ? [leagueQuestionToSnapshot(question)] : [];
+      });
+    }
+    // Fetch exact server-selected questions if local bank IDs are unavailable.
+    if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.started_at))) {
+      const { data: safeQuestions, error: questionError } = await supabase.rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
+      if (questionError) throw new Error(questionError.message);
+      const sorted = (safeQuestions ?? []) as Array<{
+        question_index: number; question_id: string; category: string; difficulty: string;
+        statement_en: string; statement_hi: string; options_json: Array<{
+          letter: string; text_en: string; text_hi: string;
+        }>;
+      }>;
+      if (sorted.length !== serverQuestionIds.length) throw new Error('Match question bank is incomplete on the server');
+      questionSnapshots = sorted.sort((a,b) => a.question_index - b.question_index).map(q => ({
+        questionId: q.question_id, version: 1, type: 'single_choice' as const,
+        difficulty: q.difficulty as 'easy' | 'medium' | 'hard',
+        language: 'en', subjectId: 'league_bank_knockout_1v1',
+        subjectName: '1v1 Knockout Question Bank',
+        topicId: 'league_cat_' + q.category.toLowerCase().replace(/[^a-z0-9]+/g,'_'),
+        topicCode: q.question_id, topicName: q.category,
+        statement: q.statement_en, statementHi: q.statement_hi,
+        options: (q.options_json ?? []).map(o => ({
+          id: 'opt_' + o.letter.toLowerCase(), text: o.text_en, textHi: o.text_hi,
+        })),
+        optionOrderIds: (q.options_json ?? []).map(o => 'opt_' + o.letter.toLowerCase()),
+        answerSnapshot: { kind: 'single_choice' as const, correctOptionId: '__server_only__' },
+        explanation: '', explanationHi: '', examCategoryIds: [], examNames: [],
+        estimatedSeconds: 8, tags: [q.category], marks: 100, negativeMarks: 25,
+      }));
+    }
+    const start = String(row.started_at ?? match.startedAt);
+    const end = String(row.ends_at ?? match.endsAt);
+    const status = String(row.status ?? match.status) as KnockoutMatchRecord['status'];
+    const changes = (row.rating_changes ?? {}) as Record<string, unknown>;
+    const ownBefore = Number(changes[actorIsP1 ? 'playerOneRatingBefore' : 'playerTwoRatingBefore'] ?? match.participantOneRating);
+    const oppBefore = Number(changes[actorIsP1 ? 'playerTwoRatingBefore' : 'playerOneRatingBefore'] ?? match.participantTwoRating);
+    const next: KnockoutMatchRecord = {
+      ...match, questionIds: serverQuestionIds, questionSnapshots,
+      participantOneRating: ownBefore, participantTwoRating: oppBefore,
+      participantOneAnswers: ownAnswers, participantTwoScheduledAnswers: opponentAnswers,
+      startedAt: start, startedAtMs: Date.parse(start), endsAt: end, endsAtMs: Date.parse(end),
+      countdownEndsAt: row.countdown_ends_at ? String(row.countdown_ends_at) : null,
+      countdownEndsAtMs: row.countdown_ends_at ? Date.parse(String(row.countdown_ends_at)) : undefined,
+      status, lifecycleState: status === 'in_progress' ? match.lifecycleState : 'match_completed',
+      endedAt: row.ended_at ? String(row.ended_at) : null,
+      endedReason: (row.ended_reason as KnockoutMatchRecord['endedReason']) ?? null,
+      winnerId: row.winner_id ? String(row.winner_id) : null,
+      finalizedAt: row.finalized_at ? String(row.finalized_at) : null,
+      finalizationLock: Boolean(row.finalization_lock),
+    };
+    if (status === 'completed') {
+      const reason = next.endedReason ?? 'timer_expired';
+      const localResult = finalizeKnockoutMatch({ match: { ...next, status: 'in_progress', finalSummary: null }, endedReason: reason, nowMs: Date.parse(next.endedAt ?? end) });
+      const ownAfter = Number(changes[actorIsP1 ? 'playerOneRatingAfter' : 'playerTwoRatingAfter'] ?? state[actorIsP1 ? 'participant_one_rating' : 'participant_two_rating'] ?? ownBefore);
+      const oppAfter = Number(changes[actorIsP1 ? 'playerTwoRatingAfter' : 'playerOneRatingAfter'] ?? state[actorIsP1 ? 'participant_two_rating' : 'participant_one_rating'] ?? oppBefore);
+      const outcome = next.winnerId === null ? 'draw' : next.winnerId === next.participantOneId ? 'win' : 'loss';
+      next.finalSummary = localResult.finalSummary ? {
+        playerOne: { ...localResult.finalSummary.playerOne, ratingBefore: ownBefore, ratingAfter: ownAfter, ratingDelta: ownAfter - ownBefore },
+        playerTwo: { ...localResult.finalSummary.playerTwo, ratingBefore: oppBefore, ratingAfter: oppAfter, ratingDelta: oppAfter - oppBefore },
+      } : null;
+      next.outcomeForPlayerOne = outcome;
+      next.ratingApplied = true;
+      next.lifecycleState = 'result_displayed';
+    }
+    await this.saveKnockoutMatch(next);
+    return next;
   },
 
   async getAllKnockoutMatches(): Promise<KnockoutMatchRecord[]> {
