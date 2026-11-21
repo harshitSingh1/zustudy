@@ -24,6 +24,8 @@ import {
 import {
   dailySubjectStoriesStore,
   dailySubjectTargetsStore,
+  consistencyPreferencesStore,
+  comebackStateStore,
   gamificationAchievementsStore,
   gamificationLedgerStore,
   gamificationProfileStore,
@@ -227,6 +229,7 @@ export async function pullAndReconcileRemoteStudentData(
       dailyTargetsRes,
       studyActivitiesRes,
       topicsRes,
+      moduleSnapshotRes,
     ] = await Promise.all([
       client
         .from('academic_profiles')
@@ -313,12 +316,67 @@ export async function pullAndReconcileRemoteStudentData(
           ?.select?.('*')
           ?.eq?.('user_id', authUser.id) ?? { data: [] },
       ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        (client as unknown as {
+          from: (name: string) => {
+            select: (columns: string) => {
+              eq: (column: string, value: string) => Promise<{
+                data: Array<{ module_key: string; payload: unknown; client_updated_at: string }> | null;
+                error: { message: string } | null;
+              }>;
+            };
+          };
+        }).from('user_module_snapshots')
+          .select('module_key,payload,client_updated_at')
+          .eq('user_id', authUser.id),
+      ).catch(() => ({ data: null, error: null })),
     ]);
 
     // Authentication can change while the network is in flight. Reject
     // the entire obsolete response before writing any user-scoped stores.
     if (getActiveStorageUserNamespace() !== startingNamespace) {
       return { synced: false, pulledAcademicProfile: false };
+    }
+
+    // Settings with no older dedicated cloud table are restored by a
+    // small user-owned RLS-backed snapshot table. Newer offline local changes
+    // win; a fresh device adopts the server snapshot. Never import a
+    // snapshot belonging to a different authenticated account.
+    const moduleRows = (moduleSnapshotRes.data ?? []) as Array<{
+      module_key: string;
+      payload: unknown;
+      client_updated_at: string;
+    }>;
+    const timestamp = (value: string | null | undefined) => {
+      const parsed = value ? Date.parse(value) : NaN;
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    for (const row of moduleRows) {
+      const snapshot = row.payload;
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) continue;
+      const data = snapshot as Record<string, unknown>;
+      if (data.userId && data.userId !== authUser.id) continue;
+      if (row.module_key === 'consistency.preferences') {
+        const local = consistencyPreferencesStore.read();
+        if (!local || local.userId !== authUser.id ||
+            timestamp(row.client_updated_at) >= timestamp(local.updatedAt)) {
+          consistencyPreferencesStore.write({
+            ...data,
+            userId: authUser.id,
+            updatedAt: row.client_updated_at,
+          } as unknown as NonNullable<ReturnType<typeof consistencyPreferencesStore.read>>);
+        }
+      } else if (row.module_key === 'consistency.comeback') {
+        const local = comebackStateStore.read();
+        if (!local || local.userId !== authUser.id ||
+            timestamp(row.client_updated_at) >= timestamp(local.updatedAt)) {
+          comebackStateStore.write({
+            ...data,
+            userId: authUser.id,
+            updatedAt: row.client_updated_at,
+          } as unknown as NonNullable<ReturnType<typeof comebackStateStore.read>>);
+        }
+      }
     }
 
     const remoteAcademic = academicRes.data as AcademicProfileRow | null;
