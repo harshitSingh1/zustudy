@@ -139,4 +139,46 @@ REVOKE ALL ON FUNCTION public.send_study_room_invitation(UUID,UUID) FROM PUBLIC,
 REVOKE ALL ON FUNCTION public.respond_study_room_invitation(UUID,TEXT) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.send_study_room_invitation(UUID,UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.respond_study_room_invitation(UUID,TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.cancel_study_room_invitation(p_invitation_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $
+DECLARE
+  v_uid UUID := auth.uid();
+  v_inv public.study_room_invitations%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  SELECT * INTO v_inv FROM public.study_room_invitations
+    WHERE id=p_invitation_id FOR UPDATE;
+  IF NOT FOUND OR v_inv.inviter_id IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Invitation not found' USING ERRCODE='42501';
+  END IF;
+  IF v_inv.status <> 'pending' THEN
+    RAISE EXCEPTION 'Invitation already resolved';
+  END IF;
+  UPDATE public.study_room_invitations
+  SET status='cancelled',responded_at=timezone('utc',now())
+  WHERE id=v_inv.id RETURNING * INTO v_inv;
+  RETURN to_jsonb(v_inv);
+END;
+$;
+REVOKE ALL ON FUNCTION public.cancel_study_room_invitation(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.cancel_study_room_invitation(UUID) TO authenticated;
+
+DO $
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_publication_tables
+       WHERE pubname='supabase_realtime'
+         AND schemaname='public'
+         AND tablename='study_room_invitations'
+     ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.study_room_invitations;
+  END IF;
+END $;
+
 COMMIT;
