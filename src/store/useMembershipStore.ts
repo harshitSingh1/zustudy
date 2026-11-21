@@ -54,6 +54,10 @@ const initialEntitlements = buildResolvedEntitlements({
   devOverrideTier: initialDevOverride,
 });
 
+// An older session's entitlement fetch must never overwrite the currently
+// signed-in account's Free/Pro tier after a rapid account switch.
+let membershipHydrationEpoch = 0;
+
 export const useMembershipStore = create<MembershipState>((set, get) => ({
   record: initialRecord,
   entitlements: initialEntitlements,
@@ -65,9 +69,11 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
   activeDialogContextTitle: null,
 
   hydrateMembership: async (userId?: string | null) => {
+    const requestEpoch = ++membershipHydrationEpoch;
     set({ isLoading: true });
     try {
       const record = await fetchUserMembershipEntitlement(userId);
+      if (requestEpoch !== membershipHydrationEpoch) return get().entitlements;
       const devOverrideTier = readDevMembershipOverride();
       const entitlements = buildResolvedEntitlements({
         userId: record.userId,
@@ -84,6 +90,7 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
       });
       return entitlements;
     } catch {
+      if (requestEpoch !== membershipHydrationEpoch) return get().entitlements;
       const fallbackRecord = createDefaultFreeMembershipRecord(userId ?? 'guest');
       const devOverrideTier = readDevMembershipOverride();
       const entitlements = buildResolvedEntitlements({
@@ -104,6 +111,7 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
   },
 
   setMembershipRecord: (record: UserMembershipEntitlementRecord) => {
+    ++membershipHydrationEpoch;
     const devOverrideTier = get().entitlements.devOverrideTier;
     const entitlements = buildResolvedEntitlements({
       userId: record.userId,
@@ -138,6 +146,7 @@ export const useMembershipStore = create<MembershipState>((set, get) => ({
   },
 
   resetMembershipToGuest: () => {
+    ++membershipHydrationEpoch;
     const guestRecord = createDefaultFreeMembershipRecord('guest');
     const devOverrideTier = readDevMembershipOverride();
     const entitlements = buildResolvedEntitlements({
