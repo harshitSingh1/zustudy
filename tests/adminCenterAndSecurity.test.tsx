@@ -487,8 +487,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'referral_rewards',
         'revision_schedules',
         'reward_redemption_transactions',
-        'social_inbox_notifications',
         'saved_questions',
+        'social_inbox_notifications',
         'study_activity_records',
         'study_circle_goals',
         'study_circle_invitations',
@@ -498,8 +498,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'study_circles',
         'study_goals',
         'study_room_invitations',
-        'study_room_members',
         'study_room_member_heartbeats',
+        'study_room_members',
         'study_room_messages',
         'study_room_sessions',
         'study_rooms',
@@ -519,8 +519,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'user_tour_progress',
         'virtual_opponents',
         'xp_transactions',
-        'zustudy_user_presence',
         'zcoin_reward_catalog',
+        'zustudy_user_presence',
       ]);
     });
 
