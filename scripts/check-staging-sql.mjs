@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 const directory = 'supabase/migrations';
 const files = readdirSync(directory).filter(name =>
-  /^202611210000(?:0[1-9]|1[0-9])_.*\.sql$/.test(name)
+  /^202611210000(?:0[1-9]|[12][0-9])_.*\.sql$/.test(name)
 );
 let failed = false;
 for (const file of files) {
