@@ -1167,6 +1167,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     try {
       if (isServerMatch(currentMatch)) {
         await leagueRepository.submitRemoteKnockoutAnswer(currentMatch.id, questionIndex, selectedOptionId);
+        // Atomically finalize only if both players finished; otherwise returns in_progress.
+        await leagueRepository.finishRemoteKnockoutMatch(currentMatch.id, false);
         const updatedServerMatch = await leagueRepository.syncRemoteKnockoutMatch(currentMatch);
         if (updatedServerMatch.status !== 'in_progress') {
           return await finalizeAndConfirmMatch({
