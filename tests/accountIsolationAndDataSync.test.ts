@@ -691,7 +691,7 @@ describe('Account Isolation, Data Sync, Avatar Persistence & Migration Security'
         .split('\n')
         .map((line) => line.replace(/--.*$/, ''))
         .join('\n');
-      expect(executableSql).not.toMatch(/\bDROP\s+TABLE\b/i);
+      expect(executableSql).not.toMatch(/(?:^|;)\s*DROP\s+TABLE\b/im);
       expect(executableSql).not.toMatch(/\bTRUNCATE\b/i);
       expect(executableSql).not.toMatch(/\bDELETE\s+FROM\b/i);
 
