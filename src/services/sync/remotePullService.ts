@@ -9,6 +9,7 @@ import {
   mapRowToGamificationProfile,
   mapRowToGoal,
   mapRowToMistakeEntry,
+  mapRowToMission,
   mapRowToPreference,
   mapRowToQuizAttempt,
   mapRowToRevisionSchedule,
@@ -29,6 +30,7 @@ import {
   gamificationRewardsStore,
   goalsStore,
   mistakeNotebookStore,
+  missionInstancesStore,
   onboardingProfileStore,
   preferenceStore,
   quizAttemptsStore,
@@ -61,6 +63,7 @@ type UserSubjectRow = Database['public']['Tables']['user_subjects']['Row'];
 type UserSubjectTopicRow = Database['public']['Tables']['user_subject_topics']['Row'];
 type TimetableBlockRow = Database['public']['Tables']['timetable_blocks']['Row'];
 type QuizAttemptRow = Database['public']['Tables']['quiz_attempts']['Row'];
+type MissionInstanceRow = Database['public']['Tables']['mission_instances']['Row'];
 type XpTransactionRow = Database['public']['Tables']['xp_transactions']['Row'];
 type GamificationProfileRow = Database['public']['Tables']['gamification_profiles']['Row'];
 type MistakeNotebookRow = Database['public']['Tables']['mistake_notebook_entries']['Row'];
@@ -210,6 +213,7 @@ export async function pullAndReconcileRemoteStudentData(
       academicRes,
       sessionsRes,
       goalsRes,
+      missionsRes,
       prefsRes,
       subjectsRes,
       timetableRes,
@@ -235,6 +239,10 @@ export async function pullAndReconcileRemoteStudentData(
         .eq('user_id', authUser.id),
       client
         .from('study_goals')
+        .select('*')
+        .eq('user_id', authUser.id),
+      client
+        .from('mission_instances')
         .select('*')
         .eq('user_id', authUser.id),
       client
@@ -379,6 +387,20 @@ export async function pullAndReconcileRemoteStudentData(
         userId: authUser.id,
       }));
       goalsStore.write(mergeByUpdatedAtOrId(localGoals, mappedGoals));
+    }
+
+    // Missions must survive switching devices, including dismissed and
+    // already-completed statuses. They were previously uploaded but not pulled.
+    const remoteMissions = (missionsRes.data ?? []) as MissionInstanceRow[];
+    if (remoteMissions.length > 0) {
+      const localMissions = missionInstancesStore.read() ?? [];
+      const mappedMissions = remoteMissions.map((row) => ({
+        ...mapRowToMission(row),
+        userId: authUser.id,
+      }));
+      missionInstancesStore.write(
+        mergeByUpdatedAtOrId(localMissions, mappedMissions),
+      );
     }
 
     const remoteQuizRows = (quizRes.data ?? []) as QuizAttemptRow[];
