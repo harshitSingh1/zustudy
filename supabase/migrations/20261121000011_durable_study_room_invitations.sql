@@ -143,7 +143,7 @@ GRANT EXECUTE ON FUNCTION public.respond_study_room_invitation(UUID,TEXT) TO aut
 CREATE OR REPLACE FUNCTION public.cancel_study_room_invitation(p_invitation_id UUID)
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public,auth,pg_catalog
-AS $
+AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_inv public.study_room_invitations%ROWTYPE;
@@ -164,11 +164,11 @@ BEGIN
   WHERE id=v_inv.id RETURNING * INTO v_inv;
   RETURN to_jsonb(v_inv);
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.cancel_study_room_invitation(UUID) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.cancel_study_room_invitation(UUID) TO authenticated;
 
-DO $
+DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime')
      AND NOT EXISTS (
@@ -179,6 +179,6 @@ BEGIN
      ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.study_room_invitations;
   END IF;
-END $;
+END $$;
 
 COMMIT;
