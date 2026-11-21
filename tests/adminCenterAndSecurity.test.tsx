@@ -1,4 +1,17 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+
+// Legacy Admin Center fixtures exercise the local-development demo pathway.
+// Do not leak these synthetic users into a configured Supabase project.
+// Authoritative RPC authorization is tested separately with a mocked server.
+vi.mock('@/lib/supabase/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/supabase/client')>();
+  return {
+    ...actual,
+    isSupabaseConfigured: vi.fn(() => false),
+    getSupabaseClient: vi.fn(() => null),
+  };
+});
 import {
   ALLOWLISTED_ADMIN_EMAILS,
   isAllowlistedAdminEmail,
@@ -25,6 +38,8 @@ import { useQuestionBankStore } from '@/store/useQuestionBankStore';
 
 describe('ZUSTUDY Admin Center & Security Authorization', () => {
   beforeEach(() => {
+    vi.mocked(isSupabaseConfigured).mockReturnValue(false);
+    vi.mocked(getSupabaseClient).mockReturnValue(null);
     useAdminStore.setState({
       isAdmin: false,
       adminRole: null,
@@ -79,7 +94,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(isAllowlistedAdminEmail(null)).toBe(false);
     });
 
-    it('grants admin status to verified allowlisted admin user in auth store', async () => {
+    it('grants local development admin status to a verified allowlisted demo user', async () => {
       useAuthStore.setState({
         status: 'authenticated',
         user: {
@@ -141,8 +156,60 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
     });
   });
 
+  describe('Server-authoritative administrator authorization', () => {
+    function simulateSupabaseUser(email: string, confirmed: boolean, rpcAdmin: boolean) {
+      vi.mocked(isSupabaseConfigured).mockReturnValue(true);
+      const user = {
+        id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        email,
+        email_confirmed_at: confirmed ? new Date().toISOString() : null,
+      };
+      const client = {
+        auth: { getUser: vi.fn().mockResolvedValue({ data: { user }, error: null }) },
+        rpc: vi.fn((name: string) => Promise.resolve({
+          data: name === 'is_admin' ? rpcAdmin : 'super_admin',
+          error: null,
+        })),
+      };
+      vi.mocked(getSupabaseClient).mockReturnValue(
+        client as unknown as NonNullable<ReturnType<typeof getSupabaseClient>>,
+      );
+      return client;
+    }
+
+    it('authorizes only a confirmed allowlisted user with a positive server RPC', async () => {
+      const client = simulateSupabaseUser('sharshitsingh007@gmail.com', true, true);
+      const res = await verifyAdminStatus({ force: true });
+      expect(res).toMatchObject({ isAdmin: true, role: 'super_admin', status: 'authorized' });
+      expect(client.rpc).toHaveBeenCalledWith('is_admin');
+      expect(client.rpc).toHaveBeenCalledWith('get_my_admin_role');
+    });
+
+    it('denies non-allowlisted email even when server RPC would grant admin', async () => {
+      const client = simulateSupabaseUser('someone-else@example.com', true, true);
+      const res = await verifyAdminStatus({ force: true });
+      expect(res.isAdmin).toBe(false);
+      expect(res.status).toBe('unauthorized');
+      expect(client.rpc).not.toHaveBeenCalled();
+    });
+
+    it('denies allowlisted but unverified email before checking server role', async () => {
+      const client = simulateSupabaseUser('sharshitsingh007@gmail.com', false, true);
+      const res = await verifyAdminStatus({ force: true });
+      expect(res.isAdmin).toBe(false);
+      expect(client.rpc).not.toHaveBeenCalled();
+    });
+
+    it('denies allowlisted confirmed email if server RPC returns false', async () => {
+      simulateSupabaseUser('sharshitsingh007@gmail.com', true, false);
+      const res = await verifyAdminStatus({ force: true });
+      expect(res.isAdmin).toBe(false);
+      expect(res.status).toBe('unauthorized');
+    });
+  });
+
   describe('Part 3 & 4: Admin Center Overview & Real Statistics', () => {
-    it('loads real overview metrics and recent activity', async () => {
+    it('loads local development overview metrics and recent activity', async () => {
       useAuthStore.setState({
         status: 'authenticated',
         user: {
@@ -167,7 +234,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
   });
 
   describe('Part 5: Student Directory & Detailed 4-Tab Management', () => {
-    it('fetches paginated student list and supports filtering', async () => {
+    it('fetches paginated local demo student list and supports filtering', async () => {
       const res = await fetchAdminStudents({ page: 1, pageSize: 10 });
       expect(res.students.length).toBeGreaterThanOrEqual(1);
       expect(res.students[0]).toHaveProperty('name');
