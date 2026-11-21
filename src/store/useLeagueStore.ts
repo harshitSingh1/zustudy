@@ -1249,11 +1249,17 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     }
 
     if (isServerMatch(currentMatch)) {
-      if (remoteMatchPollInFlight || nowMs - lastRemoteMatchPollAt < 1000) return currentMatch;
+      // Do not let a background poll overwrite an answer submission in flight.
+      if (answerSubmitInFlight || remoteMatchPollInFlight || nowMs - lastRemoteMatchPollAt < 1000) return currentMatch;
       remoteMatchPollInFlight = true;
       lastRemoteMatchPollAt = nowMs;
       try {
         const remote = await leagueRepository.syncRemoteKnockoutMatch(currentMatch);
+        const latest = get().activeMatch;
+        if (answerSubmitInFlight || latest?.id !== currentMatch.id ||
+            (latest.participantOneAnswers.length > remote.participantOneAnswers.length)) {
+          return latest;
+        }
         if (remote.status === 'in_progress') {
           set({ activeMatch: remote, matchLifecycleState: resolveMatchLifecyclePhase(remote, nowMs).phase });
           return remote;
