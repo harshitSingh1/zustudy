@@ -183,7 +183,7 @@ interface CommunityState {
     invitationId: string,
     decision: 'accept' | 'decline',
   ) => Promise<StudyRoomInvitationRecord>;
-  cancelRoomInvitation: (invitationId: string) => StudyRoomInvitationRecord;
+  cancelRoomInvitation: (invitationId: string) => Promise<StudyRoomInvitationRecord>;
   setParticipantActiveSubject: (
     roomId: string,
     subjectId: string | null,
@@ -774,9 +774,9 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
     return inv;
   },
 
-  cancelRoomInvitation: (invitationId) => {
+  cancelRoomInvitation: async (invitationId) => {
     const actorUserId = get().currentUserId;
-    const inv = communityRepository.cancelRoomInvitation({
+    const inv = await communityRepository.cancelRoomInvitationConfirmed({
       actorUserId,
       invitationId,
     });
