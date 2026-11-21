@@ -16,9 +16,7 @@ jobs:
         with:
           node-version: '24.17.0'
           cache: npm
-      # Temporary for draft validation: committed npm lockfile is stale and
-      # npm ci cannot run until package-lock.json is regenerated and committed.
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
       - run: npm test -- --run
