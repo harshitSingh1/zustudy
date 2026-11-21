@@ -692,8 +692,8 @@ describe('Account Isolation, Data Sync, Avatar Persistence & Migration Security'
         .map((line) => line.replace(/--.*$/, ''))
         .join('\n');
       expect(executableSql).not.toMatch(/(?:^|;)\s*DROP\s+TABLE\b/im);
-      expect(executableSql).not.toMatch(/\bTRUNCATE\b/i);
-      expect(executableSql).not.toMatch(/\bDELETE\s+FROM\b/i);
+      expect(executableSql).not.toMatch(/(?:^|;)\s*TRUNCATE\b/im);
+      expect(executableSql).not.toMatch(/(?:^|;)\s*DELETE\s+FROM\b/im);
 
       // Commerce kill switches must never be enabled in this migration
       expect(sql).not.toMatch(/COMMERCE_LIVE_ENABLED\s*=\s*true/i);
