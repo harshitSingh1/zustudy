@@ -675,7 +675,7 @@ export const CommunityHubPage: React.FC = () => {
                     >
                       <div>
                         <div className="text-xs font-black text-foreground">{friendName}</div>
-                        <div className="text-[10px] text-foreground-soft">Study friend</div>
+                        <div className="font-mono text-[10px] text-foreground-soft">Student ID: {f.friendStudentId || 'Syncing…'}</div>
                       </div>
                       <button
                         type="button"
