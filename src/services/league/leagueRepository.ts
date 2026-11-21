@@ -182,15 +182,15 @@ export const hydrateServerKnockoutAnswers = (matchId: string, list: Array<Record
         const stamp = String(ans.submitted_at ?? new Date().toISOString());
         const letter = ans.selected_option_id ? String(ans.selected_option_id).toLowerCase() : null;
         const virtual = Boolean(ans.is_virtual);
-        // A live bot answer is intentionally masked by the server. Preserve
-        // its *answered* state without revealing the actual A/B/C/D choice:
-        // a null choice means skipped, not every privacy-masked bot answer.
+        // Server hides another participant's selected option (human or bot).
+        // Use did_answer to distinguish an actual skip from a masked answer,
+        // while never revealing the opponent's A/B/C/D option.
         const answered = ans.did_answer === true || letter !== null;
         return {
           id: String(ans.id ?? ''), matchId, participantId: owner,
           isVirtual: virtual, questionId: String(ans.question_id ?? ''),
           questionIndex: Number(ans.question_index ?? 0),
-          selectedOptionId: letter ? 'opt_' + letter : (virtual && answered ? '__hidden_bot_choice__' : null),
+          selectedOptionId: letter ? 'opt_' + letter : (answered ? '__hidden_opponent_choice__' : null),
           isCorrect: Boolean(ans.is_correct), responseTimeMs: Number(ans.response_time_ms ?? 0),
           basePoints: Number(ans.base_points ?? 0), speedBonus: Number(ans.speed_bonus ?? 0),
           pointsAwarded: Number(ans.points_awarded ?? 0),
