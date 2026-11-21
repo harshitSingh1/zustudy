@@ -681,6 +681,10 @@ export const CommunityHubPage: React.FC = () => {
                       <div>
                         <div className="text-xs font-black text-foreground">{friendName}</div>
                         <div className="font-mono text-[10px] text-foreground-soft">Student ID: {f.friendStudentId || 'Syncing…'}</div>
+                        <div className="mt-1 text-[10px] font-semibold text-foreground-soft">
+                          <span aria-hidden="true" className={f.friendIsOnline ? 'text-emerald-500' : 'text-slate-400'}>●</span>{' '}
+                          {f.friendIsOnline ? 'Online' : 'Offline'}
+                        </div>
                       </div>
                       <button
                         type="button"
