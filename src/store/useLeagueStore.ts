@@ -1178,11 +1178,13 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     }
 
     answerSubmitInFlight = true;
+    let serverAcceptedAnswer = false;
     set({ isSubmittingAnswer: true, error: null });
 
     try {
       if (isServerMatch(currentMatch)) {
         await leagueRepository.submitRemoteKnockoutAnswer(currentMatch.id, questionIndex, selectedOptionId);
+        serverAcceptedAnswer = true;
         // Atomically finalize only if both players finished; otherwise returns in_progress.
         await leagueRepository.finishRemoteKnockoutMatch(currentMatch.id, false);
         const updatedServerMatch = await leagueRepository.syncRemoteKnockoutMatch(currentMatch);
@@ -1231,7 +1233,10 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       });
       return updated;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Unable to save your answer to the match server.' });
+      const details = err instanceof Error ? err.message : 'Unknown server error';
+      set({ error: serverAcceptedAnswer
+        ? 'Answer was accepted by the server, but refreshing the match failed: ' + details
+        : 'Answer was NOT confirmed by the server: ' + details });
       return null;
     } finally {
       answerSubmitInFlight = false;
