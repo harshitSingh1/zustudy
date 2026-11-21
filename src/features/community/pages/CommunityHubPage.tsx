@@ -820,7 +820,13 @@ export const CommunityHubPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => cancelRoomInvitation(inv.id)}
+                      onClick={() => {
+                        setErrorBanner(null);
+                        void cancelRoomInvitation(inv.id)
+                          .catch((err) => setErrorBanner(
+                            err instanceof Error ? err.message : 'Unable to cancel Study Room invitation.',
+                          ));
+                      }}
                       className="text-xs text-rose-600 hover:underline"
                     >
                       {t('community.friends.cancel') || 'Cancel'}
