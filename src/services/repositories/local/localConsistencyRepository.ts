@@ -1,5 +1,6 @@
 import type { ConsistencyRepository } from '@/services/repositories/interfaces/ConsistencyRepository';
 import type { VersionedStore } from '@/services/storage/versionedStore';
+import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
 import type {
   ComebackModeState,
   ConsistencyPreferences,
@@ -48,6 +49,31 @@ export function createDefaultComebackModeState(
     eligibleDatesInWindow: [],
     updatedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Durable outbox sync is only enabled for the active authenticated UUID.
+ * Guest/local-only preferences remain in the local namespace.
+ */
+async function queueConsistencySnapshot(
+  userId: string,
+  moduleKey: 'consistency.preferences' | 'consistency.comeback',
+  payload: Record<string, unknown>,
+): Promise<void> {
+  if (getActiveStorageUserNamespace() !== userId) return;
+  try {
+    const { syncEngine } = await import('@/services/sync/syncEngine');
+    await syncEngine.trackMutation(
+      'module_snapshot',
+      moduleKey,
+      'UPDATE',
+      payload,
+      1,
+      userId,
+    );
+  } catch {
+    // Local data remains available. A later reconciliation can retry it.
+  }
 }
 
 export function createLocalConsistencyRepository(params: {
@@ -121,6 +147,7 @@ export function createLocalConsistencyRepository(params: {
         updatedAt: new Date().toISOString(),
       };
       preferencesStore.write(updated);
+      await queueConsistencySnapshot(userId, 'consistency.preferences', updated as unknown as Record<string, unknown>);
       return updated;
     },
 
@@ -141,6 +168,7 @@ export function createLocalConsistencyRepository(params: {
         updatedAt: new Date().toISOString(),
       };
       comebackStore.write(updated);
+      await queueConsistencySnapshot(userId, 'consistency.comeback', updated as unknown as Record<string, unknown>);
       return updated;
     },
 
