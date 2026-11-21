@@ -537,6 +537,11 @@ export const leagueRepository = {
     };
 
     try {
+      // Reconcile expired server matches before reading match history. The RPC
+      // never manufactures scores or Elo deltas for unverified games.
+      const expiry = await supabase.rpc('expire_stale_knockout_matches');
+      recordError('expire_stale_knockout_matches', expiry.error);
+
       const [
         profileRes,
         standingsRes,
@@ -718,7 +723,9 @@ export const leagueRepository = {
             participantTwoScheduledAnswers: [],
             status: row.status,
             lifecycleState:
-              row.status === 'completed' ? 'result_displayed' : 'active_match',
+              row.status === 'completed'
+                ? 'result_displayed'
+                : row.status === 'abandoned' ? 'match_completed' : 'active_match',
             createdAt: row.created_at,
             startedAt: row.started_at,
             startedAtMs,
