@@ -60,7 +60,7 @@ export const CommunityHubPage: React.FC = () => {
     createRoom,
     updateRoom,
     deleteRoom,
-    sendFriendRequest,
+    sendFriendRequestByStudentId,
     respondToFriendRequest,
     cancelFriendRequest,
     removeFriend,
@@ -196,14 +196,19 @@ export const CommunityHubPage: React.FC = () => {
     e.preventDefault();
     if (!targetFriendId.trim()) return;
     setErrorBanner(null);
-    try {
-      sendFriendRequest(targetFriendId.trim(), friendMessage.trim() || null);
-      setTargetFriendId('');
-      setFriendMessage('');
-      setFeedbackBanner('Friend request sent.');
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed to send friend request.');
-    }
+    void sendFriendRequestByStudentId(targetFriendId.trim(), friendMessage.trim() || null)
+      .then((result) => {
+        if (!result.ok) {
+          setErrorBanner(result.error ?? 'Unable to send friend request.');
+          return;
+        }
+        setTargetFriendId('');
+        setFriendMessage('');
+        setFeedbackBanner('Friend request delivered.');
+      })
+      .catch((err) => setErrorBanner(
+        err instanceof Error ? err.message : 'Unable to send friend request.',
+      ));
   };
 
   const totalInvitationsCount =
@@ -634,7 +639,7 @@ export const CommunityHubPage: React.FC = () => {
                   required
                   value={targetFriendId}
                   onChange={(e) => setTargetFriendId(e.target.value)}
-                  placeholder={t('community.friends.addFriendPlaceholder') || 'Enter exact student user ID (e.g. student_xyz)...'}
+                  placeholder="Enter permanent Student ID (e.g. zs100001)"
                   className="flex-1 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs text-foreground"
                 />
                 <input
