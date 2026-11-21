@@ -1267,27 +1267,40 @@ export const leagueRepository = {
       match.participantTwoId,
     );
     const serverQuestionIds = Array.isArray(row.question_ids) ? row.question_ids.map(String) : [];
+    // Only a fully hydrated snapshot from the *same* server match is reusable.
+    // A local demo question with a matching length is not sufficient.
     let questionSnapshots = match.questionSnapshots;
-    if (questionSnapshots.length !== serverQuestionIds.length ||
-        questionSnapshots.some((q, i) => q.questionId !== serverQuestionIds[i])) {
-      const byId = new Map(leagueQuestionBankService.getBankQuestions({ bankId: 'knockout_1v1' }).map((q) => [q.questionId, q]));
-      questionSnapshots = serverQuestionIds.flatMap((id) => {
-        const question = byId.get(id);
-        return question ? [{ ...leagueQuestionToSnapshot(question), answerSnapshot: { kind: 'single_choice' as const, correctOptionId: '__server_only__' } }] : [];
-      });
-    }
-    // Fetch exact server-selected questions if local bank IDs are unavailable.
-    if (questionSnapshots.length !== serverQuestionIds.length && Date.now() >= Date.parse(String(row.countdown_ends_at ?? row.started_at))) {
-      const { data: safeQuestions, error: questionError } = await rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
-      if (questionError) throw new Error(questionError.message);
-      const sorted = (safeQuestions ?? []) as unknown as Array<{
+    const snapshotsMatchServer = questionSnapshots.length === serverQuestionIds.length
+      && serverQuestionIds.length === 15
+      && questionSnapshots.every((q, i) => q.questionId === serverQuestionIds[i] && q.options.length === 4);
+
+    // The server RPC intentionally returns zero rows during countdown.
+    // In-flight matchmaking and live-answer polling can overlap; zero rows
+    // during countdown is not evidence that the server question bank is empty.
+    if (!snapshotsMatchServer) {
+      const serverReadyAt = Date.parse(String(row.countdown_ends_at ?? row.started_at));
+      if (Number.isFinite(serverReadyAt) && Date.now() < serverReadyAt) {
+        questionSnapshots = [];
+      } else {
+        const { data: safeQuestions, error: questionError } = await rpc('get_knockout_match_questions_safe', { p_match_id: match.id });
+        if (questionError) throw new Error(questionError.message);
+        const sorted = (safeQuestions ?? []) as unknown as Array<{
         question_index: number; question_id: string; category: string; difficulty: string;
         statement_en: string; statement_hi: string; options_json: Array<{
           letter: string; text_en: string; text_hi: string;
         }>;
       }>;
-      if (sorted.length !== serverQuestionIds.length) throw new Error('Match question bank is incomplete on the server');
-      questionSnapshots = sorted.sort((a,b) => a.question_index - b.question_index).map(q => ({
+        if (sorted.length !== serverQuestionIds.length) {
+          // Countdown protection returns an empty result. A short server/client
+          // clock skew or an in-flight request must not be treated as corruption.
+          if (sorted.length === 0 && Date.now() < serverReadyAt + 4000) {
+            questionSnapshots = [];
+          } else {
+            throw new Error('Server question payload mismatch: expected ' + serverQuestionIds.length
+              + ' questions, received ' + sorted.length + '. Check assigned question IDs and safe-question RPC.');
+          }
+        } else {
+          questionSnapshots = sorted.sort((a,b) => a.question_index - b.question_index).map(q => ({
         questionId: q.question_id, version: 1, type: 'single_choice' as const,
         difficulty: q.difficulty as 'easy' | 'medium' | 'hard',
         language: 'en' as const, subjectId: 'league_bank_knockout_1v1',
@@ -1302,7 +1315,9 @@ export const leagueRepository = {
         answerSnapshot: { kind: 'single_choice' as const, correctOptionId: '__server_only__' },
         explanation: '', explanationHi: '', examCategoryIds: [], examNames: [],
         estimatedSeconds: 8, tags: [q.category], marks: 100, negativeMarks: 25,
-      }));
+          }));
+        }
+      }
     }
     const start = String(row.started_at ?? match.startedAt);
     const end = String(row.ends_at ?? match.endsAt);
