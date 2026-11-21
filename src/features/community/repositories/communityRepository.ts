@@ -2429,7 +2429,10 @@ export const communityRepository = {
         return {
           ...f,
           friendUserId,
-          friendDisplayName: friendProfile.displayName,
+          friendDisplayName:
+            friendProfile.displayName && !['student', 'learner'].includes(friendProfile.displayName.trim().toLowerCase())
+              ? friendProfile.displayName
+              : f.friendDisplayName || 'Learner',
           friendExamInterests: friendProfile.examInterests,
           friendSubjectInterests: friendProfile.subjectInterests,
         };
