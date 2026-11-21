@@ -353,7 +353,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 8 chronological Supabase migrations, 38 public tables, and dependency order', async () => {
+    it('verifies all 43 chronological Supabase migrations, 87 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -386,6 +386,28 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261120000001_data_sync_user_isolation_and_admin_email.sql',
         '20261120000002_production_persistence_tour_league_and_admin_reconciliation.sql',
         '20261120000003_full_backend_recovery_security_matchmaking_community.sql',
+        '20261121000001_expire_orphaned_knockout_matches.sql',
+        '20261121000002_server_authoritative_knockout.sql',
+        '20261121000003_seed_missing_knockout_questions.sql',
+        '20261121000004_keep_real_expired_matches_for_scoring.sql',
+        '20261121000005_require_complete_server_knockout_questions.sql',
+        '20261121000006_do_not_rate_unanswered_knockout_matches.sql',
+        '20261121000007_fix_knockout_questions_uuid_nil.sql',
+        '20261121000008_fix_knockout_answer_uuid_nil.sql',
+        '20261121000009_balance_seeded_knockout_answer_positions.sql',
+        '20261121000010_global_student_ids_and_friend_cards.sql',
+        '20261121000011_durable_study_room_invitations.sql',
+        '20261121000012_shared_season_standings.sql',
+        '20261121000013_privacy_aware_global_online_presence.sql',
+        '20261121000014_recipient_social_inbox_notifications.sql',
+        '20261121000015_room_membership_heartbeats.sql',
+        '20261121000016_server_virtual_knockout_scoring.sql',
+        '20261121000017_server_verified_season_scoring.sql',
+        '20261121000018_secure_knockout_answer_table.sql',
+        '20261121000019_seed_seasonal_starter_banks.sql',
+        '20261121000020_tier_calibrated_virtual_opponents.sql',
+        '20261121000021_expand_bot_identity_pool.sql',
+        '20261121000022_user_consistency_snapshots.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -405,8 +427,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 86 public tables across all 21 chronological migrations.
-      expect(createdTables.size).toBe(86);
+      // Exact 87 public tables across all 43 chronological migrations.
+      expect(createdTables.size).toBe(87);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -485,6 +507,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'timetable_blocks',
         'user_blocks',
         'user_membership_entitlements',
+        'user_module_snapshots',
         'user_preferences',
         'user_referral_codes',
         'user_reward_inventory',
