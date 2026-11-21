@@ -252,7 +252,7 @@ export const leagueRepository = {
     const server = getSupabaseClient();
     if (server && adminMeta) {
       const { error } = await server.from('virtual_opponents')
-        .update({ skill_profile: nextTierProfile })
+        .update({ skill_profile: nextTierProfile as unknown as Record<string, number> })
         .eq('tier', tier);
       if (error) throw new Error(error.message || 'Unable to save server opponent calibration');
     }
