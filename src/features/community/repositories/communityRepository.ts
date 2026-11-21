@@ -1806,6 +1806,34 @@ export const communityRepository = {
         changed = true;
       }
 
+      // Cross-device room invitations, visible only to the sender and recipient.
+      try {
+        const invitationRes = await supabase.from('study_room_invitations')
+          .select('*')
+          .or('inviter_id.eq.' + userId + ',invitee_id.eq.' + userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (!invitationRes.error && Array.isArray(invitationRes.data)) {
+          const byId = new Map<string, StudyRoomInvitationRecord>();
+          for (const local of memoryDb.roomInvitations) {
+            if (!isCommunityUuid(local.id)) byId.set(local.id, local);
+          }
+          for (const row of invitationRes.data) {
+            byId.set(row.id, {
+              id: row.id, roomId: row.room_id, roomName: row.room_name,
+              inviterId: row.inviter_id, inviterDisplayName: row.inviter_display_name,
+              inviteeId: row.invitee_id, inviteeDisplayName: row.invitee_display_name,
+              status: row.status as StudyRoomInvitationRecord['status'],
+              createdAt: row.created_at, respondedAt: row.responded_at ?? null,
+            });
+          }
+          memoryDb.roomInvitations = Array.from(byId.values());
+          changed = true;
+        }
+      } catch (err) {
+        console.warn('[community] Unable to refresh room invitations:', err);
+      }
+
       if (changed) {
         saveDb();
       }
@@ -3830,6 +3858,80 @@ export const communityRepository = {
   getRoomSession(roomId: string): SharedRoomSessionRecord | null {
     const session = memoryDb.roomSessions[roomId];
     return session ? { ...session } : null;
+  },
+
+  async inviteToRoomConfirmed(params: {
+    inviterId: string;
+    roomId: string;
+    inviteeId: string;
+  }): Promise<StudyRoomInvitationRecord> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isCommunityUuid(params.inviterId) ||
+        !isCommunityUuid(params.roomId) || !isCommunityUuid(params.inviteeId)) {
+      return this.inviteToRoom(params);
+    }
+    const { data, error } = await supabase.rpc('send_study_room_invitation', {
+      p_room_id: params.roomId,
+      p_invitee_id: params.inviteeId,
+    });
+    if (error) throw new Error(error.message || 'Could not deliver room invitation');
+    const row = data as Record<string, unknown> | null;
+    if (!row?.id) throw new Error('Room invitation was not confirmed by the server');
+    const inv: StudyRoomInvitationRecord = {
+      id: String(row.id),
+      roomId: String(row.room_id),
+      roomName: String(row.room_name ?? 'Study Room'),
+      inviterId: String(row.inviter_id),
+      inviterDisplayName: String(row.inviter_display_name ?? 'Learner'),
+      inviteeId: String(row.invitee_id),
+      inviteeDisplayName: String(row.invitee_display_name ?? 'Learner'),
+      status: 'pending',
+      createdAt: String(row.created_at),
+      respondedAt: null,
+    };
+    memoryDb.roomInvitations = memoryDb.roomInvitations.filter(
+      (item) => !(item.roomId === inv.roomId && item.inviteeId === inv.inviteeId && item.status === 'pending'),
+    );
+    memoryDb.roomInvitations.unshift(inv);
+    saveDb();
+    return inv;
+  },
+
+  async respondToRoomInvitationConfirmed(params: {
+    actorUserId: string;
+    invitationId: string;
+    decision: 'accept' | 'decline';
+  }): Promise<StudyRoomInvitationRecord> {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isCommunityUuid(params.actorUserId) ||
+        !isCommunityUuid(params.invitationId)) {
+      return this.respondToRoomInvitation(params);
+    }
+    const { data, error } = await supabase.rpc('respond_study_room_invitation', {
+      p_invitation_id: params.invitationId,
+      p_decision: params.decision,
+    });
+    if (error) throw new Error(error.message || 'Could not respond to room invitation');
+    const row = data as Record<string, unknown> | null;
+    if (!row?.id) throw new Error('Room invitation response was not confirmed');
+    const inv: StudyRoomInvitationRecord = {
+      id: String(row.id), roomId: String(row.room_id),
+      roomName: String(row.room_name ?? 'Study Room'),
+      inviterId: String(row.inviter_id),
+      inviterDisplayName: String(row.inviter_display_name ?? 'Learner'),
+      inviteeId: String(row.invitee_id),
+      inviteeDisplayName: String(row.invitee_display_name ?? 'Learner'),
+      status: params.decision === 'accept' ? 'accepted' : 'declined',
+      createdAt: String(row.created_at), respondedAt: String(row.responded_at ?? new Date().toISOString()),
+    };
+    memoryDb.roomInvitations = memoryDb.roomInvitations.filter((item) => item.id !== inv.id);
+    memoryDb.roomInvitations.unshift(inv);
+    saveDb();
+    if (params.decision === 'accept') {
+      await this.syncStudyRoomsFromSupabase(params.actorUserId);
+      this.joinRoom({ userId: params.actorUserId, roomId: inv.roomId });
+    }
+    return inv;
   },
 
   inviteToRoom(params: {
