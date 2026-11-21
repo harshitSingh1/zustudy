@@ -56,6 +56,7 @@ export interface FriendshipRecord {
   userBDisplayName?: string;
   friendUserId: string;
   friendDisplayName: string;
+  friendStudentId?: string;
   friendExamInterests: string[];
   friendSubjectInterests: string[];
   createdAt: string;
