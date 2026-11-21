@@ -270,6 +270,15 @@ export function subscribeToCommunitySocialRealtime(params: {
     },
     () => params.onSocialUpdated(),
   );
+  channel.on(
+    'postgres_changes',
+    {
+      event: '*',
+      schema: 'public',
+      table: 'study_room_invitations',
+    },
+    () => params.onSocialUpdated(),
+  );
   channel.subscribe();
 
   const unsubscribe = () => {
