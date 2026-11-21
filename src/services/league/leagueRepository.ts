@@ -1805,7 +1805,7 @@ export const leagueRepository = {
             (s) => s.id === normalized.seasonId,
           );
           if (typeof supabase.rpc === 'function') {
-            const rpcCall = supabase.rpc as unknown as (
+            const rpcCall = supabase.rpc.bind(supabase) as unknown as (
               fn: string,
               args: Record<string, unknown>,
             ) => Promise<{
