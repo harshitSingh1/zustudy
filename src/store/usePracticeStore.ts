@@ -841,6 +841,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       questionId,
     });
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'UPDATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Keep the change locally if the cloud sync queue is unavailable.
+    }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -863,6 +873,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       questionId,
     });
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'UPDATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Keep the change locally if the cloud sync queue is unavailable.
+    }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -915,6 +935,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
       paused,
     });
     const saved = await quizAttemptRepository.saveAttempt(updated);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'UPDATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Keep the change locally if the cloud sync queue is unavailable.
+    }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
@@ -962,6 +992,16 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
 
     const claimed = claimQuizAttemptOwnership(current, getQuizTabId());
     const saved = await quizAttemptRepository.saveAttempt(claimed);
+    try {
+      await syncEngine.trackMutation(
+        'quiz_attempt',
+        saved.id,
+        'UPDATE',
+        saved as unknown as Record<string, unknown>,
+      );
+    } catch {
+      // Keep the change locally if the cloud sync queue is unavailable.
+    }
     const nextAttempts = get().attempts.map((a) =>
       a.id === saved.id ? saved : a,
     );
