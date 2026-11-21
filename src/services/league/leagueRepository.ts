@@ -272,8 +272,13 @@ export const leagueRepository = {
     // authoritative server pool, not only browser-local settings.
     const server = getSupabaseClient();
     if (server && adminMeta) {
-      const { error } = await server.from('virtual_opponents')
-        .update({ skill_profile: nextTierProfile as unknown as Record<string, number> })
+      const botTable = server.from('virtual_opponents') as unknown as {
+        update: (values: Record<string, unknown>) => {
+          eq: (field: string, value: string) => Promise<{ error: { message: string } | null }>;
+        };
+      };
+      const { error } = await botTable
+        .update({ skill_profile: nextTierProfile })
         .eq('tier', tier);
       if (error) throw new Error(error.message || 'Unable to save server opponent calibration');
     }
@@ -302,7 +307,17 @@ export const leagueRepository = {
     const client = getSupabaseClient();
     if (client) {
       try {
-        const { data, error } = await client.from('virtual_opponents')
+        const botTable = client.from('virtual_opponents') as unknown as {
+          select: (columns: string) => Promise<{
+            data: Array<{
+              id: string; student_id: string; display_identity: string;
+              rating: number; tier: string; skill_profile: unknown;
+              is_active: boolean; created_at: string;
+            }> | null;
+            error: { message: string } | null;
+          }>;
+        };
+        const { data, error } = await botTable
           .select('id,student_id,display_identity,rating,tier,skill_profile,is_active,created_at');
         if (!error && data && data.length > 0) {
           const remote = data.map((bot): VirtualOpponentRecord => {
@@ -345,9 +360,12 @@ export const leagueRepository = {
     const pool = await this.getVirtualOpponents();
     const client = getSupabaseClient();
     if (client && adminMeta) {
-      const { error } = await client.from('virtual_opponents')
-        .update({ is_active: isActive })
-        .eq('id', opponentId);
+      const botTable = client.from('virtual_opponents') as unknown as {
+        update: (values: Record<string, unknown>) => {
+          eq: (field: string, value: string) => Promise<{ error: { message: string } | null }>;
+        };
+      };
+      const { error } = await botTable.update({ is_active: isActive }).eq('id', opponentId);
       if (error) throw new Error(error.message || 'Unable to update server opponent status');
     }
     const next = pool.map((v) =>
