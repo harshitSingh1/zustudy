@@ -760,6 +760,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
               return serverQueueEntry;
             }
           }
+          // Authenticated users must never fall back to a browser-only queue:
+          // that creates ghost matches invisible to the opponent/server.
+          throw new Error(remoteRes.error ?? 'Server matchmaking returned an invalid response.');
         }
 
         // Local/demo/offline fallback (strictly enforcing >=15s wait unless test explicitly overrides waitDurationMs)
@@ -960,7 +963,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
             });
             return match;
           }
+          throw new Error(remotePoll.error ?? 'Server matchmaking poll returned an invalid response.');
         }
+        throw new Error(remotePoll.error ?? 'Server matchmaking is not available for this account.');
       }
 
       const allQueue = await leagueRepository.getMatchmakingQueue();
