@@ -20,7 +20,7 @@ DECLARE
   v_answer TEXT;
   v_started TIMESTAMPTZ;
 BEGIN
-  IF auth.role() <> 'service_role' AND
+  IF auth.role() IS DISTINCT FROM 'service_role' AND
      (auth.uid() IS NULL OR NEW.user_id IS DISTINCT FROM auth.uid()) THEN
     RAISE EXCEPTION 'Cannot submit another student League result'
       USING ERRCODE='42501';
