@@ -9,6 +9,36 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      virtual_opponents: {
+        Row: {
+          id: string;
+          student_id: string;
+          display_identity: string;
+          rating: number;
+          tier: string;
+          skill_profile: Json;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id: string;
+          student_id: string;
+          display_identity: string;
+          rating: number;
+          tier: string;
+          skill_profile?: Json;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          student_id?: string;
+          display_identity?: string;
+          rating?: number;
+          tier?: string;
+          skill_profile?: Json;
+          is_active?: boolean;
+        };
+      };
       study_room_invitations: {
         Row: {
           id: string;
