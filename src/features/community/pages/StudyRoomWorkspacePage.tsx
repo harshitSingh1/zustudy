@@ -1011,9 +1011,15 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          inviteToRoom(room.id, friendId);
-                          setFeedbackBanner(`Invite saved for ${friendName}. Share the Room ID directly until cross-device invitations are enabled.`);
-                          setIsInviteOpen(false);
+                          setErrorBanner(null);
+                          void inviteToRoom(room.id, friendId)
+                            .then(() => {
+                              setFeedbackBanner(`Invitation delivered to ${friendName}.`);
+                              setIsInviteOpen(false);
+                            })
+                            .catch((err) => setErrorBanner(
+                              err instanceof Error ? err.message : 'Unable to deliver invitation.',
+                            ));
                         }}
                         className="rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:bg-sky-600"
                       >
