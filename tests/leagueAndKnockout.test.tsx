@@ -20,6 +20,7 @@ import {
   finalizeKnockoutMatch,
   getVisibleOpponentAnswersAtTime,
   submitPlayerKnockoutAnswer,
+  summarizeParticipantAnswers,
 } from '@/services/league/knockoutMatchEngine';
 import {
   buildLeagueSeasonLeaderboard,
@@ -32,7 +33,7 @@ import {
   loadBalancedLeagueQuestionSet,
   loadSpeedMathsQuestionsForKnockout,
 } from '@/services/league/leagueQuestionPool';
-import { leagueRepository } from '@/services/league/leagueRepository';
+import { hydrateServerKnockoutAnswers, leagueRepository } from '@/services/league/leagueRepository';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
@@ -43,6 +44,50 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
     window.localStorage.clear();
     await useLeagueStore.getState().resetStoreForTests();
     await usePreferenceStore.getState().setInterfaceLanguage('en');
+  });
+
+  it('counts privacy-masked bot answers rather than falsely marking all scoring answers skipped', () => {
+    // The prior broken result displayed score 975 and speed bonus +100 but
+    // zero correct and zero incorrect because selected_option_id was masked.
+    const maskedRows = Array.from({ length: 15 }, (_, i) => ({
+      id: 'bot-' + i,
+      question_id: 'q-' + i,
+      question_index: i,
+      is_virtual: true,
+      did_answer: true,
+      selected_option_id: null,
+      is_correct: i < 10,
+      response_time_ms: 4000,
+      base_points: i < 10 ? 100 : -25,
+      speed_bonus: i < 10 ? 10 : 0,
+      points_awarded: i < 10 ? 110 : -25,
+      submitted_at: '2026-11-21T12:00:00.000Z',
+    }));
+    const answers = hydrateServerKnockoutAnswers('test-match', maskedRows, 'bot-learner');
+    expect(answers).toHaveLength(15);
+    expect(answers.every((a) => a.isVirtual)).toBe(true);
+    expect(answers.every((a) => a.selectedOptionId === '__hidden_bot_choice__')).toBe(true);
+    const summary = summarizeParticipantAnswers(answers, 15);
+    expect(summary.score).toBe(975);
+    expect(summary.correctCount).toBe(10);
+    expect(summary.incorrectCount).toBe(5);
+    expect(summary.speedBonusTotal).toBe(100);
+    expect(summary.unansweredCount).toBe(0);
+
+    const skipped = hydrateServerKnockoutAnswers('test-match', [{
+      ...maskedRows[0],
+      id: 'skipped-bot-answer',
+      did_answer: false,
+      is_correct: false,
+      base_points: 0,
+      speed_bonus: 0,
+      points_awarded: 0,
+    }], 'bot-learner');
+    expect(skipped[0].selectedOptionId).toBeNull();
+    const skippedSummary = summarizeParticipantAnswers(skipped, 15);
+    expect(skippedSummary.correctCount).toBe(0);
+    expect(skippedSummary.incorrectCount).toBe(0);
+    expect(skippedSummary.skippedCount).toBe(1);
   });
 
   describe('1. League Rating, 10 League Tiers & Permanent Student ID', () => {
