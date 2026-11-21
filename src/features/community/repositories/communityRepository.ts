@@ -1580,6 +1580,7 @@ export const communityRepository = {
               ...friend,
               friendDisplayName: officialName,
               friendStudentId: card.student_id,
+              friendIsOnline: Boolean(card.is_online),
               userADisplayName: friend.userAId === otherId ? officialName : friend.userADisplayName,
               userBDisplayName: friend.userBId === otherId ? officialName : friend.userBDisplayName,
             };
@@ -2487,6 +2488,7 @@ export const communityRepository = {
               ? friendProfile.displayName
               : f.friendDisplayName || 'Learner',
           friendStudentId: f.friendStudentId,
+          friendIsOnline: f.friendIsOnline,
           friendExamInterests: friendProfile.examInterests,
           friendSubjectInterests: friendProfile.subjectInterests,
         };
