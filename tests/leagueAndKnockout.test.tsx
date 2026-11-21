@@ -66,7 +66,7 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
     const answers = hydrateServerKnockoutAnswers('test-match', maskedRows, 'bot-learner');
     expect(answers).toHaveLength(15);
     expect(answers.every((a) => a.isVirtual)).toBe(true);
-    expect(answers.every((a) => a.selectedOptionId === '__hidden_bot_choice__')).toBe(true);
+    expect(answers.every((a) => a.selectedOptionId === '__hidden_opponent_choice__')).toBe(true);
     const summary = summarizeParticipantAnswers(answers, 15);
     expect(summary.score).toBe(975);
     expect(summary.correctCount).toBe(10);
@@ -88,6 +88,19 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
     expect(skippedSummary.correctCount).toBe(0);
     expect(skippedSummary.incorrectCount).toBe(0);
     expect(skippedSummary.skippedCount).toBe(1);
+
+    // Human opponents are also privacy-masked in the live RPC. They must be
+    // counted as correct/incorrect, not recorded as skipped.
+    const hiddenHuman = hydrateServerKnockoutAnswers('test-match', [{
+      ...maskedRows[0],
+      id: 'hidden-human-answer',
+      is_virtual: false,
+      did_answer: true,
+      is_correct: true,
+    }], 'other-student');
+    expect(hiddenHuman[0].isVirtual).toBe(false);
+    expect(hiddenHuman[0].selectedOptionId).toBe('__hidden_opponent_choice__');
+    expect(summarizeParticipantAnswers(hiddenHuman, 15).correctCount).toBe(1);
   });
 
   describe('1. League Rating, 10 League Tiers & Permanent Student ID', () => {
