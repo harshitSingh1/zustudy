@@ -230,11 +230,13 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
 
   describe('3. Virtual Opponent Pool, Timestamp-Gated Scoreboard & Idempotent Rating Updates', () => {
     it('maintains 100 unique first names and 100 unique surnames and reveals virtual opponent scores strictly as answers are submitted', async () => {
-      expect(new Set(VIRTUAL_OPPONENT_FIRST_NAMES).size).toBe(50);
-      expect(new Set(VIRTUAL_OPPONENT_SURNAMES).size).toBe(50);
+      expect(new Set(VIRTUAL_OPPONENT_FIRST_NAMES).size).toBe(100);
+      expect(new Set(VIRTUAL_OPPONENT_SURNAMES).size).toBe(100);
 
       const pool = buildDefaultVirtualOpponentsPool();
-      expect(pool.length).toBeGreaterThanOrEqual(50);
+      expect(pool).toHaveLength(60);
+      expect(new Set(pool.map((v) => v.studentId)).size).toBe(60);
+      expect(pool.every((v) => /\d{3,4}$/.test(v.studentId))).toBe(true);
 
       const bot = selectCalibratedVirtualOpponent({
         playerRating: 400,
