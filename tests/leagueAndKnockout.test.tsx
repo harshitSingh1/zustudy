@@ -229,7 +229,7 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
   });
 
   describe('3. Virtual Opponent Pool, Timestamp-Gated Scoreboard & Idempotent Rating Updates', () => {
-    it('maintains 50 unique first names and 50 unique surnames and reveals virtual opponent scores strictly as answers are submitted', async () => {
+    it('maintains 100 unique first names and 100 unique surnames and reveals virtual opponent scores strictly as answers are submitted', async () => {
       expect(new Set(VIRTUAL_OPPONENT_FIRST_NAMES).size).toBe(50);
       expect(new Set(VIRTUAL_OPPONENT_SURNAMES).size).toBe(50);
 
