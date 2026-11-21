@@ -666,7 +666,7 @@ export const CommunityHubPage: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {friends.map((f) => {
                   const friendUserId = f.userAId === currentUserId ? f.userBId : f.userAId;
-                  const friendName = f.userAId === currentUserId ? f.userBDisplayName : f.userADisplayName;
+                  const friendName = f.friendDisplayName || (f.userAId === currentUserId ? f.userBDisplayName : f.userADisplayName) || 'Learner';
 
                   return (
                     <div
@@ -675,7 +675,7 @@ export const CommunityHubPage: React.FC = () => {
                     >
                       <div>
                         <div className="text-xs font-black text-foreground">{friendName}</div>
-                        <div className="font-mono text-[10px] text-foreground-soft">ID: {friendUserId}</div>
+                        <div className="text-[10px] text-foreground-soft">Study friend</div>
                       </div>
                       <button
                         type="button"
