@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Compass,
   DoorOpen,
@@ -37,6 +37,7 @@ import type { StudyRoomRecord } from '../types/community';
 export const CommunityHubPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuthStore();
   const { isAdmin } = useAdminStore();
   const isProMember = useMembershipStore((s) => s.entitlements.isPro);
@@ -71,6 +72,13 @@ export const CommunityHubPage: React.FC = () => {
 
   // Navigation tab: 'discover' | 'my_rooms' | 'friends' | 'invitations'
   const [activeTab, setActiveTab] = useState<'discover' | 'my_rooms' | 'friends' | 'invitations'>('discover');
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (tab === 'invitations' || tab === 'friends' || tab === 'my_rooms' || tab === 'discover') {
+      setActiveTab(tab);
+    }
+  }, [location.search]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
