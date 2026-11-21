@@ -97,4 +97,14 @@ $;
 REVOKE ALL ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.get_my_permanent_student_id()
+RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $
+  SELECT student_id FROM public.league_profiles WHERE user_id=auth.uid();
+$;
+REVOKE ALL ON FUNCTION public.get_my_permanent_student_id() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_my_permanent_student_id() TO authenticated;
+
 COMMIT;
