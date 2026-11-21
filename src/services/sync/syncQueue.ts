@@ -25,7 +25,8 @@ const ENTITY_DEPENDENCY_PRIORITY: Record<SyncEntityType, number> = {
   xp_transaction: 13,
   gamification_profile: 14,
   daily_subject_story: 15,
-  notification_preference: 16,
+  module_snapshot: 16,
+  notification_preference: 17,
   tour_state: 17,
 };
 
