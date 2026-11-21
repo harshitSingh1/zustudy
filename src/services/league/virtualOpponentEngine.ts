@@ -14,7 +14,7 @@ import type {
 } from '@/types/league';
 
 /**
- * 50 unique Indian first names for Virtual Opponent identity generation.
+ * 100 unique Indian first names for Virtual Opponent identity generation.
  */
 export const VIRTUAL_OPPONENT_FIRST_NAMES: readonly string[] = [
   'Aarav',
@@ -67,10 +67,60 @@ export const VIRTUAL_OPPONENT_FIRST_NAMES: readonly string[] = [
   'Abhishek',
   'Gaurav',
   'Mayank',
+  'Nishant',
+  'Ravi',
+  'Devansh',
+  'Ansh',
+  'Anshuman',
+  'Manav',
+  'Ayush',
+  'Shivam',
+  'Omkar',
+  'Vedant',
+  'Parth',
+  'Samarth',
+  'Lakshya',
+  'Advik',
+  'Arnav',
+  'Harsh',
+  'Varun',
+  'Mohit',
+  'Sahil',
+  'Raj',
+  'Neeraj',
+  'Kunal',
+  'Aman',
+  'Rahul',
+  'Sachin',
+  'Aniket',
+  'Ritesh',
+  'Aditi',
+  'Anushka',
+  'Ishita',
+  'Akshara',
+  'Muskan',
+  'Simran',
+  'Shivani',
+  'Swati',
+  'Palak',
+  'Kriti',
+  'Sakshi',
+  'Charu',
+  'Priya',
+  'Radhika',
+  'Anjali',
+  'Nandini',
+  'Divya',
+  'Shailja',
+  'Chhavi',
+  'Vaishnavi',
+  'Khushi',
+  'Shalini',
+  'Trisha',
 ] as const;
 
 /**
- * 50 unique surnames for Virtual Opponent identity generation.
+ * 100 unique Indian surnames for Virtual Opponent identity generation.
  */
 export const VIRTUAL_OPPONENT_SURNAMES: readonly string[] = [
   'Sharma',
@@ -123,6 +173,56 @@ export const VIRTUAL_OPPONENT_SURNAMES: readonly string[] = [
   'Upadhyay',
   'Goswami',
   'Rawat',
+  'Mahajan',
+  'Sood',
+  'Grover',
+  'Sandhu',
+  'Bedi',
+  'Ahluwalia',
+  'Chawla',
+  'Puri',
+  'Sarin',
+  'Bajaj',
+  'Tandon',
+  'Narang',
+  'Batra',
+  'Gill',
+  'Brar',
+  'Toor',
+  'Dutta',
+  'Sahu',
+  'Malik',
+  'Chaudhary',
+  'Kashyap',
+  'Tyagi',
+  'Tomar',
+  'Singhal',
+  'Goel',
+  'Lal',
+  'Pal',
+  'Prasad',
+  'Sinha',
+  'Srivastav',
+  'Shah',
+  'Desai',
+  'Trivedi',
+  'Modi',
+  'Pandya',
+  'Bhatt',
+  'Dave',
+  'Thakkar',
+  'Vyas',
+  'Pillai',
+  'Krishnan',
+  'Subramanian',
+  'Raman',
+  'Acharya',
+  'Hegde',
+  'Shetty',
+  'Bhat',
+  'Nayak',
+  'Naik',
+  'Patil',
 ] as const;
 
 /**
@@ -285,7 +385,7 @@ export function generatePermanentStudentId(params: {
  * Builds the default persistent pool of 60 calibrated Virtual Opponents spanning all 10 League Tiers.
  */
 export function buildDefaultVirtualOpponentsPool(): VirtualOpponentRecord[] {
-  const rng = createSeededRng('zustudy-virtual-opponents-v2');
+  const rng = createSeededRng('zustudy-virtual-opponents-v3');
   const usedStudentIds = new Set<string>();
   const opponents: VirtualOpponentRecord[] = [];
   const createdAt = '2026-01-15T08:00:00.000Z';
@@ -301,12 +401,12 @@ export function buildDefaultVirtualOpponentsPool(): VirtualOpponentRecord[] {
         (tierIdx * 13 + i * 17 + 5) % VIRTUAL_OPPONENT_SURNAMES.length;
       const firstName = VIRTUAL_OPPONENT_FIRST_NAMES[firstIdx]!;
       const lastName = VIRTUAL_OPPONENT_SURNAMES[lastIdx]!;
-      const suffix = Math.floor(rng() * 89) + 11;
-
+      let suffix = Math.floor(rng() * 900) + 100;
       let studentId = `${firstName}${lastName}${suffix}`.toLowerCase();
+      // Always 3-4 digits, and never repeat a Student ID within the pool.
       while (usedStudentIds.has(studentId)) {
-        const altSuffix = Math.floor(rng() * 899) + 100;
-        studentId = `${firstName}${lastName}${altSuffix}`.toLowerCase();
+        suffix = Math.floor(rng() * 9000) + 1000;
+        studentId = `${firstName}${lastName}${suffix}`.toLowerCase();
       }
       usedStudentIds.add(studentId);
 
