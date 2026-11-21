@@ -1271,7 +1271,7 @@ export const leagueRepository = {
       const byId = new Map(leagueQuestionBankService.getBankQuestions({ bankId: 'knockout_1v1' }).map((q) => [q.questionId, q]));
       questionSnapshots = serverQuestionIds.flatMap((id) => {
         const question = byId.get(id);
-        return question ? [leagueQuestionToSnapshot(question)] : [];
+        return question ? [{ ...leagueQuestionToSnapshot(question), answerSnapshot: { kind: 'single_choice' as const, correctOptionId: '__server_only__' } }] : [];
       });
     }
     // Fetch exact server-selected questions if local bank IDs are unavailable.
