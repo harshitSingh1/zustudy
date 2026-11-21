@@ -96,7 +96,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, auth, pg_catalog
-AS $
+AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_room public.study_rooms%ROWTYPE;
@@ -226,7 +226,7 @@ BEGIN
     'member', to_jsonb(v_member)
   );
 END;
-$;
+$$;
 
 
 REVOKE ALL ON FUNCTION public.join_study_room_atomic(UUID,TEXT) FROM PUBLIC,anon;
