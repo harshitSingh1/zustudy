@@ -645,6 +645,35 @@ export async function applySyncOperationToSupabase(
         return;
       }
 
+      case 'module_snapshot': {
+        // Only user-owned, non-authoritative preference snapshots belong here.
+        // XP, achievements, League ratings, payments and entitlements must
+        // never be accepted through this generic write path.
+        if (operation.operationType === 'DELETE') return;
+        const allowed = new Set(['consistency.preferences', 'consistency.comeback']);
+        if (!allowed.has(operation.entityId)) {
+          throw new Error('Unsupported user preference snapshot key');
+        }
+        const rawTimestamp = payload.updatedAt;
+        const timestamp = typeof rawTimestamp === 'string' &&
+          Number.isFinite(Date.parse(rawTimestamp))
+          ? rawTimestamp : operation.timestamp;
+        const table = client.from('user_module_snapshots') as unknown as {
+          upsert: (
+            row: Record<string, unknown>,
+            options: { onConflict: string },
+          ) => Promise<{ error: { message: string } | null }>;
+        };
+        const { error } = await table.upsert({
+          user_id: userId,
+          module_key: operation.entityId,
+          payload: { ...payload, userId },
+          client_updated_at: timestamp,
+        }, { onConflict: 'user_id,module_key' });
+        if (error) throw error;
+        return;
+      }
+
       case 'notification_preference':
       case 'tour_state':
       default:
