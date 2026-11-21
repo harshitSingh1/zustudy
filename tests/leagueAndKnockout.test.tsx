@@ -37,6 +37,7 @@ import { hydrateServerKnockoutAnswers, leagueRepository } from '@/services/leagu
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
+import { createDemoSession } from '@/features/auth/services/session';
 import { renderRoute } from './renderRoute';
 
 describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-MCQ Topic Quiz', () => {
@@ -437,6 +438,7 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
 
   describe('5. UI Integration: LEAGUE Hub (Row 1, Row 2) & Immediate 50-MCQ Topic Quiz', () => {
     it('renders the LEAGUE hub with 1v1 Knockout selected by default, switches to ZUSTUDY League, and excludes Subject & Topic Discovery and active attempt banner', async () => {
+      createDemoSession(); // Establish the same local workspace session used by real guests.
       await usePracticeStore.getState().seedStarterPracticeQuestions();
       await usePracticeStore.getState().startOrResumeTopicQuiz({
         topicId: 'tax_topic_speed_approx',
@@ -497,6 +499,7 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
     });
 
     it('immediately starts a 50-question topic quiz when a topic is clicked without showing Configure Practice Session', async () => {
+      createDemoSession(); // This is an authenticated-route UI test, not a login test.
       await usePracticeStore.getState().seedStarterPracticeQuestions();
       renderRoute('/app/practice/subject/tax_subj_speed_maths');
 
