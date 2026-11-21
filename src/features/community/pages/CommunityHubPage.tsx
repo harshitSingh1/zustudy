@@ -725,8 +725,12 @@ export const CommunityHubPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            respondToRoomInvitation(inv.id, 'accept');
-                            navigate(`/app/community/rooms/${inv.roomId}`);
+                            setErrorBanner(null);
+                            void respondToRoomInvitation(inv.id, 'accept')
+                              .then(() => navigate(`/app/community/rooms/${inv.roomId}`))
+                              .catch((err) => setErrorBanner(
+                                err instanceof Error ? err.message : 'Unable to accept room invitation.',
+                              ));
                           }}
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
                         >
@@ -735,7 +739,13 @@ export const CommunityHubPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => respondToRoomInvitation(inv.id, 'decline')}
+                          onClick={() => {
+                            setErrorBanner(null);
+                            void respondToRoomInvitation(inv.id, 'decline')
+                              .catch((err) => setErrorBanner(
+                                err instanceof Error ? err.message : 'Unable to decline invitation.',
+                              ));
+                          }}
                           className="rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-foreground-soft hover:text-foreground"
                         >
                           {t('community.friends.decline') || 'Decline'}
