@@ -24,6 +24,30 @@ export const AdminPlansPricingTab: React.FC<{ admin: AdminActorMeta }> = ({
   const adminSavePromotion = useCommerceStore((s) => s.adminSavePromotion);
   const adminUpdateFlags = useCommerceStore((s) => s.adminUpdateFlags);
 
+  const [isSavingCommerceGate, setIsSavingCommerceGate] = useState(false);
+  const commerceDatabaseEnabled =
+    flags.commerceLiveDatabaseEnabled ?? flags.commerceLiveEnabled;
+  const toggleCommerceGate = async () => {
+    if (isSavingCommerceGate) return;
+    setIsSavingCommerceGate(true);
+    try {
+      await adminUpdateFlags({
+        patch: { commerceLiveEnabled: !commerceDatabaseEnabled },
+        admin,
+        reason: 'Toggled COMMERCE_LIVE_ENABLED database flag from Admin Console',
+      });
+      notify.success(
+        !commerceDatabaseEnabled
+          ? 'Database checkout flag enabled. Edge Function environment permission is still required before checkout can open.'
+          : 'Database checkout flag disabled. New paid checkouts are blocked.',
+      );
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Unable to update checkout flag.');
+    } finally {
+      setIsSavingCommerceGate(false);
+    }
+  };
+
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [refInput, setRefInput] = useState('');
   const [offerInput, setOfferInput] = useState('');
@@ -119,22 +143,28 @@ export const AdminPlansPricingTab: React.FC<{ admin: AdminActorMeta }> = ({
             <div>
               <p className="text-xs font-bold text-foreground">COMMERCE_LIVE_ENABLED</p>
               <p className="text-[11px] text-foreground-muted">
-                Live Razorpay production payments
+                Database checkout switch (server gate is separate)
+              </p>
+              <p className="mt-1 text-[11px] text-foreground-muted" data-testid="commerce-gate-status">
+                {flags.commerceLiveEnabled
+                  ? 'Checkout permitted by both switches'
+                  : commerceDatabaseEnabled
+                    ? 'Database enabled; server environment gate is off'
+                    : 'Database disabled; paid checkout blocked'}
               </p>
             </div>
             <Button
               type="button"
               size="xs"
-              variant={flags.commerceLiveEnabled ? 'primary' : 'outline'}
-              onClick={() =>
-                void adminUpdateFlags({
-                  patch: { commerceLiveEnabled: !flags.commerceLiveEnabled },
-                  admin,
-                  reason: 'Toggled COMMERCE_LIVE_ENABLED from Admin Console',
-                })
-              }
+              disabled={isSavingCommerceGate}
+              variant={commerceDatabaseEnabled ? 'primary' : 'outline'}
+              onClick={() => void toggleCommerceGate()}
             >
-              {flags.commerceLiveEnabled ? 'Enabled (Live)' : 'Disabled (Pre-Launch)'}
+              {isSavingCommerceGate
+                ? 'Saving…'
+                : commerceDatabaseEnabled
+                  ? 'Disable database checkout'
+                  : 'Enable database checkout'}
             </Button>
           </div>
 
