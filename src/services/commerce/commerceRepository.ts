@@ -1466,6 +1466,11 @@ export const commerceRepository = {
     inventoryItem?: UserRewardInventoryRecord;
     activatedEntitlement?: UserMembershipEntitlementRecord;
   }> {
+    // Browser-local Z-Coin balances are not an authority for granting Pro.
+    // Use redeem_zcoin_reward_atomic only after its backend UI wiring is complete.
+    if (isSupabaseConfigured()) {
+      throw new Error('Cloud Z-Coin redemption is not enabled yet. No coins were deducted.');
+    }
     const db = readDb();
     const item = db.rewardCatalog.find(
       (i) => i.id === params.rewardItemId && i.isActive,
@@ -1809,6 +1814,9 @@ export const commerceRepository = {
     reason: string;
     admin: AdminActorMeta;
   }): Promise<UserMembershipEntitlementRecord> {
+    if (isSupabaseConfigured()) {
+      throw new Error('Membership grants and revocations require a trusted server action. Local admin changes are disabled.');
+    }
     if (!params.reason.trim()) {
       throw new Error('Mandatory audit reason is required for membership adjustments.');
     }
