@@ -8,6 +8,7 @@ import {
   secondaryNavItems,
 } from '@/app/navigation';
 import { AppSidebar } from '@/components/layout/AppSidebar';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { BrandLogo } from '@/components/layout/BrandLogo';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
@@ -483,7 +484,9 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
     it('renders AppSidebar with a single coherent scrollable navigation container containing primary, secondary, and bottom items', () => {
       render(
         <MemoryRouter>
-          <AppSidebar />
+          <TooltipProvider>
+            <AppSidebar />
+          </TooltipProvider>
         </MemoryRouter>,
       );
 
