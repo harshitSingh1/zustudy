@@ -367,10 +367,12 @@ export const commerceRepository = {
   async fetchSharedPricingSnapshot(): Promise<{
     prices: MembershipPriceRecord[];
     history: MembershipPriceHistoryRecord[];
+    flags: CommerceFeatureFlags;
   }> {
     const data = await invokeCouponApi<{
       prices: CouponApiRow[];
       history: CouponApiRow[];
+      flags: CommerceFeatureFlags;
     }>({ action: 'prices' });
     const prices = data.prices.map((p): MembershipPriceRecord => ({
       id: String(p.id),
@@ -394,7 +396,7 @@ export const commerceRepository = {
       recordedAt: String(h.recorded_at),
       changeReason: String(h.change_reason ?? ''),
     }));
-    return { prices, history };
+    return { prices, history, flags: data.flags };
   },
 
   async fetchSharedCouponSnapshot(): Promise<{
@@ -2111,6 +2113,13 @@ export const commerceRepository = {
     admin: AdminActorMeta;
     reason: string;
   }): Promise<CommerceFeatureFlags> {
+    if (isSupabaseConfigured()) {
+      const result = await invokeCouponApi<{ flags: CommerceFeatureFlags }>({
+        action: 'update-flags',
+        patch: params.patch,
+      });
+      return result.flags;
+    }
     const db = readDb();
     const prev = { ...db.flags };
     db.flags = {
