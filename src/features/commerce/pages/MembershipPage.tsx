@@ -40,6 +40,40 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 
+interface RazorpayCheckoutResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+type RazorpayCheckoutConstructor = new (options: {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: { email?: string };
+  handler: (response: RazorpayCheckoutResponse) => void;
+}) => { open(): void };
+
+async function loadRazorpayCheckout(): Promise<RazorpayCheckoutConstructor> {
+  const checkoutWindow = window as typeof window & {
+    Razorpay?: RazorpayCheckoutConstructor;
+  };
+  if (checkoutWindow.Razorpay) return checkoutWindow.Razorpay;
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Unable to load secure Razorpay checkout.'));
+    document.head.appendChild(script);
+  });
+  if (!checkoutWindow.Razorpay) throw new Error('Razorpay checkout is not available.');
+  return checkoutWindow.Razorpay;
+}
+
 function ProHeroEmblem() {
   const id = useId();
   return (
@@ -221,7 +255,7 @@ export const MembershipPage: React.FC = () => {
   const handleStartCheckout = async (sandboxSimulate = false) => {
     setIsProcessing(true);
     try {
-      const { order, summary: latestSummary } = await createOrderAndCheckout({
+      const { order, summary: latestSummary, razorpayKeyId } = await createOrderAndCheckout({
         planCode: selectedPlanCode,
         couponCode: appliedCouponCode,
         allowDevSandboxBypass: sandboxSimulate && isDevSandboxAvailable,
@@ -249,9 +283,42 @@ export const MembershipPage: React.FC = () => {
         return;
       }
 
-      notify.info(
-        `Razorpay Order ${order.razorpayOrderId ?? order.id} created. Complete Razorpay live key setup to launch Standard Checkout modal.`,
-      );
+      if (order.gateway === 'razorpay' && order.razorpayOrderId && razorpayKeyId) {
+        const Razorpay = await loadRazorpayCheckout();
+        new Razorpay({
+          key: razorpayKeyId,
+          amount: order.finalAmountMinor,
+          currency: order.currency,
+          name: 'ZUSTUDY',
+          description: 'ZUSTUDY Pro Membership',
+          order_id: order.razorpayOrderId,
+          prefill: { email: authUser?.email ?? undefined },
+          handler: (response) => {
+            void (async () => {
+              try {
+                await completeVerifiedOrder({
+                  orderId: order.id,
+                  razorpayOrderId: response.razorpay_order_id,
+                  razorpayPaymentId: response.razorpay_payment_id,
+                  razorpaySignature: response.razorpay_signature,
+                  signatureVerified: true,
+                });
+                notify.success('Payment verified. ZUSTUDY Pro is now active.');
+                setAppliedCouponCode(null);
+                setCouponInput('');
+              } catch (verificationError) {
+                notify.error(
+                  verificationError instanceof Error
+                    ? verificationError.message
+                    : 'Payment verification is pending. Contact support if charged.',
+                );
+              }
+            })();
+          },
+        }).open();
+        return;
+      }
+      throw new Error('Secure checkout is not enabled for this plan or region. No payment was started.');
     } catch (err) {
       notify.error(
         err instanceof Error ? err.message : 'Unable to initialize checkout.',
