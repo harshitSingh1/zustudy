@@ -312,6 +312,21 @@ describe('Regression Repair Suite: Favorites, Subjects, Topic Mastery, Revision 
 
     renderRoute(ROUTES.subjects);
 
+    // A partial saved subject selection is intentional user data; opening
+    // Subjects must not silently recreate previously removed templates.
+    await waitFor(() => {
+      for (const tpl of CORE_SUBJECT_TEMPLATES.slice(0, 4)) {
+        expect(screen.getByTestId(`subject-card-${tpl.id}`)).toBeInTheDocument();
+        expect(screen.getByTestId(`subject-story-item-${tpl.id}`)).toBeInTheDocument();
+      }
+    });
+    expect(useSubjectStore.getState().subjectsWithMetrics).toHaveLength(4);
+
+    // Explicit recovery restores missing canonical subjects without erasing
+    // the four previously persisted subjects or their progress.
+    await useSubjectStore.getState().migrateLegacySubjects({
+      ensureAllCoreSubjects: true,
+    });
     await waitFor(() => {
       for (const tpl of CORE_SUBJECT_TEMPLATES) {
         expect(screen.getByTestId(`subject-card-${tpl.id}`)).toBeInTheDocument();
@@ -632,8 +647,14 @@ describe('Regression Repair Suite: Favorites, Subjects, Topic Mastery, Revision 
     expect(restoredQuant?.startTime).toBe('08:00');
     expect(restoredQuant?.subjectId).toBe('sub_quant');
 
-    // Render Timetable route and confirm restored blocks appear on screen
-    renderRoute(ROUTES.timetable);
+    // The calendar is date-scoped. Explicitly select the seeded session date
+    // so this checks restored records rather than whatever date a previous
+    // test left in the singleton timetable store.
+    useTimetableStore.getState().setSelectedDate(todayKey);
+    useTimetableStore.getState().setViewMode('day');
+    useTimetableStore.getState().setSubjectFilter('all');
+    renderRoute(`${ROUTES.timetable}?date=${todayKey}`);
+    expect(await screen.findByTestId('timetable-page')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('Quantitative Drill')).toBeInTheDocument();
       expect(screen.getByText('Evening Revision Slot')).toBeInTheDocument();
