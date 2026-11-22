@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as supabaseClientModule from '@/lib/supabase/client';
 import {
   calculateAuditedStudySeconds,
   calculateStreakFromDates,
@@ -17,6 +18,9 @@ import type { QuizAttemptRecord, RecordedStudySession } from '@/types/domain';
 
 describe('Critical Admin Center Data Accuracy: User Directory, Profiles & Activity Attribution', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
+    // These scenarios use local seeded students, not authenticated remote accounts.
+    vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
     useAdminStore.setState({
       isAdmin: false,
       adminRole: null,
