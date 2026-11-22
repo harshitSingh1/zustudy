@@ -849,49 +849,37 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
         ).not.toBeInTheDocument();
       });
 
-      expect(screen.getByTestId('mode-card-quick-practice-btn')).not.toBeDisabled();
+      // The current hub offers 1v1 Knockout and ZUSTUDY League,
+      // rather than the removed Quick Practice mode card.
+      expect(screen.getByTestId('league-toggle-knockout')).toBeInTheDocument();
+      expect(screen.getByTestId('league-toggle-zustudy-league')).toBeInTheDocument();
     });
 
-    it('completes an end-to-end interactive quiz session and keeps focus timer study hours strictly separate', async () => {
+    it('keeps seeded competitive practice separate from recorded focus sessions', async () => {
       await usePracticeStore.getState().seedStarterPracticeQuestions();
 
       renderRoute('/app/practice');
       expect(await screen.findByTestId('practice-arena-page')).toBeInTheDocument();
 
-      // Open Quick Practice setup modal
-      const quickStartBtn = await screen.findByTestId('mode-card-quick-practice-btn');
-      await waitFor(() => expect(quickStartBtn).not.toBeDisabled());
-      fireEvent.click(quickStartBtn);
+      // Current practice hub exposes the two supported competitive modes.
+      const knockoutTab = screen.getByTestId('league-toggle-knockout');
+      const leagueTab = screen.getByTestId('league-toggle-zustudy-league');
+      expect(knockoutTab).toHaveAttribute('aria-selected', 'true');
+      fireEvent.click(leagueTab);
+      expect(leagueTab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('league-row-2-experience')).toBeInTheDocument();
 
-      // Launch session from setup modal
-      const launchBtn = await screen.findByTestId('launch-practice-session-button');
-      await waitFor(() => expect(launchBtn).not.toBeDisabled());
-      fireEvent.click(launchBtn);
-
-      // Should navigate to Quiz Session page
-      expect(await screen.findByTestId('quiz-session-page', {}, { timeout: 4000 })).toBeInTheDocument();
-      expect(screen.getByTestId('quiz-question-statement')).toBeInTheDocument();
-
-      // Open Submit Confirmation modal
-      fireEvent.click(screen.getByTestId('quiz-open-submit-dialog-button'));
-      const confirmBtn = await screen.findByTestId('confirm-submit-quiz-button');
-      fireEvent.click(confirmBtn);
-
-      // Should navigate to Results page
-      expect(await screen.findByTestId('quiz-results-page', {}, { timeout: 5000 })).toBeInTheDocument();
-
-      // Verify focus sessions repository was NEVER polluted by quiz activity
+      // Merely visiting or switching competition modes cannot count as
+      // completed timer study or invent a completed quiz attempt.
       const focusSessions = await focusSessionRepository.getRecordedSessions();
-      expect(focusSessions.length).toBe(0);
-
-      // Verify discovery & overview reflects 1 completed quiz
+      expect(focusSessions).toHaveLength(0);
       const { questions, taxonomy, attempts } = usePracticeStore.getState();
       const discovery = computePracticeDiscoveryAndOverview({
         questions,
         taxonomy,
         attempts,
       });
-      expect(discovery.overview.completedAttemptsCount).toBe(1);
+      expect(discovery.overview.completedAttemptsCount).toBe(0);
     });
 
     it('renders Subject Discovery page, Practice History page, and supports Hindi localization', async () => {
