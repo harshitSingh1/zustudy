@@ -3,6 +3,7 @@ import {
   Calendar,
   CalendarDays,
   RefreshCw,
+  RotateCcw,
   Settings2,
   Sparkles,
   Wand2,
@@ -243,6 +244,23 @@ export function PlannerOverviewHeader({
             >
               <Wand2 aria-hidden="true" className="size-3.5" />
               <span>{t('planner.tabs.optimize')}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'recovery'}
+              data-testid="planner-tab-recovery"
+              onClick={() => onSelectTab('recovery')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                activeTab === 'recovery'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-foreground-soft hover:bg-background/80 hover:text-foreground',
+              )}
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              <span>{t('planner.tabs.recovery')}</span>
             </button>
 
             <button
