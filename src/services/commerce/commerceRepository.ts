@@ -337,6 +337,39 @@ export const commerceRepository = {
     return readDb();
   },
 
+  async fetchSharedPricingSnapshot(): Promise<{
+    prices: MembershipPriceRecord[];
+    history: MembershipPriceHistoryRecord[];
+  }> {
+    const data = await invokeCouponApi<{
+      prices: CouponApiRow[];
+      history: CouponApiRow[];
+    }>({ action: 'prices' });
+    const prices = data.prices.map((p): MembershipPriceRecord => ({
+      id: String(p.id),
+      planCode: p.plan_code as MembershipPriceRecord['planCode'],
+      regionCode: p.region_code as MembershipPriceRecord['regionCode'],
+      currency: p.currency as MembershipPriceRecord['currency'],
+      referenceAmountMinor: Number(p.reference_amount_minor),
+      offerAmountMinor: Number(p.offer_amount_minor),
+      pricingMode: p.pricing_mode as MembershipPriceRecord['pricingMode'],
+      isActive: Boolean(p.is_active),
+      effectiveFrom: String(p.effective_from ?? p.updated_at ?? ''),
+      updatedAt: String(p.updated_at ?? ''),
+    }));
+    const history = data.history.map((h): MembershipPriceHistoryRecord => ({
+      id: String(h.id),
+      planCode: h.plan_code as MembershipPriceHistoryRecord['planCode'],
+      regionCode: h.region_code as MembershipPriceHistoryRecord['regionCode'],
+      currency: h.currency as MembershipPriceHistoryRecord['currency'],
+      actualChargedAmountMinor: Number(h.actual_charged_amount_minor),
+      referenceAmountMinor: Number(h.reference_amount_minor),
+      recordedAt: String(h.recorded_at),
+      changeReason: String(h.change_reason ?? ''),
+    }));
+    return { prices, history };
+  },
+
   async fetchSharedCouponSnapshot(): Promise<{
     campaigns: CouponCampaignRecord[];
     codes: CouponCodeRecord[];
@@ -1619,6 +1652,29 @@ export const commerceRepository = {
     reason: string;
     admin: AdminActorMeta;
   }): Promise<MembershipPriceRecord> {
+    if (isSupabaseConfigured()) {
+      const res = await invokeCouponApi<{ price: CouponApiRow }>({
+        action: 'update-price',
+        priceId: params.priceId,
+        referenceAmountMinor: params.referenceAmountMinor,
+        offerAmountMinor: params.offerAmountMinor,
+        pricingMode: params.pricingMode,
+        reason: params.reason || 'Admin regional pricing update',
+      });
+      const p = res.price;
+      return {
+        id: String(p.id),
+        planCode: p.plan_code as MembershipPriceRecord['planCode'],
+        regionCode: p.region_code as MembershipPriceRecord['regionCode'],
+        currency: p.currency as MembershipPriceRecord['currency'],
+        referenceAmountMinor: Number(p.reference_amount_minor),
+        offerAmountMinor: Number(p.offer_amount_minor),
+        pricingMode: p.pricing_mode as MembershipPriceRecord['pricingMode'],
+        isActive: Boolean(p.is_active),
+        effectiveFrom: String(p.effective_from ?? p.updated_at ?? ''),
+        updatedAt: String(p.updated_at ?? ''),
+      };
+    }
     if (params.offerAmountMinor <= 0 || params.referenceAmountMinor < params.offerAmountMinor) {
       throw new Error('Offer price must be positive and cannot exceed reference price.');
     }
