@@ -99,6 +99,7 @@ interface CommerceStoreState {
   userInventory: UserRewardInventoryRecord[];
 
   hydrateCommerce: (userId?: string | null, displayName?: string | null) => Promise<void>;
+  hydrateAdminCoupons: () => Promise<void>;
   setSelectedBillingCountry: (countryCode: string) => void;
 
   getCheckoutSummary: (params: {
@@ -297,6 +298,16 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
     });
   },
 
+  hydrateAdminCoupons: async () => {
+    if (!isSupabaseConfigured()) return;
+    const server = await commerceRepository.fetchSharedCouponSnapshot();
+    set({
+      couponCampaigns: server.campaigns,
+      couponCodes: server.codes,
+      couponRedemptions: server.redemptions,
+    });
+  },
+
   setSelectedBillingCountry: (countryCode: string) => {
     const { normalizedCountry } = resolveRegionFromCountry(countryCode);
     set({ selectedBillingCountry: normalizedCountry });
@@ -368,12 +379,14 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
   adminCreateCouponCampaign: async (params) => {
     const created = await commerceRepository.adminCreateCouponCampaign(params);
     await get().hydrateCommerce(get().activeUserId);
+    await get().hydrateAdminCoupons();
     return created;
   },
 
   adminUpdateCouponStatus: async (params) => {
     await commerceRepository.adminUpdateCouponCampaignStatus(params);
     await get().hydrateCommerce(get().activeUserId);
+    await get().hydrateAdminCoupons();
   },
 
   adminAdjustMembership: async (params) => {
