@@ -30,7 +30,9 @@ describe('routing', () => {
 
   it('shows the 404 page for unknown application routes', async () => {
     renderRoute('/app/does-not-exist');
-    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.getByText('404')).toBeInTheDocument();
+    // The AppLayout may mount its own heading before the child 404 route.
+    // Wait for the actual fallback page rather than accepting the shell heading.
+    expect(await screen.findByText('404')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 });
