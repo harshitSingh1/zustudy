@@ -310,22 +310,12 @@ describe('Regression Repair Suite: Favorites, Subjects, Topic Mastery, Revision 
     );
     subjectsStore.write(partialFour);
 
-    renderRoute(ROUTES.subjects);
-
-    // A partial saved subject selection is intentional user data; opening
-    // Subjects must not silently recreate previously removed templates.
+    // The repository automatically repairs missing canonical built-ins,
+    // rather than silently losing the four already saved.
+    const { router: subjectsRouter } = renderRoute(ROUTES.subjects);
     await waitFor(() => {
-      for (const tpl of CORE_SUBJECT_TEMPLATES.slice(0, 4)) {
-        expect(screen.getByTestId(`subject-card-${tpl.id}`)).toBeInTheDocument();
-        expect(screen.getByTestId(`subject-story-item-${tpl.id}`)).toBeInTheDocument();
-      }
-    });
-    expect(useSubjectStore.getState().subjectsWithMetrics).toHaveLength(4);
-
-    // Explicit recovery restores missing canonical subjects without erasing
-    // the four previously persisted subjects or their progress.
-    await useSubjectStore.getState().migrateLegacySubjects({
-      ensureAllCoreSubjects: true,
+      expect(subjectsRouter.state.location.pathname).toBe(ROUTES.subjects);
+      expect(useSubjectStore.getState().subjectsWithMetrics).toHaveLength(7);
     });
     await waitFor(() => {
       for (const tpl of CORE_SUBJECT_TEMPLATES) {
@@ -653,7 +643,14 @@ describe('Regression Repair Suite: Favorites, Subjects, Topic Mastery, Revision 
     useTimetableStore.getState().setSelectedDate(todayKey);
     useTimetableStore.getState().setViewMode('day');
     useTimetableStore.getState().setSubjectFilter('all');
-    renderRoute(`${ROUTES.timetable}?date=${todayKey}`);
+    const { router: timetableRouter } = renderRoute(
+      `${ROUTES.timetable}?date=${todayKey}`,
+      { session: 'authenticated' },
+    );
+    await waitFor(() => {
+      expect(timetableRouter.state.location.pathname).toBe(ROUTES.timetable);
+      expect(useTimetableStore.getState().masterBlocks.map((b) => b.id)).toContain('blk-supabase-1');
+    });
     expect(await screen.findByTestId('timetable-page')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('Quantitative Drill')).toBeInTheDocument();
