@@ -76,8 +76,68 @@ Deno.serve(async (req: Request) => {
       }, 200, req);
     }
 
+    // Shared price catalogue: accessible to any authenticated student.
+    // Price records are public product information; writes remain admin-only.
+    if (action === 'prices') {
+      const [prices, history] = await Promise.all([
+        db.from('membership_prices').select('*').eq('is_active', true),
+        db.from('membership_price_history').select('*').order('recorded_at', { ascending: false }).limit(500),
+      ]);
+      if (prices.error || history.error) {
+        return jsonResponse({ error: 'Unable to load current pricing.' }, 500, req);
+      }
+      return jsonResponse({ prices: prices.data ?? [], history: history.data ?? [] }, 200, req);
+    }
+
     if (!(await isAuthorizedAdmin(req))) {
       return jsonResponse({ error: 'Administrator permission required.' }, 403, req);
+    }
+
+    if (action === 'update-price') {
+      const priceId = String(body.priceId ?? '').trim();
+      const offer = safeInt(body.offerAmountMinor, -1);
+      const reference = safeInt(body.referenceAmountMinor, -1);
+      const pricingMode = String(body.pricingMode ?? '');
+      const reason = String(body.reason ?? '').trim();
+      if (
+        !priceId || offer <= 0 || reference < offer ||
+        !Number.isSafeInteger(offer) || !Number.isSafeInteger(reference) ||
+        !['standard', 'introductory_launch', 'promotional'].includes(pricingMode) ||
+        reason.length < 3 || reason.length > 250
+      ) return jsonResponse({ error: 'Invalid price update parameters.' }, 400, req);
+
+      const { data: previous, error: lookupError } = await db
+        .from('membership_prices').select('*').eq('id', priceId).eq('is_active', true).single();
+      if (lookupError || !previous) return jsonResponse({ error: 'Active price not found.' }, 404, req);
+
+      const nowIso = new Date().toISOString();
+      const { data: updated, error: updateError } = await db.from('membership_prices')
+        .update({
+          reference_amount_minor: reference,
+          offer_amount_minor: offer,
+          pricing_mode: pricingMode,
+          updated_at: nowIso,
+        })
+        .eq('id', priceId)
+        .eq('updated_at', previous.updated_at)
+        .select('*').maybeSingle();
+      if (updateError || !updated) return jsonResponse({ error: 'Price could not be updated; refresh and retry.' }, 409, req);
+
+      // Append compliance history; fail visibly if the audit row cannot be saved.
+      const { error: historyError } = await db.from('membership_price_history').insert({
+        plan_code: updated.plan_code,
+        region_code: updated.region_code,
+        currency: updated.currency,
+        actual_charged_amount_minor: offer,
+        reference_amount_minor: reference,
+        recorded_at: nowIso,
+        change_reason: reason,
+      });
+      if (historyError) {
+        console.error('[commerce-coupons] Price history insert failed:', historyError.code);
+        return jsonResponse({ error: 'Price was updated, but the history record failed. Contact support before making another change.' }, 500, req);
+      }
+      return jsonResponse({ price: updated }, 200, req);
     }
 
     if (action === 'list') {
