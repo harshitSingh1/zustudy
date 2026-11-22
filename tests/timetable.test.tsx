@@ -810,7 +810,9 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     // the dialog before the timetable mutation completed.
     await waitFor(async () => {
       const blocks = await timetableRepository.getMasterBlocks();
-      expect(blocks.some((block) => block.startTime === '14:00')).toBe(true);
+      const todayKey = getTodayDateKey();
+      const occurrences = expandBlocksForDateRange(blocks, todayKey, todayKey);
+      expect(occurrences.some((item) => item.startTime === '14:00')).toBe(true);
     }, { timeout: 10000 });
 
     // Re-open session detail and mark completed
