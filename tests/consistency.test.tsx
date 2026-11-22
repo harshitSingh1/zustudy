@@ -649,27 +649,18 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(screen.getByTestId('missions-tab-weekly')).toBeInTheDocument();
     unmountMissions();
 
-    // 4. Direct navigation to /app/consistency redirects to Unified Progress (/app/progress)
-    const { unmount: unmountConsistency } = renderRoute('/app/consistency');
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'Your Progress',
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId('consistency-current-streak')).toHaveTextContent(
-      '1 day',
-    );
-    expect(screen.getByTestId('consistency-calendar-grid')).toBeInTheDocument();
+    // 4. The historical /app/consistency route now redirects to /app/progress,
+    // which hosts IQ Arena rather than the retired standalone consistency page.
+    const { unmount: unmountConsistency, router: consistencyRouter } = renderRoute('/app/consistency');
+    await waitFor(() => {
+      expect(consistencyRouter.state.location.pathname).toBe('/app/progress');
+    });
+    expect(await screen.findByTestId('progress-dashboard-page')).toBeInTheDocument();
+    expect(screen.getByTestId('featured-speed-math-card')).toBeInTheDocument();
 
-    // Switch to Hindi and verify localized heading
+    // Interface localization must not remove the destination page.
     await usePreferenceStore.getState().setInterfaceLanguage('hi');
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'आपकी प्रगति',
-      }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('progress-dashboard-page')).toBeInTheDocument();
     unmountConsistency();
 
     // Verify Progress Analytics and Dashboard share the exact same 1-day streak
