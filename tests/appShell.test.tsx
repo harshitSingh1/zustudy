@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import { ROUTES } from '@/lib/constants/routes';
 import { describe, expect, it } from 'vitest';
 import { renderRoute } from './renderRoute';
 
@@ -13,14 +14,21 @@ describe('application shell', () => {
     const dashboardLinks = screen.getAllByRole('link', { name: /Dashboard/i });
     expect(dashboardLinks.length).toBeGreaterThanOrEqual(1);
 
-    const timetableLinks = screen.getAllByRole('link', { name: /Timetable/i });
+    // Nav labels are translated and may use Study Plan rather than Timetable.
+    // Verify the actual destination, not a previous copywriting choice.
+    const timetableLinks = screen.getAllByRole('link').filter(
+      (link) => link.getAttribute('href') === ROUTES.timetable,
+    );
     expect(timetableLinks.length).toBeGreaterThanOrEqual(1);
   });
 
   it('marks the active navigation item with aria-current', async () => {
     renderRoute('/app/timetable/week');
 
-    const links = await screen.findAllByRole('link', { name: /Timetable/i });
+    await screen.findByTestId('timetable-heading-badge');
+    const links = screen.getAllByRole('link').filter(
+      (link) => link.getAttribute('href') === ROUTES.timetable,
+    );
     const active = links.filter((link) => link.getAttribute('aria-current') === 'page');
     expect(active.length).toBeGreaterThanOrEqual(1);
   });
