@@ -425,6 +425,12 @@ export const commerceRepository = {
     couponValidation: CouponValidationResult | null;
   }> {
     const db = readDb();
+    if (isSupabaseConfigured()) {
+      // Never quote a stale browser price for a real cloud checkout.
+      const pricing = await commerceRepository.fetchSharedPricingSnapshot();
+      db.prices = pricing.prices;
+      db.priceHistory = pricing.history;
+    }
     const { regionCode, currency, normalizedCountry } = resolveRegionFromCountry(
       params.billingCountry,
     );
