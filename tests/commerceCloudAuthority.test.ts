@@ -122,6 +122,14 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
             effective_from: '2026-11-22T00:00:00Z', updated_at: '2026-11-22T00:00:00Z',
           }],
           history: [],
+          flags: {
+            commerceLiveEnabled: false,
+            razorpayInternationalEnabled: false,
+            enableSubscriptionCoinRedemption: false,
+            gstEnabled: false,
+            gstRateBps: 1800,
+            gstPricesInclusive: true,
+          },
           price: {
             id: 'price_in_monthly', plan_code: 'pro_monthly', region_code: 'IN',
             currency: 'INR', reference_amount_minor: 19900, offer_amount_minor: 900,
@@ -134,6 +142,7 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
     });
     const shared = await commerceRepository.fetchSharedPricingSnapshot();
     expect(shared.prices[0].offerAmountMinor).toBe(900);
+    expect(shared.flags.commerceLiveEnabled).toBe(false);
     const updated = await commerceRepository.adminUpdatePlanPrice({
       priceId: 'price_in_monthly',
       offerAmountMinor: 900,
