@@ -449,6 +449,80 @@ export const commerceRepository = {
     summary: CheckoutSummaryResult;
     activatedEntitlement?: UserMembershipEntitlementRecord;
   }> {
+    // Authenticated production/staging checkouts must be finalized by the server.
+    // Never fall back to local coupon validation or simulated Pro grants.
+    if (isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error('Checkout backend unavailable.');
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError || !authData.user || authData.user.id !== params.userId) {
+        throw new Error('Sign in to your account before purchasing Pro.');
+      }
+      const { data, error } = await client.functions.invoke<{
+        order?: CouponApiRow;
+        activatedEntitlement?: Record<string, unknown> | null;
+        error?: string;
+      }>('create-razorpay-order', {
+        body: {
+          planCode: params.planCode,
+          billingCountry: params.billingCountry,
+          couponCode: params.couponCode ?? null,
+          idempotencyKey: params.idempotencyKey ??
+            `ord_${params.userId}_${params.planCode}_${Date.now()}`,
+        },
+      });
+      if (error || !data || !data.order || data.error) {
+        throw new Error(data?.error || 'Server checkout failed. No purchase was activated.');
+      }
+      const order = mapServerPurchaseOrder(data.order, params.userId);
+      // Local pricing is display-only. The Edge Function recomputes final amounts.
+      const localPreview = await this.getCheckoutSummary({
+        userId: params.userId, planCode: params.planCode,
+        billingCountry: params.billingCountry,
+        detectedCountry: params.detectedCountry,
+      });
+      const summary: CheckoutSummaryResult = {
+        ...localPreview.summary,
+        listAmountMinor: order.listAmountMinor,
+        baseOfferAmountMinor: order.baseOfferAmountMinor,
+        promotionDiscountMinor: order.promotionDiscountMinor,
+        couponDiscountMinor: order.couponDiscountMinor,
+        subtotalMinor: Math.max(
+          0,
+          order.baseOfferAmountMinor - order.promotionDiscountMinor - order.couponDiscountMinor,
+        ),
+        taxAmountMinor: order.taxAmountMinor,
+        taxRateBps: order.taxRateBps,
+        finalAmountMinor: order.finalAmountMinor,
+        appliedCouponCode: order.couponCodeSnapshot,
+        currency: order.currency,
+        regionCode: order.regionCode,
+        gatewayAvailable: order.gateway === 'free_coupon' || localPreview.summary.gatewayAvailable,
+      };
+      const rawEnt = data.activatedEntitlement;
+      const activatedEntitlement: UserMembershipEntitlementRecord | undefined =
+        rawEnt && String(rawEnt.user_id) === params.userId && rawEnt.tier === 'pro'
+          ? {
+            userId: params.userId,
+            tier: 'pro',
+            status: String(rawEnt.status ?? 'active') as UserMembershipEntitlementRecord['status'],
+            source: String(rawEnt.source ?? 'promo_grant') as UserMembershipEntitlementRecord['source'],
+            startedAt: String(rawEnt.started_at ?? new Date().toISOString()),
+            expiresAt: rawEnt.expires_at == null ? null : String(rawEnt.expires_at),
+            cancelledAt: rawEnt.cancelled_at == null ? null : String(rawEnt.cancelled_at),
+            grantedBy: rawEnt.granted_by == null ? null : String(rawEnt.granted_by),
+            notes: rawEnt.notes == null ? null : String(rawEnt.notes),
+            metadata: (rawEnt.metadata ?? {}) as Record<string, unknown>,
+            createdAt: String(rawEnt.created_at ?? new Date().toISOString()),
+            updatedAt: String(rawEnt.updated_at ?? new Date().toISOString()),
+          }
+          : undefined;
+      if (order.gateway === 'free_coupon' && order.status === 'paid' && !activatedEntitlement) {
+        throw new Error('Coupon order was not confirmed as a Pro entitlement. Contact support; do not redeem again.');
+      }
+      return { order, summary, activatedEntitlement };
+    }
+
     const now = params.now ?? new Date();
     const nowIso = now.toISOString();
     const db = readDb();
