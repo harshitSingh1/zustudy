@@ -1590,6 +1590,22 @@ export const commerceRepository = {
     bulkCount?: number;
     admin: AdminActorMeta;
   }): Promise<{ campaign: CouponCampaignRecord; codes: CouponCodeRecord[] }> {
+    if (isSupabaseConfigured()) {
+      const result = await invokeCouponApi<{
+        campaign: CouponApiRow;
+        codes: CouponApiRow[];
+      }>({
+        action: 'create',
+        campaign: params.campaign,
+        sharedCode: params.sharedCode ?? null,
+        bulkPrefix: params.bulkPrefix ?? null,
+        bulkCount: params.bulkCount ?? 10,
+      });
+      return {
+        campaign: mapServerCampaign(result.campaign),
+        codes: result.codes.map(mapServerCouponCode),
+      };
+    }
     const db = readDb();
     const nowIso = new Date().toISOString();
     const campaign: CouponCampaignRecord = {
@@ -1651,6 +1667,12 @@ export const commerceRepository = {
     status: CouponCampaignRecord['status'];
     admin: AdminActorMeta;
   }): Promise<CouponCampaignRecord> {
+    if (isSupabaseConfigured()) {
+      const result = await invokeCouponApi<{ campaign: CouponApiRow }>({
+        action: 'update', campaignId: params.campaignId, status: params.status,
+      });
+      return mapServerCampaign(result.campaign);
+    }
     const db = readDb();
     const campaign = db.couponCampaigns.find((c) => c.id === params.campaignId);
     if (!campaign) throw new Error('Coupon campaign not found.');
