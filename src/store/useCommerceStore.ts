@@ -292,8 +292,16 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
       useMembershipStore.getState().setMembershipRecord(persistedEnt);
     }
 
+    const projected = projectDbToState(db, userId, refCode);
+    // Cloud coupon lists are fetched separately through the admin-only
+    // server endpoint. Do not replace them with an unrelated browser cache.
+    if (isSupabaseConfigured()) {
+      projected.couponCampaigns = get().couponCampaigns;
+      projected.couponCodes = get().couponCodes;
+      projected.couponRedemptions = get().couponRedemptions;
+    }
     set({
-      ...projectDbToState(db, userId, refCode),
+      ...projected,
       activeUserId: userId,
       isHydrated: true,
       isLoading: false,
