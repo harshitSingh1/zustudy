@@ -727,8 +727,8 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     const user = userEvent.setup();
     renderRoute('/app/timetable/day');
 
-    // Create a daily recurring session via More Options
-    await user.click(await screen.findByTestId('timetable-add-session-button'));
+    // Use the add action belonging to the daily timeline.
+    await user.click(await screen.findByTestId('timetable-day-add-session-button'));
     await user.click(screen.getByTestId('session-more-options-toggle'));
     await user.type(
       screen.getByTestId('session-title-input'),
@@ -857,7 +857,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('renders cleanly in Light and Dark themes and supports English, Hindi, and Hinglish', async () => {
     renderRoute('/app/timetable');
-    expect(await screen.findByTestId('timetable-heading-badge')).toHaveTextContent('My Study Plan');
+    expect(await screen.findByTestId('timetable-heading-badge')).toHaveTextContent('Progress');
 
     // Switch to Dark theme and Hindi
     await usePreferenceStore.getState().setTheme('dark');
