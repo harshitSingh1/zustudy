@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as supabaseClientModule from '@/lib/supabase/client';
 import * as XLSX from 'xlsx';
 import {
   calculateKnockoutQuestionScore,
@@ -53,6 +54,7 @@ function getCorrectOptionId(q: {
 
 describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30 Scenarios)', () => {
   beforeEach(async () => {
+    vi.restoreAllMocks();
     window.localStorage.clear();
     leagueQuestionBankService.clearAllForTests();
     await useLeagueStore.getState().resetStoreForTests();
@@ -865,6 +867,11 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
   // =========================================================================
   describe('Admin UI: League Question Management & 10-Tier Calibration', () => {
     it('renders League Question Management with all 3 isolated bank tabs and 10-tier calibration controls', async () => {
+      // This UI fixture authorizes a synthetic admin, not a remote Supabase
+      // account. Prevent auth initialization and page effects from opening
+      // real sessions or WebSocket connections.
+      vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
+      vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
       useAuthStore.setState({
         status: 'authenticated',
         user: {
@@ -892,6 +899,16 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
     });
 
     it('renders only Weekly and Biweekly graph (no 1v1 Rating History graph) on Dashboard and Profile', async () => {
+      // Reset the preceding synthetic admin identity and isolate League
+      // profile hydration from any configured remote backend.
+      vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
+      vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
+      useAuthStore.setState({
+        status: 'local_only',
+        workspaceMode: 'local_only',
+        isInitialized: true,
+        user: null,
+      });
       await useLeagueStore.getState().hydrateLeagueHub({ userId: 'u-graph-ui' });
 
       renderRoute('/app/profile');
