@@ -32,7 +32,14 @@ export function renderRoute(
 ) {
   if (options.session !== 'none' && (path === '/app' || path.startsWith('/app/') || path === '/onboarding')) {
     createDemoSessionStorage();
-    useAuthStore.setState({
+    // Admin UI tests provide an authenticated identity explicitly. Do not
+    // replace it with a demo user: RequireAdmin must verify matching IDs.
+    const existingAuth = useAuthStore.getState();
+    const preserveAdminIdentity =
+      path.startsWith('/app/admin') &&
+      existingAuth.status === 'authenticated' &&
+      Boolean(existingAuth.user?.id);
+    if (!preserveAdminIdentity) useAuthStore.setState({
       status: 'local_only',
       workspaceMode: 'local_only',
       isInitialized: true,
