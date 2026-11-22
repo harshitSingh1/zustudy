@@ -164,7 +164,7 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
       screen.getByRole('heading', { name: 'Quantitative Aptitude' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Reasoning / General Intelligence' }),
+      screen.getByRole('heading', { name: 'Verbal Reasoning' }),
     ).toBeInTheDocument();
   });
 
