@@ -1,9 +1,22 @@
 import { render } from '@testing-library/react';
+import { afterEach } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { appRoutes } from '@/app/router';
 import { useAuthStore } from '@/store/useAuthStore';
 import { createDemoSessionStorage } from '@/features/auth/services/session';
+
+// RTL unmounts rendered React trees, but memory routers also own their own
+// subscriptions and pending navigations. Dispose each router after its test
+// so late async work from a previous route cannot affect later assertions.
+const activeTestRouters = new Set<ReturnType<typeof createMemoryRouter>>();
+
+afterEach(() => {
+  for (const router of activeTestRouters) {
+    router.dispose();
+  }
+  activeTestRouters.clear();
+});
 
 /**
  * Route-rendering tests for student workspace pages need an explicit demo
@@ -29,6 +42,7 @@ export function renderRoute(
   }
 
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
+  activeTestRouters.add(router);
   const rendered = render(
     <AppProviders>
       <RouterProvider router={router} />
