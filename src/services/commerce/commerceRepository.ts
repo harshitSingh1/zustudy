@@ -286,6 +286,22 @@ async function invokeCouponApi<T>(body: Record<string, unknown>): Promise<T> {
   return data;
 }
 
+function mapServerEntitlement(raw: Record<string, unknown>, userId: string): UserMembershipEntitlementRecord {
+  return {
+    userId, tier: raw.tier === 'pro' ? 'pro' : 'free',
+    status: String(raw.status ?? 'active') as UserMembershipEntitlementRecord['status'],
+    source: String(raw.source ?? 'default_free') as UserMembershipEntitlementRecord['source'],
+    startedAt: String(raw.started_at ?? new Date().toISOString()),
+    expiresAt: raw.expires_at == null ? null : String(raw.expires_at),
+    cancelledAt: raw.cancelled_at == null ? null : String(raw.cancelled_at),
+    grantedBy: raw.granted_by == null ? null : String(raw.granted_by),
+    notes: raw.notes == null ? null : String(raw.notes),
+    metadata: (raw.metadata ?? {}) as Record<string, unknown>,
+    createdAt: String(raw.created_at ?? new Date().toISOString()),
+    updatedAt: String(raw.updated_at ?? new Date().toISOString()),
+  };
+}
+
 function mapServerPurchaseOrder(row: CouponApiRow, userId: string): MembershipPurchaseOrderRecord {
   return {
     id: String(row.id),
@@ -516,6 +532,7 @@ export const commerceRepository = {
     order: MembershipPurchaseOrderRecord;
     summary: CheckoutSummaryResult;
     activatedEntitlement?: UserMembershipEntitlementRecord;
+    razorpayKeyId?: string | null;
   }> {
     // Authenticated production/staging checkouts must be finalized by the server.
     // Never fall back to local coupon validation or simulated Pro grants.
@@ -529,6 +546,7 @@ export const commerceRepository = {
       const { data, error } = await client.functions.invoke<{
         order?: CouponApiRow;
         activatedEntitlement?: Record<string, unknown> | null;
+        razorpayKeyId?: string | null;
         error?: string;
       }>('create-razorpay-order', {
         body: {
@@ -568,27 +586,14 @@ export const commerceRepository = {
         gatewayAvailable: order.gateway === 'free_coupon' || localPreview.summary.gatewayAvailable,
       };
       const rawEnt = data.activatedEntitlement;
-      const activatedEntitlement: UserMembershipEntitlementRecord | undefined =
+      const activatedEntitlement =
         rawEnt && String(rawEnt.user_id) === params.userId && rawEnt.tier === 'pro'
-          ? {
-            userId: params.userId,
-            tier: 'pro',
-            status: String(rawEnt.status ?? 'active') as UserMembershipEntitlementRecord['status'],
-            source: String(rawEnt.source ?? 'promo_grant') as UserMembershipEntitlementRecord['source'],
-            startedAt: String(rawEnt.started_at ?? new Date().toISOString()),
-            expiresAt: rawEnt.expires_at == null ? null : String(rawEnt.expires_at),
-            cancelledAt: rawEnt.cancelled_at == null ? null : String(rawEnt.cancelled_at),
-            grantedBy: rawEnt.granted_by == null ? null : String(rawEnt.granted_by),
-            notes: rawEnt.notes == null ? null : String(rawEnt.notes),
-            metadata: (rawEnt.metadata ?? {}) as Record<string, unknown>,
-            createdAt: String(rawEnt.created_at ?? new Date().toISOString()),
-            updatedAt: String(rawEnt.updated_at ?? new Date().toISOString()),
-          }
+          ? mapServerEntitlement(rawEnt, params.userId)
           : undefined;
       if (order.gateway === 'free_coupon' && order.status === 'paid' && !activatedEntitlement) {
         throw new Error('Coupon order was not confirmed as a Pro entitlement. Contact support; do not redeem again.');
       }
-      return { order, summary, activatedEntitlement };
+      return { order, summary, activatedEntitlement, razorpayKeyId: data.razorpayKeyId };
     }
 
     const now = params.now ?? new Date();
@@ -739,12 +744,48 @@ export const commerceRepository = {
     razorpayPaymentId: string;
     signatureVerified: boolean;
     paymentMethod?: string;
+    razorpaySignature?: string;
     now?: Date;
   }): Promise<{
     order: MembershipPurchaseOrderRecord;
     entitlement: UserMembershipEntitlementRecord;
     alreadyProcessed: boolean;
   }> {
+    if (isSupabaseConfigured()) {
+      if (!params.razorpaySignature) {
+        throw new Error('Missing signed Razorpay checkout response. Membership not activated.');
+      }
+      const client = getSupabaseClient();
+      if (!client) throw new Error('Payment verification server unavailable.');
+      const { data: authData } = await client.auth.getUser();
+      if (!authData.user) throw new Error('Sign in to verify your payment.');
+      const { data, error } = await client.functions.invoke<{
+        verified?: boolean;
+        error?: string;
+        entitlement?: Record<string, unknown>;
+        alreadyProcessed?: boolean;
+      }>('verify-razorpay-payment', {
+        body: {
+          razorpay_order_id: params.razorpayOrderId,
+          razorpay_payment_id: params.razorpayPaymentId,
+          razorpay_signature: params.razorpaySignature,
+        },
+      });
+      if (error || !data?.verified || !data.entitlement || data.error) {
+        throw new Error(data?.error || 'Payment verification pending. Please contact support if your account was charged.');
+      }
+      const entitlement = mapServerEntitlement(data.entitlement, authData.user.id);
+      if (entitlement.tier !== 'pro') throw new Error('Payment verified, but Pro activation is pending.');
+      return {
+        order: mapServerPurchaseOrder({
+          id: params.orderId, user_id: authData.user.id, status: 'paid',
+          razorpay_order_id: params.razorpayOrderId,
+          razorpay_payment_id: params.razorpayPaymentId,
+        }, authData.user.id),
+        entitlement,
+        alreadyProcessed: Boolean(data.alreadyProcessed),
+      };
+    }
     if (!params.signatureVerified) {
       throw new Error('Payment signature verification failed. Membership not activated.');
     }
