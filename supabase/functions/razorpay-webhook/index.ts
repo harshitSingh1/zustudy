@@ -77,29 +77,34 @@ Deno.serve(async (req: Request) => {
       .eq('event_id', eventId)
       .maybeSingle();
 
-    if (existing) {
+    if (existing?.processed) {
       return jsonResponse({ received: true, deduplicated: true }, 200, req);
     }
 
-    const { error: insertEventErr } = await supabase
-      .from('payment_webhook_events')
-      .insert({
-        provider: 'razorpay',
-        event_id: eventId,
-        event_type: eventType,
-        signature_valid: true,
-        processed: false,
-        payload,
-      });
+    if (!existing) {
+      const { error: insertEventErr } = await supabase
+        .from('payment_webhook_events')
+        .insert({
+          provider: 'razorpay',
+          event_id: eventId,
+          event_type: eventType,
+          signature_valid: true,
+          processed: false,
+          // Must match public.payment_webhook_events.raw_payload.
+          raw_payload: payload,
+        });
 
-    // Unique violation means a concurrent duplicate delivery won the race
-    if (insertEventErr) {
-      if (insertEventErr.code === '23505') {
-        return jsonResponse({ received: true, deduplicated: true }, 200, req);
+      if (insertEventErr) {
+        if (insertEventErr.code === '23505') {
+          // A concurrent request registered this event; let that request process it.
+          return jsonResponse({ received: true, deduplicated: true }, 200, req);
+        }
+        console.error('[razorpay-webhook] Failed to log webhook event:', insertEventErr.code);
+        return jsonResponse({ error: 'Unable to record webhook event.' }, 500, req);
       }
-      console.error('[razorpay-webhook] Failed to log webhook event:', insertEventErr.code);
-      return jsonResponse({ error: 'Unable to record webhook event.' }, 500, req);
     }
+    // A previously failed/unprocessed delivery may be retried safely.
+    // The order activation RPC is idempotent by order_id.
 
     const razorpayOrderId =
       (typeof paymentEntity?.order_id === 'string' && paymentEntity.order_id) ||
@@ -161,7 +166,7 @@ Deno.serve(async (req: Request) => {
         }
 
         if (razorpayPaymentId) {
-          await supabase.from('membership_payment_records').upsert(
+          const { error: paymentRecordError } = await supabase.from('membership_payment_records').upsert(
             {
               order_id: orderId,
               user_id: orderUserId,
@@ -181,10 +186,14 @@ Deno.serve(async (req: Request) => {
             },
             { onConflict: 'razorpay_payment_id' },
           );
+          if (paymentRecordError) {
+            console.error('[razorpay-webhook] Payment record write failed:', paymentRecordError.code);
+            return jsonResponse({ error: 'Payment record could not be persisted; delivery must be retried.' }, 500, req);
+          }
         }
 
         // Atomic conditional transition: prevents double-stacking with verify-razorpay-payment
-        const { data: transitioned } = await supabase
+        const { data: transitioned, error: transitionError } = await supabase
           .from('membership_purchase_orders')
           .update({
             status: 'paid',
@@ -197,16 +206,29 @@ Deno.serve(async (req: Request) => {
           .select('id')
           .maybeSingle();
 
-        if (transitioned) {
+        if (transitionError) {
+          console.error('[razorpay-webhook] Order transition failed:', transitionError.code);
+          return jsonResponse({ error: 'Order could not be updated; delivery must be retried.' }, 500, req);
+        }
+
+        // Even if the order was marked paid by a prior attempt, ensure that
+        // coupon conversion and membership activation completed. Both RPCs
+        // are idempotent by order_id.
+        if (transitioned || orderStatus === 'paid') {
           if (order.coupon_code_id) {
-            await supabase.rpc('convert_coupon_hold_to_redemption', {
-              p_order_id: orderId,
-            });
+            const { data: converted, error: conversionError } = await supabase.rpc(
+              'convert_coupon_hold_to_redemption',
+              { p_order_id: orderId },
+            );
+            if (conversionError || converted?.converted !== true) {
+              console.error('[razorpay-webhook] Coupon conversion failed:', conversionError?.code);
+              return jsonResponse({ error: 'Coupon conversion pending; delivery must be retried.' }, 500, req);
+            }
           }
 
           const planMeta = order.membership_plans as { duration_months?: number } | null;
           const durationMonths = Number(planMeta?.duration_months ?? 1);
-          await supabase.rpc('activate_pro_membership_period', {
+          const { error: activationError } = await supabase.rpc('activate_pro_membership_period', {
             p_user_id: orderUserId,
             p_plan_code: orderPlanCode,
             p_duration_months: durationMonths,
@@ -215,6 +237,10 @@ Deno.serve(async (req: Request) => {
             p_granted_by: null,
             p_reason: `Activated via verified Razorpay webhook (${eventType})`,
           });
+          if (activationError) {
+            console.error('[razorpay-webhook] Pro activation failed:', activationError.code);
+            return jsonResponse({ error: 'Membership activation pending; delivery must be retried.' }, 500, req);
+          }
         }
       } else if (eventType === 'payment.failed') {
         // Out-of-order protection: never downgrade an already paid or refunded order
@@ -231,10 +257,14 @@ Deno.serve(async (req: Request) => {
             .eq('status', 'held');
         }
       } else if (eventType === 'refund.processed') {
-        await supabase.rpc('revoke_membership_period_for_refund', {
+        const { error: refundError } = await supabase.rpc('revoke_membership_period_for_refund', {
           p_order_id: orderId,
           p_reason: `Refund processed via Razorpay webhook (${eventId})`,
         });
+        if (refundError) {
+          console.error('[razorpay-webhook] Refund revocation failed:', refundError.code);
+          return jsonResponse({ error: 'Refund access revocation pending; delivery must be retried.' }, 500, req);
+        }
       }
     }
 
