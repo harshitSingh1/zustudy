@@ -177,7 +177,10 @@ export function TimetableSessionDetailDialog({
         occurrence.isRecurring ? 'single' : 'all',
       );
       onOpenChange(false);
-    } catch {
+    } catch (error) {
+      // Preserve useful failure details in development/test diagnostics while
+      // keeping the message presented to students generic.
+      console.error('[timetable] Reschedule failed:', error);
       setRescheduleError('Unable to reschedule this session. Please try again.');
     } finally {
       setRescheduleSaving(false);
