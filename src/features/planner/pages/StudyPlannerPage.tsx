@@ -432,7 +432,9 @@ export function StudyPlannerPage() {
                             className="size-4"
                           />
                           <span className="text-foreground">
-                            {proposal.id}
+                            <span className="font-semibold">{proposal.missedCandidate.subjectName}</span>
+                            <span className="ml-2 text-foreground-soft">{proposal.missedCandidate.originalDate}</span>
+                            <span className="block text-xs text-foreground-soft">{proposal.explanation}</span>
                           </span>
                         </label>
                       ))
