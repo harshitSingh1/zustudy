@@ -1,6 +1,7 @@
+import { setLocalBackendModeForTesting } from '@/lib/supabase/client';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZustudyRewardsMenu } from '@/components/layout/ZustudyRewardsMenu';
 import { MembershipPage } from '@/features/commerce/pages/MembershipPage';
 import { RewardsShopPage } from '@/features/commerce/pages/RewardsShopPage';
@@ -55,11 +56,13 @@ const TEST_ADMIN = {
 
 describe('ZUSTUDY 2.0 Part 2 - Complete Monetization, Pricing, Razorpay, Coupons, Z-Coins, Referrals & Rewards Shop', () => {
   beforeEach(() => {
+    setLocalBackendModeForTesting(true);
     window.localStorage.clear();
     commerceRepository.clearAllForTests();
     useMembershipStore.getState().setDevOverrideTier(null);
     useMembershipStore.getState().resetMembershipToGuest();
   });
+  afterEach(() => setLocalBackendModeForTesting(false));
 
   // ---------------------------------------------------------------------------
   // A. PRICING, INTEGER MINOR UNITS, REGIONAL HONESTY & 30-DAY PRICE HISTORY
