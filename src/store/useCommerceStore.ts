@@ -117,6 +117,7 @@ interface CommerceStoreState {
   }) => Promise<{
     order: MembershipPurchaseOrderRecord;
     summary: CheckoutSummaryResult;
+    razorpayKeyId?: string | null;
   }>;
 
   completeVerifiedOrder: (params: {
@@ -125,6 +126,7 @@ interface CommerceStoreState {
     razorpayPaymentId: string;
     signatureVerified: boolean;
     paymentMethod?: string;
+    razorpaySignature?: string;
   }) => Promise<void>;
 
   redeemReward: (rewardItemId: string) => Promise<void>;
@@ -343,7 +345,7 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
     }
 
     await get().hydrateCommerce(state.activeUserId);
-    return { order: res.order, summary: res.summary };
+    return { order: res.order, summary: res.summary, razorpayKeyId: res.razorpayKeyId };
   },
 
   completeVerifiedOrder: async (params) => {
