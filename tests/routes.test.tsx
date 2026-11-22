@@ -1,4 +1,6 @@
 import { screen } from '@testing-library/react';
+import { matchRoutes } from 'react-router-dom';
+import { appRoutes } from '@/app/router';
 import { describe, expect, it } from 'vitest';
 import { renderRoute } from './renderRoute';
 
@@ -29,6 +31,12 @@ describe('routing', () => {
   });
 
   it('shows the 404 page for unknown application routes', async () => {
+    // First verify route configuration. If this fails, the bug is the
+    // router definition. If it passes but rendering fails, investigate the
+    // nested outlet/auth lifecycle instead.
+    const matches = matchRoutes(appRoutes, '/app/does-not-exist');
+    expect(matches?.at(-1)?.route.path).toBe('*');
+
     renderRoute('/app/does-not-exist');
     // The AppLayout may mount its own heading before the child 404 route.
     // Wait for the actual fallback page rather than accepting the shell heading.
