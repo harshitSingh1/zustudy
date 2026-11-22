@@ -2,7 +2,8 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderRoute } from './renderRoute';
 
-vi.mock('@/features/auth/services/session', () => ({
+vi.mock('@/features/auth/services/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/auth/services/session')>()),
   getCurrentSession: () => null,
 }));
 
