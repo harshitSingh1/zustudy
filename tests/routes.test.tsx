@@ -37,7 +37,11 @@ describe('routing', () => {
     const matches = matchRoutes(appRoutes, '/app/does-not-exist');
     expect(matches?.at(-1)?.route.path).toBe('*');
 
-    renderRoute('/app/does-not-exist');
+    const { router } = renderRoute('/app/does-not-exist');
+    // Route definition and rendered router state are separate: an effect may
+    // navigate away after matchRoutes selected the nested wildcard route.
+    expect(router.state.location.pathname).toBe('/app/does-not-exist');
+    expect(router.state.matches.at(-1)?.route.path).toBe('*');
     // The AppLayout may mount its own heading before the child 404 route.
     // Wait for the actual fallback page rather than accepting the shell heading.
     expect(await screen.findByText('404')).toBeInTheDocument();
