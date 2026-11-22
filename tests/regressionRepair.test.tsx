@@ -40,6 +40,7 @@ import type {
   TimetableSessionBlock,
 } from '@/types/domain';
 import { renderRoute } from './renderRoute';
+import * as supabaseClientModule from '@/lib/supabase/client';
 
 // Subject and timetable persistence tests must not be redirected by a
 // previously active guided product tour. Tour navigation has its own tests.
@@ -167,6 +168,10 @@ function makeTopicAttempt(params: {
 
 describe('Regression Repair Suite: Favorites, Subjects, Topic Mastery, Revision Capture & Timetable', () => {
   beforeEach(() => {
+    // This suite exercises local repository persistence and synthetic UUID
+    // ownership, not a real staging backend. Prevent presence/RPC/WebSocket
+    // calls from escaping the jsdom test worker.
+    vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
     window.localStorage.clear();
     useAuthStore.getState().resetForTesting();
     useSubjectStore.getState().resetStoreForTests();
