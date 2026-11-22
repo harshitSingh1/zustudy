@@ -180,6 +180,11 @@ export async function loadCommerceFlags(
     Deno.env.get('ENABLE_SUBSCRIPTION_COIN_REDEMPTION') === 'true';
 
   return {
+    // Report the database toggle separately from the effective payment gate.
+    // The admin UI must not show a database update as failed when the
+    // independent Edge Function environment kill switch remains disabled.
+    commerceLiveDatabaseEnabled: map.get('COMMERCE_LIVE_ENABLED') === true,
+    commerceLiveEnvironmentEnabled: envCommerceLive,
     commerceLiveEnabled:
       envCommerceLive && map.get('COMMERCE_LIVE_ENABLED') === true,
     razorpayInternationalEnabled:
