@@ -43,6 +43,12 @@ import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { renderRoute } from './renderRoute';
 
+// Tour steps may navigate away from the route under test. League panel
+// assertions exercise the destination page, not the guided tour overlay.
+vi.mock('@/features/tour/components/ProductTourOverlay', () => ({
+  ProductTourOverlay: () => null,
+}));
+
 function getCorrectOptionId(q: {
   answerSnapshot: { kind: string; correctOptionId?: string };
   options: Array<{ id: string }>;
@@ -890,7 +896,10 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
         adminEmail: 'sharshitsingh007@gmail.com',
         adminRole: 'admin',
       });
-      renderRoute('/app/admin/league');
+      const { router: adminRouter } = renderRoute('/app/admin/league');
+      await vi.waitFor(() => {
+        expect(adminRouter.state.location.pathname).toBe('/app/admin/league');
+      });
 
       expect(
         await screen.findByTestId('admin-league-question-management'),
@@ -915,7 +924,10 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       });
       await useLeagueStore.getState().hydrateLeagueHub({ userId: 'u-graph-ui' });
 
-      renderRoute('/app/profile');
+      const { router: profileRouter } = renderRoute('/app/profile');
+      await vi.waitFor(() => {
+        expect(profileRouter.state.location.pathname).toBe('/app/profile');
+      });
       expect(await screen.findByTestId('league-progression-graph')).toBeInTheDocument();
       expect(screen.getByTestId('league-graph-filter-all')).toBeInTheDocument();
       expect(screen.getByTestId('league-graph-filter-weekly')).toBeInTheDocument();
