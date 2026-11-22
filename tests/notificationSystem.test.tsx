@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as supabaseClientModule from '@/lib/supabase/client';
 import { renderRoute } from './renderRoute';
 import { notificationRepository } from '@/services/repositories';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -15,6 +16,10 @@ import type { AuthenticatedUserSummary } from '@/services/auth/authService';
 describe('ZUSTUDY Notification System Redesign', () => {
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
+    // Broadcast fixtures target locally seeded synthetic students, never the
+    // configured remote Supabase project.
+    vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
     await notificationRepository.clearAll();
     useNotificationStore.setState({
       notifications: [],
