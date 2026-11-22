@@ -68,6 +68,14 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
               updated_at: '2026-11-19T00:00:00Z',
             }],
             history: [],
+            flags: {
+              commerceLiveEnabled: false,
+              razorpayInternationalEnabled: false,
+              enableSubscriptionCoinRedemption: false,
+              gstEnabled: false,
+              gstRateBps: 1800,
+              gstPricesInclusive: true,
+            },
           },
           error: null,
         };
