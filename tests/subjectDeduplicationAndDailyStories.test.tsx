@@ -551,7 +551,7 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
         .ledger.filter((tx) => tx.eventId.startsWith(`daily_story:${dateKey}:`));
       expect(ledgerAfterRehydrate).toHaveLength(2);
 
-      // Check Topic Mastery progression: Number System should be in_progress (1/50), NOT completed
+      // A wrong answer flags Number System for revision; it must never be marked mastered.
       const attempts = quizAttemptsStore.read() ?? [];
       const canonicalTopics = buildCanonicalTopicsForSubject({
         subject: qaSubject,
@@ -562,7 +562,7 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
       const numSysTopic = canonicalTopics.find(
         (t) => t.id === 'tax_topic_math_number_system',
       );
-      expect(numSysTopic?.status).toBe('in_progress');
+      expect(numSysTopic?.status).toBe('needs_revision');
       expect(
         canonicalTopics.filter((t) => t.status === 'completed'),
       ).toHaveLength(0);
