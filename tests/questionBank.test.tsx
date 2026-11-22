@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as supabaseClientModule from '@/lib/supabase/client';
 import { detectQuestionDuplicate } from '@/services/questionBank/duplicateDetector';
 import {
   exportQuestionsToCsv,
@@ -469,6 +470,9 @@ describe('ZUSTUDY Prompt 15 — Question Bank Management, Admin Studio & Content
   });
 
   it('5. renders Admin Studio routes (/app/admin/question-bank, /new, /import, /review, /taxonomy), seeds sample bank, and supports Hindi localization', async () => {
+    // Synthetic admin fixture must not contact the configured remote backend.
+    vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
+    vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
     useAuthStore.setState({
       status: 'authenticated',
       user: {
@@ -487,6 +491,8 @@ describe('ZUSTUDY Prompt 15 — Question Bank Management, Admin Studio & Content
       adminEmail: 'sharshitsingh007@gmail.com',
       adminUserId: 'admin-007',
       isCheckingAuth: false,
+      authCheckStatus: 'authorized',
+      adminRole: 'admin',
     });
 
     renderRoute('/app/admin/question-bank');
