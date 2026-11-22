@@ -29,9 +29,10 @@ export function renderRoute(
   }
 
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
-  return render(
+  const rendered = render(
     <AppProviders>
       <RouterProvider router={router} />
     </AppProviders>,
   );
+  return { ...rendered, router };
 }
