@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Plus,
   Flame,
   Target,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ export function TimetableSummaryBar({
   profile,
   selectedDate,
   twelveMonthSummary,
+  onAddSession,
 }: TimetableSummaryBarProps) {
   const { t, language } = useTranslation();
   const locale = language === 'hi' ? 'hi-IN' : 'en-IN';
@@ -142,6 +144,18 @@ export function TimetableSummaryBar({
       data-testid="timetable-summary-bar"
       className="relative flex items-center gap-2"
     >
+      {onAddSession && (
+        <button
+          type="button"
+          onClick={onAddSession}
+          data-testid="timetable-add-session-button"
+          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-foreground shadow-xs transition-colors hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Plus aria-hidden="true" className="size-4 text-primary" />
+          {t('timetable.dialog.createTitle')}
+        </button>
+      )}
+
       {/* Left medium scroll icon button */}
       <button
         type="button"
