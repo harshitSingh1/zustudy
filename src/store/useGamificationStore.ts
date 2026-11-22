@@ -522,7 +522,12 @@ export const useGamificationStore = create<GamificationStoreState>()(
         const remoteAvatar = (
           data?.personalization as { avatar?: StudentAvatarConfig } | null
         )?.avatar;
-        if (remoteAvatar && JSON.stringify(remoteAvatar) === JSON.stringify(saved.avatar)) {
+        if (
+          remoteAvatar &&
+          (Object.keys(saved.avatar) as Array<keyof StudentAvatarConfig>).every(
+            (key) => remoteAvatar[key] === saved.avatar[key],
+          )
+        ) {
           return { ok: true };
         }
       } catch {
