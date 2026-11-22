@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { resolvePlannedSetupForSubject } from '@/features/focus/pages/FocusPage';
 import { createDefaultOnboardingProfile } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { useAuthStore } from '@/store/useAuthStore';
 import { generateStudyPlan } from '@/services/planner/scheduleGenerator';
 import {
   computeCanonicalWeeklyGoalMinutes,
@@ -896,6 +897,7 @@ describe('Phase 5 & 6: Automatic Engagement Tracking, Focus Mode Precedence, Idl
 describe('Phase 7 & 8: Cross-Screen Consistency & Data Preservation Migration', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    useAuthStore.getState().resetForTesting();
   });
 
   it('maintains identical daily goal, subject target, and study totals across Dashboard, Subjects, and Progress while preserving historical data', async () => {
@@ -1013,6 +1015,24 @@ describe('Phase 7 & 8: Cross-Screen Consistency & Data Preservation Migration', 
 
   it('tracks Focus Mode and Subject Page engagement when user is logged in with a UUID while stores query with DEMO_USER_ID, and credits short subject page visits (>= 1m)', async () => {
     const loggedInUuid = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
+    // A stored onboarding UUID is not itself an authenticated session.
+    // Establish the matching auth identity so record ownership is verified
+    // against the signed-in user rather than weakening cross-account isolation.
+    useAuthStore.setState({
+      status: 'authenticated',
+      workspaceMode: 'cloud_authenticated',
+      isInitialized: true,
+      user: {
+        id: loggedInUuid,
+        email: 'priya@example.com',
+        fullName: 'Priya Verma',
+        avatarUrl: null,
+        emailVerified: true,
+        provider: 'email',
+        createdAt: '2026-11-15T09:00:00.000Z',
+        lastSignInAt: '2026-11-16T08:00:00.000Z',
+      },
+    });
     const baseProfile = createDefaultOnboardingProfile(loggedInUuid);
     onboardingProfileStore.write({
       ...baseProfile,
