@@ -37,6 +37,11 @@ export function StudyPlannerPage() {
   const requestDraft = usePlannerStore((s) => s.requestDraft);
   const proposedPlan = usePlannerStore((s) => s.proposedPlan);
   const optimizationResult = usePlannerStore((s) => s.optimizationResult);
+  const recoveryProposalsPreview = usePlannerStore((s) => s.recoveryProposalsPreview);
+  const generateBulkRecovery = usePlannerStore((s) => s.generateBulkRecovery);
+  const toggleRecoveryProposalSelection = usePlannerStore((s) => s.toggleRecoveryProposalSelection);
+  const confirmRecoveryProposals = usePlannerStore((s) => s.confirmRecoveryProposals);
+  const clearRecoveryPreview = usePlannerStore((s) => s.clearRecoveryPreview);
   const profileAvailabilityChange = usePlannerStore(
     (s) => s.profileAvailabilityChange,
   );
@@ -95,14 +100,10 @@ export function StudyPlannerPage() {
 
     if (queryTab) {
       if (
-        (['generate', 'optimize', 'settings'] as string[]).includes(queryTab)
+        (['generate', 'optimize', 'recovery', 'settings'] as string[]).includes(queryTab)
       ) {
         setActiveTab(queryTab);
-      } else if (queryTab === 'recovery') {
-        setActiveTab('generate');
       }
-    } else if (activeTab === 'recovery') {
-      setActiveTab('generate');
     }
 
     if (querySubjectId) {
@@ -392,6 +393,72 @@ export function StudyPlannerPage() {
                 onAcceptOptimization={() => acceptOptimizationChanges()}
                 onDiscardOptimization={rejectOptimizationChanges}
               />
+            ) : activeTab === 'recovery' ? (
+              <section
+                data-testid="planner-recovery-section"
+                className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-bold text-foreground">
+                      {t('planner.tabs.recovery')}
+                    </h2>
+                    <p className="text-sm text-foreground-soft">
+                      Review a proposed schedule for missed study sessions before applying changes.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="planner-generate-recovery"
+                    onClick={() => generateBulkRecovery()}
+                  >
+                    Find missed sessions
+                  </Button>
+                </div>
+                {recoveryProposalsPreview !== null && (
+                  <div className="flex flex-col gap-3">
+                    {recoveryProposalsPreview.length === 0 ? (
+                      <p className="text-sm text-foreground-soft">
+                        No missed sessions need rescheduling.
+                      </p>
+                    ) : (
+                      recoveryProposalsPreview.map((proposal) => (
+                        <label key={proposal.id} className="flex items-center gap-3 rounded-lg border border-border p-3 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={proposal.selected}
+                            onChange={() => toggleRecoveryProposalSelection(proposal.id)}
+                            className="size-4"
+                          />
+                          <span className="text-foreground">
+                            {proposal.id}
+                          </span>
+                        </label>
+                      ))
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!recoveryProposalsPreview.some((proposal) => proposal.selected)}
+                        data-testid="planner-apply-recovery"
+                        onClick={() => void confirmRecoveryProposals()}
+                      >
+                        Apply selected recovery plan
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={clearRecoveryPreview}
+                      >
+                        Discard preview
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </section>
             ) : (
               <PlannerSettingsSection
                 preferences={preferences}
