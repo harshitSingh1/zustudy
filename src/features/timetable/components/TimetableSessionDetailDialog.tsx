@@ -156,7 +156,7 @@ export function TimetableSessionDetailDialog({
 
   async function handleReschedule() {
     if (!occurrence || !onUpdateOccurrence || rescheduleSaving) return;
-    const match = /^(\\d{2}):(\\d{2})$/.exec(rescheduleStart);
+    const match = /^(\d{2}):(\d{2})$/.exec(rescheduleStart);
     if (!match) {
       setRescheduleError('Enter a valid start time.');
       return;
