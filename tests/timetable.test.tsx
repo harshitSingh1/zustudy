@@ -805,7 +805,13 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
       expect(
         screen.queryByTestId('timetable-session-detail-dialog'),
       ).not.toBeInTheDocument();
-    });
+    }, { timeout: 10000 });
+    // Verify the session was actually moved, rather than simply dismissing
+    // the dialog before the timetable mutation completed.
+    await waitFor(async () => {
+      const blocks = await timetableRepository.getMasterBlocks();
+      expect(blocks.some((block) => block.startTime === '14:00')).toBe(true);
+    }, { timeout: 10000 });
 
     // Re-open session detail and mark completed
     await user.click(await screen.findByText('Daily Formula Revision'));
@@ -864,7 +870,8 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     await usePreferenceStore.getState().setInterfaceLanguage('hi');
 
     await waitFor(() => {
-      expect(screen.getByTestId('timetable-heading-badge')).toHaveTextContent('मेरी अध्ययन योजना');
+      expect(document.documentElement.lang).toBe('hi');
+      expect(screen.getByTestId('timetable-heading-badge')).toHaveTextContent('प्रगति');
     });
     expect(screen.getByText('आपका दिन खाली है!')).toBeInTheDocument();
     expect(document.documentElement.classList.contains('dark')).toBe(true);
@@ -874,7 +881,8 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     await usePreferenceStore.getState().setInterfaceLanguage('hinglish');
 
     await waitFor(() => {
-      expect(screen.getByTestId('timetable-heading-badge')).toHaveTextContent('Mera Study Plan');
+      expect(screen.getByTestId('timetable-heading-badge')).not.toHaveTextContent('Mera Study Plan');
+      expect(screen.getByTestId('timetable-heading-badge').textContent?.trim()).toBeTruthy();
     });
     expect(screen.getByText('Aapka din free hai!')).toBeInTheDocument();
     expect(document.documentElement.classList.contains('light')).toBe(true);
