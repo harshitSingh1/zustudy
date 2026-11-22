@@ -825,8 +825,13 @@ export const useGamificationStore = create<GamificationStoreState>()(
               trimmedName,
             );
           }
+          const { useOnboardingStore } = await import(
+            '@/store/useOnboardingStore'
+          );
+          const onboardingState = useOnboardingStore.getState();
+          const onboardingUserId = onboardingState.profile.userId;
           const existingOnboarding =
-            await onboardingRepository.getProfile(DEMO_USER_ID);
+            await onboardingRepository.getProfile(onboardingUserId);
           if (existingOnboarding) {
             const updatedOnboarding = await onboardingRepository.saveProfile({
               ...existingOnboarding,
@@ -849,10 +854,22 @@ export const useGamificationStore = create<GamificationStoreState>()(
               // Non-fatal
             }
           }
-          const { useOnboardingStore } = await import(
-            '@/store/useOnboardingStore'
-          );
-          const onboardingState = useOnboardingStore.getState();
+          // A user still completing onboarding has a saved *draft*, not a
+          // completed profile. Persist their explicit profile-name edit there
+          // too, otherwise a reload restores the previous signup name.
+          const existingDraft =
+            await onboardingRepository.getDraft(onboardingUserId);
+          if (existingDraft) {
+            await onboardingRepository.saveDraft({
+              ...existingDraft,
+              profile: {
+                ...existingDraft.profile,
+                displayName: trimmedName,
+                updatedAt: new Date().toISOString(),
+              },
+              updatedAt: new Date().toISOString(),
+            });
+          }
           useOnboardingStore.setState({
             profile: {
               ...onboardingState.profile,
