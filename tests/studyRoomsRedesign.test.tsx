@@ -35,26 +35,18 @@ describe('Study Rooms Consolidated Redesign — Verification', () => {
           focusDurationMinutes: 50,
           breakDurationMinutes: 10,
         });
-      }).toThrow(/Active public room limit reached/i);
+      }).toThrow(/Free limit of 1 active Public Study Room/i);
 
-      // Create first private room - succeeds
-      const r2 = communityRepository.createRoom('student_user_1', {
-        name: 'Private Doubts Hub',
-        visibility: 'private',
-        focusDurationMinutes: 25,
-        breakDurationMinutes: 5,
-      });
-      expect(r2.room.visibility).toBe('private');
-
-      // Attempt second private room - rejected
+      // Under current membership policy, Free members cannot create
+      // private rooms; invited users can still join them.
       expect(() => {
         communityRepository.createRoom('student_user_1', {
-          name: 'Another Private Room',
+          name: 'Private Doubts Hub',
           visibility: 'private',
           focusDurationMinutes: 25,
           breakDurationMinutes: 5,
         });
-      }).toThrow(/Active private room limit reached/i);
+      }).toThrow(/Private Study Rooms are available with ZUSTUDY Pro/i);
     });
 
     it('allows administrators to create unlimited public and private rooms with official badge', () => {
@@ -146,12 +138,14 @@ describe('Study Rooms Consolidated Redesign — Verification', () => {
   describe('4. Invitations & Discovery', () => {
     it('manages room invitations and allows invited users to access private rooms', () => {
       communityRepository.getOrCreateProfile('student_user_2', 'Aarav');
+      // Admins may host an official private room; invitations remain
+      // available to invited students independently of their membership.
       const pRoom = communityRepository.createRoom('student_user_1', {
         name: 'Private Squad Room',
         visibility: 'private',
         focusDurationMinutes: 25,
         breakDurationMinutes: 5,
-      });
+      }, { isAdmin: true });
 
       // Before invitation: hidden from user 2
       expect(communityRepository.getRoomById('student_user_2', pRoom.room.id)).toBeNull();
