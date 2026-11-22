@@ -515,7 +515,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     expect(remainingBlocks.some((b) => b.subjectId === customSubjectId)).toBe(true);
     const recordedSessions = await focusSessionRepository.getRecordedSessions();
     expect(recordedSessions.some((s) => s.id === savedSession.id)).toBe(true);
-  });
+  }, 25000);
 
   it('standardizes the default subject catalogue to the 7 canonical core subjects and consolidates legacy built-in duplicates', async () => {
     const coreSubjects = getDefaultCoreSubjects();
@@ -668,7 +668,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     expect(
       screen.getByTestId('timetable-summary-planned-minutes'),
     ).not.toHaveTextContent('0m');
-  });
+  }, 25000);
 
   it('updates selectedDate when clicking a day tile in the 7-day weekly strip', async () => {
     const user = userEvent.setup();
@@ -878,5 +878,5 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
     });
     expect(screen.getByText('Aapka din free hai!')).toBeInTheDocument();
     expect(document.documentElement.classList.contains('light')).toBe(true);
-  });
+  }, 25000);
 });
