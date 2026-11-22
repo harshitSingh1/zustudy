@@ -275,9 +275,18 @@ Deno.serve(async (req: Request) => {
       }
 
       if (isFreeCouponCheckout) {
-        await supabase.rpc('convert_coupon_hold_to_redemption', {
-          p_order_id: order.id,
-        });
+        const { data: converted, error: conversionError } = await supabase.rpc(
+          'convert_coupon_hold_to_redemption',
+          { p_order_id: order.id },
+        );
+        if (conversionError || converted?.converted !== true) {
+          console.error('[create-razorpay-order] Coupon conversion failed:', conversionError?.code);
+          return jsonResponse(
+            { error: 'Coupon redemption could not be finalized. Please contact support before retrying.' },
+            500,
+            req,
+          );
+        }
       }
     }
 
