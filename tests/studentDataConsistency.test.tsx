@@ -82,6 +82,12 @@ describe('ZUSTUDY Critical Student Data Consistency & Profile Reconciliation', (
 
   beforeEach(() => {
     localStorage.clear();
+    // Most scenarios intentionally exercise local multi-user reconciliation
+    // with synthetic user IDs. Never send them to a real Supabase project.
+    // Dedicated remote-adapter scenarios below explicitly opt in and mock
+    // the Supabase client, preserving strict remote error assertions.
+    vi.restoreAllMocks();
+    vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
     useAuthStore.setState({
       status: 'authenticated',
       user: {
