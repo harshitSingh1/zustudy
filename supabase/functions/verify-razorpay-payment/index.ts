@@ -158,7 +158,7 @@ Deno.serve(async (req: Request) => {
         updated_at: nowIso,
       })
       .eq('id', order.id)
-      .neq('status', 'paid')
+      .in('status', ['pending_payment', 'failed'])
       .select('id')
       .maybeSingle();
 
@@ -166,8 +166,17 @@ Deno.serve(async (req: Request) => {
       console.error('[verify-razorpay-payment] Order transition failed:', transitionError.code);
       return jsonResponse({ error: 'Payment verified but order update failed. Please retry.' }, 500, req);
     }
-    if (!transitionedOrder && order.status !== 'paid') {
-      return jsonResponse({ error: 'Order was changed during verification. Please retry.' }, 409, req);
+    if (!transitionedOrder) {
+      // A concurrent webhook may have completed or refunded the order.
+      // Never grant access unless the current persisted state is still paid.
+      const { data: currentOrder, error: currentOrderError } = await supabase
+        .from('membership_purchase_orders')
+        .select('status')
+        .eq('id', order.id)
+        .single();
+      if (currentOrderError || currentOrder?.status !== 'paid') {
+        return jsonResponse({ error: 'Order was changed during verification. Please retry.' }, 409, req);
+      }
     }
     // Whether this request updated the order or a concurrent webhook did, 
     // complete all remaining idempotent steps before returning success.
