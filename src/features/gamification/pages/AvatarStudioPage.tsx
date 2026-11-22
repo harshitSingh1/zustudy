@@ -381,7 +381,13 @@ export const AvatarStudioPage: React.FC = () => {
         notify.error(res.error ?? t('gamification.avatar.lockedItemWarning'));
         return;
       }
-      notify.success(t('gamification.avatar.savedNotice'));
+      if (res.pendingSync) {
+        notify.info(
+          'Avatar saved on this device. Cloud sync is still pending; check your connection before switching browsers.',
+        );
+      } else {
+        notify.success(t('gamification.avatar.savedNotice'));
+      }
     } finally {
       setIsSaving(false);
     }
