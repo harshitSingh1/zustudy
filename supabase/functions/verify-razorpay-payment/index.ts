@@ -84,19 +84,13 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Fast-path idempotency check
-    if (order.status === 'paid') {
-      const { data: entitlement } = await supabase
-        .from('user_membership_entitlements')
-        .select('*')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      return jsonResponse(
-        { verified: true, alreadyProcessed: true, orderId: order.id, entitlement },
-        200,
-        req,
-      );
+    // A refunded or cancelled purchase must never be reactivated by a late client callback.
+    if (order.status === 'refunded' || order.status === 'cancelled') {
+      return jsonResponse({ error: 'This purchase is no longer eligible for activation.' }, 409, req);
     }
+    // Do not early-return for an order already marked paid: an earlier delivery
+    // may have updated order status but failed before applying membership.
+    // Reverify the payment and recover idempotently via the membership RPC.
 
     // 2. Confirm payment capture status, order_id, amount, and currency directly with Razorpay
     const authToken = btoa(`${keyId}:${keySecret}`);
@@ -132,7 +126,7 @@ Deno.serve(async (req: Request) => {
 
     // 3. Record payment idempotently
     const nowIso = new Date().toISOString();
-    await supabase.from('membership_payment_records').upsert(
+    const { error: recordError } = await supabase.from('membership_payment_records').upsert(
       {
         order_id: order.id,
         user_id: user.id,
@@ -149,9 +143,13 @@ Deno.serve(async (req: Request) => {
       },
       { onConflict: 'razorpay_payment_id' },
     );
+    if (recordError) {
+      console.error('[verify-razorpay-payment] Payment record persistence failed:', recordError.code);
+      return jsonResponse({ error: 'Payment verified but record persistence failed. Please retry.' }, 500, req);
+    }
 
     // 4. Atomic conditional order transition (prevents race with simultaneous webhook)
-    const { data: transitionedOrder } = await supabase
+    const { data: transitionedOrder, error: transitionError } = await supabase
       .from('membership_purchase_orders')
       .update({
         status: 'paid',
@@ -164,24 +162,26 @@ Deno.serve(async (req: Request) => {
       .select('id')
       .maybeSingle();
 
-    if (!transitionedOrder) {
-      const { data: entitlement } = await supabase
-        .from('user_membership_entitlements')
-        .select('*')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      return jsonResponse(
-        { verified: true, alreadyProcessed: true, orderId: order.id, entitlement },
-        200,
-        req,
-      );
+    if (transitionError) {
+      console.error('[verify-razorpay-payment] Order transition failed:', transitionError.code);
+      return jsonResponse({ error: 'Payment verified but order update failed. Please retry.' }, 500, req);
     }
+    if (!transitionedOrder && order.status !== 'paid') {
+      return jsonResponse({ error: 'Order was changed during verification. Please retry.' }, 409, req);
+    }
+    // Whether this request updated the order or a concurrent webhook did, 
+    // complete all remaining idempotent steps before returning success.
 
     // 5. Convert coupon reservation hold to finalized redemption
     if (order.coupon_code_id) {
-      await supabase.rpc('convert_coupon_hold_to_redemption', {
-        p_order_id: order.id,
-      });
+      const { data: converted, error: couponError } = await supabase.rpc(
+        'convert_coupon_hold_to_redemption',
+        { p_order_id: order.id },
+      );
+      if (couponError || converted?.converted !== true) {
+        console.error('[verify-razorpay-payment] Coupon conversion failed:', couponError?.code);
+        return jsonResponse({ error: 'Payment verified but coupon finalization failed. Please retry.' }, 500, req);
+      }
     }
 
     // 6. Activate/extend Pro period idempotently in PostgreSQL
