@@ -19,7 +19,9 @@ export function HeaderBreadcrumbs({ pathname }: HeaderBreadcrumbsProps) {
 
   const homeCrumb = { label: t('shell.breadcrumbs.home' as TranslationKey), to: ROUTES.dashboard };
   const currentCrumb = { label: t(meta.breadcrumbKey ?? meta.titleKey) };
-  const showHome = meta.path !== ROUTES.dashboard;
+  // Only the actual dashboard pathname is the breadcrumb root. Avoid treating
+  // other routes with Dashboard metadata as the root (or vice versa).
+  const showHome = pathname !== ROUTES.dashboard;
 
   return (
     <nav
