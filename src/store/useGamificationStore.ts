@@ -869,6 +869,12 @@ export const useGamificationStore = create<GamificationStoreState>()(
               },
               updatedAt: new Date().toISOString(),
             });
+          } else if (!onboardingState.profile.onboardingCompleted) {
+            // Profile settings may be used before the first onboarding draft
+            // exists. Create one so subsequent hydration keeps this edit.
+            await onboardingState.updateProfileDraft({
+              displayName: trimmedName,
+            });
           }
           useOnboardingStore.setState({
             profile: {
