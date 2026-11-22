@@ -459,6 +459,7 @@ export const commerceRepository = {
       const pricing = await commerceRepository.fetchSharedPricingSnapshot();
       db.prices = pricing.prices;
       db.priceHistory = pricing.history;
+      db.flags = pricing.flags;
     }
     const { regionCode, currency, normalizedCountry } = resolveRegionFromCountry(
       params.billingCountry,
