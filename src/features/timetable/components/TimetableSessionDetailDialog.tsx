@@ -7,6 +7,7 @@ import {
   Clock,
   Flame,
   Pencil,
+  CalendarClock,
   Repeat,
   Trash2,
 } from 'lucide-react';
@@ -68,6 +69,7 @@ export function TimetableSessionDetailDialog({
   profile,
   onEdit,
   onUpdateStatus,
+  onUpdateOccurrence,
   onDelete,
 }: TimetableSessionDetailDialogProps) {
   const { t } = useTranslation();
@@ -75,11 +77,18 @@ export function TimetableSessionDetailDialog({
 
   const [scope, setScope] = useState<RecurrenceModificationScope>('single');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleStart, setRescheduleStart] = useState('09:00');
+  const [rescheduleSaving, setRescheduleSaving] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (occurrence) {
       setScope('single');
       setConfirmingDelete(false);
+      setRescheduling(false);
+      setRescheduleStart(occurrence.startTime);
+      setRescheduleError(null);
     }
   }, [occurrence]);
 
@@ -143,6 +152,36 @@ export function TimetableSessionDetailDialog({
     await onDelete(occurrence, occurrence.isRecurring ? scope : 'all');
     notify.success(t('timetable.toast.deleted'));
     onOpenChange(false);
+  }
+
+  async function handleReschedule() {
+    if (!occurrence || !onUpdateOccurrence || rescheduleSaving) return;
+    const match = /^(\\d{2}):(\\d{2})$/.exec(rescheduleStart);
+    if (!match) {
+      setRescheduleError('Enter a valid start time.');
+      return;
+    }
+    const startMinutes = Number(match[1]) * 60 + Number(match[2]);
+    const endMinutes = startMinutes + occurrence.plannedMinutes;
+    if (startMinutes < 0 || startMinutes >= 24 * 60 || Number(match[2]) > 59 || endMinutes >= 24 * 60) {
+      setRescheduleError('Choose a start time that keeps this session within the day.');
+      return;
+    }
+    const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
+    setRescheduleSaving(true);
+    setRescheduleError(null);
+    try {
+      await onUpdateOccurrence(
+        occurrence,
+        { startTime: rescheduleStart, endTime },
+        occurrence.isRecurring ? 'single' : 'all',
+      );
+      onOpenChange(false);
+    } catch {
+      setRescheduleError('Unable to reschedule this session. Please try again.');
+    } finally {
+      setRescheduleSaving(false);
+    }
   }
 
   const recurrenceSummary = getRecurrenceSummary();
@@ -340,6 +379,27 @@ export function TimetableSessionDetailDialog({
             )}
           </div>
 
+          {rescheduling && (
+            <div data-testid="detail-reschedule-form" className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+              <label htmlFor="detail-reschedule-start" className="text-xs font-semibold text-foreground">
+                New start time
+              </label>
+              <input
+                id="detail-reschedule-start"
+                type="time"
+                data-testid="detail-reschedule-start-input"
+                value={rescheduleStart}
+                onChange={(event) => setRescheduleStart(event.target.value)}
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+              />
+              <p className="text-xs text-foreground-soft">The session duration stays the same. Recurring sessions change only for this date.</p>
+              {rescheduleError && <p role="alert" className="text-xs text-danger">{rescheduleError}</p>}
+              <Button type="button" size="sm" data-testid="detail-reschedule-save-button" disabled={rescheduleSaving} onClick={() => void handleReschedule()}>
+                {rescheduleSaving ? 'Saving...' : 'Save new time'}
+              </Button>
+            </div>
+          )}
+
           {/* Recurring Scope Selector when deleting a repeating session */}
           {occurrence.isRecurring && confirmingDelete ? (
             <div
@@ -422,6 +482,18 @@ export function TimetableSessionDetailDialog({
             >
               {t('timetable.detail.editSession')}
             </Button>
+            {onUpdateOccurrence && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="detail-reschedule-button"
+                leadingIcon={<CalendarClock className="size-3.5" />}
+                onClick={() => setRescheduling((current) => !current)}
+              >
+                Reschedule
+              </Button>
+            )}
           </div>
 
           <Button
