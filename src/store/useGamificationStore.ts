@@ -250,11 +250,20 @@ export const useGamificationStore = create<GamificationStoreState>()(
               { ...tx, userId: activeUserId } as unknown as Record<string, unknown>,
             );
           }
+          // Fresh browsers may evaluate achievements before the cloud
+          // personalization profile has finished hydrating. Never publish
+          // the synthetic epoch-dated starter avatar as a full profile update.
+          const hasEstablishedLocalPersonalization =
+            Number.isFinite(Date.parse(storedProfile.updatedAt ?? '')) &&
+            Date.parse(storedProfile.updatedAt ?? '') > 0;
           if (
-            syncRes.newlyUnlockedAchievements.length > 0 ||
-            syncRes.newlyUnlockedRewards.length > 0 ||
-            syncRes.unlockedAchievements.length !== existingUnlockedAchievements.length ||
-            syncRes.unlockedRewards.length !== existingUnlockedRewards.length
+            hasEstablishedLocalPersonalization &&
+            (
+              syncRes.newlyUnlockedAchievements.length > 0 ||
+              syncRes.newlyUnlockedRewards.length > 0 ||
+              syncRes.unlockedAchievements.length !== existingUnlockedAchievements.length ||
+              syncRes.unlockedRewards.length !== existingUnlockedRewards.length
+            )
           ) {
             await syncEngine.trackMutation(
               'gamification_profile',
