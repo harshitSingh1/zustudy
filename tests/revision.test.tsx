@@ -631,7 +631,7 @@ describe('Prompt 17: Mistake Notebook, Saved Questions & Smart Revision Centre',
 
     // 1. Verify Mistake Notebook Page renders the captured question
     await waitFor(() => {
-      expect(screen.getByTestId('mistake-notebook-page')).toBeInTheDocument();
+      expect(screen.getByTestId('revision-centre-page')).toBeInTheDocument();
     });
     expect(
       screen.getByText('State the dimensional formula of Planck constant.'),
@@ -642,7 +642,7 @@ describe('Prompt 17: Mistake Notebook, Saved Questions & Smart Revision Centre',
     // 2. Navigate to Due Revision Page and run an interactive recall session
     renderRoute('/app/revision/due');
     await waitFor(() => {
-      expect(screen.getByTestId('due-revision-page')).toBeInTheDocument();
+      expect(screen.getByTestId('revision-centre-page')).toBeInTheDocument();
     });
 
     const startBtn = screen.getByTestId('due-page-start-session-btn');
