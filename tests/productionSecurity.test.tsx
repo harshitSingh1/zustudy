@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { setLocalBackendModeForTesting } from '@/lib/supabase/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validateInternalRedirectPath } from '@/services/auth/authService';
 import { commerceRepository } from '@/services/commerce/commerceRepository';
 import { DEFAULT_COMMERCE_FLAGS } from '@/services/commerce/pricingEngine';
@@ -10,9 +11,11 @@ import {
 
 describe('Production Security, Payment Integrity & National Launch Guardrails', () => {
   beforeEach(() => {
+    setLocalBackendModeForTesting(true);
     localStorage.clear();
     commerceRepository.clearAllForTests();
   });
+  afterEach(() => setLocalBackendModeForTesting(false));
 
   it('enforces safe national launch commerce defaults (all live/international/coin-sub flags OFF)', () => {
     expect(DEFAULT_COMMERCE_FLAGS.commerceLiveEnabled).toBe(false);
