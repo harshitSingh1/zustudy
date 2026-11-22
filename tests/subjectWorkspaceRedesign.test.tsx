@@ -195,7 +195,18 @@ describe('ZUSTUDY — Subject Learning Studio & Clickable Subject Card Redesign'
     fireEvent.click(screen.getByTestId('topic-tab-practice'));
     expect(await screen.findByTestId('topic-panel-practice')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('start-topic-practice-btn'));
-    expect(await screen.findByTestId('inline-topic-mcq-card')).toBeInTheDocument();
+    // If attempt creation fails, surface the inline error in the assertion
+    // rather than reporting only that the MCQ card was missing.
+    await waitFor(() => {
+      const inlineCard = screen.queryByTestId('inline-topic-mcq-card');
+      if (!inlineCard) {
+        const errorText = screen.queryByRole('alert')?.textContent?.trim();
+        throw new Error(
+          `Inline topic quiz did not start. ${errorText || 'No visible error; check attempt creation and store ownership.'}`,
+        );
+      }
+      expect(inlineCard).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByTestId('mcq-option-B'));
     fireEvent.click(screen.getByTestId('submit-mcq-answer-btn'));
