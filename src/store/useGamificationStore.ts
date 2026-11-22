@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { notify } from '@/components/ui/notify';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getAuthenticatedSupabaseUserId, getSupabaseClient } from '@/lib/supabase/client';
 import { ROUTES } from '@/lib/constants/routes';
 import { formatLocalDateKey } from '@/services/analytics/dateRangeUtils';
 import { normalizeAndSplitSessions } from '@/services/analytics/studyTimeAggregator';
@@ -72,7 +73,7 @@ interface GamificationStoreState {
   acknowledgeLevelUp: () => Promise<void>;
   saveAvatarCustomization: (
     avatar: StudentAvatarConfig,
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; pendingSync?: boolean }>;
   resetAvatarToDefault: () => Promise<StudentAvatarConfig>;
   equipReward: (rewardId: string) => Promise<{ ok: boolean; error?: string }>;
   unequipReward: (rewardId: string) => Promise<void>;
@@ -467,6 +468,13 @@ export const useGamificationStore = create<GamificationStoreState>()(
         profile: saved,
       });
 
+      // Keep the customized avatar visible and persisted locally even when offline.
+      set({
+        profile: saved,
+        evaluatedRewards: updatedRewards,
+      });
+
+      let queued = false;
       try {
         await syncEngine.trackMutation(
           'gamification_profile',
@@ -479,15 +487,51 @@ export const useGamificationStore = create<GamificationStoreState>()(
             updatedAt: saved.updatedAt,
           },
         );
+        queued = true;
       } catch {
-        // Non-fatal offline sync queue enqueue
+        // The local avatar is preserved; do not claim a cloud save succeeded.
       }
 
-      set({
-        profile: saved,
-        evaluatedRewards: updatedRewards,
-      });
-      return { ok: true };
+      const client = getSupabaseClient();
+      const authenticatedUserId = client
+        ? await getAuthenticatedSupabaseUserId().catch(() => null)
+        : null;
+      if (!client || !authenticatedUserId || saved.userId !== authenticatedUserId) {
+        // Offline/demo operation: the local profile remains available.
+        return { ok: true, pendingSync: Boolean(client) };
+      }
+      if (!queued) {
+        return {
+          ok: false,
+          error: 'Avatar saved on this device, but cloud synchronization could not be queued. Please retry.',
+        };
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return { ok: true, pendingSync: true };
+      }
+
+      try {
+        await syncEngine.processOutbox({ authenticatedUserId });
+        const { data, error } = await client
+          .from('gamification_profiles')
+          .select('personalization')
+          .eq('user_id', authenticatedUserId)
+          .maybeSingle();
+        if (error) throw error;
+        const remoteAvatar = (
+          data?.personalization as { avatar?: StudentAvatarConfig } | null
+        )?.avatar;
+        if (remoteAvatar && JSON.stringify(remoteAvatar) === JSON.stringify(saved.avatar)) {
+          return { ok: true };
+        }
+      } catch {
+        // Keep the local change and its queued operation for a subsequent retry.
+      }
+      return {
+        ok: true,
+        pendingSync: true,
+      };
     },
 
     async resetAvatarToDefault() {
