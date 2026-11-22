@@ -28,18 +28,23 @@ afterEach(() => {
  */
 export function renderRoute(
   path: string,
-  options: { session?: 'demo' | 'none' } = {},
+  options: { session?: 'demo' | 'none' | 'authenticated' } = {},
 ) {
   if (options.session !== 'none' && (path === '/app' || path.startsWith('/app/') || path === '/onboarding')) {
-    createDemoSessionStorage();
-    // Admin UI tests provide an authenticated identity explicitly. Do not
-    // replace it with a demo user: RequireAdmin must verify matching IDs.
+    if (options.session !== 'authenticated') createDemoSessionStorage();
+    // An explicitly authenticated route fixture must preserve its UUID owner.
+    // Admin fixtures also provide a verified matching identity. The default
+    // still uses a demo session for ordinary local-only workspace tests.
     const existingAuth = useAuthStore.getState();
+    const preserveAuthenticatedIdentity =
+      options.session === 'authenticated' &&
+      existingAuth.status === 'authenticated' &&
+      Boolean(existingAuth.user?.id);
     const preserveAdminIdentity =
       path.startsWith('/app/admin') &&
       existingAuth.status === 'authenticated' &&
       Boolean(existingAuth.user?.id);
-    if (!preserveAdminIdentity) useAuthStore.setState({
+    if (!preserveAuthenticatedIdentity && !preserveAdminIdentity) useAuthStore.setState({
       status: 'local_only',
       workspaceMode: 'local_only',
       isInitialized: true,
