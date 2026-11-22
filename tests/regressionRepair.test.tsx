@@ -41,6 +41,13 @@ import type {
 } from '@/types/domain';
 import { renderRoute } from './renderRoute';
 
+// Subject and timetable persistence tests must not be redirected by a
+// previously active guided product tour. Tour navigation has its own tests.
+import { vi } from 'vitest';
+vi.mock('@/features/tour/components/ProductTourOverlay', () => ({
+  ProductTourOverlay: () => null,
+}));
+
 type StoredQuizAttemptRecord = QuizAttemptRecord & { userId?: string };
 
 function makeTopicAttempt(params: {
