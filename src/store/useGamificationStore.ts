@@ -528,9 +528,13 @@ export const useGamificationStore = create<GamificationStoreState>()(
           .eq('user_id', authenticatedUserId)
           .maybeSingle();
         if (error) throw error;
-        const remoteAvatar = (
-          data?.personalization as { avatar?: StudentAvatarConfig } | null
-        )?.avatar;
+        // Supabase's generated JSON column type may resolve to 'never'
+        // when narrowed through a projected select; interpret the row at
+        // the JSON boundary rather than accessing a 'never' property.
+        const remoteRow = data as unknown as {
+          personalization: { avatar?: StudentAvatarConfig } | null;
+        } | null;
+        const remoteAvatar = remoteRow?.personalization?.avatar;
         if (
           remoteAvatar &&
           (Object.keys(saved.avatar) as Array<keyof StudentAvatarConfig>).every(
