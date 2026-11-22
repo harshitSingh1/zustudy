@@ -428,6 +428,74 @@ export const commerceRepository = {
       flags: db.flags,
     });
 
+    if (isSupabaseConfigured() && params.couponCode?.trim()) {
+      try {
+        const result = await invokeCouponApi<{
+          valid: boolean;
+          normalizedCode: string;
+          errorCode: CouponValidationResult['errorCode'];
+          errorMessage: string | null;
+          discountAmountMinor: number;
+          finalAmountMinor: number;
+          pricing?: {
+            listAmountMinor: number;
+            baseOfferAmountMinor: number;
+            promotionDiscountMinor: number;
+            subtotalMinor: number;
+            taxAmountMinor: number;
+            taxRateBps: number;
+            currency: CheckoutSummaryResult['currency'];
+            regionCode: CheckoutSummaryResult['regionCode'];
+          };
+        }>({
+          action: 'preview',
+          couponCode: params.couponCode,
+          planCode: params.planCode,
+          billingCountry: params.billingCountry,
+        });
+        const validated: CouponValidationResult = {
+          valid: Boolean(result.valid),
+          normalizedCode: result.normalizedCode,
+          errorCode: result.errorCode,
+          errorMessage: result.errorMessage,
+          campaign: null,
+          couponCode: null,
+          discountAmountMinor: Number(result.discountAmountMinor ?? 0),
+          finalAmountMinor: Number(result.finalAmountMinor ?? 0),
+        };
+        const serverSummary: CheckoutSummaryResult = result.valid ? {
+          ...summary,
+          listAmountMinor: result.pricing?.listAmountMinor ?? summary.listAmountMinor,
+          baseOfferAmountMinor: result.pricing?.baseOfferAmountMinor ?? summary.baseOfferAmountMinor,
+          promotionDiscountMinor: result.pricing?.promotionDiscountMinor ?? summary.promotionDiscountMinor,
+          couponDiscountMinor: validated.discountAmountMinor,
+          subtotalMinor: result.pricing?.subtotalMinor ?? summary.subtotalMinor,
+          taxAmountMinor: result.pricing?.taxAmountMinor ?? summary.taxAmountMinor,
+          taxRateBps: result.pricing?.taxRateBps ?? summary.taxRateBps,
+          finalAmountMinor: validated.finalAmountMinor,
+          appliedCouponCode: result.normalizedCode,
+          currency: result.pricing?.currency ?? summary.currency,
+          regionCode: result.pricing?.regionCode ?? summary.regionCode,
+          gatewayAvailable: validated.finalAmountMinor === 0 || summary.gatewayAvailable,
+          gatewayNotice: validated.finalAmountMinor === 0 ? null : summary.gatewayNotice,
+        } : summary;
+        return { summary: serverSummary, couponValidation: validated };
+      } catch {
+        return {
+          summary,
+          couponValidation: {
+            valid: false,
+            normalizedCode: params.couponCode.trim().toUpperCase(),
+            errorCode: 'not_found',
+            errorMessage: 'Unable to verify this coupon with the server. Please try again.',
+            campaign: null,
+            couponCode: null,
+            discountAmountMinor: 0,
+            finalAmountMinor: summary.finalAmountMinor,
+          },
+        };
+      }
+    }
     return { summary, couponValidation };
   },
 
