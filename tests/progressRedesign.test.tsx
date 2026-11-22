@@ -16,7 +16,7 @@ describe('ZUSTUDY Unified Progress Page Redesign', () => {
     await usePreferenceStore.getState().setInterfaceLanguage('en');
   });
 
-  it('renders the unified Progress header, 3 essential cards, 12-month activity calendar, day detail drawer, subject grid, achievements, and next step without Detailed Analytics clutter', async () => {
+  it('renders the IQ Arena on the former Progress route without losing study records', async () => {
     const todayKey = useProgressStore.getState().referenceDateKey;
 
     await onboardingRepository.saveProfile({
