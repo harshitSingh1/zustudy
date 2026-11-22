@@ -90,9 +90,11 @@ describe('application shell', () => {
     renderRoute('/app/dashboard');
 
     // Dashboard is the home of the app, so no Home crumb
-    const homeLinks = screen.queryAllByRole('link', { name: 'Home' });
-    // Filter to breadcrumb links (sidebar also has "Dashboard" but not "Home")
-    expect(homeLinks.length).toBe(0);
+    // The app may contain other Home links. Only the breadcrumb should
+    // omit Home on the dashboard itself.
+    const breadcrumb = screen.queryByRole('navigation', { name: 'Breadcrumb' });
+    expect(breadcrumb).toBeInTheDocument();
+    expect(breadcrumb?.querySelector('a[href="/app/dashboard"]')).toBeNull();
   });
 
   it('preserves the landing page at root route', async () => {
