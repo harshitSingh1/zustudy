@@ -55,7 +55,7 @@ Deno.serve(async (req: Request) => {
       const flags = await loadCommerceFlags(db);
       const discounted = Math.max(0, pricing.effectiveSubtotalMinor - (coupon.valid ? coupon.discountAmountMinor : 0));
       const tax = computeServerTaxBreakdown({
-        amountMinor: discounted, currency, regionCode,
+        discountedAmountMinor: discounted, currency,
         gstEnabled: flags.gstEnabled, gstRateBps: flags.gstRateBps,
         gstPricesInclusive: flags.gstPricesInclusive,
       });
