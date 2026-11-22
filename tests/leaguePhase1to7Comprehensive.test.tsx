@@ -55,6 +55,10 @@ function getCorrectOptionId(q: {
 describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30 Scenarios)', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
+    // All scenarios use synthetic League fixtures. Keep remote audit,
+    // presence and realtime calls out of the test environment.
+    vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
+    vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
     window.localStorage.clear();
     leagueQuestionBankService.clearAllForTests();
     await useLeagueStore.getState().resetStoreForTests();
