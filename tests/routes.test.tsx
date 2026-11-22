@@ -1,10 +1,22 @@
 import { screen } from '@testing-library/react';
 import { matchRoutes } from 'react-router-dom';
 import { appRoutes } from '@/app/router';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useTourStore } from '@/store/useTourStore';
 import { renderRoute } from './renderRoute';
 
 describe('routing', () => {
+  // A prior route can open the first-visit tour. ProductTourOverlay is meant
+  // to navigate to its current step; that legitimately hijacks unrelated
+  // route smoke tests unless its UI state is isolated between cases.
+  beforeEach(() => {
+    useTourStore.setState({
+      isOverlayOpen: false,
+      isTourOverlayOpen: false,
+      isManualReplay: false,
+    });
+  });
+
   it('renders the root route', async () => {
     renderRoute('/');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
