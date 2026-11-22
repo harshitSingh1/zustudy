@@ -35,6 +35,7 @@ import { usePlannerStore } from '@/store/usePlannerStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { useSubjectStore } from '@/store/useSubjectStore';
 import { useTimetableStore } from '@/store/useTimetableStore';
+import { useTourStore } from '@/store/useTourStore';
 import type {
   PlanningRequest,
   ProposedStudySession,
@@ -49,6 +50,13 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
 
   beforeEach(async () => {
     window.localStorage.clear();
+    // The guided tour can navigate away from dashboard/planner smoke routes
+    // when UI state leaks from a preceding test.
+    useTourStore.setState({
+      isOverlayOpen: false,
+      isTourOverlayOpen: false,
+      isManualReplay: false,
+    });
 
     const defaultProfile = createDefaultOnboardingProfile(DEMO_USER_ID);
     baseProfile = {
@@ -812,7 +820,8 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
       });
       await usePreferenceStore.getState().load();
 
-      const { unmount } = renderRoute('/app/dashboard');
+      const { unmount, router } = renderRoute('/app/dashboard');
+      expect(router.state.location.pathname).toBe('/app/dashboard');
 
       await waitFor(() => {
         expect(
