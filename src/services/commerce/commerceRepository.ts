@@ -278,7 +278,34 @@ async function invokeCouponApi<T>(body: Record<string, unknown>): Promise<T> {
   if (!client) throw new Error('Coupon server is unavailable.');
   const { data, error } = await client.functions.invoke<T>('commerce-coupons', { body });
   if (error || !data) {
-    throw new Error('Coupon server request failed. Check that the commerce-coupons Edge Function is deployed.');
+    // Supabase FunctionsHttpError hides the function's JSON response in
+    // error.context. Surface a safe server message/status instead of claiming
+    // every authorization, schema or runtime error means "not deployed".
+    const context = (error as { context?: unknown } | null)?.context;
+    let status: number | null = null;
+    let serverMessage: string | null = null;
+    if (context && typeof context === 'object' && 'status' in context) {
+      const value = Number((context as { status?: unknown }).status);
+      if (Number.isFinite(value)) status = value;
+    }
+    if (context && typeof context === 'object' && 'clone' in context) {
+      try {
+        const response = context as Response;
+        const payload: unknown = await response.clone().json();
+        if (payload && typeof payload === 'object' && 'error' in payload) {
+          const text = (payload as { error: unknown }).error;
+          if (typeof text === 'string' && text.length <= 250) serverMessage = text;
+        }
+      } catch {
+        // Network failures and non-JSON gateway errors are handled below.
+      }
+    }
+    throw new Error(
+      serverMessage ??
+        (status != null
+          ? `Commerce server rejected the request (HTTP ${status}). Check Edge Function logs.`
+          : 'Commerce server unavailable. Check your connection and Edge Function logs.'),
+    );
   }
   if (typeof data === 'object' && data && 'error' in data) {
     throw new Error(String((data as { error: unknown }).error));
