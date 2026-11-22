@@ -132,6 +132,8 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
           history: [],
           flags: {
             commerceLiveEnabled: false,
+            commerceLiveDatabaseEnabled: true,
+            commerceLiveEnvironmentEnabled: false,
             razorpayInternationalEnabled: false,
             enableSubscriptionCoinRedemption: false,
             gstEnabled: false,
@@ -151,6 +153,8 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
     const shared = await commerceRepository.fetchSharedPricingSnapshot();
     expect(shared.prices[0].offerAmountMinor).toBe(900);
     expect(shared.flags.commerceLiveEnabled).toBe(false);
+    expect(shared.flags.commerceLiveDatabaseEnabled).toBe(true);
+    expect(shared.flags.commerceLiveEnvironmentEnabled).toBe(false);
     const updated = await commerceRepository.adminUpdatePlanPrice({
       priceId: 'price_in_monthly',
       offerAmountMinor: 900,
