@@ -3,6 +3,7 @@ import { DEMO_USER_ID } from '@/lib/constants/app';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
 import {
   commerceRepository,
   type AdminActorMeta,
@@ -282,7 +283,9 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
 
     // Sync Part 1 membership store if a persisted entitlement exists
     const persistedEnt = db.entitlementsByUser[userId];
-    if (persistedEnt) {
+    // In connected environments membership must come from Supabase only.
+    // Local commerce snapshots must never grant or restore a Pro entitlement.
+    if (persistedEnt && !isSupabaseConfigured()) {
       useMembershipStore.getState().setMembershipRecord(persistedEnt);
     }
 
