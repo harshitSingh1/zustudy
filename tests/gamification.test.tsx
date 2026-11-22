@@ -592,8 +592,8 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(storedProfile.avatar.outfitStyle).toBe('academic_blazer');
     });
 
-    it('preserves all 22 cosmetic rewards across 6 categories, 3-to-6 showcase expansion at 500 XP, and trilingual copy', () => {
-      expect(REWARD_CATALOGUE.length).toBe(22);
+    it('preserves all 32 cosmetic rewards across 6 categories, 3-to-6 showcase expansion at 500 XP, and trilingual copy', () => {
+      expect(REWARD_CATALOGUE.length).toBe(32);
       const rewardCategories = new Set(REWARD_CATALOGUE.map((r) => r.category));
       expect(rewardCategories.size).toBe(6);
 
@@ -729,7 +729,7 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(counter).toHaveTextContent('/ 3 badges displayed');
     });
 
-    it('renders readable category names and counts in RewardsVaultPage for all 18 active rewards', async () => {
+    it('renders readable category names and counts in RewardsVaultPage for all 28 active rewards', async () => {
       await useGamificationStore.getState().hydrateAndSync({
         referenceDateKey: '2026-05-10',
       });
@@ -741,11 +741,11 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       );
 
       const categoryTabs = screen.getByTestId('reward-category-tabs');
-      expect(categoryTabs).toHaveTextContent('All Rewards (18)');
-      expect(categoryTabs).toHaveTextContent('Profile Titles (4)');
-      expect(categoryTabs).toHaveTextContent('Avatar Frames (5)');
-      expect(categoryTabs).toHaveTextContent('Avatar Accessories (5)');
-      expect(categoryTabs).toHaveTextContent('Profile Themes (3)');
+      expect(categoryTabs).toHaveTextContent('All Rewards (28)');
+      expect(categoryTabs).toHaveTextContent('Profile Titles (5)');
+      expect(categoryTabs).toHaveTextContent('Avatar Frames (9)');
+      expect(categoryTabs).toHaveTextContent('Avatar Accessories (8)');
+      expect(categoryTabs).toHaveTextContent('Profile Themes (5)');
       expect(categoryTabs).toHaveTextContent('Showcase Expansion (1)');
       expect(categoryTabs).not.toHaveTextContent('Study Spaces');
     });
