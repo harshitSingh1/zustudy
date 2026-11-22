@@ -88,6 +88,45 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
     expect(commerceRepository.getSnapshot().entitlementsByUser[TEST_USER_ID]).toBeUndefined();
   });
 
+  it('loads shared prices and routes admin edits through the server without changing local seed prices', async () => {
+    const calls: string[] = [];
+    injectConnectedBackend(async (name) => {
+      calls.push(name);
+      if (name !== 'commerce-coupons') return { data: null, error: new Error('unexpected function') };
+      return {
+        data: {
+          prices: [{
+            id: 'price_in_monthly', plan_code: 'pro_monthly', region_code: 'IN',
+            currency: 'INR', reference_amount_minor: 19900, offer_amount_minor: 900,
+            pricing_mode: 'standard', is_active: true,
+            effective_from: '2026-11-22T00:00:00Z', updated_at: '2026-11-22T00:00:00Z',
+          }],
+          history: [],
+          price: {
+            id: 'price_in_monthly', plan_code: 'pro_monthly', region_code: 'IN',
+            currency: 'INR', reference_amount_minor: 19900, offer_amount_minor: 900,
+            pricing_mode: 'standard', is_active: true,
+            updated_at: '2026-11-22T00:00:00Z',
+          },
+        },
+        error: null,
+      };
+    });
+    const shared = await commerceRepository.fetchSharedPricingSnapshot();
+    expect(shared.prices[0].offerAmountMinor).toBe(900);
+    const updated = await commerceRepository.adminUpdatePlanPrice({
+      priceId: 'price_in_monthly',
+      offerAmountMinor: 900,
+      referenceAmountMinor: 19900,
+      pricingMode: 'standard',
+      reason: 'Test controlled update',
+      admin: { adminId: TEST_USER_ID, adminEmail: 'admin@example.com' },
+    });
+    expect(updated.offerAmountMinor).toBe(900);
+    expect(calls).toEqual(['commerce-coupons', 'commerce-coupons']);
+    expect(commerceRepository.getSnapshot().prices.find(p => p.id === 'price_in_monthly')?.offerAmountMinor).toBe(9900);
+  });
+
   it('rejects local admin grants when the backend is configured', async () => {
     injectConnectedBackend(async () => ({ data: null, error: null }));
     await expect(
