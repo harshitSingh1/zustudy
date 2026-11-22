@@ -52,6 +52,26 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
 
   it('refuses a paid free-coupon response unless it contains a server-issued Pro entitlement', async () => {
     injectConnectedBackend(async (name) => {
+      if (name === 'commerce-coupons') {
+        return {
+          data: {
+            prices: [{
+              id: 'price_in_monthly',
+              plan_code: 'pro_monthly',
+              region_code: 'IN',
+              currency: 'INR',
+              reference_amount_minor: 19900,
+              offer_amount_minor: 9900,
+              pricing_mode: 'introductory_launch',
+              is_active: true,
+              effective_from: '2026-11-19T00:00:00Z',
+              updated_at: '2026-11-19T00:00:00Z',
+            }],
+            history: [],
+          },
+          error: null,
+        };
+      }
       if (name !== 'create-razorpay-order') return { data: null, error: new Error('wrong function') };
       return {
         data: {
