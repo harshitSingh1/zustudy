@@ -53,6 +53,7 @@ export const AdminCommercePage: React.FC = () => {
 
   const isHydrated = useCommerceStore((s) => s.isHydrated);
   const hydrateCommerce = useCommerceStore((s) => s.hydrateCommerce);
+  const hydrateAdminCoupons = useCommerceStore((s) => s.hydrateAdminCoupons);
   const flags = useCommerceStore((s) => s.flags);
   const orders = useCommerceStore((s) => s.orders);
   const payments = useCommerceStore((s) => s.payments);
@@ -79,6 +80,12 @@ export const AdminCommercePage: React.FC = () => {
       void hydrateCommerce();
     }
   }, [isHydrated, hydrateCommerce]);
+
+  useEffect(() => {
+    void hydrateAdminCoupons().catch((error: unknown) => {
+      console.warn('[admin-commerce] Unable to load server coupon campaigns:', error);
+    });
+  }, [hydrateAdminCoupons]);
 
   const loadAuditLogs = async () => {
     setLoadingAudit(true);
