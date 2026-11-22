@@ -193,7 +193,7 @@ export function DailyCalendarView({
         <button
           type="button"
           onClick={() => onCreateAtSlot(dateKey)}
-          data-testid="timetable-add-session-button"
+          data-testid="timetable-day-add-session-button"
           aria-label={t('timetable.page.addSession')}
           className="inline-flex flex-col items-center justify-center gap-0.5 rounded-xl border border-indigo-500/40 bg-indigo-600 px-3.5 py-1.5 text-white shadow-xs transition-all hover:bg-indigo-500 active:scale-[0.98] dark:border-indigo-400/40 dark:bg-indigo-600 dark:hover:bg-indigo-500"
         >
