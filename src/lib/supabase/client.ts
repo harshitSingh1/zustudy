@@ -11,6 +11,17 @@ export type TypedSupabaseClient = SupabaseClient<Database>;
 
 let singletonClient: TypedSupabaseClient | null = null;
 let injectedTestClient: TypedSupabaseClient | null = null;
+let forceLocalTestMode = false;
+
+/** Isolate legacy in-memory commerce tests from a developer's .env.local.
+ * Explicitly unavailable outside Vitest/test mode; never alters deployed behavior.
+ */
+export function setLocalBackendModeForTesting(enabled: boolean): void {
+  if (import.meta.env.MODE !== 'test') {
+    throw new Error('Local test backend override is only allowed in test mode.');
+  }
+  forceLocalTestMode = enabled;
+}
 
 /**
  * Allows unit and integration tests to inject a mocked Supabase client cleanly.
@@ -25,6 +36,7 @@ export function setSupabaseClientForTesting(
  * Returns true when a test client is injected or Supabase environment variables are configured.
  */
 export function isSupabaseConfigured(): boolean {
+  if (import.meta.env.MODE === 'test' && forceLocalTestMode) return false;
   if (injectedTestClient) {
     return true;
   }
@@ -36,6 +48,7 @@ export function isSupabaseConfigured(): boolean {
  * Never crashes the application if environment variables are missing or invalid.
  */
 export function getSupabaseClient(): TypedSupabaseClient | null {
+  if (import.meta.env.MODE === 'test' && forceLocalTestMode) return null;
   if (injectedTestClient) {
     return injectedTestClient;
   }
