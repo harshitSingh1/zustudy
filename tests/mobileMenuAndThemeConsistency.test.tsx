@@ -70,11 +70,11 @@ describe('Mobile Sidebar Navigation, Single More Heading & Light/Dark Theme Cons
     fireEvent.click(trigger);
 
     const dialog = await screen.findByRole('dialog');
-    const mainHeadings = within(dialog).getAllByRole('heading', { name: /Main navigation/i });
-    expect(mainHeadings).toHaveLength(1);
-
-    const allMoreMatches = within(dialog).getAllByText('More');
-    expect(allMoreMatches).toHaveLength(1);
+    // Navigation is correctly exposed as an accessible landmark rather than
+    // duplicating the drawer's "ZUSTUDY Rewards" heading.
+    expect(within(dialog).getByRole('navigation', { name: /Main navigation/i })).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Main navigation')).toHaveLength(1);
+    expect(within(dialog).getAllByText('More')).toHaveLength(1);
   });
 
   it('5. keeps all primary and secondary navigation items present and navigable inside the mobile drawer (with Settings moved to Profile)', async () => {
