@@ -6,6 +6,10 @@ export type PricingMode = 'standard' | 'introductory_launch' | 'promotional';
 
 export interface CommerceFeatureFlags {
   commerceLiveEnabled: boolean;
+  /** Raw database toggle, independent of server-side environment kill switch. */
+  commerceLiveDatabaseEnabled?: boolean;
+  /** Whether the server-side environment kill switch permits paid checkout. */
+  commerceLiveEnvironmentEnabled?: boolean;
   razorpayInternationalEnabled: boolean;
   enableSubscriptionCoinRedemption: boolean;
   gstEnabled: boolean;
