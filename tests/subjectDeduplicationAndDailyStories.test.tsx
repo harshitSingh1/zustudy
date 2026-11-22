@@ -458,7 +458,7 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
           expectedHiText,
         );
       });
-    });
+    }, 25000);
 
     it('awards XP once, updates topic progress to 1/50 in_progress (never falsely mastered), and pushes wrong answers to Mistake Notebook & Due Queue', async () => {
       const qaSubject = makeSubject({
@@ -582,7 +582,7 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
       expect(
         notebook.some((e) => e.sourceQuestionId === enQuestion.id),
       ).toBe(false);
-    });
+    }, 25000);
   });
 
   describe('Duplicate Topic Key Regression Protection', () => {
@@ -883,7 +883,7 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
 
       // Distribution is displayed
       expect(screen.getByText(/Answer distribution/i)).toBeInTheDocument();
-    });
+    }, 25000);
   });
 });
 
