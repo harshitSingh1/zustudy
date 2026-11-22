@@ -293,6 +293,18 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
     }
 
     const projected = projectDbToState(db, userId, refCode);
+    if (isSupabaseConfigured()) {
+      // Shared server prices are the only source of truth for every account.
+      // Fail visibly rather than silently showing browser-only prices.
+      try {
+        const sharedPricing = await commerceRepository.fetchSharedPricingSnapshot();
+        projected.prices = sharedPricing.prices;
+        projected.priceHistory = sharedPricing.history;
+      } catch (error) {
+        set({ isLoading: false });
+        throw error;
+      }
+    }
     // Cloud coupon lists are fetched separately through the admin-only
     // server endpoint. Do not replace them with an unrelated browser cache.
     if (isSupabaseConfigured()) {
