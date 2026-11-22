@@ -218,9 +218,124 @@ export function readLocalPersistedEntitlementSync(
   return db?.entitlementsByUser?.[userId] ?? null;
 }
 
+
+type CouponApiRow = Record<string, unknown>;
+
+function mapServerCampaign(row: CouponApiRow): CouponCampaignRecord {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description ?? ''),
+    codeMode: row.code_mode as CouponCampaignRecord['codeMode'],
+    discountType: row.discount_type as CouponCampaignRecord['discountType'],
+    discountValue: Number(row.discount_value),
+    maxDiscountMinor: row.max_discount_minor == null ? null : Number(row.max_discount_minor),
+    minPurchaseMinor: Number(row.min_purchase_minor ?? 0),
+    regionScope: row.region_scope as CouponCampaignRecord['regionScope'],
+    currencyScope: (row.currency_scope ?? null) as CouponCampaignRecord['currencyScope'],
+    applicablePlanCodes: row.applicable_plan_codes as PlanCode[],
+    audienceRule: row.audience_rule as CouponCampaignRecord['audienceRule'],
+    allowedUserIds: (row.allowed_user_ids ?? []) as string[],
+    maxTotalRedemptions: row.max_total_redemptions == null ? null : Number(row.max_total_redemptions),
+    maxRedemptionsPerUser: Number(row.max_redemptions_per_user ?? 1),
+    startsAt: String(row.starts_at),
+    expiresAt: String(row.expires_at),
+    status: row.status as CouponCampaignRecord['status'],
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function mapServerCouponCode(row: CouponApiRow): CouponCodeRecord {
+  return {
+    id: String(row.id),
+    campaignId: String(row.campaign_id),
+    code: String(row.code),
+    maxRedemptions: row.max_redemptions == null ? null : Number(row.max_redemptions),
+    redeemedCount: Number(row.redeemed_count ?? 0),
+    isActive: row.is_active === true,
+    assignedUserId: row.assigned_user_id == null ? null : String(row.assigned_user_id),
+    createdAt: String(row.created_at),
+  };
+}
+
+function mapServerCouponRedemption(row: CouponApiRow): CouponRedemptionRecord {
+  return {
+    id: String(row.id),
+    couponCodeId: String(row.coupon_code_id),
+    campaignId: String(row.campaign_id),
+    userId: String(row.user_id),
+    orderId: String(row.order_id),
+    discountAmountMinor: Number(row.discount_amount_minor),
+    currency: row.currency as CouponRedemptionRecord['currency'],
+    redeemedAt: String(row.redeemed_at),
+  };
+}
+
+/** Fail closed on connected deployments: no browser-local coupon or Pro grants. */
+async function invokeCouponApi<T>(body: Record<string, unknown>): Promise<T> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Coupon server is unavailable.');
+  const { data, error } = await client.functions.invoke<T>('commerce-coupons', { body });
+  if (error || !data) {
+    throw new Error('Coupon server request failed. Check that the commerce-coupons Edge Function is deployed.');
+  }
+  if (typeof data === 'object' && data && 'error' in data) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+  return data;
+}
+
+function mapServerPurchaseOrder(row: CouponApiRow, userId: string): MembershipPurchaseOrderRecord {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id ?? userId),
+    planCode: row.plan_code as PlanCode,
+    billingCountry: String(row.billing_country ?? 'IN'),
+    detectedCountry: row.detected_country == null ? null : String(row.detected_country),
+    regionCode: row.region_code as MembershipPurchaseOrderRecord['regionCode'],
+    currency: row.currency as MembershipPurchaseOrderRecord['currency'],
+    listAmountMinor: Number(row.list_amount_minor ?? 0),
+    baseOfferAmountMinor: Number(row.base_offer_amount_minor ?? 0),
+    promotionId: row.promotion_id == null ? null : String(row.promotion_id),
+    promotionDiscountMinor: Number(row.promotion_discount_minor ?? 0),
+    couponCodeId: row.coupon_code_id == null ? null : String(row.coupon_code_id),
+    couponCodeSnapshot: row.coupon_code_snapshot == null ? null : String(row.coupon_code_snapshot),
+    couponDiscountMinor: Number(row.coupon_discount_minor ?? 0),
+    taxAmountMinor: Number(row.tax_amount_minor ?? 0),
+    taxRateBps: Number(row.tax_rate_bps ?? 0),
+    finalAmountMinor: Number(row.final_amount_minor ?? 0),
+    gateway: row.gateway as MembershipPurchaseOrderRecord['gateway'],
+    razorpayOrderId: row.razorpay_order_id == null ? null : String(row.razorpay_order_id),
+    razorpayPaymentId: row.razorpay_payment_id == null ? null : String(row.razorpay_payment_id),
+    status: row.status as MembershipPurchaseOrderRecord['status'],
+    idempotencyKey: String(row.idempotency_key ?? ''),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    completedAt: row.completed_at == null ? null : String(row.completed_at),
+  };
+}
+
 export const commerceRepository = {
   getSnapshot(): LocalCommerceDatabase {
     return readDb();
+  },
+
+  async fetchSharedCouponSnapshot(): Promise<{
+    campaigns: CouponCampaignRecord[];
+    codes: CouponCodeRecord[];
+    redemptions: CouponRedemptionRecord[];
+  }> {
+    const data = await invokeCouponApi<{
+      campaigns: CouponApiRow[];
+      codes: CouponApiRow[];
+      redemptions: CouponApiRow[];
+    }>({ action: 'list' });
+    return {
+      campaigns: data.campaigns.map(mapServerCampaign),
+      codes: data.codes.map(mapServerCouponCode),
+      redemptions: data.redemptions.map(mapServerCouponRedemption),
+    };
   },
 
   clearAllForTests(): void {
