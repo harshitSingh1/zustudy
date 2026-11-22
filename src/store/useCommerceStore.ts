@@ -300,6 +300,7 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
         const sharedPricing = await commerceRepository.fetchSharedPricingSnapshot();
         projected.prices = sharedPricing.prices;
         projected.priceHistory = sharedPricing.history;
+        projected.flags = sharedPricing.flags;
       } catch (error) {
         set({ isLoading: false });
         throw error;
