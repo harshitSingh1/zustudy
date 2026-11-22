@@ -664,9 +664,10 @@ describe('Prompt 17: Mistake Notebook, Saved Questions & Smart Revision Centre',
       ).toBeInTheDocument();
     });
 
-    // Record "Remembered Easily" outcome
-    const easyBtn = screen.getByTestId('outcome-remembered-easily-btn');
-    fireEvent.click(easyBtn);
+    // Revealing without attempting records a failed recall; the legacy
+    // test-id below belongs to the Next / Finish button, not an Easy outcome.
+    const finishBtn = screen.getByTestId('outcome-remembered-easily-btn');
+    fireEvent.click(finishBtn);
 
     await waitFor(() => {
       expect(
@@ -674,11 +675,13 @@ describe('Prompt 17: Mistake Notebook, Saved Questions & Smart Revision Centre',
       ).toBeInTheDocument();
     });
 
-    // Verify schedule interval advanced from 1d to 3d in store
+    // Revealing the solution is NOT evidence of remembering. The schedule
+    // must remain at a one-day interval and record the unsuccessful review.
     const updatedSched = useRevisionStore
       .getState()
       .schedules.find((s) => s.sourceQuestionId === 'q-ui-1');
-    expect(updatedSched?.intervalDays).toBe(3);
+    expect(updatedSched?.intervalDays).toBe(1);
     expect(updatedSched?.reviewCount).toBe(1);
+    expect(updatedSched?.lastReviewOutcome).toBe('did_not_remember');
   });
 });
