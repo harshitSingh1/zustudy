@@ -86,11 +86,40 @@ Deno.serve(async (req: Request) => {
       if (prices.error || history.error) {
         return jsonResponse({ error: 'Unable to load current pricing.' }, 500, req);
       }
-      return jsonResponse({ prices: prices.data ?? [], history: history.data ?? [] }, 200, req);
+      const flags = await loadCommerceFlags(db);
+      return jsonResponse({ prices: prices.data ?? [], history: history.data ?? [], flags }, 200, req);
     }
 
     if (!(await isAuthorizedAdmin(req))) {
       return jsonResponse({ error: 'Administrator permission required.' }, 403, req);
+    }
+
+    if (action === 'update-flags') {
+      const patch = body.patch;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        return jsonResponse({ error: 'Invalid commerce flag update.' }, 400, req);
+      }
+      const allowed = new Map([
+        ['commerceLiveEnabled', 'COMMERCE_LIVE_ENABLED'],
+        ['razorpayInternationalEnabled', 'RAZORPAY_INTERNATIONAL_ENABLED'],
+        ['enableSubscriptionCoinRedemption', 'ENABLE_SUBSCRIPTION_COIN_REDEMPTION'],
+        ['gstEnabled', 'GST_ENABLED'],
+        ['gstPricesInclusive', 'GST_PRICES_INCLUSIVE'],
+      ]);
+      const entries = Object.entries(patch as Record<string, unknown>);
+      if (!entries.length || entries.some(([k, v]) => !allowed.has(k) || typeof v !== 'boolean')) {
+        return jsonResponse({ error: 'Unsupported commerce flag update.' }, 400, req);
+      }
+      for (const [key, value] of entries) {
+        const { data: updated, error } = await db.from('commerce_settings')
+          .update({ value_json: value }).eq('key', allowed.get(key)!)
+          .select('key').maybeSingle();
+        if (error || !updated) {
+          console.error('[commerce-coupons] Flag update failed:', error?.code);
+          return jsonResponse({ error: 'Commerce flag update failed; review settings.' }, 500, req);
+        }
+      }
+      return jsonResponse({ flags: await loadCommerceFlags(db) }, 200, req);
     }
 
     if (action === 'update-price') {
