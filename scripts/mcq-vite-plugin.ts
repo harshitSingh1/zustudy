@@ -20,11 +20,15 @@ export function mcqBankPlugin(): Plugin {
     const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
     const ledgerPath = resolve(root, 'publication.json');
     const ledger = existsSync(ledgerPath) ? JSON.parse(readFileSync(ledgerPath, 'utf8')) : { questions: {} };
+    // A published status and ledger entry are not permission to ship the question
+    // bank in a public website. Explicit release approval is a separate gate.
+    // Default builds (including Cloudflare) expose zero question content.
+    const publicReleaseApproved = process.env.ZUSTUDY_ENABLE_PUBLIC_MCQ_RELEASE === 'approved';
     for (const entry of manifest.topics) {
       const file = resolve(root, entry.file);
       if (!file.startsWith(root + '/') && !file.startsWith(root + '\\')) throw new Error('Invalid MCQ path');
       const bank = JSON.parse(readFileSync(file, 'utf8'));
-      bank.questions = bank.questions.filter((q: { question_id: string; status: string }) => q.status === 'published' &&
+      bank.questions = bank.questions.filter((q: { question_id: string; status: string }) => publicReleaseApproved && q.status === 'published' &&
         ledger.questions[q.question_id]?.contentSha256 === createHash('sha256').update(JSON.stringify({ ...q, status: undefined })).digest('hex'));
       bank.question_count = bank.questions.length;
       const source = publishedTopicAsset(bank);
