@@ -19,7 +19,9 @@ export interface ServerSocialNotification {
 function inbox() {
   const client = getSupabaseClient();
   if (!client) return null;
-  // Temporary untyped adapter: the new inbox table is not in generated Database types.\n  // eslint-disable-next-line @typescript-eslint/no-explicit-any\n  const from = client.from.bind(client) as unknown as (table: string) => any;
+  // Temporary untyped adapter: the new inbox table is not in generated Database types.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const from = client.from.bind(client) as unknown as (table: string) => any;
   return from('social_inbox_notifications');
 }
 
