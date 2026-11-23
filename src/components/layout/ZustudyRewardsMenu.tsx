@@ -137,7 +137,9 @@ export const ZustudyRewardsMenu: React.FC<ZustudyRewardsMenuProps> = ({
 
   useEffect(() => {
     if (!isHydrated) {
-      void hydrateCommerce();
+      void hydrateCommerce().catch((error: unknown) => {
+        console.warn('[commerce] Unable to hydrate rewards menu:', error);
+      });
     }
   }, [isHydrated, hydrateCommerce]);
 
