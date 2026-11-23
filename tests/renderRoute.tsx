@@ -54,6 +54,25 @@ export function renderRoute(
   }
 
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
+
+  // Temporary test-only diagnostic: track unexpected navigation from Dashboard
+  // to a preceding test's route. Remove after the redirect source is fixed.
+  if (path === '/app/dashboard') {
+    const initialPath = router.state.location.pathname;
+    router.subscribe((state) => {
+      if (state.location.pathname !== initialPath) {
+        console.warn('[test-router] unexpected route transition', {
+          requested: path,
+          initial: initialPath,
+          current: state.location.pathname,
+          historyAction: state.historyAction,
+          navigationState: state.navigation.state,
+        });
+        console.trace('[test-router] state transition stack');
+      }
+    });
+  }
+
   activeTestRouters.add(router);
   const rendered = render(
     <AppProviders>
