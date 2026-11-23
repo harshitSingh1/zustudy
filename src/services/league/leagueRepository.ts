@@ -808,7 +808,7 @@ export const leagueRepository = {
             participantTwoTier:
               (selfIsP2 ? ratingChanges.playerOneTierBefore : ratingChanges.playerTwoTierBefore) ??
               getLeagueTierName(selfIsP2 ? p1RatingBefore : p2RatingBefore),
-            isVirtualOpponent: Boolean(row.is_virtual_opponent),
+            isVirtualOpponent: row.is_virtual_opponent,
             questionIds: Array.isArray(row.question_ids) ? row.question_ids : [],
             questionSnapshots: [],
             participantOneAnswers: [],
@@ -1408,13 +1408,13 @@ export const leagueRepository = {
     const next: KnockoutMatchRecord = {
       ...match, questionIds: serverQuestionIds, questionSnapshots,
       participantOneRating: ownBefore,
-      participantTwoRating: Boolean(row.is_virtual_opponent)
+      participantTwoRating: row.is_virtual_opponent
         ? Number(state.participant_two_rating ?? oppBefore) : oppBefore,
-      participantTwoId: Boolean(row.is_virtual_opponent)
+      participantTwoId: row.is_virtual_opponent
         ? String(row.virtual_opponent_id ?? 'virtual_' + match.id) : match.participantTwoId,
-      participantTwoStudentId: Boolean(row.is_virtual_opponent)
+      participantTwoStudentId: row.is_virtual_opponent
         ? String(row.participant_two_student_id ?? match.participantTwoStudentId) : match.participantTwoStudentId,
-      participantTwoTier: Boolean(row.is_virtual_opponent)
+      participantTwoTier: row.is_virtual_opponent
         ? getLeagueTierName(Number(state.participant_two_rating ?? oppBefore)) : match.participantTwoTier,
       participantOneAnswers: ownAnswers, participantTwoScheduledAnswers: opponentAnswers,
       startedAt: start, startedAtMs: Date.parse(start), endsAt: end, endsAtMs: Date.parse(end),
