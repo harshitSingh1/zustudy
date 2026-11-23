@@ -276,6 +276,46 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
     const userId = resolveActiveUserId(overrideUserId);
     const authUser = useAuthStore.getState().user;
 
+    // In connected environments a guest cannot hydrate a previous user's
+    // commerce records or make authenticated commerce requests.
+    if (isSupabaseConfigured() && !authUser?.id) {
+      set((state) => ({
+        isLoading: false,
+        isHydrated: true,
+        activeUserId: DEMO_USER_ID,
+        flags: {
+          ...state.flags,
+          commerceLiveEnabled: false,
+          commerceLiveDatabaseEnabled: false,
+          commerceLiveEnvironmentEnabled: false,
+          razorpayInternationalEnabled: false,
+          enableSubscriptionCoinRedemption: false,
+        },
+        plans: [],
+        prices: [],
+        priceHistory: [],
+        promotions: [],
+        couponCampaigns: [],
+        couponCodes: [],
+        couponRedemptions: [],
+        orders: [],
+        payments: [],
+        webhookEvents: [],
+        membershipPeriods: [],
+        wallet: createEmptyCoinWallet(DEMO_USER_ID),
+        coinLedger: [],
+        allCoinLedger: [],
+        coinRewardConfigs: [],
+        leagueRewardSnapshots: {},
+        referralCode: null,
+        referralAttributions: [],
+        allReferralAttributions: [],
+        rewardCatalog: [],
+        userInventory: [],
+      }));
+      return;
+    }
+
     // Ensure welcome signup Z-Coins bonus is credited idempotently once
     await commerceRepository.grantSignupBonusIfEligible(userId);
     const refCode = commerceRepository.getOrCreateReferralCode(
@@ -312,6 +352,10 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
       projected.couponCampaigns = get().couponCampaigns;
       projected.couponCodes = get().couponCodes;
       projected.couponRedemptions = get().couponRedemptions;
+    }
+    // Ignore late responses belonging to an account that signed out/switched.
+    if (isSupabaseConfigured() && useAuthStore.getState().user?.id !== userId) {
+      return;
     }
     set({
       ...projected,
