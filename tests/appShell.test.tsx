@@ -1,9 +1,21 @@
 import { screen } from '@testing-library/react';
 import { ROUTES } from '@/lib/constants/routes';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { renderRoute } from './renderRoute';
+import { useTourStore } from '@/store/useTourStore';
 
 describe('application shell', () => {
+  beforeEach(() => {
+    // Route-rendering tests share a Zustand tour store. An open tour left by
+    // another test can navigate the next test's router to its old step route.
+    // Close only the UI overlay; do not reset persisted user tour progress.
+    useTourStore.setState({
+      isOverlayOpen: false,
+      isTourOverlayOpen: false,
+      isManualReplay: false,
+    });
+  });
+
   it('renders the sidebar with primary navigation links', async () => {
     renderRoute('/app/dashboard');
 
@@ -89,12 +101,13 @@ describe('application shell', () => {
   it('does not show a Home breadcrumb on the dashboard itself', async () => {
     renderRoute('/app/dashboard');
 
-    // Dashboard is the home of the app, so no Home crumb
-    // The app may contain other Home links. Only the breadcrumb should
-    // omit Home on the dashboard itself.
-    const breadcrumb = screen.queryByRole('navigation', { name: 'Breadcrumb' });
-    expect(breadcrumb).toBeInTheDocument();
-    expect(breadcrumb?.querySelector('a[href="/app/dashboard"]')).toBeNull();
+    // Wait for Dashboard before asserting the breadcrumb. Earlier tests can
+    // finish while the route is still rendering asynchronous content.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Dashboard' }),
+    ).toBeInTheDocument();
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(breadcrumb.querySelector('a[href="/app/dashboard"]')).toBeNull();
   });
 
   it('preserves the landing page at root route', async () => {
