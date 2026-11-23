@@ -46,11 +46,15 @@ export function AppLayout() {
     if (authUser?.id) {
       void checkAdminStatus({ silentIfAuthorized: true });
       void hydrateMembership(authUser.id);
-      void hydrateCommerce(authUser.id, authUser.fullName);
+      void hydrateCommerce(authUser.id, authUser.fullName).catch((error: unknown) => {
+        console.warn('[commerce] Unable to hydrate authenticated commerce data:', error);
+      });
     } else {
       resetAdminAuth();
       resetMembershipToGuest();
-      void hydrateCommerce(null, null);
+      void hydrateCommerce(null, null).catch((error: unknown) => {
+        console.warn('[commerce] Unable to hydrate guest commerce data:', error);
+      });
     }
   }, [
     authStatus,
