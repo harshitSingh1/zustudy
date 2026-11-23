@@ -14,7 +14,7 @@
     "import:mcqs": "node scripts/mcq-cli.mjs import",
     "catalogue:mcqs": "node scripts/mcq-cli.mjs initialize",
     "dev": "vite --host 0.0.0.0 --port 3000",
-    "build": "vite build",
+    "build": "vite build && node scripts/assert-public-mcq-release.mjs",
     "check:cloudflare:staging": "node scripts/check-cloudflare-staging.mjs",
     "lint": "eslint .",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
