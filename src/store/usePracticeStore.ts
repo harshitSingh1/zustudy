@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { getSupabaseClient } from '@/lib/supabase/client';
+import { fetchPublishedQuestionsFromSupabase, mergeRemotePublishedQuestions } from '@/services/repositories/supabase/supabaseQuestionRepository';
 import { publishedQuestionSummaries, filterQuestionSummaries, type PublishedBankIndex } from '@/services/questionBank/publishedBankIndex';
 import { getEligiblePracticeQuestionPool } from '@/services/practice/questionSelector';
 import {
@@ -245,11 +247,41 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
   loadPracticeArena: async () => {
     set({ isLoading: true, error: null });
     try {
-      const [taxonomy, questions, attempts] = await Promise.all([
+      const [taxonomy, cachedQuestions, attempts] = await Promise.all([
         questionTaxonomyRepository.getSnapshot(),
         questionRepository.getAll(),
         quizAttemptRepository.getAll(),
       ]);
+
+      // The public static MCQ index can legitimately be empty while Supabase
+      // contains published general-practice questions. Hydrate those records
+      // before computing the arena overview and subject counts.
+      let questions = cachedQuestions;
+      let remoteLoadError: string | null = null;
+      if (getSupabaseClient()) {
+        try {
+          const remoteQuestions: QuestionRecord[] = [];
+          for (let page = 1; page <= 20; page += 1) {
+            const result = await fetchPublishedQuestionsFromSupabase({
+              page,
+              pageSize: 100,
+            });
+            remoteQuestions.push(...result.items);
+            if (!result.hasMore) break;
+            if (page === 20) {
+              throw new Error('Published question page limit reached; extend pagination before release.');
+            }
+          }
+          if (remoteQuestions.length > 0) {
+            questions = mergeRemotePublishedQuestions(cachedQuestions, remoteQuestions);
+            await questionRepository.replaceAll(questions);
+          }
+        } catch (error) {
+          remoteLoadError = error instanceof Error
+            ? error.message
+            : 'Unable to load published questions from Supabase.';
+        }
+      }
 
       let publishedIndex: PublishedBankIndex = [];
       let indexError: string | null = null;
@@ -285,7 +317,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
         activeAttempt: refreshedActive,
         isLoading: false,
         isHydrated: true,
-        error: indexError,
+        error: remoteLoadError ?? indexError,
       });
     } catch (err) {
       set({

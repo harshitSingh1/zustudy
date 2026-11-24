@@ -3,6 +3,8 @@ import {
   resolveCanonicalSubjectIdentity,
 } from '@/features/onboarding/constants/onboardingCatalog';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { getSupabaseClient } from '@/lib/supabase/client';
+import { fetchPublishedQuestionsFromSupabase } from '@/services/repositories/supabase/supabaseQuestionRepository';
 import { formatLocalDateKey } from '@/services/analytics/dateRangeUtils';
 import { evaluateQuestionResponse } from '@/services/practice/answerEvaluator';
 import { buildQuestionSnapshot } from '@/services/practice/questionSelector';
@@ -275,13 +277,41 @@ export async function checkSubjectsHaveBank(
         (topicQuestionsCache.get(t.id)?.length ?? 0) > 0,
     );
 
-    // If static index is unavailable and nothing was in local questionBankStore, probe first resolved topic
-    if (!hasBank && indexedCountByTopic.size === 0) {
-      const probed = await loadTopicPublishedQuestions(
-        resolvedTopics[0]!.id,
-        taxonomy,
-      );
-      hasBank = probed.length > 0;
+    // The static catalogue can be empty even when Supabase has published MCQs.
+    // Search across the resolved subject, rather than probing its first topic:
+    // QA-ARI-005 / 006 are not the first Quantitative Aptitude topics.
+    if (!hasBank && indexedCountByTopic.size === 0 && getSupabaseClient()) {
+      const eligibleTopicIds = new Set(resolvedTopics.map((t) => t.id));
+      try {
+        for (let page = 1; page <= 20 && !hasBank; page += 1) {
+          const remote = await fetchPublishedQuestionsFromSupabase({
+            subjectId: resolvedTopics[0]!.subjectId,
+            page,
+            pageSize: 100,
+          });
+          for (const q of remote.items) {
+            if (!eligibleTopicIds.has(q.topicId)) continue;
+            hasBank = true;
+            const cached = topicQuestionsCache.get(q.topicId) ?? [];
+            if (!cached.some((existing) => existing.id === q.id)) {
+              topicQuestionsCache.set(q.topicId, [...cached, q]);
+            }
+          }
+          if (!remote.hasMore) break;
+        }
+      } catch {
+        // No speculative positive status on remote errors. Existing cache
+        // remains available for offline use.
+      }
+    }
+    if (!hasBank && indexedCountByTopic.size === 0 && !getSupabaseClient()) {
+      // Offline/local fallback: check the full set, not only the first topic.
+      for (const topic of resolvedTopics) {
+        if ((await loadTopicPublishedQuestions(topic.id, taxonomy)).length > 0) {
+          hasBank = true;
+          break;
+        }
+      }
     }
 
     result[canonicalKey] = hasBank;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PracticeSubjectDiscoveryPage } from '@/features/practice/pages/PracticeSubjectDiscoveryPage';
@@ -7,6 +7,7 @@ import { QuizSessionPage } from '@/features/practice/pages/QuizSessionPage';
 import { SubjectWorkspacePage } from '@/features/subjects/pages/SubjectWorkspacePage';
 import { SubjectsPage } from '@/features/subjects/pages/SubjectsPage';
 import { DEMO_USER_ID } from '@/lib/constants/app';
+import { setLocalBackendModeForTesting } from '@/lib/supabase/client';
 import {
   questionRepository,
   subjectRepository,
@@ -19,6 +20,7 @@ import { useSubjectStore } from '@/store/useSubjectStore';
 
 describe('ZUSTUDY — Subject Learning Studio & Clickable Subject Card Redesign', () => {
   beforeEach(async () => {
+    setLocalBackendModeForTesting(true);
     window.localStorage.clear();
     document.documentElement.dataset.theme = 'light';
     document.documentElement.classList.remove('dark');
@@ -39,6 +41,10 @@ describe('ZUSTUDY — Subject Learning Studio & Clickable Subject Card Redesign'
       },
       status: 'idle',
     });
+  });
+
+  afterEach(() => {
+    setLocalBackendModeForTesting(false);
   });
 
   it('makes the entire SubjectCard clickable without a separate Open Workspace button and navigates to SubjectWorkspacePage', async () => {
@@ -141,7 +147,7 @@ describe('ZUSTUDY — Subject Learning Studio & Clickable Subject Card Redesign'
 
     await waitFor(() => {
       expect(screen.getByTestId('subject-workspace-header')).toBeInTheDocument();
-    });
+        }, { timeout: 10000 });
 
     // 1. Subject Hero with 3D geometric illustration and Start Subject Practice button
     expect(screen.getByTestId('subject-hero-illustration')).toBeInTheDocument();

@@ -7,6 +7,7 @@ import { publishedTopicAsset } from '../scripts/mcq-vite-plugin';
 import { publishedQuestionSummaries } from '@/services/questionBank/publishedBankIndex';
 import { mcqTopics } from '../scripts/mcq-catalogue';
 import { usePracticeStore } from '@/store/usePracticeStore';
+import { setLocalBackendModeForTesting } from '@/lib/supabase/client';
 
 const manifest = JSON.parse(readFileSync('content/mcqs/manifest.json', 'utf8')) as { topics: Array<{ topic_id: string; topic_code: string; subject_id: string; file: string }> };
 const taxonomy = { subjects: STARTER_TAXONOMY_SUBJECTS, topics: STARTER_TAXONOMY_TOPICS, exams: STARTER_TAXONOMY_EXAMS };
@@ -38,6 +39,7 @@ describe('Real repository MCQ files and shared practice counts', () => {
   });
   it('keeps subject discovery and selected-topic counts in agreement with real published files', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(serveFile);
+    setLocalBackendModeForTesting(true);
     try {
       await usePracticeStore.getState().loadPracticeArena();
       const state = usePracticeStore.getState();
@@ -49,6 +51,9 @@ describe('Real repository MCQ files and shared practice counts', () => {
       }
       const summaries = publishedQuestionSummaries([], taxonomy, index);
       expect(new Set(summaries.map((q) => q.id)).size).toBe(summaries.length);
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+      setLocalBackendModeForTesting(false);
+    }
   });
 });
