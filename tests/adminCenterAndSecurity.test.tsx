@@ -420,7 +420,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 43 chronological Supabase migrations, 91 public tables, and dependency order', async () => {
+    it('verifies all 58 chronological Supabase migrations, 93 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -475,6 +475,21 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261121000020_tier_calibrated_virtual_opponents.sql',
         '20261121000021_expand_bot_identity_pool.sql',
         '20261121000022_user_consistency_snapshots.sql',
+        '20261124000001_restore_production_role_privileges.sql',
+        '20261124000002_restore_financial_read_privileges.sql',
+        '20261124000003_restrict_league_season_activation.sql',
+        '20261124000004_restore_league_question_service_grants.sql',
+        '20261124000005_name_based_student_ids.sql',
+        '20261124000006_seed_120_bilingual_practice_drafts.sql',
+        '20261124000007_publish_120_bilingual_practice_AFTER_REVIEW.sql',
+        '20261124000008_seed_100_five_subject_practice_DRAFT.sql',
+        '20261124000009_publish_100_five_subjects_AFTER_REVIEW.sql',
+        '20261124000010_backfill_five_subject_publication_timestamps.sql',
+        '20261124000011_dynamic_knockout_generators.sql',
+        '20261124000012_dynamic_knockout_match_integration.sql',
+        '20261124000013_expand_dynamic_knockout_to_150.sql',
+        '20261124000014_dynamic_knockout_admin_and_bot_calibration.sql',
+        '20261124000015_dynamic_knockout_versioned_archive.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -494,8 +509,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 91 public tables across all 43 chronological migrations.
-      expect(createdTables.size).toBe(91);
+      // Exact 93 public tables across all 58 chronological migrations.
+      expect(createdTables.size).toBe(93);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -517,6 +532,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'friendships',
         'gamification_profiles',
         'iq_arena_personal_bests',
+        'knockout_v2_config',
+        'knockout_v2_match_sets',
         'league_match_answers',
         'league_match_participants',
         'league_match_results',
