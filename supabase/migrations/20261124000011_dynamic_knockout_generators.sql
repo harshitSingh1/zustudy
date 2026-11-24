@@ -96,7 +96,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
 ('vr_order_gap','VR','hard','VR-VER-004',9),
 ('vr_matrix','VR','hard','VR-VER-001',9),
 ('vr_clock_elapsed','VR','easy','VR-LOG-001',4)
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public._knockout_v2_question(p_template text,p_seed text)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $$
