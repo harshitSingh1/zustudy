@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { notify } from '@/components/ui/notify';
 import { AdminHeaderNav } from '@/features/admin/components/AdminHeaderNav';
 import { AdminLeagueQuestionBankSection } from '@/features/admin/components/league/AdminLeagueQuestionBankSection';
+import { AdminDynamicKnockoutSection } from '@/features/admin/components/league/AdminDynamicKnockoutSection';
 import { AdminTierCalibrationSection } from '@/features/admin/components/league/AdminTierCalibrationSection';
 import { ROUTES } from '@/lib/constants/routes';
 import { commerceRepository } from '@/services/commerce/commerceRepository';
@@ -684,6 +685,7 @@ export function AdminLeaguePage() {
       </div>
 
       {/* 10-Tier Opponent Performance Calibration */}
+      <AdminDynamicKnockoutSection />
       <AdminTierCalibrationSection adminId={adminId} adminEmail={adminEmail} />
 
       {/* Virtual Opponent Calibration Settings */}
