@@ -528,7 +528,7 @@ WHEN 'qa_population_growth' THEN
 x:=100*(8+a%25);y:=(ARRAY[10,20,25,50])[1+b%4];
  q_en := format('Population %s rises by %s%%. New population?',x,y); q_hi := format('जनसंख्या %s में %s%% वृद्धि। नई जनसंख्या?',x,y); answer := (x*(100+y)/100); wrong := ARRAY[x*y/100,x*(100-y)/100,x*(100+y)/100+50]::numeric[]; ex_en := format('Multiply by %s/100.',100+y); ex_hi := format('%s/100 से गुणा करें।',100+y);
 WHEN 'qa_expenditure_constant' THEN
-x:=(ARRAY[25,100])[1+a%2];
+x:=(ARRAY[25,50,60,100])[1+a%4];
  q_en := format('Price rises %s%%. By what percentage must consumption fall to keep spending unchanged? (Round to 2 decimals.)',x); q_hi := format('मूल्य %s%% बढ़ा। व्यय समान रखने के लिए खपत कितने प्रतिशत घटे? (दो दशमलव तक।)',x); answer := (round(100*x::numeric/(100+x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100+x),2)+5]::numeric[]; ex_en := format('Required decrease = %s/(100+%s) × 100.',x,x); ex_hi := format('आवश्यक कमी = %s/(100+%s) × 100।',x,x);
 WHEN 'qa_inverse_workers' THEN
 x:=3+a%10;y:=4+b%9;z:=2+c%3;
@@ -570,8 +570,8 @@ WHEN 'qa_boat_stream' THEN
 x:=9+a%15;y:=2+b%6;
  q_en := format('Downstream %s km/h, upstream %s km/h. Stream speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह %s किमी/घंटा, प्रतिप्रवाह %s किमी/घंटा। धारा की गति?',x+y,x-y); answer := (y); wrong := ARRAY[2*y,x,y+1]::numeric[]; ex_en := format('Half the difference: (%s−%s)/2.',x+y,x-y); ex_hi := format('अंतर का आधा: (%s−%s)/2।',x+y,x-y);
 WHEN 'qa_alligation' THEN
-x:=10*(2+a%6);y:=5*(1+b%5);z:=2+c%4;
- q_en := format('Mix ₹%s/kg and ₹%s/kg goods to get ₹%s/kg. If cheaper quantity is %s kg, dearer quantity (kg)?',x,x+(z+1)*y,x+y,z*5); q_hi := format('₹%s/किग्रा और ₹%s/किग्रा की वस्तुएँ मिलाकर ₹%s/किग्रा बनानी हैं। सस्ती वस्तु %s किग्रा है; महँगी कितनी (किग्रा)?',x,x+(z+1)*y,x+y,z*5); answer := (5); wrong := ARRAY[z*5,(z+1)*5,15]::numeric[]; ex_en := format('Alligation ratio cheaper:dearer = %s:1.',z); ex_hi := format('मिश्रण अनुपात सस्ती:महँगी = %s:1।',z);
+x:=10*(2+a%6);y:=5*(1+b%5);z:=2+c%4;w:=3+d%10;
+ q_en := format('Mix ₹%s/kg and ₹%s/kg goods to get ₹%s/kg. If cheaper quantity is %s kg, dearer quantity (kg)?',x,x+(z+1)*y,x+y,z*w); q_hi := format('₹%s/किग्रा और ₹%s/किग्रा की वस्तुएँ मिलाकर ₹%s/किग्रा बनानी हैं। सस्ती वस्तु %s किग्रा है; महँगी कितनी (किग्रा)?',x,x+(z+1)*y,x+y,z*w); answer := w; wrong := ARRAY[z*w,(z+1)*w,2*w]::numeric[]; ex_en := format('Alligation ratio cheaper:dearer = %s:1.',z); ex_hi := format('मिश्रण अनुपात सस्ती:महँगी = %s:1।',z);
 WHEN 'qa_partnership_time' THEN
 x:=1000*(2+a%7);y:=2+b%3;z:=100*(3+c%7);
  q_en := format('A invests ₹%s for %s months; B invests ₹%s for %s months. Profit ₹%s. A''s share (₹)?',x,2*y,2*x,3*y,4*z); q_hi := format('A ₹%s को %s महीने; B ₹%s को %s महीने लगाता है। लाभ ₹%s। A का हिस्सा (₹)?',x,2*y,2*x,3*y,4*z); answer := (z); wrong := ARRAY[2*z,3*z,4*z]::numeric[]; ex_en := format('Capital × months gives 1:3; A gets one quarter.'); ex_hi := format('पूँजी × महीने का अनुपात 1:3; A को चौथाई।');
@@ -610,7 +610,13 @@ x:=2+a%6;y:=x+1+b%3;
  q_en := format('Rule: cube the number and subtract 1. %s : %s :: %s : ?',x,x*x*x-1,y); q_hi := format('नियम: घन लेकर 1 घटाएँ। %s : %s :: %s : ?',x,x*x*x-1,y); answer := (y*y*y-1); wrong := ARRAY[y*y*y,y*y+1,y*y*y+1]::numeric[]; ex_en := format('Apply %s³−1.',y); ex_hi := format('%s³−1 लें।',y);
 WHEN 'vr_classification_square' THEN
 x:=4+a%8;y:=1+b%3;
- q_en := format('Which is not a perfect square: %s, %s, %s, %s?',x*x,(x+1)^2,(x+2)^2+y,(x+3)^2); q_hi := format('कौन पूर्ण वर्ग नहीं है: %s, %s, %s, %s?',x*x,(x+1)^2,(x+2)^2+y,(x+3)^2); answer := ((x+2)^2+y); wrong := ARRAY[x*x,(x+1)^2,(x+3)^2]::numeric[]; ex_en := format('The non-square lies between consecutive squares; the others are squares.'); ex_hi := format('अपूर्ण वर्ग दो क्रमागत वर्गों के बीच है; अन्य पूर्ण वर्ग हैं।');
+ answer := (x+2)^2+y; wrong := ARRAY[x*x,(x+1)^2,(x+3)^2]::numeric[];
+ SELECT array_agg(v ORDER BY md5(p_seed||':stem:'||v::text),v) INTO wrong
+ FROM unnest(wrong||ARRAY[answer]) v;
+ q_en:=format('Which is not a perfect square: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ q_hi:=format('कौन पूर्ण वर्ग नहीं है: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ ex_en:='The non-square lies between consecutive squares; the others are squares.';
+ ex_hi:='अपूर्ण वर्ग दो क्रमागत वर्गों के बीच है; अन्य पूर्ण वर्ग हैं।';
 WHEN 'vr_coded_sum' THEN
 x:=1+a%10;y:=2+b%9;z:=3+c%8;
  q_en := format('A=1, B=2, … Z=26. Sum of positions of letters %s%s%s?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); q_hi := format('A=1, B=2, … Z=26। अक्षर %s%s%s के स्थानों का योग?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y,x+y+z-1]::numeric[]; ex_en := format('Add positions %s + %s + %s.',x,y,z); ex_hi := format('स्थान जोड़ें %s + %s + %s।',x,y,z);
