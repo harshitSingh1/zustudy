@@ -26,6 +26,7 @@ import {
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
+import { DynamicKnockoutReview } from './DynamicKnockoutReview';
 import { KnockoutVersusArtwork3D, LeagueTierCrest3D } from './LeagueArtwork3D';
 
 function formatCountdown(ms: number): string {
@@ -39,7 +40,7 @@ function getArenaStrings(lang: 'en' | 'hi' | 'hinglish') {
   if (lang === 'hi') {
     return {
       heading: '1v1 नॉकआउट',
-      subtitle: 'दो मिनट की स्पीड मैथ्स चुनौती में दूसरे छात्र से मुकाबला करें।',
+      subtitle: 'दो मिनट की प्रतियोगी अभिक्षमता चुनौती में दूसरे छात्र से मुकाबला करें।',
       findOpponent: 'प्रतिद्वंद्वी खोजें',
       starting: 'शुरू हो रहा है...',
       searching: 'प्रतिद्वंद्वी खोजा जा रहा है...',
@@ -62,7 +63,7 @@ function getArenaStrings(lang: 'en' | 'hi' | 'hinglish') {
   if (lang === 'hinglish') {
     return {
       heading: '1v1 KNOCKOUT',
-      subtitle: 'Do minute ke Speed Maths battle mein doosre student se compete karein.',
+      subtitle: 'Do minute ke aptitude battle mein doosre student se compete karein.',
       findOpponent: 'FIND OPPONENT',
       starting: 'Starting Queue...',
       searching: 'Opponent dhoonda ja raha hai...',
@@ -84,7 +85,7 @@ function getArenaStrings(lang: 'en' | 'hi' | 'hinglish') {
   }
   return {
     heading: '1v1 KNOCKOUT',
-    subtitle: 'Compete against another student in a two-minute Speed Maths battle.',
+    subtitle: 'Compete against another student in a two-minute competitive aptitude battle.',
     findOpponent: 'FIND OPPONENT',
     starting: 'Starting Queue...',
     searching: 'Matchmaking Queue Active',
@@ -267,7 +268,7 @@ export function KnockoutArenaView() {
 
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-text-primary">
               {isWin
-                ? 'Outstanding Speed Maths Triumph!'
+                ? 'Outstanding Knockout Triumph!'
                 : isDraw
                   ? 'Deadlock in the Arena!'
                   : 'Valiant Effort: Review & Strike Back!'}
@@ -275,7 +276,7 @@ export function KnockoutArenaView() {
             <p className="text-sm text-text-secondary">
               {completedMatchForResult.endedReason === 'early_knockout'
                 ? 'Match concluded immediately once the score gap exceeded the maximum possible remaining points.'
-                : 'Full 1v1 Speed Maths match completed.'}
+                : '1v1 aptitude match completed.'}
             </p>
           </div>
 
@@ -407,6 +408,10 @@ export function KnockoutArenaView() {
               </div>
             </div>
           </div>
+
+          {completedMatchForResult.questionIds.some(id => id.startsWith('kv2_')) && (
+            <DynamicKnockoutReview match={completedMatchForResult} hindi={isHindiContent} />
+          )}
 
           {/* Authoritative Match League Rating & Tier Update Banner */}
           <div
@@ -713,7 +718,7 @@ export function KnockoutArenaView() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Badge variant="default" className="text-[11px] uppercase">
-                  Speed Maths • {currentQuestion.difficulty}
+                  {currentQuestion.topicName.startsWith('QA ·') ? (isHindiContent ? 'गणित' : 'Quantitative Aptitude') : currentQuestion.topicName.startsWith('VR ·') ? (isHindiContent ? 'तर्कशक्ति' : 'Reasoning') : (isHindiContent ? 'स्पीड मैथ्स' : 'Speed Maths')} • {currentQuestion.difficulty}
                 </Badge>
               </div>
               <h3
@@ -1066,7 +1071,7 @@ export function KnockoutArenaView() {
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
                 <Flame className="h-3.5 w-3.5 text-orange-500" />
-                Speed Maths
+                {isHindiContent ? 'प्रतियोगी अभिक्षमता' : 'Competitive Aptitude'}
               </span>
               <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
                 <Users className="h-3.5 w-3.5 text-emerald-500" />
