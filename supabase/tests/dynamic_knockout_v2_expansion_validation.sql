@@ -117,7 +117,7 @@ BEGIN
        WHEN 'vr_reverse_rank' THEN v_expected:=nvals[1]-nvals[2]+1;
        WHEN 'vr_mirror_position' THEN v_expected:=27-nvals[1];
        WHEN 'vr_number_analogy_cube' THEN v_expected:=nvals[4]^3-1;
-       WHEN 'vr_classification_square' THEN v_expected:=nvals[3];
+       WHEN 'vr_classification_square' THEN SELECT v INTO STRICT v_expected FROM unnest(nvals) v WHERE trunc(sqrt(v))^2<>v;
        WHEN 'vr_direction_return' THEN v_expected:=nvals[2];
        WHEN 'vr_calendar_back' THEN v_expected:=mod(mod(nvals[1]-1-nvals[4],7)+7,7)+1;
        WHEN 'vr_clock_duration' THEN v_expected:=(nvals[3]-nvals[1])*60+nvals[4]-nvals[2];
@@ -125,6 +125,7 @@ BEGIN
        WHEN 'vr_rank_change' THEN v_expected:=nvals[2]-nvals[1]+nvals[3]+1;
        WHEN 'vr_operator_reverse' THEN v_expected:=nvals[1]/nvals[2]+nvals[3];
        WHEN 'vr_linear_positions' THEN v_expected:=nvals[1]+nvals[2]-nvals[3];
+       WHEN 'vr_coded_sum' THEN SELECT sum(ascii(substr(m[1],i,1))-64) INTO v_expected FROM regexp_matches(q->>'statement_en','letters ([A-Z]{3})') m CROSS JOIN generate_series(1,3) i;
        ELSE NULL;
      END CASE;
      IF v_expected IS NOT NULL AND abs(v_correct::numeric-v_expected)>0.000001 THEN
