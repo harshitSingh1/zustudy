@@ -64,7 +64,7 @@ export function AdminDynamicKnockoutSection() {
         <span className="text-sm">{config.enabled ? 'Server: enabled' : 'Server: disabled'}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        {[['SM','Speed Maths'],['QA','Quantitative Aptitude'],['VR','Reasoning']].map(([code,label]) => <Button key={code} size="sm" variant={subject === code ? 'default' : 'outline'} onClick={() => setSubject(code)}>{label} ({config.templates.filter(t => t.subject_code === code && !disabled.includes(t.template_id)).length})</Button>)}
+        {[['SM','Speed Maths'],['QA','Quantitative Aptitude'],['VR','Reasoning']].map(([code,label]) => <Button key={code} size="sm" variant={subject === code ? 'primary' : 'outline'} onClick={() => setSubject(code)}>{label} ({config.templates.filter(t => t.subject_code === code && !disabled.includes(t.template_id)).length})</Button>)}
       </div>
       <div className="max-h-80 overflow-y-auto rounded-lg border border-border">
         {config.templates.filter(t => t.subject_code === subject).map(t => {
