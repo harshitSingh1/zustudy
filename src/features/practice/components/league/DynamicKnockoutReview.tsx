@@ -9,6 +9,9 @@ type ReviewEntry = {
   explanation_hi: string;
   subject: 'SM' | 'QA' | 'VR';
   topic: string;
+  statement_en: string;
+  statement_hi: string;
+  options_json: Array<{letter: string; text_en: string; text_hi: string}>;
 };
 
 const subjects = [
@@ -29,7 +32,7 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
     setReview(null);
     if (!completed) return;
     const client = getSupabaseClient();
-    if (!client) return;
+    if (!client) { setFailure(matchId); return; }
     const rpc = client.rpc.bind(client) as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
     void (async () => {
       try {
@@ -37,7 +40,7 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
         if (error) throw new Error(error.message);
         if (!Array.isArray(data) || data.length !== 15) throw new Error('Incomplete review');
         const entries = data as ReviewEntry[];
-        if (entries.some(e => !e.question_id || !/^[ABCD]$/.test(e.correct_option) || !e.explanation_en || !e.explanation_hi)) {
+        if (entries.some(e => !e.question_id || !/^[ABCD]$/.test(e.correct_option) || !e.explanation_en || !e.explanation_hi || !e.statement_en || !e.statement_hi || !Array.isArray(e.options_json) || e.options_json.length !== 4)) {
           throw new Error('Invalid review');
         }
         if (!cancelled) setReview({ matchId, entries });
@@ -58,7 +61,6 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
     </section>;
   }
   const own = new Map(match.participantOneAnswers.map(a => [a.questionId, a]));
-  const questions = new Map(match.questionSnapshots.map(q => [q.questionId, q]));
   const optionLetter = (v: string | null | undefined) => v ? v.replace(/^opt_/i, '').toUpperCase() : null;
   return <section className="space-y-4 rounded-xl border border-border p-4" data-testid="dynamic-knockout-review">
     <h3 className="text-lg font-bold">{hindi ? 'विषयवार प्रदर्शन और समाधान' : 'Subject performance & solutions'}</h3>
@@ -76,15 +78,14 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
       <summary className="cursor-pointer font-semibold">{hindi ? 'सभी उत्तर और समाधान देखें' : 'Review all questions and shortcuts'}</summary>
       <div className="mt-3 space-y-3">
         {review.entries.map((e, i) => {
-          const q = questions.get(e.question_id);
           const a = own.get(e.question_id);
-          const correct = q?.options.find(o => optionLetter(o.id) === e.correct_option);
-          const picked = q?.options.find(o => optionLetter(o.id) === optionLetter(a?.selectedOptionId));
+          const correct = e.options_json.find(o => o.letter === e.correct_option);
+          const picked = e.options_json.find(o => o.letter === optionLetter(a?.selectedOptionId));
           return <div key={e.question_id} className="space-y-1 rounded-lg border border-border p-3">
             <p className="text-xs text-text-secondary">{e.topic}</p>
-            <p className="font-medium">{i + 1}. {q ? (hindi && q.statementHi ? q.statementHi : q.statement) : (hindi ? 'प्रश्न' : 'Question')}</p>
-            <p className="text-sm">{hindi ? 'आपका उत्तर' : 'Your answer'}: {picked ? (hindi && picked.textHi ? picked.textHi : picked.text) : optionLetter(a?.selectedOptionId) ?? (hindi ? 'अनुत्तरित' : 'Unanswered')}{a?.selectedOptionId ? ' · ' + (a.isCorrect ? (hindi ? 'सही' : 'Correct') : (hindi ? 'गलत' : 'Incorrect')) : ''}</p>
-            <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">{hindi ? 'सही उत्तर' : 'Correct answer'}: {e.correct_option}{correct ? ' · ' + (hindi && correct.textHi ? correct.textHi : correct.text) : ''}</p>
+            <p className="font-medium">{i + 1}. {hindi ? e.statement_hi : e.statement_en}</p>
+            <p className="text-sm">{hindi ? 'आपका उत्तर' : 'Your answer'}: {picked ? (hindi ? picked.text_hi : picked.text_en) : optionLetter(a?.selectedOptionId) ?? (hindi ? 'अनुत्तरित' : 'Unanswered')}{a?.selectedOptionId ? ' · ' + (a.isCorrect ? (hindi ? 'सही' : 'Correct') : (hindi ? 'गलत' : 'Incorrect')) : ''}</p>
+            <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">{hindi ? 'सही उत्तर' : 'Correct answer'}: {e.correct_option}{correct ? ' · ' + (hindi ? correct.text_hi : correct.text_en) : ''}</p>
             <p className="text-sm">{hindi ? e.explanation_hi : e.explanation_en}</p>
             {a && <p className="text-xs text-text-secondary">{(a.responseTimeMs / 1000).toFixed(1)}s</p>}
           </div>;
