@@ -1,5 +1,5 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, fireEvent, waitFor, configure, getConfig } from '@testing-library/react';
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSupabaseClientForTesting } from '@/lib/supabase/client';
 import {
   clearAuthRateLimitsForTesting,
@@ -20,6 +20,13 @@ import { hinglishMessages } from '@/i18n/locales/hinglish/common';
 import { renderRoute } from './renderRoute';
 
 describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP Verification, Recovery & Friendly Error Handling', () => {
+  // UI transitions include async form validation and lazy route loading.
+  // Vitest's testTimeout does not extend Testing Library's default 1s wait.
+  // Scope a bounded wait to this suite, preserving all behavioral assertions.
+  const previousAsyncTimeout = getConfig().asyncUtilTimeout;
+  beforeAll(() => configure({ asyncUtilTimeout: 10000 }));
+  afterAll(() => configure({ asyncUtilTimeout: previousAsyncTimeout }));
+
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -214,7 +221,19 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
       fireEvent.click(termsCheckbox);
       expect(termsCheckbox).toHaveAttribute('aria-checked', 'true');
 
-      fireEvent.click(createBtn);
+      // React Hook Form finishes asynchronous validation before the submit
+      // button is enabled again. Re-query the live button rather than reusing
+      // the element from the first (invalid) submission.
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+        expect(screen.queryByText(
+          'Please accept the Terms and Privacy Policy to continue.',
+        )).not.toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      await waitFor(() => {
+        expect(mockSignUp).toHaveBeenCalledTimes(1);
+      });
 
       // Navigates to Verify Email page with masked email
       expect(
