@@ -371,7 +371,9 @@ x:=1+a%15; word:=substr(alphabet,x,3);
  q_en := format('All %s are %s. No %s is %s. Which conclusion about first and last groups follows?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('सभी %s, %s हैं। कोई %s, %s नहीं है। पहले और अंतिम समूह पर कौन-सा निष्कर्ष सही है?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Disjoint / असंबद्ध'; raw_options := ARRAY['All overlap / सभी समान','Some overlap / कुछ समान','Undetermined / अनिश्चित']::text[]; ex_en := format('First group is inside the middle group, which is disjoint from the last.'); ex_hi := format('पहला समूह मध्य समूह के भीतर है, जो अंतिम से असंबद्ध है।');
 WHEN 'vr_seat_linear' THEN
 x:=1+a%20; word:=substr(alphabet,x,5);
- q_en := format('Five people sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of the centre. Who is fourth from left?',substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1)); q_hi := format('पाँच व्यक्ति उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1)); correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]::text[]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
+ q_en := format('Five people %s sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of centre. Who is fourth from left?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ q_hi := format('पाँच व्यक्ति %s उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
 WHEN 'vr_blood_relation' THEN
 x:=1+a%21;word:=substr(alphabet,x,3);
  q_en := format('%s is the mother of %s. %s is the father of %s. How is the first person related to the last?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('%s, %s की माता है। %s, %s का पिता है। पहली व्यक्ति का अंतिम से संबंध?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Grandmother / दादी'; raw_options := ARRAY['Mother / माता','Sister / बहन','Aunt / चाची']::text[]; ex_en := format('Mother of the father is paternal grandmother.'); ex_hi := format('पिता की माता दादी है।');
@@ -399,6 +401,7 @@ x:=1+a%11;y:=(ARRAY[5,10,15,20,25])[1+b%5];
      WHERE n IS NOT NULL AND n<>answer
        AND (answer<0 OR n>=0 OR p_template IN ('net_percent','discount_profit','root_bodmas','polynomial_remainder'))
        AND (p_template <> 'clock_angle' OR n BETWEEN 0 AND 180)
+       AND (p_template NOT IN ('qa_divisibility','qa_unit_digit') OR n BETWEEN 0 AND 9)
      GROUP BY n ORDER BY min(ord) LIMIT 3
    ) s;
  END IF;
