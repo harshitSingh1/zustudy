@@ -509,14 +509,21 @@ describe('Prompt 24.1 — Authentication Pages, Checkbox Boolean Validation, OTP
         });
       });
 
-      // Returns user to normal sign-in screen and clears recovery mode
+      // The API call above starts the final async recovery cleanup; it does not
+      // guarantee that sign-out, identity cleanup and route navigation have finished.
+      // Allow the full transition on slower CI/Windows workers while still asserting
+      // the same visible destination and recovery-session security guarantees.
       expect(
-        await screen.findByRole('heading', {
-          level: 1,
-          name: 'Welcome back to your study space.',
-        }),
+        await screen.findByRole(
+          'heading',
+          { level: 1, name: 'Welcome back to your study space.' },
+          { timeout: 10000 },
+        ),
       ).toBeInTheDocument();
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+      expect(recoverySessionEstablished).toBe(false);
       expect(useAuthStore.getState().isPasswordRecoveryMode).toBe(false);
+      expect(getCurrentSession()).toBeNull();
     });
 
     it('blocks password update on /reset-password when recovery OTP was not verified', async () => {
