@@ -52,8 +52,51 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
 ('direction_three','VR','hard','VR-LOG-001',9),
 ('rank_between','VR','hard','VR-VER-004',9),
 ('three_sets','VR','hard','VR-VER-005',9),
-('coded_shift','VR','hard','VR-VER-002',9)
-$$;
+('coded_shift','VR','hard','VR-VER-002',9),
+('sm_fraction_percent','SM','easy','SM-CAL-002',4),
+('sm_25_shortcut','SM','easy','SM-CAL-001',4),
+('sm_square_ending5','SM','easy','SM-ROOT-001',4),
+('sm_gp','SM','easy','SM-SER-001',4),
+('sm_exact_exponent','SM','medium','SM-ROOT-001',7),
+('sm_fraction_lcm','SM','medium','SM-CAL-002',7),
+('sm_approx_percent','SM','medium','SM-CAL-001',7),
+('sm_missing_divisor','SM','medium','SM-CAL-001',7),
+('sm_quad_sum','SM','hard','SM-SER-001',9),
+('sm_alternating','SM','hard','SM-SER-001',9),
+('sm_root_ratio','SM','hard','SM-ROOT-001',9),
+('sm_reverse_percent','SM','hard','SM-CAL-002',9),
+('qa_divisibility','QA','easy','QA-ARI-001-S01',4),
+('qa_unit_digit','QA','medium','QA-ARI-001',7),
+('qa_remainder','QA','easy','QA-ARI-001',4),
+('qa_simple_interest','QA','easy','QA-ARI-009',4),
+('qa_partnership','QA','medium','QA-ARI-015',7),
+('qa_linear','QA','easy','QA-ALG-002',4),
+('qa_quadratic_root','QA','medium','QA-ALG-003',7),
+('qa_ratio_chain','QA','medium','QA-ARI-006',7),
+('qa_average_replace','QA','medium','QA-ARI-007',7),
+('qa_angle_ratio','QA','easy','QA-GEO-002',4),
+('qa_rectangle','QA','easy','QA-GEO-004',4),
+('qa_area_scale','QA','medium','QA-GEO-005',7),
+('qa_circle_area','QA','medium','QA-GEO-003',7),
+('qa_trig_ratio','QA','medium','QA-TRI-001',7),
+('qa_trig_identity','QA','hard','QA-TRI-002',9),
+('qa_height_shadow','QA','medium','QA-TRI-003',7),
+('qa_di_growth','QA','medium','QA-DI-001',7),
+('qa_work_remaining','QA','hard','QA-ARI-010',9),
+('qa_mixture_dilute','QA','hard','QA-ARI-014',9),
+('qa_ci_amount','QA','hard','QA-ARI-009',9),
+('qa_modular','QA','hard','QA-ARI-001',9),
+('vr_alphabet_positions','VR','easy','VR-VER-003',4),
+('vr_letter_series','VR','medium','VR-VER-003',7),
+('vr_relation_chain','VR','medium','VR-LOG-003',7),
+('vr_syllogism','VR','medium','VR-LOG-002',7),
+('vr_seat_linear','VR','hard','VR-PUZ-001',9),
+('vr_blood_relation','VR','medium','VR-LOG-001',7),
+('vr_set_only','VR','medium','VR-VER-005',7),
+('vr_order_gap','VR','hard','VR-VER-004',9),
+('vr_matrix','VR','hard','VR-VER-001',9),
+('vr_clock_elapsed','VR','easy','VR-LOG-001',4)
+$;
 
 CREATE OR REPLACE FUNCTION public._knockout_v2_question(p_template text,p_seed text)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $$
@@ -81,7 +124,7 @@ WHEN 'square_root_sum' THEN
 x:=12+a%25; y:=3+b%12;
  q_en := format('√%s + ∛%s = ?',x*x,y*y*y); q_hi := format('√%s + ∛%s = ?',x*x,y*y*y); answer := (x+y); wrong := ARRAY[x-y,x+y+2,x+y-2]::numeric[]; ex_en := format('Roots are %s and %s; add.',x,y); ex_hi := format('मूल %s और %s हैं; जोड़ें।',x,y);
 WHEN 'difference_squares' THEN
-x:=5*(5+a%10); y:=2+b%7;
+x:=5*(5+a%6); y:=2+b%5;
  q_en := format('%s² − %s² = ?',x+y,x-y); q_hi := format('%s² − %s² = ?',x+y,x-y); answer := (4*x*y); wrong := ARRAY[2*x*y,4*x*y+2*y,4*x*y-2*y]::numeric[]; ex_en := format('Use (a+b)(a−b) = %s × %s.',2*x,2*y); ex_hi := format('(a+b)(a−b) = %s × %s।',2*x,2*y);
 WHEN 'operator_chain' THEN
 x:=5+a%14; y:=3+b%9; z:=2+c%6; w:=2+d%12;
@@ -91,7 +134,7 @@ x:=2+a%6; y:=3+b%10; z:=5+c%16; w:=4+d%15;
  q_en := format('%s/%s of %s + 3/8 of %s = ?',x,x+2,(x+2)*y,8*w); q_hi := format('%s/%s × %s + 3/8 × %s = ?',x,x+2,(x+2)*y,8*w); answer := (x*y+3*w); wrong := ARRAY[x*y+w,x*y+8*w,x*y-3*w]::numeric[]; ex_en := format('Cancel denominators: %s + %s.',x*y,3*w); ex_hi := format('हर काटें: %s + %s।',x*y,3*w);
 WHEN 'fraction_difference' THEN
 x:=3+a%10; y:=2+b%9;
- q_en := format('%s/12 + %s/18 − 1/9 = ?; find the numerator when written over 36.',x,y); q_hi := format('%s/12 + %s/18 − 1/9 को 36 हर में लिखने पर अंश क्या है?',x,y); answer := (3*x+2*y-4); wrong := ARRAY[3*x+2*y+4,2*x+3*y-4,3*x+2*y-2]::numeric[]; ex_en := format('With denominator 36: %s + %s − 4.',3*x,2*y); ex_hi := format('36 हर पर: %s + %s − 4।',3*x,2*y);
+ q_en := format('Write %s/12 + %s/18 − 1/9 as n/36. Find n.',x,y); q_hi := format('%s/12 + %s/18 − 1/9 को 36 हर में लिखने पर अंश क्या है?',x,y); answer := (3*x+2*y-4); wrong := ARRAY[3*x+2*y+4,2*x+3*y-4,3*x+2*y-2]::numeric[]; ex_en := format('With denominator 36: %s + %s − 4.',3*x,2*y); ex_hi := format('36 हर पर: %s + %s − 4।',3*x,2*y);
 WHEN 'approximation' THEN
 x:=10*(3+a%8); y:=2+b%6; z:=10*(2+c%6); x:=z*(2+a%6);
  q_en := format('Round each number to nearest integer: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); q_hi := format('प्रत्येक संख्या को निकटतम पूर्णांक तक पूर्णांकित करें: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); answer := (round(x*y::numeric/z,2)); wrong := ARRAY[round(x*y::numeric/z,2)+1,round(x*y::numeric/z,2)+2,round(x*y::numeric/z,2)+3]::numeric[]; ex_en := format('Round to %s × %s ÷ %s; answer to two decimal places.',x,y,z); ex_hi := format('%s × %s ÷ %s; उत्तर दो दशमलव स्थान तक।',x,y,z);
@@ -105,7 +148,7 @@ WHEN 'combined_percents' THEN
 x:=10+a%40; y:=8+b%30; z:=2+c%6;
  q_en := format('(37.5%% of %s + 25%% of %s) ÷ %s = ?',8*x*z,4*y*z,z); q_hi := format('(37.5%% × %s + 25%% × %s) ÷ %s = ?',8*x*z,4*y*z,z); answer := (3*x+y); wrong := ARRAY[3*x+2*y,5*x+y,3*x+y+z]::numeric[]; ex_en := format('37.5%% = 3/8, 25%% = 1/4; cancel %s. Then %s + %s.',z,3*x,y); ex_hi := format('37.5%% = 3/8, 25%% = 1/4; %s काटें। फिर %s + %s।',z,3*x,y);
 WHEN 'identity_fraction' THEN
-x:=5*(4+a%9); y:=2+b%7; z:=2+c%5;
+x:=5*(6+a%7); y:=2+b%4; z:=2+c%4;
  q_en := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); q_hi := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); answer := (2*x*y); wrong := ARRAY[x*y,2*x*y+y,2*x*y-y]::numeric[]; ex_en := format('Difference of squares: %s × %s ÷ %s.',2*x,2*y*z,2*z); ex_hi := format('वर्गों का अंतर: %s × %s ÷ %s।',2*x,2*y*z,2*z);
 WHEN 'series_double' THEN
 x:=3+a%15; y:=1+b%9;
@@ -132,7 +175,7 @@ WHEN 'train_pole' THEN
 x:=5*(3+a%8); y:=4+b%14;
  q_en := format('A %s m train travels at %s km/h. Time to cross a pole (s)?',x*y,x*18/5); q_hi := format('%s मीटर लंबी रेलगाड़ी %s किमी/घंटा से चलती है। खंभा पार करने का समय (सेकंड)?',x*y,x*18/5); answer := (y); wrong := ARRAY[y+2,y-2,y*2]::numeric[]; ex_en := format('Speed = %s m/s; divide length by speed.',x); ex_hi := format('गति = %s मी/से; लंबाई को गति से भाग दें।',x);
 WHEN 'age_ratio' THEN
-x:=2+a%5; y:=x+1+b%5; z:=3+c%8;
+x:=2+a%5; y:=x+1+b%4; z:=3+c%6;
  q_en := format('Ages A:B = %s:%s; difference %s years. Find A’s age.',x,y,(y-x)*z); q_hi := format('आयु A:B = %s:%s; अंतर %s वर्ष। A की आयु ज्ञात करें।',x,y,(y-x)*z); answer := (x*z); wrong := ARRAY[y*z,(y-x)*z,(x+1)*z]::numeric[]; ex_en := format('One part = %s years; A has %s parts.',z,x); ex_hi := format('एक भाग = %s वर्ष; A के %s भाग हैं।',z,x);
 WHEN 'hcf_lcm' THEN
 x:=2+a%12; y:=2+b%9; z:=y+1;
@@ -159,7 +202,7 @@ WHEN 'boats' THEN
 x:=8+a%20; y:=2+b%6;
  q_en := format('Downstream speed %s km/h; upstream %s km/h. Still-water speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह गति %s किमी/घंटा; प्रतिप्रवाह %s किमी/घंटा। शांत जल में गति?',x+y,x-y); answer := (x); wrong := ARRAY[y,x+y,x-y]::numeric[]; ex_en := format('Average the two speeds: (%s + %s)/2.',x+y,x-y); ex_hi := format('दोनों गतियों का औसत: (%s + %s)/2।',x+y,x-y);
 WHEN 'reverse_percent' THEN
-x:=(ARRAY[20,50,60,75])[1+a%5];
+x:=(ARRAY[20,50,60,75])[1+a%4];
  q_en := format('A price falls %s%%. What percentage increase on the reduced price restores it?',x); q_hi := format('मूल्य %s%% घटता है। घटे मूल्य में कितने प्रतिशत वृद्धि से मूल मूल्य लौटेगा?',x); answer := (round(100*x::numeric/(100-x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100-x),2)+5]::numeric[]; ex_en := format('Use %s/(100−%s) × 100, rounded to two decimals.',x,x); ex_hi := format('%s/(100−%s) × 100, दो दशमलव तक।',x,x);
 WHEN 'efficiency' THEN
 x:=(ARRAY[25,50,100])[1+a%3]; y:=4*(2+b%7);
@@ -177,7 +220,7 @@ WHEN 'volume_scaling' THEN
 x:=(ARRAY[10,20,25,50])[1+a%4];
  q_en := format('A cube’s edge increases by %s%%. Find volume increase (%%), rounded to 2 decimals.',x); q_hi := format('घन की भुजा %s%% बढ़ती है। आयतन वृद्धि (%%), दो दशमलव तक ज्ञात करें।',x); answer := (round(100*((1+x/100.0)^3-1),2)); wrong := ARRAY[3*x,2*x+x*x/100.0,x*x/100.0]::numeric[]; ex_en := format('Volume scales as (1+%s/100)³.',x); ex_hi := format('आयतन (1+%s/100)³ के अनुपात में बदलता है।',x);
 WHEN 'speed_equal_distance' THEN
-x:=5*(2+a%8); y:=(ARRAY[2,3,4])[1+b%3];
+x:=5*(1+a%4); y:=(ARRAY[2,3])[1+b%2];
  q_en := format('Equal distances are covered at %s and %s km/h. Average speed (km/h)?',x*(y+1),x*(y+1)*y); q_hi := format('समान दूरियाँ %s और %s किमी/घंटा से तय की गईं। औसत गति (किमी/घंटा)?',x*(y+1),x*(y+1)*y); answer := (2*x*y); wrong := ARRAY[x*(y+1),x*(y+1)*(y+1)/2.0,x*y]::numeric[]; ex_en := format('For equal distances use 2ab/(a+b): a=%s, b=%s.',x*(y+1),x*(y+1)*y); ex_hi := format('समान दूरी के लिए 2ab/(a+b): a=%s, b=%s।',x*(y+1),x*(y+1)*y);
 WHEN 'direction_triple' THEN
 x:=2+a%12;
@@ -186,7 +229,7 @@ WHEN 'ranking_total' THEN
 x:=6+a%25; y:=7+b%25;
  q_en := format('A is at position %s from the left and %s from the right. Total people?',x,y); q_hi := format('A बाएँ से %sवें और दाएँ से %sवें स्थान पर है। कुल व्यक्ति?',x,y); answer := (x+y-1); wrong := ARRAY[x+y,x+y-2,x+y+1]::numeric[]; ex_en := format('Total = %s + %s − 1.',x,y); ex_hi := format('कुल = %s + %s − 1।',x,y);
 WHEN 'calendar_offset' THEN
-x:=1+a%6; y:=15+b%80;
+x:=1+a%7; y:=15+b%80;
  q_en := format('If today has weekday number %s (Monday=1, Sunday=7), what number is the day after %s days?',x,y); q_hi := format('यदि आज का वार क्रमांक %s है (सोमवार=1, रविवार=7), %s दिन बाद वार क्रमांक क्या होगा?',x,y); answer := ((x-1+y)%7+1); wrong := ARRAY[(x+y)%7+1,(x-2+y)%7+1,(x+1+y)%7+1]::numeric[]; ex_en := format('Add %s modulo 7 to weekday %s.',y,x); ex_hi := format('%s को 7 के शेष के अनुसार वार %s में जोड़ें।',y,x);
 WHEN 'number_analogy' THEN
 x:=3+a%12; y:=x+1+b%6;
@@ -202,7 +245,7 @@ x:=3+a%9; y:=2+b%8; z:=4+c%12;
  q_en := format('If + means × and − means +, evaluate %s + %s − %s using standard precedence after substitution.',x,y,z); q_hi := format('यदि + का अर्थ × और − का अर्थ + है, तो चिह्न बदलकर मानक क्रम से %s + %s − %s हल करें।',x,y,z); answer := (x*y+z); wrong := ARRAY[(x+y)*z,x*y-z,x+y+z]::numeric[]; ex_en := format('Replace operators: %s × %s + %s.',x,y,z); ex_hi := format('चिह्न बदलें: %s × %s + %s।',x,y,z);
 WHEN 'clock_angle' THEN
 x:=1+a%11; y:=(ARRAY[0,10,20,30,40,50])[1+b%6];
- q_en := format('Smaller angle between clock hands at %s:%s (degrees)?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे घड़ी की सुइयों के बीच छोटा कोण (डिग्री)?',x,lpad(y::text,2,'0')); answer := (least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))); wrong := ARRAY[abs(30*x-6*y),least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))+5,least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))+10]::numeric[]; ex_en := format('Compute |30×%s − 5.5×%s|; take smaller arc.',x,y); ex_hi := format('|30×%s − 5.5×%s| निकालें; छोटा कोण लें।',x,y);
+ q_en := format('Smaller angle between clock hands at %s:%s (degrees)?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे घड़ी की सुइयों के बीच छोटा कोण (डिग्री)?',x,lpad(y::text,2,'0')); answer := (least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))); wrong := ARRAY[least(abs(30*x-6*y),360-abs(30*x-6*y)),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-5),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-10)]::numeric[]; ex_en := format('Compute |30×%s − 5.5×%s|; take smaller arc.',x,y); ex_hi := format('|30×%s − 5.5×%s| निकालें; छोटा कोण लें।',x,y);
 WHEN 'direction_three' THEN
 x:=2+a%10; y:=3+b%10;
  q_en := format('Walk %s m north, %s m east, then %s m south. Shortest distance (m)?',3*x+y,4*x,y); q_hi := format('%s मीटर उत्तर, %s मीटर पूर्व, फिर %s मीटर दक्षिण। न्यूनतम दूरी (मीटर)?',3*x+y,4*x,y); answer := (5*x); wrong := ARRAY[7*x,4*x,5*x+y]::numeric[]; ex_en := format('Net north %s m, east %s m; use Pythagoras.',3*x,4*x); ex_hi := format('शुद्ध उत्तर %s मीटर, पूर्व %s मीटर; पाइथागोरस लगाएँ।',3*x,4*x);
@@ -215,6 +258,135 @@ x:=10+a%20; y:=8+b%20; z:=7+c%20; w:=3+d%7;
 WHEN 'coded_shift' THEN
 word := (ARRAY['BANK','LOAN','MATH','RAIL','EXAM','CODE','TIME','RATE','WORK','CASH','FUND','DATA','BOOK','NOTE','RANK','QUIZ'])[1+a%16]; x:=2+b%5;
  q_en := format('Shift each letter of %s forward by %s (wrap Z to A). Code?',word,x); q_hi := format('%s के प्रत्येक अक्षर को %s स्थान आगे बढ़ाएँ (Z के बाद A)। कूट?',word,x); correct_text := translate(word,alphabet,substr(alphabet,x+1)||left(alphabet,x)); raw_options := ARRAY[translate(word,alphabet,substr(alphabet,x)||left(alphabet,x-1)),translate(word,alphabet,substr(alphabet,x+2)||left(alphabet,x+1)),translate(word,alphabet,right(alphabet,x)||left(alphabet,26-x))]::text[]; ex_en := format('Shift each alphabet position by +%s modulo 26.',x); ex_hi := format('हर अक्षर को +%s स्थान, 26 के चक्र में बढ़ाएँ।',x);
+WHEN 'sm_fraction_percent' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Convert %s/8 to a percentage (%%).',x); q_hi := format('%s/8 को प्रतिशत (%%) में बदलें।',x); answer := (x*12.5); wrong := ARRAY[x*10,x*25,x*12.5+5]::numeric[]; ex_en := format('Multiply %s/8 by 100.',x); ex_hi := format('%s/8 को 100 से गुणा करें।',x);
+WHEN 'sm_25_shortcut' THEN
+x:=4*(5+a%19);
+ q_en := format('%s × 25 = ?',x); q_hi := format('%s × 25 = ?',x); answer := (x*25); wrong := ARRAY[x*20,x*50,x*25+25]::numeric[]; ex_en := format('Multiply by 100 and divide by 4: %s ÷ 4 × 100.',x); ex_hi := format('100 से गुणा और 4 से भाग: %s ÷ 4 × 100।',x);
+WHEN 'sm_square_ending5' THEN
+x:=2+a%7;
+ q_en := format('%s² = ?',10*x+5); q_hi := format('%s² = ?',10*x+5); answer := (100*x*(x+1)+25); wrong := ARRAY[100*x*x+25,100*x*(x+1)+5,100*x*(x+2)+25]::numeric[]; ex_en := format('Multiply %s by %s and append 25.',x,x+1); ex_hi := format('%s को %s से गुणा करें और अंत में 25 लगाएँ।',x,x+1);
+WHEN 'sm_gp' THEN
+x:=2+a%8;y:=2+b%2;
+ q_en := format('%s, %s, %s, %s, ? (constant ratio)',x,x*y,x*y*y,x*y*y*y); q_hi := format('%s, %s, %s, %s, ? (समान अनुपात)',x,x*y,x*y*y,x*y*y*y); answer := (x*y*y*y*y); wrong := ARRAY[x*y*y*y+y,x*y*y*y*(y+1),x*y*y*y*y+x]::numeric[]; ex_en := format('Multiply each term by %s.',y); ex_hi := format('हर पद को %s से गुणा करें।',y);
+WHEN 'sm_exact_exponent' THEN
+x:=2+a%3; y:=2+b%3; z:=2+c%3;
+ q_en := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); q_hi := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); answer := (x::numeric^(z+1)); wrong := ARRAY[x::numeric^z,x::numeric^(z+2),x::numeric^(y+z)]::numeric[]; ex_en := format('Add multiplication exponents and subtract division exponent; exponent = %s.',z+1); ex_hi := format('गुणा की घात जोड़ें, भाग की घटाएँ; घात = %s।',z+1);
+WHEN 'sm_fraction_lcm' THEN
+x:=4+a%3;y:=2+b%4;
+ q_en := format('Write %s/6 − %s/9 as n/18. Find n.',x,y); q_hi := format('%s/6 − %s/9 को n/18 में लिखें। n ज्ञात करें।',x,y); answer := (3*x-2*y); wrong := ARRAY[3*x+2*y,2*x-3*y,3*x-y]::numeric[]; ex_en := format('Use common denominator 18: %s − %s.',3*x,2*y); ex_hi := format('समान हर 18: %s − %s।',3*x,2*y);
+WHEN 'sm_approx_percent' THEN
+x:=40+4*(a%20);y:=2+b%4;
+ q_en := format('Round operands to nearest integers: 25.01%% of %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); q_hi := format('संख्याओं को निकटतम पूर्णांक तक पूर्णांकित करें: 25.01%% × %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); answer := (x/4); wrong := ARRAY[x/2,x/4+2,x/4-2]::numeric[]; ex_en := format('Round to 25%% of %s ÷ %s; 25%% = 1/4.',x*y,y); ex_hi := format('25%% × %s ÷ %s; 25%% = 1/4।',x*y,y);
+WHEN 'sm_missing_divisor' THEN
+x:=6+a%12;y:=3+b%9;z:=2+c%6;
+ q_en := format('%s ÷ ? + %s = %s',x*y,z,x+z); q_hi := format('%s ÷ ? + %s = %s',x*y,z,x+z); answer := (y); wrong := ARRAY[x,y+z,y+1]::numeric[]; ex_en := format('Subtract %s from the right; then divide %s by %s.',z,x*y,x); ex_hi := format('दाईं ओर से %s घटाएँ; फिर %s को %s से भाग दें।',z,x*y,x);
+WHEN 'sm_quad_sum' THEN
+x:=2+a%7;y:=x+1+b%6;
+ q_en := format('x² − %sx + %s = 0. Find the sum of its two roots.',x+y,x*y); q_hi := format('x² − %sx + %s = 0। दोनों मूलों का योग क्या है?',x+y,x*y); answer := (x+y); wrong := ARRAY[x*y,x+y+1,x+y-1]::numeric[]; ex_en := format('For a monic quadratic the sum is the negative of the x coefficient: %s.',x+y); ex_hi := format('द्विघात में मूलों का योग x के गुणांक का ऋणात्मक: %s।',x+y);
+WHEN 'sm_alternating' THEN
+x:=3+a%10;y:=2+b%5;z:=3+c%7;
+ q_en := format('%s, %s, %s, %s, %s, ? (alternate × and +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); q_hi := format('%s, %s, %s, %s, %s, ? (बारी-बारी × और +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); answer := (((x*y+z)*y+z)*y); wrong := ARRAY[((x*y+z)*y+z)+z,((x*y+z)*y+z)*y+z,((x*y+z)*y+z)*(y+1)]::numeric[]; ex_en := format('Alternate ×%s and +%s; next operation is multiplication.',y,z); ex_hi := format('बारी-बारी ×%s और +%s; अगली क्रिया गुणा है।',y,z);
+WHEN 'sm_root_ratio' THEN
+x:=3+a%9;y:=3+b%7;z:=2+c%5;
+ q_en := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); q_hi := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); answer := (x+y); wrong := ARRAY[x*z+y,x*y,x+y+z]::numeric[]; ex_en := format('The square-root quotient is %s; cube root is %s.',x,y); ex_hi := format('वर्गमूल का भागफल %s; घनमूल %s।',x,y);
+WHEN 'sm_reverse_percent' THEN
+x:=20+a%60; y:=(ARRAY[4,5,8,10])[1+b%4];
+ q_en := format('%s%% of a number equals %s. Find the number.',trim_scale(100.0/y),x); q_hi := format('एक संख्या का %s%% = %s। संख्या ज्ञात करें।',trim_scale(100.0/y),x); answer := (x*y); wrong := ARRAY[x*(y-1),x*(y+1),x+y]::numeric[]; ex_en := format('The percentage equals 1/%s; multiply by %s.',y,y); ex_hi := format('प्रतिशत 1/%s है; %s से गुणा करें।',y,y);
+WHEN 'qa_divisibility' THEN
+x:=2+a%6;y:=1+b%7;z:=(9-(x+y)%9)%9;
+ q_en := format('Find digit d so the 3-digit number %s d %s is divisible by 9 (d may be 0–8).',x,y); q_hi := format('तीन अंकों की संख्या %s d %s को 9 से विभाज्य बनाने वाला d (0–8) ज्ञात करें।',x,y); answer := (z); wrong := ARRAY[(z+1)%9,(z+2)%9,(z+4)%9]::numeric[]; ex_en := format('Digit sum %s + d must be a multiple of 9.',x+y); ex_hi := format('अंकों का योग %s + d, 9 का गुणज होना चाहिए।',x+y);
+WHEN 'qa_unit_digit' THEN
+x:=(ARRAY[2,3,7,8])[1+a%4];y:=12+b%60;
+ q_en := format('Find the unit digit of %s^%s.',x,y); q_hi := format('%s^%s का इकाई अंक क्या है?',x,y); answer := ((x::numeric^((y-1)%4+1))%10); wrong := ARRAY[((x::numeric^((y-1)%4+1))%10+1)%10,((x::numeric^((y-1)%4+1))%10+3)%10,((x::numeric^((y-1)%4+1))%10+5)%10]::numeric[]; ex_en := format('Unit digits repeat every four powers; reduce %s modulo 4.',y); ex_hi := format('इकाई अंक चार घातों में दोहरते हैं; %s को 4 से भाग का शेष लें।',y);
+WHEN 'qa_remainder' THEN
+x:=6+a%8;y:=2+b%10;z:=1+c%(x-1);
+ q_en := format('What is the remainder when %s is divided by %s?',x*y+z,x); q_hi := format('%s को %s से भाग देने पर शेषफल क्या है?',x*y+z,x); answer := (z); wrong := ARRAY[(z+1)%x,(z+2)%x,(z+3)%x]::numeric[]; ex_en := format('%s = %s × %s + %s.',x*y+z,x,y,z); ex_hi := format('%s = %s × %s + %s।',x*y+z,x,y,z);
+WHEN 'qa_simple_interest' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,12,15])[1+b%4];z:=2+c%4;
+ q_en := format('Simple interest on ₹%s at %s%% p.a. for %s years (₹)?',x,y,z); q_hi := format('₹%s पर %s%% वार्षिक दर से %s वर्षों का साधारण ब्याज (₹)?',x,y,z); answer := (x*y*z/100); wrong := ARRAY[x*y/100,x*y*z/100+x/10,x*y*z/100-x/10]::numeric[]; ex_en := format('SI = %s × %s × %s / 100.',x,y,z); ex_hi := format('साधारण ब्याज = %s × %s × %s / 100।',x,y,z);
+WHEN 'qa_partnership' THEN
+x:=2+a%5;y:=3+b%6;z:=100*(3+c%9);
+ q_en := format('A invests ₹%s and B ₹%s for equal time. Total profit ₹%s. A’s share (₹)?',1000*x,1000*y,(x+y)*z); q_hi := format('A ₹%s और B ₹%s समान समय के लिए लगाते हैं। कुल लाभ ₹%s। A का भाग (₹)?',1000*x,1000*y,(x+y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Profit ratio = %s:%s; one part = ₹%s.',x,y,z); ex_hi := format('लाभ अनुपात = %s:%s; एक भाग = ₹%s।',x,y,z);
+WHEN 'qa_linear' THEN
+x:=3+a%12;y:=2+b%6;z:=4+c%13;
+ q_en := format('Solve %sx + %s = %s.',y,z,y*x+z); q_hi := format('%sx + %s = %s हल करें।',y,z,y*x+z); answer := (x); wrong := ARRAY[x+1,x-1,x+z]::numeric[]; ex_en := format('Subtract %s then divide by %s.',z,y); ex_hi := format('%s घटाकर %s से भाग दें।',z,y);
+WHEN 'qa_quadratic_root' THEN
+x:=2+a%8;y:=x+1+b%5;
+ q_en := format('Find the larger root of x² − %sx + %s = 0.',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का बड़ा मूल ज्ञात करें।',x+y,x*y); answer := (y); wrong := ARRAY[x,x+y,y+1]::numeric[]; ex_en := format('Factor as (x−%s)(x−%s).',x,y); ex_hi := format('गुणनखंड (x−%s)(x−%s)।',x,y);
+WHEN 'qa_ratio_chain' THEN
+x:=2+a%5;y:=3+b%5;z:=2+c%5;w:=2+d%4;
+ q_en := format('A:B = %s:%s and B:C = %s:%s. If C = %s, find A.',x,y,y*z,w,w*5); q_hi := format('A:B = %s:%s और B:C = %s:%s। यदि C = %s, तो A ज्ञात करें।',x,y,y*z,w,w*5); answer := (x*z*5); wrong := ARRAY[x*5,y*z*5,(x*z+1)*5]::numeric[]; ex_en := format('A:B:C = %s:%s:%s; multiply first part by 5.',x*z,y*z,w); ex_hi := format('A:B:C = %s:%s:%s; पहले भाग को 5 से गुणा करें।',x*z,y*z,w);
+WHEN 'qa_average_replace' THEN
+x:=4+a%8;y:=12+b%30;z:=2+c%4;w:=10+d%18;
+ q_en := format('Mean of %s numbers is %s. Replace %s with %s. New mean?',x,y,w,w+x*z); q_hi := format('%s संख्याओं का औसत %s है। %s को %s से बदलें। नया औसत?',x,y,w,w+x*z); answer := (y+z); wrong := ARRAY[y-z,y+x*z,y+z+1]::numeric[]; ex_en := format('Total increases by %s; mean rises by %s.',x*z,z); ex_hi := format('योग %s बढ़ता है; औसत %s बढ़ता है।',x*z,z);
+WHEN 'qa_angle_ratio' THEN
+x:=(ARRAY[2,3,6])[1+a%3];
+ q_en := format('Triangle angles are in ratio 1:2:%s. Largest angle (degrees)?',x); q_hi := format('त्रिभुज के कोण 1:2:%s अनुपात में हैं। सबसे बड़ा कोण (डिग्री)?',x); answer := (round(180.0*x/(3+x),2)); wrong := ARRAY[round(180.0/(3+x),2),round(360.0/(3+x),2),round(180.0*x/(3+x),2)+5]::numeric[]; ex_en := format('Divide 180 by %s, multiply by %s; round to 2 decimals.',3+x,x); ex_hi := format('180 को %s से भाग, %s से गुणा; दो दशमलव तक।',3+x,x);
+WHEN 'qa_rectangle' THEN
+x:=5+a%20;y:=x+2+b%10;
+ q_en := format('Rectangle length %s cm, perimeter %s cm. Find width (cm).',y,2*(x+y)); q_hi := format('आयत की लंबाई %s सेमी, परिमाप %s सेमी। चौड़ाई (सेमी)?',y,2*(x+y)); answer := (x); wrong := ARRAY[y,x+y,x+1]::numeric[]; ex_en := format('Half perimeter = %s; subtract length.',x+y); ex_hi := format('अर्धपरिमाप = %s; लंबाई घटाएँ।',x+y);
+WHEN 'qa_area_scale' THEN
+x:=(ARRAY[10,20,25,30,50])[1+a%5];
+ q_en := format('Square side increases by %s%%. Area increases by what percentage?',x); q_hi := format('वर्ग की भुजा %s%% बढ़ती है। क्षेत्रफल कितने प्रतिशत बढ़ेगा?',x); answer := (2*x+x*x/100.0); wrong := ARRAY[x,2*x,3*x]::numeric[]; ex_en := format('Area scales as (1+%s/100)².',x); ex_hi := format('क्षेत्रफल (1+%s/100)² से बदलता है।',x);
+WHEN 'qa_circle_area' THEN
+x:=7*(1+a%4);
+ q_en := format('Circle radius %s cm. Area (cm²), using π=22/7?',x); q_hi := format('वृत्त की त्रिज्या %s सेमी। π=22/7 लेकर क्षेत्रफल (सेमी²)?',x); answer := (22*x*x/7); wrong := ARRAY[44*x/7,22*x/7,22*x*x/7+22]::numeric[]; ex_en := format('Area = 22/7 × %s².',x); ex_hi := format('क्षेत्रफल = 22/7 × %s²।',x);
+WHEN 'qa_trig_ratio' THEN
+x:=1+a%6;
+ q_en := format('An acute angle has opposite side %s and hypotenuse %s in a right triangle. Find adjacent side.',3*x,5*x); q_hi := format('समकोण त्रिभुज में न्यून कोण की सम्मुख भुजा %s, कर्ण %s है। आसन्न भुजा ज्ञात करें।',3*x,5*x); answer := (4*x); wrong := ARRAY[3*x,5*x,2*x]::numeric[]; ex_en := format('Use 3:4:5 triangle, scale %s.',x); ex_hi := format('3:4:5 त्रिभुज का गुणक %s।',x);
+WHEN 'qa_trig_identity' THEN
+x:=2+a%5;y:=1+b%4;
+ q_en := format('If tan²θ = %s/%s, express sec²θ as n/%s. Find n.',x,y,y); q_hi := format('यदि tan²θ = %s/%s है, तो sec²θ = n/%s में n ज्ञात करें।',x,y,y); answer := (x+y); wrong := ARRAY[x,y,x+y+1]::numeric[]; ex_en := format('sec²θ = 1 + tan²θ = (%s+%s)/%s.',x,y,y); ex_hi := format('sec²θ = 1 + tan²θ = (%s+%s)/%s।',x,y,y);
+WHEN 'qa_height_shadow' THEN
+x:=5+a%24;
+ q_en := format('A pole casts a shadow of %s m when the sun elevation is 45°. Height (m)?',x); q_hi := format('सूर्य का उन्नयन कोण 45° है, खंभे की छाया %s मीटर। ऊँचाई (मीटर)?',x); answer := (x); wrong := ARRAY[2*x,x+2,x-2]::numeric[]; ex_en := format('tan 45° = 1; height equals %s m.',x); ex_hi := format('tan 45° = 1; ऊँचाई %s मीटर।',x);
+WHEN 'qa_di_growth' THEN
+x:=20*(5+a%12);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Sales: January %s units; February %s units. Percentage growth (%%)?',x,x*(100+y)/100); q_hi := format('बिक्री: जनवरी %s इकाई; फरवरी %s इकाई। प्रतिशत वृद्धि (%%)?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[100-y,y+5,y/2.0]::numeric[]; ex_en := format('Growth = (new − old)/old × 100; difference %s.',x*y/100); ex_hi := format('वृद्धि = (नया − पुराना)/पुराना × 100; अंतर %s।',x*y/100);
+WHEN 'qa_work_remaining' THEN
+x:=2+a%6;y:=2+b%4;z:=1+c%3;
+ q_en := format('A can finish in %s days; after working alone %s days, find n if remaining fraction is n/%s.',x*y,x,y); q_hi := format('A %s दिनों में काम कर सकता है; %s दिन काम करने के बाद शेष अंश n/%s में n ज्ञात करें।',x*y,x,y); answer := (y-1); wrong := ARRAY[1,y,y+1]::numeric[]; ex_en := format('A completed 1/%s, so %s/%s remains.',y,y-1,y); ex_hi := format('A ने 1/%s किया, शेष %s/%s।',y,y-1,y);
+WHEN 'qa_mixture_dilute' THEN
+x:=4+a%8;y:=2+b%4;z:=2+c%5;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L) must be added to make the ratio 1:1?',y+x,y,(x+2*y)*z); q_hi := format('%s:%s अनुपात में दूध:पानी, कुल %s लीटर। अनुपात 1:1 के लिए कितना पानी (लीटर) मिलाएँ?',y+x,y,(x+2*y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Milk exceeds water by %s parts, each %s L.',x,z); ex_hi := format('दूध पानी से %s भाग अधिक है; एक भाग %s लीटर।',x,z);
+WHEN 'qa_ci_amount' THEN
+x:=1000*(2+a%7);y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('Amount on ₹%s at %s%% compound interest annually for 2 years (₹)?',x,y); q_hi := format('₹%s पर %s%% वार्षिक चक्रवृद्धि ब्याज से 2 वर्ष बाद राशि (₹)?',x,y); answer := (x*(100+y)*(100+y)/10000); wrong := ARRAY[x*(100+2*y)/100,x*y*y/10000,x*(100+y)/100]::numeric[]; ex_en := format('Amount = %s × (%s/100)².',x,100+y); ex_hi := format('राशि = %s × (%s/100)²।',x,100+y);
+WHEN 'qa_modular' THEN
+x:=4+a%7;y:=3+b%6;z:=1+c%(x-1);
+ q_en := format('If N leaves remainder %s when divided by %s, what remainder does %sN leave?',z,x,y); q_hi := format('N का शेष %s है, भाजक %s। %sN का शेष क्या होगा?',z,x,y); answer := ((z*y)%x); wrong := ARRAY[((z*y)%x+1)%x,((z*y)%x+2)%x,((z*y)%x+3)%x]::numeric[]; ex_en := format('Reduce %s × %s modulo %s.',z,y,x); ex_hi := format('%s × %s को %s से भाग का शेष।',z,y,x);
+WHEN 'vr_alphabet_positions' THEN
+x:=2+a%20;y:=1+b%5;
+ q_en := format('How many letters are strictly between alphabet positions %s and %s?',x,x+y); q_hi := format('वर्णमाला के स्थान %s और %s के बीच कितने अक्षर हैं?',x,x+y); answer := (y-1); wrong := ARRAY[y,y+1,y+2]::numeric[]; ex_en := format('Subtract positions and then subtract 1: %s−%s−1.',x+y,x); ex_hi := format('स्थानों का अंतर लेकर 1 घटाएँ: %s−%s−1।',x+y,x);
+WHEN 'vr_letter_series' THEN
+x:=1+a%5;y:=2+b%3;
+ q_en := format('Find alphabet position of next letter: %s, %s, %s, %s, ? (constant forward gap).',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); q_hi := format('अगले अक्षर का स्थान क्रमांक: %s, %s, %s, %s, ? (समान आगे का अंतर)।',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); answer := (x+4*y); wrong := ARRAY[x+4*y+1,x+4*y-1,x+4*y+2]::numeric[]; ex_en := format('Add %s to each alphabet position. Answer is the position number.',y); ex_hi := format('हर वर्णमाला स्थान में %s जोड़ें। उत्तर स्थान क्रमांक है।',y);
+WHEN 'vr_relation_chain' THEN
+x:=1+a%6; word:=substr(alphabet,x,4);
+ q_en := format('%s > %s ≥ %s = %s. Relation between first and last letter?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); q_hi := format('%s > %s ≥ %s = %s। पहले और अंतिम अक्षर का संबंध?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); correct_text := '>'; raw_options := ARRAY['<','=','Cannot determine / निर्धारित नहीं']::text[]; ex_en := format('Strict > followed by ≥ and = implies >.'); ex_hi := format('कठोर > के बाद ≥ और = से > निष्कर्ष।');
+WHEN 'vr_syllogism' THEN
+x:=1+a%15; word:=substr(alphabet,x,3);
+ q_en := format('All %s are %s. No %s is %s. Which conclusion about first and last groups follows?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('सभी %s, %s हैं। कोई %s, %s नहीं है। पहले और अंतिम समूह पर कौन-सा निष्कर्ष सही है?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Disjoint / असंबद्ध'; raw_options := ARRAY['All overlap / सभी समान','Some overlap / कुछ समान','Undetermined / अनिश्चित']::text[]; ex_en := format('First group is inside the middle group, which is disjoint from the last.'); ex_hi := format('पहला समूह मध्य समूह के भीतर है, जो अंतिम से असंबद्ध है।');
+WHEN 'vr_seat_linear' THEN
+x:=1+a%20; word:=substr(alphabet,x,5);
+ q_en := format('Five people sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of the centre. Who is fourth from left?',substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1)); q_hi := format('पाँच व्यक्ति उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1)); correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]::text[]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
+WHEN 'vr_blood_relation' THEN
+x:=1+a%21;word:=substr(alphabet,x,3);
+ q_en := format('%s is the mother of %s. %s is the father of %s. How is the first person related to the last?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('%s, %s की माता है। %s, %s का पिता है। पहली व्यक्ति का अंतिम से संबंध?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Grandmother / दादी'; raw_options := ARRAY['Mother / माता','Sister / बहन','Aunt / चाची']::text[]; ex_en := format('Mother of the father is paternal grandmother.'); ex_hi := format('पिता की माता दादी है।');
+WHEN 'vr_set_only' THEN
+x:=8+a%25;y:=7+b%20;z:=3+c%8;
+ q_en := format('%s study A, %s study B, %s both. How many study exactly one?',x+z,y+z,z); q_hi := format('%s A पढ़ते हैं, %s B, %s दोनों। ठीक एक पढ़ने वाले कितने?',x+z,y+z,z); answer := (x+y); wrong := ARRAY[x+y+z,x+y+2*z,x+y-z]::numeric[]; ex_en := format('Add both totals and subtract twice the intersection: %s × 2.',z); ex_hi := format('दोनों योग में से प्रतिच्छेद का दुगुना घटाएँ: %s × 2।',z);
+WHEN 'vr_order_gap' THEN
+x:=5+a%18;y:=3+b%9;z:=4+c%10;
+ q_en := format('A is %s from left. B is %s places to A’s right (position difference). There are %s people to B’s right. Total row size?',x,y,z); q_hi := format('A बाएँ से %s है। B, A से %s स्थान दाएँ है। B के दाएँ %s व्यक्ति हैं। कुल कितने?',x,y,z); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y+z-1,x+z]::numeric[]; ex_en := format('B’s left rank is %s; add %s.',x+y,z); ex_hi := format('B का बायाँ क्रम %s; %s जोड़ें।',x+y,z);
+WHEN 'vr_matrix' THEN
+x:=2+a%6;y:=3+b%6;z:=2+c%5;
+ q_en := format('Rows follow (first × second) + 1. (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); q_hi := format('पंक्ति नियम (पहला × दूसरा) + 1। (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); answer := (y*z+1); wrong := ARRAY[y*z,y+z+1,y*z-1]::numeric[]; ex_en := format('%s × %s + 1.',y,z); ex_hi := format('%s × %s + 1।',y,z);
+WHEN 'vr_clock_elapsed' THEN
+x:=1+a%11;y:=(ARRAY[5,10,15,20,25])[1+b%5];
+ q_en := format('At %s:%s, how many minutes until the next full hour?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे अगले पूरे घंटे तक कितने मिनट हैं?',x,lpad(y::text,2,'0')); answer := (60-y); wrong := ARRAY[y,60-y+5,60-y-5]::numeric[]; ex_en := format('60 − %s minutes.',y); ex_hi := format('60 − %s मिनट।',y);
  ELSE RAISE EXCEPTION 'Unknown Knockout template';
  END CASE;
  IF correct_text IS NULL THEN
@@ -226,15 +398,16 @@ word := (ARRAY['BANK','LOAN','MATH','RAIL','EXAM','CODE','TIME','RATE','WORK','C
          ARRAY[answer+1,answer-1,answer+2,answer-2,answer+3,answer+5,answer+10]) WITH ORDINALITY AS u(n,ord)
      WHERE n IS NOT NULL AND n<>answer
        AND (answer<0 OR n>=0 OR p_template IN ('net_percent','discount_profit','root_bodmas','polynomial_remainder'))
+       AND (p_template <> 'clock_angle' OR n BETWEEN 0 AND 180)
      GROUP BY n ORDER BY min(ord) LIMIT 3
    ) s;
  END IF;
  raw_options := array_append(raw_options,correct_text);
- IF cardinality(raw_options)<>4 OR (SELECT count(DISTINCT v) FROM unnest(raw_options) v)<>4
-    OR q_en IS NULL OR q_hi IS NULL OR ex_en IS NULL OR ex_hi IS NULL THEN
+ IF raw_options IS NULL OR cardinality(raw_options)<>4 OR (SELECT count(DISTINCT v) FROM unnest(raw_options) v)<>4
+    OR NULLIF(trim(q_en),'') IS NULL OR NULLIF(trim(q_hi),'') IS NULL OR NULLIF(trim(ex_en),'') IS NULL OR NULLIF(trim(ex_hi),'') IS NULL THEN
    RAISE EXCEPTION 'Invalid question for %',p_template;
  END IF;
- SELECT jsonb_agg(jsonb_build_object('letter',o.letter,'text_en',o.v,'text_hi',o.v) ORDER BY o.letter),
+ SELECT jsonb_agg(jsonb_build_object('letter',o.letter,'text_en',split_part(o.v,' / ',1),'text_hi',CASE WHEN strpos(o.v,' / ')>0 THEN split_part(o.v,' / ',2) ELSE o.v END) ORDER BY o.letter),
         max(o.letter) FILTER(WHERE o.v=correct_text)
  INTO opts,correct_letter FROM (
    SELECT v,substr('ABCD',row_number() OVER(ORDER BY md5(p_seed||':option:'||v),v)::integer,1) AS letter
