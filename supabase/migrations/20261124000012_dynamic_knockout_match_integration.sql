@@ -42,21 +42,21 @@ BEGIN
  WHEN p_rating<800 THEN 3 WHEN p_rating<1250 THEN 2 WHEN p_rating<1800 THEN 1 ELSE 0 END;
  hard_target := CASE WHEN p_rating<=200 THEN 1 WHEN p_rating<400 THEN 2 WHEN p_rating<600 THEN 3
  WHEN p_rating<1000 THEN 4 WHEN p_rating<1500 THEN 5 WHEN p_rating<2100 THEN 6 ELSE 7 END;
- -- Round-robin subject slots distribute difficulty quotas across categories.
+ -- Seeded difficulty slots distribute exact difficulty quotas across categories.
  SELECT array_agg(d ORDER BY md5(p_seed||':difficulty:'||i::text)) INTO diff_order
  FROM (SELECT i,CASE WHEN i<=easy_target THEN 'easy' WHEN i>15-hard_target THEN 'hard' ELSE 'medium' END AS d FROM generate_series(1,15) i) v;
  -- Each subject has enough distinct templates per difficulty to meet the standard allocation.
- -- Choose a deterministic alternative if a subject quota exhausts that difficulty.
+ -- Fail closed if a registry change ever violates this invariant.
  k:=0;
  FOR s IN 1..3 LOOP
   FOR j IN 1..quotas[s] LOOP
    k:=k+1; requested:=diff_order[k];
    SELECT * INTO tpl FROM public._knockout_v2_templates() t
-     WHERE t.subject_code=subjects[s] AND NOT(t.template_id=ANY(selected))
+     WHERE t.subject_code=subjects[s] AND t.difficulty=requested AND NOT(t.template_id=ANY(selected))
      ORDER BY CASE WHEN t.difficulty=requested THEN 0 WHEN t.difficulty='medium' THEN 1 ELSE 2 END,
        md5(p_seed||':template:'||k||':'||t.template_id)
      LIMIT 1;
-   IF NOT FOUND THEN RAISE EXCEPTION 'No distinct question template'; END IF;
+   IF NOT FOUND OR tpl.difficulty<>requested THEN RAISE EXCEPTION 'Insufficient distinct templates for %/%',subjects[s],requested; END IF;
    selected:=array_append(selected,tpl.template_id);
    q:=NULL;
    FOR attempt IN 1..24 LOOP
@@ -169,7 +169,7 @@ BEGIN
     RAISE EXCEPTION 'Unauthorized match access.';
   END IF;
   -- Do not reveal questions during pre-match countdown
-  IF v_match.status = 'in_progress' AND timezone('utc', now()) < COALESCE(v_match.countdown_ends_at, v_match.started_at) THEN
+  IF v_match.status = 'in_progress' AND clock_timestamp() < COALESCE(v_match.countdown_ends_at, v_match.started_at) THEN
     RETURN;
   END IF;
 
@@ -220,7 +220,7 @@ BEGIN
  IF v_match.status<>'completed' THEN RETURN '[]'::jsonb; END IF;
  SELECT COALESCE(jsonb_agg(jsonb_build_object('question_id','kv2_'||p_match_id::text||'_'||(ord-1)::text,
  'correct_option',q->>'correct_option','explanation_en',q->>'explanation_en','explanation_hi',q->>'explanation_hi',
- 'subject',q->>'subject','topic',q->>'topic') ORDER BY ord),'[]'::jsonb)
+ 'subject',q->>'subject','topic',q->>'topic','statement_en',q->>'statement_en','statement_hi',q->>'statement_hi','options_json',q->'options_json') ORDER BY ord),'[]'::jsonb)
  INTO v_result FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(s.questions) WITH ORDINALITY a(q,ord)
  WHERE s.match_id=p_match_id;
  RETURN v_result;
@@ -245,7 +245,7 @@ AS $$
 DECLARE
   v_user_id UUID := auth.uid();
   v_match public.league_matches%ROWTYPE;
-  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_now TIMESTAMPTZ := clock_timestamp();
   v_qid TEXT;
   v_correct_option TEXT;
   v_is_correct BOOLEAN := false;
@@ -265,6 +265,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Only match participants may submit answers.';
   END IF;
+  v_now := clock_timestamp();
   IF v_match.status <> 'in_progress' THEN
     RAISE EXCEPTION 'Match is no longer accepting answers.';
   END IF;
