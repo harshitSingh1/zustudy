@@ -9229,3 +9229,7185 @@ BEGIN
 END $$;
 
 COMMIT;
+-- Close orphaned 1v1 Knockout matches whose authoritative deadline has elapsed.
+-- This is intentionally conservative: it records abandonment, not an invented
+-- result or Elo adjustment. Proper score-based finalization is a separate task.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.expire_stale_knockout_matches()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_count INTEGER := 0;
+BEGIN
+  IF auth.uid() IS NULL AND auth.role() IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  -- Share the matchmaking lock so expiry cannot race a new assignment.
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+
+  UPDATE public.league_matches
+  SET status = 'abandoned',
+      lifecycle_state = 'match_completed',
+      finalization_lock = true,
+      ended_reason = 'timer_expired',
+      ended_at = COALESCE(ended_at, ends_at),
+      finalized_at = COALESCE(finalized_at, timezone('utc', now()))
+  WHERE status = 'in_progress'
+    AND ends_at <= timezone('utc', now());
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.expire_stale_knockout_matches()
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.expire_stale_knockout_matches()
+  TO authenticated, service_role;
+
+COMMIT;
+-- ZUSTUDY real-player Knockout: one canonical state, answers, forfeits and Elo.
+-- Incremental migration. Apply only on staging until two-user integration tests pass.
+BEGIN;
+
+-- Make sure one participant cannot occupy two nonexpired matches, even if
+-- another caller bypasses the normal matchmaking RPC.
+CREATE OR REPLACE FUNCTION public.reject_overlapping_knockout_matches()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  IF NEW.status = 'in_progress' AND NEW.ends_at > timezone('utc', now()) THEN
+    PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+    IF EXISTS (
+      SELECT 1 FROM public.league_matches m
+      WHERE m.id IS DISTINCT FROM NEW.id
+        AND m.status = 'in_progress'
+        AND m.ends_at > timezone('utc', now())
+        AND (
+          m.participant_one_id = NEW.participant_one_id
+          OR (NEW.participant_two_id IS NOT NULL AND m.participant_one_id = NEW.participant_two_id)
+          OR (m.participant_two_id IS NOT NULL AND m.participant_two_id = NEW.participant_one_id)
+          OR (NEW.participant_two_id IS NOT NULL AND m.participant_two_id = NEW.participant_two_id)
+        )
+    ) THEN
+      RAISE EXCEPTION 'Player already in an active Knockout match'
+        USING ERRCODE = '23505';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_no_overlapping_knockout_matches ON public.league_matches;
+CREATE TRIGGER trg_no_overlapping_knockout_matches
+BEFORE INSERT OR UPDATE OF status, ends_at, participant_one_id, participant_two_id
+ON public.league_matches
+FOR EACH ROW EXECUTE FUNCTION public.reject_overlapping_knockout_matches();
+
+-- The old client-driven result-writing RPC accepts arbitrary new_rating,
+-- score and outcome. It must never be exposed to browser users.
+REVOKE EXECUTE ON FUNCTION public.record_knockout_match_result(
+  UUID, UUID, TEXT, UUID, TEXT, TEXT, BOOLEAN, JSONB,
+  TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, TEXT, TEXT,
+  INTEGER, INTEGER, INTEGER, TEXT, TEXT, INTEGER, JSONB, JSONB
+) FROM authenticated, PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.record_knockout_match_result(
+  UUID, UUID, TEXT, UUID, TEXT, TEXT, BOOLEAN, JSONB,
+  TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, TEXT, TEXT,
+  INTEGER, INTEGER, INTEGER, TEXT, TEXT, INTEGER, JSONB, JSONB
+) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.finish_knockout_match_server(
+  p_match_id UUID,
+  p_forfeit BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_p1_score INTEGER := 0;
+  v_p2_score INTEGER := 0;
+  v_p1_count INTEGER := 0;
+  v_p2_count INTEGER := 0;
+  v_p1 public.league_profiles%ROWTYPE;
+  v_p2 public.league_profiles%ROWTYPE;
+  v_winner TEXT := NULL;
+  v_out1 TEXT;
+  v_out2 TEXT;
+  v_reason TEXT;
+  v_delta1 INTEGER := 0;
+  v_delta2 INTEGER := 0;
+  v_after1 INTEGER;
+  v_after2 INTEGER;
+  v_actual1 NUMERIC;
+  v_actual2 NUMERIC;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+  SELECT * INTO v_m FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Match not found for this student' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status <> 'in_progress' THEN
+    RETURN jsonb_build_object('status', v_m.status, 'match_id', v_m.id);
+  END IF;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p1_score, v_p1_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_one_id::TEXT;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p2_score, v_p2_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_two_id::TEXT;
+
+  -- No invented bot score or Elo. Bot scoring must be separately made server-authoritative.
+  IF v_m.is_virtual_opponent THEN
+    IF p_forfeit OR v_now >= v_m.ends_at THEN
+      UPDATE public.league_matches SET status = 'abandoned',
+        lifecycle_state = 'match_completed', finalization_lock = true,
+        ended_reason = CASE WHEN p_forfeit THEN 'forfeit' ELSE 'timer_expired' END,
+        ended_at = v_now, finalized_at = v_now
+      WHERE id = p_match_id;
+      RETURN jsonb_build_object('status','abandoned','match_id',p_match_id);
+    END IF;
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  IF NOT p_forfeit AND v_now < v_m.ends_at
+     AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+          OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                   WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                   ELSE 'all_answered' END;
+  IF p_forfeit THEN
+    v_winner := CASE WHEN v_uid = v_m.participant_one_id
+                     THEN v_m.participant_two_id::TEXT
+                     ELSE v_m.participant_one_id::TEXT END;
+  ELSIF v_p1_score > v_p2_score THEN v_winner := v_m.participant_one_id::TEXT;
+  ELSIF v_p2_score > v_p1_score THEN v_winner := v_m.participant_two_id::TEXT;
+  END IF;
+  v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                 WHEN v_winner = v_m.participant_one_id::TEXT THEN 'win'
+                 ELSE 'loss' END;
+  v_out2 := CASE WHEN v_out1 = 'win' THEN 'loss'
+                 WHEN v_out1 = 'loss' THEN 'win' ELSE 'draw' END;
+
+  SELECT * INTO v_p1 FROM public.league_profiles WHERE user_id = v_m.participant_one_id FOR UPDATE;
+  SELECT * INTO v_p2 FROM public.league_profiles WHERE user_id = v_m.participant_two_id FOR UPDATE;
+  IF v_p1.user_id IS NULL OR v_p2.user_id IS NULL THEN
+    RAISE EXCEPTION 'Both players must have League profiles';
+  END IF;
+  v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_actual2 := CASE v_out2 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_delta1 := ROUND((32 * (v_actual1 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p2.rating - v_p1.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  v_delta2 := ROUND((32 * (v_actual2 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p1.rating - v_p2.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  IF v_out1 = 'win' THEN v_delta1 := GREATEST(v_delta1,8);
+  ELSIF v_out1 = 'loss' THEN v_delta1 := LEAST(v_delta1,-8); END IF;
+  IF v_out2 = 'win' THEN v_delta2 := GREATEST(v_delta2,8);
+  ELSIF v_out2 = 'loss' THEN v_delta2 := LEAST(v_delta2,-8); END IF;
+  v_after1 := GREATEST(0,v_p1.rating + v_delta1);
+  v_after2 := GREATEST(0,v_p2.rating + v_delta2);
+
+  UPDATE public.league_matches SET status = 'completed',
+    lifecycle_state = 'result_displayed', finalization_lock = true,
+    ended_reason = v_reason, ended_at = v_now, finalized_at = v_now,
+    winner_id = v_winner,
+    final_scores = jsonb_build_object('participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+    rating_changes = jsonb_build_object('playerOneRatingBefore',v_p1.rating,
+      'playerOneRatingAfter',v_after1,'playerTwoRatingBefore',v_p2.rating,
+      'playerTwoRatingAfter',v_after2,'playerOneTierBefore',v_p1.tier,
+      'playerTwoTierBefore',v_p2.tier)
+  WHERE id = p_match_id;
+
+  INSERT INTO public.league_rating_history(
+    user_id,match_id,previous_rating,new_rating,change_amount,previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+  ) VALUES
+    (v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,v_p1.tier,public.calculate_league_tier(v_after1),v_out1,v_p2.student_id,v_p2.rating),
+    (v_p2.user_id,p_match_id,v_p2.rating,v_after2,v_after2-v_p2.rating,v_p2.tier,public.calculate_league_tier(v_after2),v_out2,v_p1.student_id,v_p1.rating)
+  ON CONFLICT (user_id,match_id) DO NOTHING;
+
+  UPDATE public.league_profiles SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+    wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p1.user_id;
+  UPDATE public.league_profiles SET rating=v_after2,tier=public.calculate_league_tier(v_after2),
+    wins=wins+CASE WHEN v_out2='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out2='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out2='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p2.user_id;
+
+  RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+    'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) TO authenticated,service_role;
+
+-- Authenticated-only match polling; score details are sourced from recorded answers.
+CREATE OR REPLACE FUNCTION public.get_knockout_live_state(p_match_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_p1 JSONB;
+  v_p2 JSONB;
+  v_p1_rating INTEGER;
+  v_p2_rating INTEGER;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Not a match participant' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status = 'in_progress' AND timezone('utc',now()) >= v_m.ends_at THEN
+    PERFORM public.finish_knockout_match_server(p_match_id,false);
+    SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_one_id THEN a.selected_option_id ELSE NULL END,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p1 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=v_m.participant_one_id::TEXT;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_two_id THEN a.selected_option_id ELSE NULL END,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p2 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=v_m.participant_two_id::TEXT;
+  SELECT rating INTO v_p1_rating FROM public.league_profiles WHERE user_id=v_m.participant_one_id;
+  SELECT rating INTO v_p2_rating FROM public.league_profiles WHERE user_id=v_m.participant_two_id;
+  RETURN jsonb_build_object('match',to_jsonb(v_m),'participant_one_answers',v_p1,
+    'participant_two_answers',v_p2,'participant_one_rating',v_p1_rating,
+    'participant_two_rating',v_p2_rating);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.get_knockout_live_state(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_knockout_live_state(UUID) TO authenticated,service_role;
+
+-- Do not expose the old caller-selectable winner / ended_reason function.
+REVOKE EXECUTE ON FUNCTION public.finalize_knockout_match(UUID,TEXT) FROM authenticated,PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.finalize_knockout_match(UUID,TEXT) TO service_role;
+
+COMMIT;
+-- One-time fallback questions for staging/fresh installations with no
+-- published Knockout server bank. Existing admin-imported banks are preserved.
+BEGIN;
+
+INSERT INTO public.league_questions (
+  id, bank_id, external_question_id, category, difficulty,
+  correct_option, status, published_at
+)
+SELECT 'srv_speed_math_' || LPAD(n::TEXT, 3, '0'), 'knockout_1v1',
+       'srv_speed_math_' || LPAD(n::TEXT, 3, '0'), 'Mental arithmetic',
+       CASE WHEN n <= 40 THEN 'easy' WHEN n <= 80 THEN 'medium' ELSE 'hard' END,
+       'A', 'published', timezone('utc', now())
+FROM generate_series(1,100) n
+WHERE (SELECT COUNT(*) FROM public.league_questions
+       WHERE bank_id='knockout_1v1' AND status='published') < 15
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.league_question_translations(question_id, lang, statement, explanation)
+SELECT q.id, lang.lang,
+  CASE WHEN lang.lang='en'
+       THEN 'Calculate: ' || (n*3+17) || ' + ' || (n%9+4)
+       ELSE 'गणना करें: ' || (n*3+17) || ' + ' || (n%9+4)
+  END,
+  CASE WHEN lang.lang='en'
+       THEN 'Add ' || (n*3+17) || ' and ' || (n%9+4) || ' to get ' || (n*3+17+n%9+4)
+       ELSE (n*3+17) || ' और ' || (n%9+4) || ' का योग ' || (n*3+17+n%9+4) || ' है'
+  END
+FROM generate_series(1,100) n
+JOIN public.league_questions q ON q.id='srv_speed_math_' || LPAD(n::TEXT,3,'0')
+CROSS JOIN (VALUES ('en'),('hi')) lang(lang)
+ON CONFLICT (question_id,lang) DO NOTHING;
+
+INSERT INTO public.league_question_options(question_id,option_letter,text_en,text_hi)
+SELECT q.id, v.letter, (n*3+17+n%9+4+v.diff)::TEXT, (n*3+17+n%9+4+v.diff)::TEXT
+FROM generate_series(1,100) n
+JOIN public.league_questions q ON q.id='srv_speed_math_' || LPAD(n::TEXT,3,'0')
+CROSS JOIN (VALUES ('A',0),('B',3),('C',7),('D',-2)) v(letter,diff)
+ON CONFLICT (question_id,option_letter) DO NOTHING;
+
+COMMIT;
+-- Expired REAL matches must be scored server-side, not silently abandoned.
+-- Their participant's next live-state poll triggers finish_knockout_match_server.
+-- Expired bot matches continue to be abandoned until server bot scoring exists.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.expire_stale_knockout_matches()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_count INTEGER := 0;
+BEGIN
+  IF auth.uid() IS NULL AND auth.role() IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+  UPDATE public.league_matches
+  SET status = 'abandoned',
+      lifecycle_state = 'match_completed',
+      finalization_lock = true,
+      ended_reason = 'timer_expired',
+      ended_at = COALESCE(ended_at, ends_at),
+      finalized_at = COALESCE(finalized_at, timezone('utc',now()))
+  WHERE status = 'in_progress'
+    AND is_virtual_opponent = true
+    AND ends_at <= timezone('utc',now());
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.expire_stale_knockout_matches() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.expire_stale_knockout_matches()
+  TO authenticated,service_role;
+
+COMMIT;
+-- A real 1v1 match is not playable unless every selected question has
+-- its published question, both translations, and all four options.
+-- Never accept browser-supplied fallback question IDs for competitive play.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public._pick_knockout_question_ids(
+  p_fallback_question_ids JSONB DEFAULT '[]'::jsonb
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_qids JSONB;
+BEGIN
+  SELECT COALESCE(jsonb_agg(q.id ORDER BY q.random_order), '[]'::jsonb)
+  INTO v_qids
+  FROM (
+    SELECT lq.id, random() AS random_order
+    FROM public.league_questions lq
+    WHERE lq.bank_id = 'knockout_1v1'
+      AND lq.status = 'published'
+      AND (SELECT COUNT(*) FROM public.league_question_options o
+           WHERE o.question_id = lq.id) = 4
+      AND EXISTS (SELECT 1 FROM public.league_question_translations t
+                  WHERE t.question_id = lq.id AND t.lang = 'en')
+      AND EXISTS (SELECT 1 FROM public.league_question_translations t
+                  WHERE t.question_id = lq.id AND t.lang = 'hi')
+    ORDER BY random()
+    LIMIT 15
+  ) q;
+  IF jsonb_array_length(v_qids) <> 15 THEN
+    RAISE EXCEPTION 'Match unavailable: need 15 complete published server questions (got %)', jsonb_array_length(v_qids);
+  END IF;
+  RETURN v_qids;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._pick_knockout_question_ids(JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._pick_knockout_question_ids(JSONB) TO service_role;
+
+-- An additional safeguard: a match cannot be finished as a scored draw
+-- if its question selection is incomplete.
+CREATE OR REPLACE FUNCTION public.reject_unplayable_knockout_results()
+RETURNS TRIGGER LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  IF NEW.status = 'completed' AND OLD.status = 'in_progress'
+     AND (jsonb_typeof(NEW.question_ids) IS DISTINCT FROM 'array'
+          OR jsonb_array_length(NEW.question_ids) <> 15) THEN
+    RAISE EXCEPTION 'Cannot score Knockout match without 15 server questions';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_reject_unplayable_knockout_results ON public.league_matches;
+CREATE TRIGGER trg_reject_unplayable_knockout_results
+BEFORE UPDATE OF status ON public.league_matches
+FOR EACH ROW EXECUTE FUNCTION public.reject_unplayable_knockout_results();
+
+COMMIT;
+-- Do not award empty 0-0 server matches as Elo draws.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.finish_knockout_match_server(
+  p_match_id UUID,
+  p_forfeit BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_p1_score INTEGER := 0;
+  v_p2_score INTEGER := 0;
+  v_p1_count INTEGER := 0;
+  v_p2_count INTEGER := 0;
+  v_p1 public.league_profiles%ROWTYPE;
+  v_p2 public.league_profiles%ROWTYPE;
+  v_winner TEXT := NULL;
+  v_out1 TEXT;
+  v_out2 TEXT;
+  v_reason TEXT;
+  v_delta1 INTEGER := 0;
+  v_delta2 INTEGER := 0;
+  v_after1 INTEGER;
+  v_after2 INTEGER;
+  v_actual1 NUMERIC;
+  v_actual2 NUMERIC;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+  SELECT * INTO v_m FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Match not found for this student' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status <> 'in_progress' THEN
+    RETURN jsonb_build_object('status', v_m.status, 'match_id', v_m.id);
+  END IF;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p1_score, v_p1_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_one_id::TEXT;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p2_score, v_p2_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_two_id::TEXT;
+
+  -- A match that never delivered any usable answers must not count as a
+  -- competitive 0-0 draw or change either player's rating.
+  IF NOT p_forfeit AND v_p1_count = 0 AND v_p2_count = 0
+     AND v_now >= v_m.ends_at THEN
+    UPDATE public.league_matches
+    SET status = 'abandoned',
+        lifecycle_state = 'match_completed',
+        finalization_lock = true,
+        ended_reason = 'timer_expired',
+        ended_at = v_m.ends_at,
+        finalized_at = v_now
+    WHERE id = p_match_id;
+    RETURN jsonb_build_object('status','abandoned','match_id',p_match_id,'reason','no_verified_answers');
+  END IF;
+
+  -- No invented bot score or Elo. Bot scoring must be separately made server-authoritative.
+  IF v_m.is_virtual_opponent THEN
+    IF p_forfeit OR v_now >= v_m.ends_at THEN
+      UPDATE public.league_matches SET status = 'abandoned',
+        lifecycle_state = 'match_completed', finalization_lock = true,
+        ended_reason = CASE WHEN p_forfeit THEN 'forfeit' ELSE 'timer_expired' END,
+        ended_at = v_now, finalized_at = v_now
+      WHERE id = p_match_id;
+      RETURN jsonb_build_object('status','abandoned','match_id',p_match_id);
+    END IF;
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  IF NOT p_forfeit AND v_now < v_m.ends_at
+     AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+          OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                   WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                   ELSE 'all_answered' END;
+  IF p_forfeit THEN
+    v_winner := CASE WHEN v_uid = v_m.participant_one_id
+                     THEN v_m.participant_two_id::TEXT
+                     ELSE v_m.participant_one_id::TEXT END;
+  ELSIF v_p1_score > v_p2_score THEN v_winner := v_m.participant_one_id::TEXT;
+  ELSIF v_p2_score > v_p1_score THEN v_winner := v_m.participant_two_id::TEXT;
+  END IF;
+  v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                 WHEN v_winner = v_m.participant_one_id::TEXT THEN 'win'
+                 ELSE 'loss' END;
+  v_out2 := CASE WHEN v_out1 = 'win' THEN 'loss'
+                 WHEN v_out1 = 'loss' THEN 'win' ELSE 'draw' END;
+
+  SELECT * INTO v_p1 FROM public.league_profiles WHERE user_id = v_m.participant_one_id FOR UPDATE;
+  SELECT * INTO v_p2 FROM public.league_profiles WHERE user_id = v_m.participant_two_id FOR UPDATE;
+  IF v_p1.user_id IS NULL OR v_p2.user_id IS NULL THEN
+    RAISE EXCEPTION 'Both players must have League profiles';
+  END IF;
+  v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_actual2 := CASE v_out2 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_delta1 := ROUND((32 * (v_actual1 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p2.rating - v_p1.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  v_delta2 := ROUND((32 * (v_actual2 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p1.rating - v_p2.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  IF v_out1 = 'win' THEN v_delta1 := GREATEST(v_delta1,8);
+  ELSIF v_out1 = 'loss' THEN v_delta1 := LEAST(v_delta1,-8); END IF;
+  IF v_out2 = 'win' THEN v_delta2 := GREATEST(v_delta2,8);
+  ELSIF v_out2 = 'loss' THEN v_delta2 := LEAST(v_delta2,-8); END IF;
+  v_after1 := GREATEST(0,v_p1.rating + v_delta1);
+  v_after2 := GREATEST(0,v_p2.rating + v_delta2);
+
+  UPDATE public.league_matches SET status = 'completed',
+    lifecycle_state = 'result_displayed', finalization_lock = true,
+    ended_reason = v_reason, ended_at = v_now, finalized_at = v_now,
+    winner_id = v_winner,
+    final_scores = jsonb_build_object('participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+    rating_changes = jsonb_build_object('playerOneRatingBefore',v_p1.rating,
+      'playerOneRatingAfter',v_after1,'playerTwoRatingBefore',v_p2.rating,
+      'playerTwoRatingAfter',v_after2,'playerOneTierBefore',v_p1.tier,
+      'playerTwoTierBefore',v_p2.tier)
+  WHERE id = p_match_id;
+
+  INSERT INTO public.league_rating_history(
+    user_id,match_id,previous_rating,new_rating,change_amount,previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+  ) VALUES
+    (v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,v_p1.tier,public.calculate_league_tier(v_after1),v_out1,v_p2.student_id,v_p2.rating),
+    (v_p2.user_id,p_match_id,v_p2.rating,v_after2,v_after2-v_p2.rating,v_p2.tier,public.calculate_league_tier(v_after2),v_out2,v_p1.student_id,v_p1.rating)
+  ON CONFLICT (user_id,match_id) DO NOTHING;
+
+  UPDATE public.league_profiles SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+    wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p1.user_id;
+  UPDATE public.league_profiles SET rating=v_after2,tier=public.calculate_league_tier(v_after2),
+    wins=wins+CASE WHEN v_out2='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out2='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out2='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p2.user_id;
+
+  RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+    'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) TO authenticated,service_role;
+
+COMMIT;
+-- Restore participant-authorized server question delivery on Supabase PostgreSQL.
+-- uuid_nil() is not a built-in and fails at execution time.
+-- IS DISTINCT FROM is NULL-safe for bot opponents.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.get_knockout_match_questions_safe(p_match_id UUID)
+RETURNS TABLE (
+  question_index INTEGER,
+  question_id TEXT,
+  category TEXT,
+  difficulty TEXT,
+  statement_en TEXT,
+  statement_hi TEXT,
+  options_json JSONB,
+  correct_option TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_match public.league_matches%ROWTYPE;
+BEGIN
+  SELECT * INTO v_match FROM public.league_matches WHERE id = p_match_id;
+  IF v_match.id IS NULL THEN
+    RAISE EXCEPTION 'Match not found.';
+  END IF;
+  IF v_user_id IS NULL OR (
+    v_match.participant_one_id IS DISTINCT FROM v_user_id
+    AND v_match.participant_two_id IS DISTINCT FROM v_user_id
+    AND NOT public.is_admin()
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized match access.';
+  END IF;
+  -- Do not reveal questions during pre-match countdown
+  IF v_match.status = 'in_progress' AND timezone('utc', now()) < COALESCE(v_match.countdown_ends_at, v_match.started_at) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    (ord.ordinality - 1)::INTEGER AS question_index,
+    lq.id AS question_id,
+    lq.category,
+    lq.difficulty,
+    tr_en.statement AS statement_en,
+    tr_hi.statement AS statement_hi,
+    (
+      SELECT jsonb_agg(jsonb_build_object(
+        'letter', o.option_letter,
+        'text_en', o.text_en,
+        'text_hi', o.text_hi
+      ) ORDER BY o.option_letter)
+      FROM public.league_question_options o
+      WHERE o.question_id = lq.id
+    ) AS options_json,
+    CASE WHEN v_match.status = 'completed' THEN lq.correct_option ELSE NULL END AS correct_option
+  FROM jsonb_array_elements_text(v_match.question_ids) WITH ORDINALITY AS ord(qid, ordinality)
+  JOIN public.league_questions lq ON lq.id = ord.qid
+  LEFT JOIN public.league_question_translations tr_en ON tr_en.question_id = lq.id AND tr_en.lang = 'en'
+  LEFT JOIN public.league_question_translations tr_hi ON tr_hi.question_id = lq.id AND tr_hi.lang = 'hi'
+  ORDER BY ord.ordinality ASC;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_knockout_match_questions_safe(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_knockout_match_questions_safe(UUID) TO authenticated;
+
+COMMIT;
+-- Fix 1v1 Knockout answer RPC failing with undefined uuid_nil().
+-- Retain the existing participant access checks and answer scoring rules.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.submit_knockout_answer(
+  p_match_id UUID,
+  p_question_index INTEGER,
+  p_selected_option_id TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  is_correct BOOLEAN,
+  base_points INTEGER,
+  speed_bonus INTEGER,
+  points_awarded INTEGER
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_match public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_qid TEXT;
+  v_correct_option TEXT;
+  v_is_correct BOOLEAN := false;
+  v_base INTEGER := 0;
+  v_bonus INTEGER := 0;
+  v_elapsed_ms INTEGER := 4000;
+  v_prev_submitted TIMESTAMPTZ;
+BEGIN
+  SELECT * INTO v_match FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF v_match.id IS NULL THEN
+    RAISE EXCEPTION 'Match not found.';
+  END IF;
+  IF v_user_id IS NULL OR (
+    v_match.participant_one_id IS DISTINCT FROM v_user_id
+    AND v_match.participant_two_id IS DISTINCT FROM v_user_id
+  ) THEN
+    RAISE EXCEPTION 'Only match participants may submit answers.';
+  END IF;
+  IF v_match.status <> 'in_progress' THEN
+    RAISE EXCEPTION 'Match is no longer accepting answers.';
+  END IF;
+  IF v_now < v_match.started_at THEN
+    RAISE EXCEPTION 'Match countdown has not completed yet.';
+  END IF;
+  IF v_now > v_match.ends_at THEN
+    RAISE EXCEPTION 'Match timer has expired.';
+  END IF;
+
+  v_qid := v_match.question_ids ->> p_question_index;
+  IF v_qid IS NULL THEN
+    RAISE EXCEPTION 'Invalid question index.';
+  END IF;
+
+  SELECT COALESCE(MAX(submitted_at), v_match.started_at)
+  INTO v_prev_submitted
+  FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_user_id::text;
+
+  v_elapsed_ms := GREATEST(250, EXTRACT(EPOCH FROM (v_now - v_prev_submitted))::INTEGER * 1000);
+
+  IF p_selected_option_id IS NOT NULL THEN
+    SELECT correct_option INTO v_correct_option FROM public.league_questions WHERE id = v_qid;
+    v_is_correct := (UPPER(TRIM(p_selected_option_id)) = UPPER(TRIM(COALESCE(v_correct_option, ''))));
+    IF v_is_correct THEN
+      v_base := 100;
+      IF v_elapsed_ms <= 3000 THEN
+        v_bonus := 15;
+      ELSIF v_elapsed_ms <= 6000 THEN
+        v_bonus := 10;
+      END IF;
+    ELSE
+      v_base := -25;
+    END IF;
+  END IF;
+
+  INSERT INTO public.league_match_answers (
+    match_id, participant_id, is_virtual, question_id, question_index,
+    selected_option_id, is_correct, response_time_ms, base_points, speed_bonus, points_awarded, submitted_at
+  ) VALUES (
+    p_match_id, v_user_id::text, false, v_qid, p_question_index,
+    p_selected_option_id, v_is_correct, v_elapsed_ms, v_base, v_bonus, v_base + v_bonus, v_now
+  )
+  ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+  RETURN QUERY SELECT v_is_correct, v_base, v_bonus, (v_base + v_bonus);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.submit_knockout_answer(UUID, INTEGER, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_knockout_answer(UUID, INTEGER, TEXT) TO authenticated;
+
+
+COMMIT;
+-- Correct the staging-only fallback Speed Maths bank bias.
+-- The original 100 questions all used A as the answer.
+-- Preserve question IDs and mathematical answers, rotate which option holds
+-- the correct text, and update correct_option in the same transaction.
+BEGIN;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM public.league_matches m
+    WHERE m.status = 'in_progress'
+      AND m.ends_at > timezone('utc',now())
+      AND EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(m.question_ids) AS q(id)
+        WHERE q.id LIKE 'srv_speed_math_%'
+      )
+  ) THEN
+    RAISE EXCEPTION 'Cannot rotate seeded answers while a matching Knockout game is active';
+  END IF;
+END $$;
+
+WITH generated AS (
+  SELECT q.id AS question_id, (SUBSTRING(q.id FROM '([0-9]{3})$'))::INTEGER AS n
+  FROM public.league_questions q
+  WHERE q.bank_id='knockout_1v1'
+    AND q.id ~ '^srv_speed_math_[0-9]{3}$'
+), rotated AS (
+  SELECT g.question_id, g.n,
+         (ARRAY['A','B','C','D'])[(g.n % 4) + 1] AS correct_letter
+  FROM generated g
+)
+UPDATE public.league_question_options o
+SET text_en = (
+  r.n*3 + 17 + r.n%9 + 4
+  + CASE
+      WHEN o.option_letter = r.correct_letter THEN 0
+      WHEN (o.option_letter = 'A' AND r.correct_letter <> 'A') THEN 3
+      WHEN (o.option_letter = 'B' AND r.correct_letter <> 'B') THEN 7
+      WHEN (o.option_letter = 'C' AND r.correct_letter <> 'C') THEN -2
+      ELSE 11
+    END
+)::TEXT,
+    text_hi = (
+  r.n*3 + 17 + r.n%9 + 4
+  + CASE
+      WHEN o.option_letter = r.correct_letter THEN 0
+      WHEN (o.option_letter = 'A' AND r.correct_letter <> 'A') THEN 3
+      WHEN (o.option_letter = 'B' AND r.correct_letter <> 'B') THEN 7
+      WHEN (o.option_letter = 'C' AND r.correct_letter <> 'C') THEN -2
+      ELSE 11
+    END
+)::TEXT
+FROM rotated r
+WHERE o.question_id=r.question_id;
+
+UPDATE public.league_questions q
+SET correct_option=(ARRAY['A','B','C','D'])[((SUBSTRING(q.id FROM '([0-9]{3})$'))::INTEGER % 4)+1],
+    updated_at=timezone('utc',now())
+WHERE q.bank_id='knockout_1v1'
+  AND q.id ~ '^srv_speed_math_[0-9]{3}$';
+
+COMMIT;
+-- Stable global Student IDs for all authenticated ZUSTUDY students.
+-- Keep existing League IDs unchanged; provision one when a profile is created.
+BEGIN;
+
+CREATE SEQUENCE IF NOT EXISTS public.zustudy_student_id_seq
+  AS BIGINT START WITH 100000 INCREMENT BY 1;
+
+CREATE OR REPLACE FUNCTION public.provision_zustudy_student_id()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  INSERT INTO public.league_profiles(user_id,student_id,rating,tier)
+  VALUES (NEW.id,
+    'zs' || nextval('public.zustudy_student_id_seq'::regclass)::TEXT,
+    400,'Learner')
+  ON CONFLICT (user_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_provision_zustudy_student_id ON public.profiles;
+CREATE TRIGGER trg_provision_zustudy_student_id
+AFTER INSERT ON public.profiles
+FOR EACH ROW EXECUTE FUNCTION public.provision_zustudy_student_id();
+
+INSERT INTO public.league_profiles(user_id,student_id,rating,tier)
+SELECT p.id,
+       'zs' || nextval('public.zustudy_student_id_seq'::regclass)::TEXT,
+       400,'Learner'
+FROM public.profiles p
+WHERE NOT EXISTS (SELECT 1 FROM public.league_profiles l WHERE l.user_id=p.id)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- Return only accepted friends, never expose arbitrary users' identities.
+CREATE OR REPLACE FUNCTION public.get_my_friend_identity_cards()
+RETURNS TABLE (
+  user_id UUID,
+  display_name TEXT,
+  student_id TEXT
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+  SELECT f.user_a_id AS user_id,
+         COALESCE(NULLIF(TRIM(p.display_name),''),'Learner') AS display_name,
+         l.student_id
+  FROM public.friendships f
+  JOIN public.profiles p ON p.id=f.user_a_id
+  JOIN public.league_profiles l ON l.user_id=f.user_a_id
+  WHERE f.user_b_id=auth.uid()
+  UNION ALL
+  SELECT f.user_b_id AS user_id,
+         COALESCE(NULLIF(TRIM(p.display_name),''),'Learner') AS display_name,
+         l.student_id
+  FROM public.friendships f
+  JOIN public.profiles p ON p.id=f.user_b_id
+  JOIN public.league_profiles l ON l.user_id=f.user_b_id
+  WHERE f.user_a_id=auth.uid();
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_friend_identity_cards() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_my_friend_identity_cards() TO authenticated;
+
+
+-- Exact-ID lookup is intentionally opt-in: a student may decline requests.
+-- Never expose arbitrary student directory enumeration.
+CREATE OR REPLACE FUNCTION public.resolve_student_id_for_friend_request(p_student_id TEXT)
+RETURNS UUID
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+DECLARE
+  v_caller UUID := auth.uid();
+  v_target UUID;
+BEGIN
+  IF v_caller IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  IF p_student_id IS NULL OR char_length(trim(p_student_id)) NOT BETWEEN 3 AND 80 THEN
+    RETURN NULL;
+  END IF;
+  SELECT l.user_id INTO v_target
+  FROM public.league_profiles l
+  LEFT JOIN public.community_profiles cp ON cp.user_id=l.user_id
+  WHERE LOWER(l.student_id)=LOWER(trim(p_student_id))
+    AND l.user_id <> v_caller
+    AND COALESCE(cp.visibility,'members_only') <> 'opt_out'
+    AND COALESCE(cp.allow_friend_requests,'everyone') <> 'nobody'
+    AND NOT public.is_blocked_between(v_caller,l.user_id)
+  LIMIT 1;
+  RETURN v_target;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.resolve_student_id_for_friend_request(TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_my_permanent_student_id()
+RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+  SELECT student_id FROM public.league_profiles WHERE user_id=auth.uid();
+$$;
+REVOKE ALL ON FUNCTION public.get_my_permanent_student_id() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_my_permanent_student_id() TO authenticated;
+
+COMMIT;
+-- Durable Study Room invitations. All write actions go through authenticated
+-- RPCs that verify accepted friendship and the sender's room membership.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.study_room_invitations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_id UUID NOT NULL REFERENCES public.study_rooms(id) ON DELETE CASCADE,
+  inviter_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  invitee_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  room_name TEXT NOT NULL,
+  inviter_display_name TEXT NOT NULL,
+  invitee_display_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','accepted','declined','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc',now()),
+  responded_at TIMESTAMPTZ,
+  CONSTRAINT no_self_room_invitation CHECK (inviter_id <> invitee_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_study_room_one_pending_invite
+  ON public.study_room_invitations(room_id,invitee_id)
+  WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_study_room_invitations_received
+  ON public.study_room_invitations(invitee_id,status,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_study_room_invitations_sent
+  ON public.study_room_invitations(inviter_id,status,created_at DESC);
+
+ALTER TABLE public.study_room_invitations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS room_invitations_select_involved ON public.study_room_invitations;
+CREATE POLICY room_invitations_select_involved ON public.study_room_invitations
+FOR SELECT TO authenticated
+USING (inviter_id=auth.uid() OR invitee_id=auth.uid());
+
+REVOKE ALL ON TABLE public.study_room_invitations FROM anon;
+GRANT SELECT ON public.study_room_invitations TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.send_study_room_invitation(
+  p_room_id UUID, p_invitee_id UUID
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_room public.study_rooms%ROWTYPE;
+  v_inv public.study_room_invitations%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  IF p_invitee_id=v_uid THEN
+    RAISE EXCEPTION 'You cannot invite yourself';
+  END IF;
+  SELECT * INTO v_room FROM public.study_rooms WHERE id=p_room_id;
+  IF NOT FOUND OR v_room.status NOT IN ('active','scheduled') THEN
+    RAISE EXCEPTION 'Study room unavailable';
+  END IF;
+  IF NOT (v_room.host_id=v_uid OR EXISTS (
+    SELECT 1 FROM public.study_room_members m
+    WHERE m.room_id=p_room_id AND m.user_id=v_uid AND m.status='joined'
+  )) THEN
+    RAISE EXCEPTION 'Only current room members can invite friends' USING ERRCODE='42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE (f.user_a_id=v_uid AND f.user_b_id=p_invitee_id)
+       OR (f.user_b_id=v_uid AND f.user_a_id=p_invitee_id)
+  ) THEN
+    RAISE EXCEPTION 'Only accepted friends may be invited' USING ERRCODE='42501';
+  END IF;
+  IF public.is_blocked_between(v_uid,p_invitee_id) THEN
+    RAISE EXCEPTION 'This student cannot be invited' USING ERRCODE='42501';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(p_room_id::TEXT || ':' || p_invitee_id::TEXT));
+  SELECT * INTO v_inv FROM public.study_room_invitations
+  WHERE room_id=p_room_id AND invitee_id=p_invitee_id AND status='pending'
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    INSERT INTO public.study_room_invitations (
+      room_id,inviter_id,invitee_id,room_name,inviter_display_name,invitee_display_name
+    ) VALUES (
+      p_room_id,v_uid,p_invitee_id,v_room.name,
+      (SELECT COALESCE(NULLIF(TRIM(display_name),''),'Learner') FROM public.profiles WHERE id=v_uid),
+      (SELECT COALESCE(NULLIF(TRIM(display_name),''),'Learner') FROM public.profiles WHERE id=p_invitee_id)
+    ) RETURNING * INTO v_inv;
+  END IF;
+  RETURN to_jsonb(v_inv);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.respond_study_room_invitation(
+  p_invitation_id UUID, p_decision TEXT
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_inv public.study_room_invitations%ROWTYPE;
+  v_room public.study_rooms%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL OR p_decision NOT IN ('accept','decline') THEN
+    RAISE EXCEPTION 'Invalid room invitation response' USING ERRCODE='42501';
+  END IF;
+  SELECT * INTO v_inv FROM public.study_room_invitations
+  WHERE id=p_invitation_id FOR UPDATE;
+  IF NOT FOUND OR v_inv.invitee_id IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Invitation not found' USING ERRCODE='42501';
+  END IF;
+  IF v_inv.status <> 'pending' THEN
+    RAISE EXCEPTION 'Invitation already resolved';
+  END IF;
+  SELECT * INTO v_room FROM public.study_rooms WHERE id=v_inv.room_id;
+  IF NOT FOUND OR v_room.status NOT IN ('active','scheduled') THEN
+    RAISE EXCEPTION 'Room is no longer available';
+  END IF;
+  IF p_decision='accept' THEN
+    -- The canonical join_room RPC recognizes an existing 'left' membership
+    -- as room access, while keeping participant counts correct until joining.
+    IF EXISTS (
+      SELECT 1 FROM public.study_room_members
+      WHERE room_id=v_inv.room_id AND user_id=v_uid AND status='removed'
+    ) THEN
+      RAISE EXCEPTION 'You were removed from this room';
+    END IF;
+    INSERT INTO public.study_room_members(room_id,user_id,role,status,left_at)
+    VALUES(v_inv.room_id,v_uid,'participant','left',timezone('utc',now()))
+    ON CONFLICT (room_id,user_id) DO NOTHING;
+  END IF;
+  UPDATE public.study_room_invitations
+  SET status=CASE WHEN p_decision='accept' THEN 'accepted' ELSE 'declined' END,
+      responded_at=timezone('utc',now())
+  WHERE id=v_inv.id
+  RETURNING * INTO v_inv;
+  RETURN to_jsonb(v_inv);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.send_study_room_invitation(UUID,UUID) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.respond_study_room_invitation(UUID,TEXT) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.send_study_room_invitation(UUID,UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.respond_study_room_invitation(UUID,TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.cancel_study_room_invitation(p_invitation_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_inv public.study_room_invitations%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  SELECT * INTO v_inv FROM public.study_room_invitations
+    WHERE id=p_invitation_id FOR UPDATE;
+  IF NOT FOUND OR v_inv.inviter_id IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Invitation not found' USING ERRCODE='42501';
+  END IF;
+  IF v_inv.status <> 'pending' THEN
+    RAISE EXCEPTION 'Invitation already resolved';
+  END IF;
+  UPDATE public.study_room_invitations
+  SET status='cancelled',responded_at=timezone('utc',now())
+  WHERE id=v_inv.id RETURNING * INTO v_inv;
+  RETURN to_jsonb(v_inv);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.cancel_study_room_invitation(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.cancel_study_room_invitation(UUID) TO authenticated;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_publication_tables
+       WHERE pubname='supabase_realtime'
+         AND schemaname='public'
+         AND tablename='study_room_invitations'
+     ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.study_room_invitations;
+  END IF;
+END $$;
+
+COMMIT;
+-- Shared seasonal standings contain public competitive scores only.
+-- Never expose response JSON, raw exam answer choices, or private profiles.
+BEGIN;
+CREATE OR REPLACE FUNCTION public.get_shared_league_standings()
+RETURNS TABLE (
+  id UUID, season_id TEXT, user_id UUID, student_id TEXT, league_tier TEXT,
+  attempt_status TEXT, score NUMERIC, correct_count INTEGER,
+  incorrect_count INTEGER, unanswered_count INTEGER,
+  completion_time_ms INTEGER, started_at TIMESTAMPTZ,
+  submitted_at TIMESTAMPTZ, season_type TEXT, season_number INTEGER
+)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  RETURN QUERY
+  SELECT p.id,p.season_id,p.user_id,p.student_id,p.league_tier,
+         p.attempt_status,p.score,p.correct_count,p.incorrect_count,
+         p.unanswered_count,p.completion_time_ms,p.started_at,
+         p.submitted_at,s.type,s.season_number
+  FROM public.league_participations p
+  JOIN public.league_seasons s ON s.id=p.season_id
+  WHERE p.attempt_status='submitted'
+  ORDER BY s.start_at DESC,p.score DESC,p.submitted_at ASC
+  LIMIT 2500;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.get_shared_league_standings() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_shared_league_standings() TO authenticated;
+COMMIT;
+-- Global privacy-aware last-seen heartbeat. Users cannot read the table
+-- directly. Only accepted friends can see an online Boolean.
+BEGIN;
+CREATE TABLE IF NOT EXISTS public.zustudy_user_presence (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc',now())
+);
+ALTER TABLE public.zustudy_user_presence ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.zustudy_user_presence FROM PUBLIC,anon,authenticated;
+
+CREATE OR REPLACE FUNCTION public.touch_zustudy_global_presence()
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_visible BOOLEAN;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501';
+  END IF;
+  SELECT COALESCE(cp.show_online_presence,true)
+  INTO v_visible
+  FROM public.community_profiles cp WHERE cp.user_id=v_uid;
+  v_visible := COALESCE(v_visible,true);
+  IF NOT v_visible THEN
+    DELETE FROM public.zustudy_user_presence WHERE user_id=v_uid;
+    RETURN false;
+  END IF;
+  INSERT INTO public.zustudy_user_presence(user_id,last_seen_at)
+  VALUES (v_uid,timezone('utc',now()))
+  ON CONFLICT (user_id) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at;
+  RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.touch_zustudy_global_presence() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.touch_zustudy_global_presence() TO authenticated;
+
+DROP FUNCTION IF EXISTS public.get_my_friend_identity_cards();
+CREATE FUNCTION public.get_my_friend_identity_cards()
+RETURNS TABLE (
+  user_id UUID, display_name TEXT, student_id TEXT, is_online BOOLEAN
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public,auth,pg_catalog
+AS $$
+  SELECT f.user_a_id,
+         COALESCE(NULLIF(TRIM(p.display_name),''),'Learner'),
+         l.student_id,
+         COALESCE(cp.show_online_presence,true) AND
+           (up.last_seen_at >= timezone('utc',now()) - INTERVAL '75 seconds')
+  FROM public.friendships f
+  JOIN public.profiles p ON p.id=f.user_a_id
+  JOIN public.league_profiles l ON l.user_id=f.user_a_id
+  LEFT JOIN public.community_profiles cp ON cp.user_id=f.user_a_id
+  LEFT JOIN public.zustudy_user_presence up ON up.user_id=f.user_a_id
+  WHERE f.user_b_id=auth.uid()
+  UNION ALL
+  SELECT f.user_b_id,
+         COALESCE(NULLIF(TRIM(p.display_name),''),'Learner'),
+         l.student_id,
+         COALESCE(cp.show_online_presence,true) AND
+           (up.last_seen_at >= timezone('utc',now()) - INTERVAL '75 seconds')
+  FROM public.friendships f
+  JOIN public.profiles p ON p.id=f.user_b_id
+  JOIN public.league_profiles l ON l.user_id=f.user_b_id
+  LEFT JOIN public.community_profiles cp ON cp.user_id=f.user_b_id
+  LEFT JOIN public.zustudy_user_presence up ON up.user_id=f.user_b_id
+  WHERE f.user_a_id=auth.uid();
+$$;
+REVOKE ALL ON FUNCTION public.get_my_friend_identity_cards() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_my_friend_identity_cards() TO authenticated;
+COMMIT;
+-- Staging: durable recipient-specific social inbox.
+-- Only database triggers create social notifications. Clients can only read,
+-- mark their own as read, or delete their own notification.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.social_inbox_notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  recipient_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  actor_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  source_type TEXT NOT NULL CHECK (source_type IN
+    ('friend_request','study_room_invitation','study_circle_invitation','study_circle_join_request')),
+  source_id UUID NOT NULL,
+  title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 160),
+  body TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 400),
+  action_url TEXT NOT NULL CHECK (action_url LIKE '/app/%' AND char_length(action_url) <= 300),
+  is_read BOOLEAN NOT NULL DEFAULT false,
+  read_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(recipient_id,source_type,source_id)
+);
+CREATE INDEX IF NOT EXISTS social_inbox_recipient_recent
+  ON public.social_inbox_notifications(recipient_id,created_at DESC);
+
+ALTER TABLE public.social_inbox_notifications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.social_inbox_notifications FROM PUBLIC,anon,authenticated;
+GRANT SELECT,UPDATE(is_read,read_at),DELETE ON public.social_inbox_notifications TO authenticated;
+
+DROP POLICY IF EXISTS social_inbox_select_own ON public.social_inbox_notifications;
+CREATE POLICY social_inbox_select_own
+  ON public.social_inbox_notifications FOR SELECT TO authenticated
+  USING (recipient_id=auth.uid());
+DROP POLICY IF EXISTS social_inbox_update_own ON public.social_inbox_notifications;
+CREATE POLICY social_inbox_update_own
+  ON public.social_inbox_notifications FOR UPDATE TO authenticated
+  USING (recipient_id=auth.uid())
+  WITH CHECK (recipient_id=auth.uid());
+DROP POLICY IF EXISTS social_inbox_delete_own ON public.social_inbox_notifications;
+CREATE POLICY social_inbox_delete_own
+  ON public.social_inbox_notifications FOR DELETE TO authenticated
+  USING (recipient_id=auth.uid());
+
+CREATE OR REPLACE FUNCTION public.enqueue_social_inbox_notification()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_actor UUID;
+  v_target UUID;
+  v_source_type TEXT;
+  v_title TEXT;
+  v_body TEXT;
+  v_url TEXT;
+  v_actor_name TEXT;
+  v_container_name TEXT;
+BEGIN
+  IF NEW.status <> 'pending' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'friend_requests' THEN
+    v_actor := NEW.sender_id;
+    v_target := NEW.recipient_id;
+    v_source_type := 'friend_request';
+    v_title := 'New friend request';
+    v_url := '/app/community?tab=invitations';
+  ELSIF TG_TABLE_NAME = 'study_room_invitations' THEN
+    v_actor := NEW.inviter_id;
+    v_target := NEW.invitee_id;
+    v_source_type := 'study_room_invitation';
+    v_title := 'Study Room invitation';
+    v_url := '/app/community?tab=invitations';
+    v_container_name := NEW.room_name;
+  ELSIF TG_TABLE_NAME = 'study_circle_invitations' THEN
+    v_actor := NEW.inviter_id;
+    v_target := NEW.invitee_id;
+    v_source_type := 'study_circle_invitation';
+    v_title := 'Study Circle invitation';
+    v_url := '/app/community?tab=invitations';
+    SELECT c.name INTO v_container_name FROM public.study_circles c WHERE c.id=NEW.circle_id;
+  ELSIF TG_TABLE_NAME = 'study_circle_join_requests' THEN
+    -- A request notifies the Circle's current owner/admin/moderators.
+    v_actor := NEW.requester_id;
+    v_source_type := 'study_circle_join_request';
+    v_title := 'Study Circle join request';
+    v_url := '/app/community?tab=invitations';
+    SELECT c.name INTO v_container_name FROM public.study_circles c WHERE c.id=NEW.circle_id;
+  ELSE
+    RETURN NEW;
+  END IF;
+
+  SELECT COALESCE(NULLIF(TRIM(p.display_name),''),'A student')
+    INTO v_actor_name FROM public.profiles p WHERE p.id=v_actor;
+  v_actor_name := COALESCE(v_actor_name,'A student');
+  IF v_source_type = 'friend_request' THEN
+    v_body := v_actor_name || ' sent you a friend request.';
+  ELSIF v_source_type = 'study_room_invitation' THEN
+    v_body := v_actor_name || ' invited you to ' || COALESCE(v_container_name,'a Study Room') || '.';
+  ELSIF v_source_type = 'study_circle_invitation' THEN
+    v_body := v_actor_name || ' invited you to the Study Circle ' || COALESCE(v_container_name,'') || '.';
+  ELSE
+    v_body := v_actor_name || ' requested to join ' || COALESCE(v_container_name,'your Study Circle') || '.';
+  END IF;
+  v_body := LEFT(v_body,400);
+
+  IF v_source_type = 'study_circle_join_request' THEN
+    INSERT INTO public.social_inbox_notifications
+      (recipient_id,actor_id,source_type,source_id,title,body,action_url)
+    SELECT DISTINCT m.user_id,v_actor,v_source_type,NEW.id,v_title,v_body,v_url
+    FROM public.study_circle_members m
+    WHERE m.circle_id=NEW.circle_id
+      AND m.status='active'
+      AND m.role IN ('owner','admin','moderator')
+      AND m.user_id <> v_actor
+    ON CONFLICT (recipient_id,source_type,source_id) DO NOTHING;
+  ELSE
+    INSERT INTO public.social_inbox_notifications
+      (recipient_id,actor_id,source_type,source_id,title,body,action_url)
+    VALUES(v_target,v_actor,v_source_type,NEW.id,v_title,v_body,v_url)
+    ON CONFLICT (recipient_id,source_type,source_id) DO NOTHING;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_social_inbox_friend_request ON public.friend_requests;
+CREATE TRIGGER trg_social_inbox_friend_request
+AFTER INSERT ON public.friend_requests FOR EACH ROW
+EXECUTE FUNCTION public.enqueue_social_inbox_notification();
+
+DROP TRIGGER IF EXISTS trg_social_inbox_room_invite ON public.study_room_invitations;
+CREATE TRIGGER trg_social_inbox_room_invite
+AFTER INSERT ON public.study_room_invitations FOR EACH ROW
+EXECUTE FUNCTION public.enqueue_social_inbox_notification();
+
+DROP TRIGGER IF EXISTS trg_social_inbox_circle_invite ON public.study_circle_invitations;
+CREATE TRIGGER trg_social_inbox_circle_invite
+AFTER INSERT ON public.study_circle_invitations FOR EACH ROW
+EXECUTE FUNCTION public.enqueue_social_inbox_notification();
+
+DROP TRIGGER IF EXISTS trg_social_inbox_circle_join_request ON public.study_circle_join_requests;
+CREATE TRIGGER trg_social_inbox_circle_join_request
+AFTER INSERT ON public.study_circle_join_requests FOR EACH ROW
+EXECUTE FUNCTION public.enqueue_social_inbox_notification();
+
+REVOKE ALL ON FUNCTION public.enqueue_social_inbox_notification() FROM PUBLIC,anon,authenticated;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname='supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_publication_tables
+       WHERE pubname='supabase_realtime'
+         AND schemaname='public'
+         AND tablename='social_inbox_notifications'
+     ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.social_inbox_notifications;
+  END IF;
+END $$;
+
+COMMIT;
+-- Server-authoritative cleanup for tracked Study Room memberships.
+-- Existing memberships are not expired until they have sent a heartbeat at least once.
+BEGIN;
+CREATE TABLE IF NOT EXISTS public.study_room_member_heartbeats (
+  room_id UUID NOT NULL,
+  user_id UUID NOT NULL,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(room_id,user_id),
+  FOREIGN KEY(room_id,user_id) REFERENCES public.study_room_members(room_id,user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_room_member_heartbeats_expiry
+  ON public.study_room_member_heartbeats(room_id,last_seen_at);
+ALTER TABLE public.study_room_member_heartbeats ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.study_room_member_heartbeats FROM PUBLIC,anon,authenticated;
+
+CREATE OR REPLACE FUNCTION public.touch_study_room_membership(p_room_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,auth,pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_status TEXT;
+  v_room_status TEXT;
+  v_expired INTEGER := 0;
+BEGIN
+  IF v_uid IS NULL OR p_room_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication and room ID required' USING ERRCODE='42501';
+  END IF;
+  SELECT r.status INTO v_room_status
+  FROM public.study_rooms r WHERE r.id=p_room_id;
+  IF v_room_status IS DISTINCT FROM 'active' THEN
+    RETURN jsonb_build_object('ok',false,'reason','Room is not active');
+  END IF;
+  -- Serialize this member's join/leave/heartbeat transitions.
+  SELECT m.status INTO v_status FROM public.study_room_members m
+  WHERE m.room_id=p_room_id AND m.user_id=v_uid FOR UPDATE;
+  IF v_status NOT IN ('joined','active') OR v_status IS NULL THEN
+    RETURN jsonb_build_object('ok',false,'reason','Not an active room member');
+  END IF;
+  INSERT INTO public.study_room_member_heartbeats(room_id,user_id,last_seen_at)
+  VALUES(p_room_id,v_uid,now())
+  ON CONFLICT(room_id,user_id) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at;
+
+  -- Expire only tracked, timed-out members of this room. A member row lock
+  -- ensures a reconnecting member cannot be retired concurrently.
+  WITH expired AS (
+    SELECT m.room_id,m.user_id
+    FROM public.study_room_members m
+    JOIN public.study_room_member_heartbeats h
+      ON h.room_id=m.room_id AND h.user_id=m.user_id
+    WHERE m.room_id=p_room_id
+      AND m.user_id<>v_uid
+      AND m.status IN ('joined','active')
+      AND h.last_seen_at < now()-INTERVAL '110 seconds'
+    FOR UPDATE OF m SKIP LOCKED
+  ), retired AS (
+    UPDATE public.study_room_members m
+       SET status='left',left_at=now(),updated_at=now()
+      FROM expired e
+      WHERE m.room_id=e.room_id AND m.user_id=e.user_id
+    RETURNING m.user_id
+  )
+  SELECT COUNT(*) INTO v_expired FROM retired;
+
+  RETURN jsonb_build_object('ok',true,'expired_count',v_expired);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.touch_study_room_membership(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.touch_study_room_membership(UUID) TO authenticated;
+
+-- New joins and explicit exits invalidate the previous browser's heartbeat.
+-- Do not write directly to the heartbeat table from the browser.
+CREATE OR REPLACE FUNCTION public.reset_room_heartbeat_on_membership_change()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog AS $$
+BEGIN
+  IF TG_OP='UPDATE' AND OLD.status IS DISTINCT FROM NEW.status THEN
+    DELETE FROM public.study_room_member_heartbeats
+      WHERE room_id=NEW.room_id AND user_id=NEW.user_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_reset_room_heartbeat_on_membership_change
+  ON public.study_room_members;
+CREATE TRIGGER trg_reset_room_heartbeat_on_membership_change
+AFTER UPDATE OF status ON public.study_room_members
+FOR EACH ROW EXECUTE FUNCTION public.reset_room_heartbeat_on_membership_change();
+REVOKE ALL ON FUNCTION public.reset_room_heartbeat_on_membership_change() FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION public.join_study_room_atomic(
+  p_room_id UUID,
+  p_personal_study_goal TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_room public.study_rooms%ROWTYPE;
+  v_existing public.study_room_members%ROWTYPE;
+  v_has_existing BOOLEAN := false;
+  v_active_count INTEGER := 0;
+  v_member public.study_room_members%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required to join a study room';
+  END IF;
+
+  -- Lock the room row to prevent concurrent capacity race conditions
+  SELECT *
+  INTO v_room
+  FROM public.study_rooms
+  WHERE id = p_room_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Study room not found');
+  END IF;
+
+  IF v_room.status <> 'active' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'This study room is no longer active');
+  END IF;
+
+  -- Check block relationship with host
+  IF public.is_blocked_between(v_uid, v_room.host_id) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Unable to join this study room');
+  END IF;
+
+  -- Check existing membership first (re-join / idempotent)
+  SELECT *
+  INTO v_existing
+  FROM public.study_room_members
+  WHERE room_id = p_room_id
+    AND user_id = v_uid;
+  v_has_existing := FOUND;
+
+  IF v_has_existing AND v_existing.status = 'removed' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'You were removed from this study room');
+  END IF;
+
+  -- Enforce room lock for new non-host entrants
+  IF v_room.is_locked
+     AND v_room.host_id <> v_uid
+     AND (NOT v_has_existing OR v_existing.status NOT IN ('joined', 'active')) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'This study room is currently locked');
+  END IF;
+
+  -- Enforce room_type & access_policy for non-host users (actual study_rooms schema)
+  IF v_room.host_id <> v_uid THEN
+    IF v_room.room_type = 'circle' OR v_room.access_policy = 'circle_members' THEN
+      IF v_room.circle_id IS NULL OR NOT public.is_active_circle_member(v_room.circle_id, v_uid) THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Only Study Circle members can join this room');
+      END IF;
+    ELSIF v_room.room_type = 'private' OR v_room.access_policy = 'invite_only' THEN
+      IF NOT v_has_existing OR v_existing.status NOT IN ('joined', 'active', 'invited', 'left') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'This room requires an invite from the host');
+      END IF;
+    END IF;
+  END IF;
+
+  -- Retire tracked members whose browsers stopped sending a heartbeat before
+  -- checking capacity. Otherwise an abandoned full room blocks new arrivals.
+  WITH expired AS (
+    SELECT m.room_id,m.user_id
+    FROM public.study_room_members m
+    JOIN public.study_room_member_heartbeats h
+      ON h.room_id=m.room_id AND h.user_id=m.user_id
+    WHERE m.room_id=p_room_id
+      AND m.status IN ('joined','active')
+      AND h.last_seen_at < now()-INTERVAL '110 seconds'
+    FOR UPDATE OF m SKIP LOCKED
+  )
+  UPDATE public.study_room_members m
+     SET status='left',left_at=now(),updated_at=now()
+    FROM expired e
+    WHERE m.room_id=e.room_id AND m.user_id=e.user_id;
+
+  -- Enforce capacity server-side for users not already actively joined
+  IF NOT v_has_existing OR v_existing.status NOT IN ('joined', 'active') THEN
+    SELECT COUNT(*)
+    INTO v_active_count
+    FROM public.study_room_members
+    WHERE room_id = p_room_id
+      AND status IN ('joined', 'active');
+
+    IF v_active_count >= COALESCE(v_room.max_participants, 25) THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'This study room is already at maximum capacity');
+    END IF;
+  END IF;
+
+  INSERT INTO public.study_room_members (
+    room_id,
+    user_id,
+    role,
+    status,
+    personal_study_goal,
+    joined_at,
+    left_at,
+    updated_at
+  )
+  VALUES (
+    p_room_id,
+    v_uid,
+    CASE WHEN v_room.host_id = v_uid THEN 'host' ELSE 'participant' END,
+    'joined',
+    NULLIF(TRIM(COALESCE(p_personal_study_goal, '')), ''),
+    now(),
+    NULL,
+    now()
+  )
+  ON CONFLICT (room_id, user_id) DO UPDATE
+    SET status = 'joined',
+        personal_study_goal = COALESCE(
+          NULLIF(TRIM(COALESCE(p_personal_study_goal, '')), ''),
+          public.study_room_members.personal_study_goal
+        ),
+        left_at = NULL,
+        updated_at = now()
+  RETURNING * INTO v_member;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'member', to_jsonb(v_member)
+  );
+END;
+$$;
+
+
+REVOKE ALL ON FUNCTION public.join_study_room_atomic(UUID,TEXT) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.join_study_room_atomic(UUID,TEXT) TO authenticated,service_role;
+COMMIT;
+-- Server-authoritative virtual 1v1 scoring. Preserve original real-human flow.
+BEGIN;
+
+-- Deterministic, non-user-editable bot response schedule: one answer every four
+-- seconds from the shared start time, using exact server questions and a stable
+-- per-question hash. Bot correct answers remain secret during live play.
+CREATE OR REPLACE FUNCTION public._advance_virtual_knockout_answers(p_match_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog
+AS $$
+DECLARE
+  v_match public.league_matches%ROWTYPE;
+  v_bot_key TEXT;
+  v_rating INTEGER := 400;
+  v_due INTEGER := 0;
+  v_i INTEGER;
+  v_question TEXT;
+  v_correct TEXT;
+  v_random INTEGER;
+  v_accuracy INTEGER;
+  v_answer TEXT;
+  v_hit BOOLEAN;
+  v_points INTEGER;
+BEGIN
+  SELECT * INTO v_match
+  FROM public.league_matches WHERE id=p_match_id FOR UPDATE;
+  IF NOT FOUND OR NOT v_match.is_virtual_opponent OR v_match.status <> 'in_progress' THEN
+    RETURN 0;
+  END IF;
+  IF clock_timestamp() < v_match.started_at THEN RETURN 0; END IF;
+  IF v_match.virtual_opponent_id IS NOT NULL THEN
+    SELECT vo.rating INTO v_rating
+    FROM public.virtual_opponents vo WHERE vo.id=v_match.virtual_opponent_id;
+  END IF;
+  v_rating := COALESCE(v_rating,400);
+  v_accuracy := LEAST(85,GREATEST(45,55 + (v_rating-400)/25));
+  v_bot_key := COALESCE(v_match.virtual_opponent_id,'virtual_'||v_match.id::TEXT);
+  v_due := LEAST(jsonb_array_length(v_match.question_ids),
+    GREATEST(0,FLOOR(EXTRACT(EPOCH FROM
+      (LEAST(clock_timestamp(),v_match.ends_at)-v_match.started_at))/4)::INTEGER));
+  IF v_due <= 0 THEN RETURN 0; END IF;
+  FOR v_i IN 0..(v_due-1) LOOP
+    v_question := v_match.question_ids->>v_i;
+    SELECT q.correct_option INTO v_correct FROM public.league_questions q
+    WHERE q.id=v_question AND q.bank_id='knockout_1v1' AND q.status='published';
+    IF v_correct IS NULL THEN CONTINUE; END IF;
+    v_random := get_byte(decode(substr(md5(p_match_id::TEXT||':'||v_i::TEXT),1,2),'hex'),0);
+    v_hit := (v_random % 100) < v_accuracy;
+    v_answer := CASE WHEN v_hit THEN v_correct
+      ELSE substr('ABCD',((strpos('ABCD',v_correct)+v_random%3)%4)+1,1)
+      END;
+    v_points := CASE WHEN v_hit THEN 110 ELSE -25 END;
+    INSERT INTO public.league_match_answers(
+      match_id,participant_id,is_virtual,question_id,question_index,
+      selected_option_id,is_correct,response_time_ms,
+      base_points,speed_bonus,points_awarded,submitted_at
+    ) VALUES(
+      p_match_id,v_bot_key,true,v_question,v_i,
+      v_answer,v_hit,4000,
+      CASE WHEN v_hit THEN 100 ELSE -25 END,
+      CASE WHEN v_hit THEN 10 ELSE 0 END,
+      v_points,v_match.started_at + (v_i+1)*INTERVAL '4 seconds'
+    ) ON CONFLICT(match_id,participant_id,question_id) DO NOTHING;
+  END LOOP;
+  RETURN v_due;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._advance_virtual_knockout_answers(UUID) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._advance_virtual_knockout_answers(UUID) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.finish_knockout_match_server(
+  p_match_id UUID,
+  p_forfeit BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_p1_score INTEGER := 0;
+  v_p2_score INTEGER := 0;
+  v_p1_count INTEGER := 0;
+  v_p2_count INTEGER := 0;
+  v_p1 public.league_profiles%ROWTYPE;
+  v_p2 public.league_profiles%ROWTYPE;
+  v_winner TEXT := NULL;
+  v_out1 TEXT;
+  v_out2 TEXT;
+  v_reason TEXT;
+  v_delta1 INTEGER := 0;
+  v_delta2 INTEGER := 0;
+  v_after1 INTEGER;
+  v_after2 INTEGER;
+  v_actual1 NUMERIC;
+  v_actual2 NUMERIC;
+  v_p2_score_placeholder INTEGER := 400;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+  SELECT * INTO v_m FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Match not found for this student' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status <> 'in_progress' THEN
+    RETURN jsonb_build_object('status', v_m.status, 'match_id', v_m.id);
+  END IF;
+  IF v_m.is_virtual_opponent THEN
+    PERFORM public._advance_virtual_knockout_answers(p_match_id);
+  END IF;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p1_score, v_p1_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_one_id::TEXT;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p2_score, v_p2_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = CASE WHEN v_m.is_virtual_opponent
+    THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+    ELSE v_m.participant_two_id::TEXT END;
+
+  -- A match that never delivered any usable answers must not count as a
+  -- competitive 0-0 draw or change either player's rating.
+  IF NOT p_forfeit AND v_p1_count = 0
+     AND (v_m.is_virtual_opponent OR v_p2_count = 0)
+     AND v_now >= v_m.ends_at THEN
+    UPDATE public.league_matches
+    SET status = 'abandoned',
+        lifecycle_state = 'match_completed',
+        finalization_lock = true,
+        ended_reason = 'timer_expired',
+        ended_at = v_m.ends_at,
+        finalized_at = v_now
+    WHERE id = p_match_id;
+    RETURN jsonb_build_object('status','abandoned','match_id',p_match_id,'reason','no_verified_answers');
+  END IF;
+
+  -- Score a real server bot only when it has completed its 15-answer schedule
+  -- or the timer expires. Unlike a placeholder draw, only the human rating
+  -- changes; a bot has no personal League rating history.
+  IF v_m.is_virtual_opponent THEN
+    IF NOT p_forfeit AND v_now < v_m.ends_at
+       AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+            OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+      RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+    END IF;
+    v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                     WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                     ELSE 'all_answered' END;
+    v_winner := CASE
+      WHEN p_forfeit THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      WHEN v_p1_score > v_p2_score THEN v_m.participant_one_id::TEXT
+      WHEN v_p2_score > v_p1_score THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      ELSE NULL END;
+    v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                   WHEN v_winner=v_m.participant_one_id::TEXT THEN 'win'
+                   ELSE 'loss' END;
+    SELECT * INTO v_p1 FROM public.league_profiles
+      WHERE user_id=v_m.participant_one_id FOR UPDATE;
+    IF v_p1.user_id IS NULL THEN
+      RAISE EXCEPTION 'Player League profile missing';
+    END IF;
+    SELECT rating INTO v_p2_score_placeholder
+    FROM public.virtual_opponents WHERE id=v_m.virtual_opponent_id;
+    v_p2_score_placeholder := COALESCE(v_p2_score_placeholder,400);
+    v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+    v_delta1 := ROUND((32*(v_actual1-
+      1.0/(1.0+POWER(10::NUMERIC,
+        (v_p2_score_placeholder-v_p1.rating)::NUMERIC/400))))::NUMERIC)::INTEGER;
+    IF v_out1='win' THEN v_delta1:=GREATEST(v_delta1,8);
+    ELSIF v_out1='loss' THEN v_delta1:=LEAST(v_delta1,-8); END IF;
+    v_after1:=GREATEST(0,v_p1.rating+v_delta1);
+    UPDATE public.league_matches
+      SET status='completed',lifecycle_state='result_displayed',
+          finalization_lock=true,ended_reason=v_reason,ended_at=v_now,
+          finalized_at=v_now,winner_id=v_winner,
+          final_scores=jsonb_build_object(
+            'participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+          rating_changes=jsonb_build_object(
+            'playerOneRatingBefore',v_p1.rating,
+            'playerOneRatingAfter',v_after1,
+            'playerTwoRatingBefore',v_p2_score_placeholder,
+            'playerTwoRatingAfter',v_p2_score_placeholder,
+            'playerOneTierBefore',v_p1.tier,
+            'playerTwoTierBefore',public.calculate_league_tier(v_p2_score_placeholder))
+    WHERE id=p_match_id;
+    INSERT INTO public.league_rating_history(
+      user_id,match_id,previous_rating,new_rating,change_amount,
+      previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+    ) VALUES(
+      v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,
+      v_p1.tier,public.calculate_league_tier(v_after1),v_out1,
+      v_m.participant_two_student_id,v_p2_score_placeholder
+    ) ON CONFLICT(user_id,match_id) DO NOTHING;
+    UPDATE public.league_profiles
+      SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+          wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+          losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+          draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+          updated_at=v_now
+    WHERE user_id=v_p1.user_id;
+    RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+      'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+  END IF;
+
+  IF NOT p_forfeit AND v_now < v_m.ends_at
+     AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+          OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                   WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                   ELSE 'all_answered' END;
+  IF p_forfeit THEN
+    v_winner := CASE WHEN v_uid = v_m.participant_one_id
+                     THEN v_m.participant_two_id::TEXT
+                     ELSE v_m.participant_one_id::TEXT END;
+  ELSIF v_p1_score > v_p2_score THEN v_winner := v_m.participant_one_id::TEXT;
+  ELSIF v_p2_score > v_p1_score THEN v_winner := v_m.participant_two_id::TEXT;
+  END IF;
+  v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                 WHEN v_winner = v_m.participant_one_id::TEXT THEN 'win'
+                 ELSE 'loss' END;
+  v_out2 := CASE WHEN v_out1 = 'win' THEN 'loss'
+                 WHEN v_out1 = 'loss' THEN 'win' ELSE 'draw' END;
+
+  SELECT * INTO v_p1 FROM public.league_profiles WHERE user_id = v_m.participant_one_id FOR UPDATE;
+  SELECT * INTO v_p2 FROM public.league_profiles WHERE user_id = v_m.participant_two_id FOR UPDATE;
+  IF v_p1.user_id IS NULL OR v_p2.user_id IS NULL THEN
+    RAISE EXCEPTION 'Both players must have League profiles';
+  END IF;
+  v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_actual2 := CASE v_out2 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_delta1 := ROUND((32 * (v_actual1 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p2.rating - v_p1.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  v_delta2 := ROUND((32 * (v_actual2 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p1.rating - v_p2.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  IF v_out1 = 'win' THEN v_delta1 := GREATEST(v_delta1,8);
+  ELSIF v_out1 = 'loss' THEN v_delta1 := LEAST(v_delta1,-8); END IF;
+  IF v_out2 = 'win' THEN v_delta2 := GREATEST(v_delta2,8);
+  ELSIF v_out2 = 'loss' THEN v_delta2 := LEAST(v_delta2,-8); END IF;
+  v_after1 := GREATEST(0,v_p1.rating + v_delta1);
+  v_after2 := GREATEST(0,v_p2.rating + v_delta2);
+
+  UPDATE public.league_matches SET status = 'completed',
+    lifecycle_state = 'result_displayed', finalization_lock = true,
+    ended_reason = v_reason, ended_at = v_now, finalized_at = v_now,
+    winner_id = v_winner,
+    final_scores = jsonb_build_object('participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+    rating_changes = jsonb_build_object('playerOneRatingBefore',v_p1.rating,
+      'playerOneRatingAfter',v_after1,'playerTwoRatingBefore',v_p2.rating,
+      'playerTwoRatingAfter',v_after2,'playerOneTierBefore',v_p1.tier,
+      'playerTwoTierBefore',v_p2.tier)
+  WHERE id = p_match_id;
+
+  INSERT INTO public.league_rating_history(
+    user_id,match_id,previous_rating,new_rating,change_amount,previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+  ) VALUES
+    (v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,v_p1.tier,public.calculate_league_tier(v_after1),v_out1,v_p2.student_id,v_p2.rating),
+    (v_p2.user_id,p_match_id,v_p2.rating,v_after2,v_after2-v_p2.rating,v_p2.tier,public.calculate_league_tier(v_after2),v_out2,v_p1.student_id,v_p1.rating)
+  ON CONFLICT (user_id,match_id) DO NOTHING;
+
+  UPDATE public.league_profiles SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+    wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p1.user_id;
+  UPDATE public.league_profiles SET rating=v_after2,tier=public.calculate_league_tier(v_after2),
+    wins=wins+CASE WHEN v_out2='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out2='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out2='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p2.user_id;
+
+  RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+    'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+END;
+$$;
+
+
+REVOKE ALL ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) TO authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.get_knockout_live_state(p_match_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_p1 JSONB;
+  v_p2 JSONB;
+  v_p1_rating INTEGER;
+  v_p2_rating INTEGER;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Not a match participant' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status = 'in_progress' AND v_m.is_virtual_opponent THEN
+    PERFORM public._advance_virtual_knockout_answers(p_match_id);
+  END IF;
+  IF v_m.status = 'in_progress' AND timezone('utc',now()) >= v_m.ends_at THEN
+    PERFORM public.finish_knockout_match_server(p_match_id,false);
+    SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_one_id THEN a.selected_option_id ELSE NULL END,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p1 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=v_m.participant_one_id::TEXT;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_two_id THEN a.selected_option_id ELSE NULL END,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p2 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=CASE WHEN v_m.is_virtual_opponent
+      THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      ELSE v_m.participant_two_id::TEXT END;
+  SELECT rating INTO v_p1_rating FROM public.league_profiles WHERE user_id=v_m.participant_one_id;
+  IF v_m.is_virtual_opponent THEN
+    SELECT rating INTO v_p2_rating FROM public.virtual_opponents
+      WHERE id=v_m.virtual_opponent_id;
+    v_p2_rating:=COALESCE(v_p2_rating,400);
+  ELSE
+    SELECT rating INTO v_p2_rating FROM public.league_profiles WHERE user_id=v_m.participant_two_id;
+  END IF;
+  RETURN jsonb_build_object('match',to_jsonb(v_m),'participant_one_answers',v_p1,
+    'participant_two_answers',v_p2,'participant_one_rating',v_p1_rating,
+    'participant_two_rating',v_p2_rating);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_knockout_live_state(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_knockout_live_state(UUID) TO authenticated,service_role;
+COMMIT;
+-- Verify seasonal scores inside Postgres. Browser-provided score/counts and
+-- timestamp are not authoritative. A season needs 40 published server questions
+-- before its results can enter the competitive leaderboard.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.verify_league_participation_score()
+RETURNS TRIGGER LANGUAGE plpgsql
+SECURITY DEFINER SET search_path=public,auth,pg_catalog
+AS $$
+DECLARE
+  v_season public.league_seasons%ROWTYPE;
+  v_bank TEXT;
+  v_qid TEXT;
+  v_q public.league_questions%ROWTYPE;
+  v_count INTEGER:=0;
+  v_right INTEGER:=0;
+  v_wrong INTEGER:=0;
+  v_blank INTEGER:=0;
+  v_raw_answer TEXT;
+  v_answer TEXT;
+  v_started TIMESTAMPTZ;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' AND
+     (auth.uid() IS NULL OR NEW.user_id IS DISTINCT FROM auth.uid()) THEN
+    RAISE EXCEPTION 'Cannot submit another student League result'
+      USING ERRCODE='42501';
+  END IF;
+  IF TG_OP='UPDATE' THEN
+    -- Immutable once submitted; even an upsert cannot change a scored exam.
+    IF OLD.attempt_status='submitted' THEN
+      RETURN OLD;
+    END IF;
+    NEW.started_at:=OLD.started_at;
+  ELSE
+    NEW.started_at:=now();
+  END IF;
+  IF NEW.attempt_status <> 'submitted' THEN
+    NEW.score:=0;
+    NEW.correct_count:=0;
+    NEW.incorrect_count:=0;
+    NEW.unanswered_count:=40;
+    NEW.submitted_at:=NULL;
+    RETURN NEW;
+  END IF;
+  SELECT * INTO v_season FROM public.league_seasons
+  WHERE id=NEW.season_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'League season not found'; END IF;
+  IF now() < v_season.start_at OR now() > v_season.end_at THEN
+    RAISE EXCEPTION 'League season is not open for submissions';
+  END IF;
+  IF jsonb_typeof(v_season.question_ids) IS DISTINCT FROM 'array'
+     OR jsonb_array_length(v_season.question_ids) <> 40 THEN
+    RAISE EXCEPTION 'League season needs exactly 40 server-assigned questions';
+  END IF;
+  v_bank:=CASE WHEN v_season.type='biweekly'
+    THEN 'biweekly_league' ELSE 'weekly_league' END;
+  FOR v_qid IN SELECT jsonb_array_elements_text(v_season.question_ids) LOOP
+    v_count:=v_count+1;
+    SELECT q.* INTO v_q FROM public.league_questions q
+    WHERE q.bank_id=v_bank AND q.status='published'
+      AND (q.id=v_qid OR q.external_question_id=v_qid)
+    ORDER BY CASE WHEN q.id=v_qid THEN 0 ELSE 1 END LIMIT 1;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'League season has a question missing from its published server bank';
+    END IF;
+    v_raw_answer:=COALESCE(
+      NEW.responses->v_qid->>'selectedOptionId',
+      NEW.responses->v_q.external_question_id->>'selectedOptionId',
+      NEW.responses->v_q.id->>'selectedOptionId'
+    );
+    v_answer:=UPPER(regexp_replace(COALESCE(v_raw_answer,''),'^opt_','','i'));
+    IF v_answer NOT IN ('A','B','C','D') THEN
+      v_blank:=v_blank+1;
+    ELSIF v_answer=v_q.correct_option THEN
+      v_right:=v_right+1;
+    ELSE
+      v_wrong:=v_wrong+1;
+    END IF;
+  END LOOP;
+  IF v_count<>40 OR (v_right+v_wrong+v_blank)<>40 THEN
+    RAISE EXCEPTION 'League server question count mismatch';
+  END IF;
+  NEW.correct_count:=v_right;
+  NEW.incorrect_count:=v_wrong;
+  NEW.unanswered_count:=v_blank;
+  NEW.score:=GREATEST(0,v_right*2.5-v_wrong*0.5);
+  NEW.completion_time_ms:=GREATEST(1000,
+    LEAST(604800000,
+      (EXTRACT(EPOCH FROM (now()-NEW.started_at))*1000)::INTEGER));
+  NEW.submitted_at:=now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_verify_league_participation_score
+  ON public.league_participations;
+CREATE TRIGGER trg_verify_league_participation_score
+BEFORE INSERT OR UPDATE ON public.league_participations
+FOR EACH ROW EXECUTE FUNCTION public.verify_league_participation_score();
+REVOKE ALL ON FUNCTION public.verify_league_participation_score() FROM PUBLIC,anon,authenticated;
+COMMIT;
+-- Prevent participants from forging competitive answer rows or reading another
+-- player's answer choices. The only supported paths are authenticated,
+-- server-validated RPCs submit_knockout_answer/get_knockout_live_state.
+BEGIN;
+DROP POLICY IF EXISTS league_match_answers_insert_own
+  ON public.league_match_answers;
+DROP POLICY IF EXISTS league_match_answers_select_participant
+  ON public.league_match_answers;
+REVOKE SELECT,INSERT,UPDATE,DELETE
+  ON TABLE public.league_match_answers FROM authenticated,anon,PUBLIC;
+-- ADMIN SERVICE ROLE and function owners are unaffected by the browser grants.
+COMMIT;
+-- Publish the exact browser starter questions to the canonical Supabase banks.
+-- Source: src/services/league/seeds/leagueSeasonStarterBanks.ts, 40 per bank.
+-- Never modify existing imported questions or historical season assignments.
+BEGIN;
+INSERT INTO public.league_questions(id,bank_id,external_question_id,category,difficulty,correct_option,status,published_at)
+VALUES
+  ('lbq_weekly_league_001','weekly_league','WL-S1-Q-001','Profit & Loss','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_002','weekly_league','WL-S1-Q-002','Speed & Distance','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_003','weekly_league','WL-S1-Q-003','Averages','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_004','weekly_league','WL-S1-Q-004','Simple Interest','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_005','weekly_league','WL-S1-Q-005','Ratio & Proportion','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_006','weekly_league','WL-S1-Q-006','Profit & Loss','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_007','weekly_league','WL-S1-Q-007','Speed & Distance','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_008','weekly_league','WL-S1-Q-008','Averages','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_009','weekly_league','WL-S1-Q-009','Simple Interest','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_010','weekly_league','WL-S1-Q-010','Ratio & Proportion','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_011','weekly_league','WL-S1-Q-011','Profit & Loss','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_012','weekly_league','WL-S1-Q-012','Speed & Distance','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_013','weekly_league','WL-S1-Q-013','Averages','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_014','weekly_league','WL-S1-Q-014','Simple Interest','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_015','weekly_league','WL-S1-Q-015','Ratio & Proportion','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_016','weekly_league','WL-S1-Q-016','Profit & Loss','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_017','weekly_league','WL-S1-Q-017','Speed & Distance','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_018','weekly_league','WL-S1-Q-018','Averages','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_019','weekly_league','WL-S1-Q-019','Simple Interest','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_020','weekly_league','WL-S1-Q-020','Ratio & Proportion','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_021','weekly_league','WL-S1-Q-021','Profit & Loss','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_022','weekly_league','WL-S1-Q-022','Speed & Distance','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_023','weekly_league','WL-S1-Q-023','Averages','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_024','weekly_league','WL-S1-Q-024','Simple Interest','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_025','weekly_league','WL-S1-Q-025','Ratio & Proportion','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_026','weekly_league','WL-S1-Q-026','Profit & Loss','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_027','weekly_league','WL-S1-Q-027','Speed & Distance','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_028','weekly_league','WL-S1-Q-028','Averages','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_029','weekly_league','WL-S1-Q-029','Simple Interest','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_030','weekly_league','WL-S1-Q-030','Ratio & Proportion','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_031','weekly_league','WL-S1-Q-031','Profit & Loss','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_032','weekly_league','WL-S1-Q-032','Speed & Distance','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_033','weekly_league','WL-S1-Q-033','Averages','hard','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_034','weekly_league','WL-S1-Q-034','Simple Interest','hard','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_035','weekly_league','WL-S1-Q-035','Ratio & Proportion','hard','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_036','weekly_league','WL-S1-Q-036','Profit & Loss','hard','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_037','weekly_league','WL-S1-Q-037','Speed & Distance','hard','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_038','weekly_league','WL-S1-Q-038','Averages','hard','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_039','weekly_league','WL-S1-Q-039','Simple Interest','hard','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_weekly_league_040','weekly_league','WL-S1-Q-040','Ratio & Proportion','hard','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_001','biweekly_league','BL-S1-Q-001','Profit & Loss','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_002','biweekly_league','BL-S1-Q-002','Speed & Distance','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_003','biweekly_league','BL-S1-Q-003','Averages','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_004','biweekly_league','BL-S1-Q-004','Simple Interest','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_005','biweekly_league','BL-S1-Q-005','Ratio & Proportion','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_006','biweekly_league','BL-S1-Q-006','Profit & Loss','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_007','biweekly_league','BL-S1-Q-007','Speed & Distance','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_008','biweekly_league','BL-S1-Q-008','Averages','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_009','biweekly_league','BL-S1-Q-009','Simple Interest','easy','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_010','biweekly_league','BL-S1-Q-010','Ratio & Proportion','easy','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_011','biweekly_league','BL-S1-Q-011','Profit & Loss','easy','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_012','biweekly_league','BL-S1-Q-012','Speed & Distance','easy','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_013','biweekly_league','BL-S1-Q-013','Averages','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_014','biweekly_league','BL-S1-Q-014','Simple Interest','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_015','biweekly_league','BL-S1-Q-015','Ratio & Proportion','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_016','biweekly_league','BL-S1-Q-016','Profit & Loss','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_017','biweekly_league','BL-S1-Q-017','Speed & Distance','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_018','biweekly_league','BL-S1-Q-018','Averages','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_019','biweekly_league','BL-S1-Q-019','Simple Interest','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_020','biweekly_league','BL-S1-Q-020','Ratio & Proportion','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_021','biweekly_league','BL-S1-Q-021','Profit & Loss','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_022','biweekly_league','BL-S1-Q-022','Speed & Distance','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_023','biweekly_league','BL-S1-Q-023','Averages','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_024','biweekly_league','BL-S1-Q-024','Simple Interest','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_025','biweekly_league','BL-S1-Q-025','Ratio & Proportion','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_026','biweekly_league','BL-S1-Q-026','Profit & Loss','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_027','biweekly_league','BL-S1-Q-027','Speed & Distance','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_028','biweekly_league','BL-S1-Q-028','Averages','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_029','biweekly_league','BL-S1-Q-029','Simple Interest','medium','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_030','biweekly_league','BL-S1-Q-030','Ratio & Proportion','medium','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_031','biweekly_league','BL-S1-Q-031','Profit & Loss','medium','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_032','biweekly_league','BL-S1-Q-032','Speed & Distance','medium','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_033','biweekly_league','BL-S1-Q-033','Averages','hard','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_034','biweekly_league','BL-S1-Q-034','Simple Interest','hard','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_035','biweekly_league','BL-S1-Q-035','Ratio & Proportion','hard','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_036','biweekly_league','BL-S1-Q-036','Profit & Loss','hard','D','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_037','biweekly_league','BL-S1-Q-037','Speed & Distance','hard','A','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_038','biweekly_league','BL-S1-Q-038','Averages','hard','B','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_039','biweekly_league','BL-S1-Q-039','Simple Interest','hard','C','published','2026-11-14T08:00:00Z'::timestamptz),
+  ('lbq_biweekly_league_040','biweekly_league','BL-S1-Q-040','Ratio & Proportion','hard','D','published','2026-11-14T08:00:00Z'::timestamptz)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.league_question_translations(question_id,lang,statement,explanation)
+VALUES
+  ('lbq_weekly_league_001','en','An item bought for ₹440 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹440 = ₹44. Selling Price = ₹440 + ₹44 = ₹484.'),
+  ('lbq_weekly_league_001','hi','₹440 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 10% = ₹44। विक्रय मूल्य = ₹484।'),
+  ('lbq_weekly_league_002','en','A train travels at a uniform speed of 48 km/h for 4 hours. Find the total distance covered.','Distance = Speed × Time = 48 × 4 = 192 km.'),
+  ('lbq_weekly_league_002','hi','एक ट्रेन 48 किमी/घंटा की एकसमान गति से 4 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 48 × 4 = 192 किमी।'),
+  ('lbq_weekly_league_003','en','The average of 5 consecutive even numbers centered at 24 is 24. What is their sum?','Sum = Average × Count = 24 × 5 = 120.'),
+  ('lbq_weekly_league_003','hi','24 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 24 है। उनका योग क्या है?','योग = औसत × संख्या = 24 × 5 = 120।'),
+  ('lbq_weekly_league_004','en','Find the simple interest on ₹3200 at 5% per annum for 3 years.','SI = (P × R × T) / 100 = (3200 × 5 × 3) / 100 = ₹480.'),
+  ('lbq_weekly_league_004','hi','₹3200 पर 5% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹480।'),
+  ('lbq_weekly_league_005','en','A sum of ₹216 is shared between A and B in the ratio 3 : 5. Find B''s share.','One unit = 216 ÷ 8 = 27. B''s share = 5 × 27 = ₹135.'),
+  ('lbq_weekly_league_005','hi','₹216 की राशि को A और B के बीच 3 : 5 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 216 ÷ 8 = 27। B का हिस्सा = ₹135।'),
+  ('lbq_weekly_league_006','en','An item bought for ₹640 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹640 = ₹64. Selling Price = ₹640 + ₹64 = ₹704.'),
+  ('lbq_weekly_league_006','hi','₹640 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹640 का 10% = ₹64। विक्रय मूल्य = ₹704।'),
+  ('lbq_weekly_league_007','en','A train travels at a uniform speed of 78 km/h for 5 hours. Find the total distance covered.','Distance = Speed × Time = 78 × 5 = 390 km.'),
+  ('lbq_weekly_league_007','hi','एक ट्रेन 78 किमी/घंटा की एकसमान गति से 5 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 78 × 5 = 390 किमी।'),
+  ('lbq_weekly_league_008','en','The average of 5 consecutive even numbers centered at 34 is 34. What is their sum?','Sum = Average × Count = 34 × 5 = 170.'),
+  ('lbq_weekly_league_008','hi','34 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 34 है। उनका योग क्या है?','योग = औसत × संख्या = 34 × 5 = 170।'),
+  ('lbq_weekly_league_009','en','Find the simple interest on ₹4200 at 6% per annum for 2 years.','SI = (P × R × T) / 100 = (4200 × 6 × 2) / 100 = ₹504.'),
+  ('lbq_weekly_league_009','hi','₹4200 पर 6% वार्षिक दर से 2 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹504।'),
+  ('lbq_weekly_league_010','en','A sum of ₹210 is shared between A and B in the ratio 4 : 6. Find B''s share.','One unit = 210 ÷ 10 = 21. B''s share = 6 × 21 = ₹126.'),
+  ('lbq_weekly_league_010','hi','₹210 की राशि को A और B के बीच 4 : 6 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 210 ÷ 10 = 21। B का हिस्सा = ₹126।'),
+  ('lbq_weekly_league_011','en','An item bought for ₹840 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹840 = ₹84. Selling Price = ₹840 + ₹84 = ₹924.'),
+  ('lbq_weekly_league_011','hi','₹840 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹840 का 10% = ₹84। विक्रय मूल्य = ₹924।'),
+  ('lbq_weekly_league_012','en','A train travels at a uniform speed of 60 km/h for 2 hours. Find the total distance covered.','Distance = Speed × Time = 60 × 2 = 120 km.'),
+  ('lbq_weekly_league_012','hi','एक ट्रेन 60 किमी/घंटा की एकसमान गति से 2 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 60 × 2 = 120 किमी।'),
+  ('lbq_weekly_league_013','en','The average of 5 consecutive even numbers centered at 44 is 44. What is their sum?','Sum = Average × Count = 44 × 5 = 220.'),
+  ('lbq_weekly_league_013','hi','44 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 44 है। उनका योग क्या है?','योग = औसत × संख्या = 44 × 5 = 220।'),
+  ('lbq_weekly_league_014','en','Find the simple interest on ₹2800 at 7% per annum for 4 years.','SI = (P × R × T) / 100 = (2800 × 7 × 4) / 100 = ₹784.'),
+  ('lbq_weekly_league_014','hi','₹2800 पर 7% वार्षिक दर से 4 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹784।'),
+  ('lbq_weekly_league_015','en','A sum of ₹180 is shared between A and B in the ratio 5 : 7. Find B''s share.','One unit = 180 ÷ 12 = 15. B''s share = 7 × 15 = ₹105.'),
+  ('lbq_weekly_league_015','hi','₹180 की राशि को A और B के बीच 5 : 7 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 180 ÷ 12 = 15। B का हिस्सा = ₹105।'),
+  ('lbq_weekly_league_016','en','An item bought for ₹440 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹440 = ₹66. Selling Price = ₹440 + ₹66 = ₹506.'),
+  ('lbq_weekly_league_016','hi','₹440 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 15% = ₹66। विक्रय मूल्य = ₹506।'),
+  ('lbq_weekly_league_017','en','A train travels at a uniform speed of 42 km/h for 3 hours. Find the total distance covered.','Distance = Speed × Time = 42 × 3 = 126 km.'),
+  ('lbq_weekly_league_017','hi','एक ट्रेन 42 किमी/घंटा की एकसमान गति से 3 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 42 × 3 = 126 किमी।'),
+  ('lbq_weekly_league_018','en','The average of 5 consecutive even numbers centered at 54 is 54. What is their sum?','Sum = Average × Count = 54 × 5 = 270.'),
+  ('lbq_weekly_league_018','hi','54 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 54 है। उनका योग क्या है?','योग = औसत × संख्या = 54 × 5 = 270।'),
+  ('lbq_weekly_league_019','en','Find the simple interest on ₹3800 at 8% per annum for 3 years.','SI = (P × R × T) / 100 = (3800 × 8 × 3) / 100 = ₹912.'),
+  ('lbq_weekly_league_019','hi','₹3800 पर 8% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹912।'),
+  ('lbq_weekly_league_020','en','A sum of ₹180 is shared between A and B in the ratio 2 : 4. Find B''s share.','One unit = 180 ÷ 6 = 30. B''s share = 4 × 30 = ₹120.'),
+  ('lbq_weekly_league_020','hi','₹180 की राशि को A और B के बीच 2 : 4 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 180 ÷ 6 = 30। B का हिस्सा = ₹120।'),
+  ('lbq_weekly_league_021','en','An item bought for ₹640 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹640 = ₹96. Selling Price = ₹640 + ₹96 = ₹736.'),
+  ('lbq_weekly_league_021','hi','₹640 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹640 का 15% = ₹96। विक्रय मूल्य = ₹736।'),
+  ('lbq_weekly_league_022','en','A train travels at a uniform speed of 72 km/h for 4 hours. Find the total distance covered.','Distance = Speed × Time = 72 × 4 = 288 km.'),
+  ('lbq_weekly_league_022','hi','एक ट्रेन 72 किमी/घंटा की एकसमान गति से 4 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 72 × 4 = 288 किमी।'),
+  ('lbq_weekly_league_023','en','The average of 5 consecutive even numbers centered at 64 is 64. What is their sum?','Sum = Average × Count = 64 × 5 = 320.'),
+  ('lbq_weekly_league_023','hi','64 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 64 है। उनका योग क्या है?','योग = औसत × संख्या = 64 × 5 = 320।'),
+  ('lbq_weekly_league_024','en','Find the simple interest on ₹2400 at 5% per annum for 2 years.','SI = (P × R × T) / 100 = (2400 × 5 × 2) / 100 = ₹240.'),
+  ('lbq_weekly_league_024','hi','₹2400 पर 5% वार्षिक दर से 2 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹240।'),
+  ('lbq_weekly_league_025','en','A sum of ₹192 is shared between A and B in the ratio 3 : 5. Find B''s share.','One unit = 192 ÷ 8 = 24. B''s share = 5 × 24 = ₹120.'),
+  ('lbq_weekly_league_025','hi','₹192 की राशि को A और B के बीच 3 : 5 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 192 ÷ 8 = 24। B का हिस्सा = ₹120।'),
+  ('lbq_weekly_league_026','en','An item bought for ₹840 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹840 = ₹126. Selling Price = ₹840 + ₹126 = ₹966.'),
+  ('lbq_weekly_league_026','hi','₹840 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹840 का 15% = ₹126। विक्रय मूल्य = ₹966।'),
+  ('lbq_weekly_league_027','en','A train travels at a uniform speed of 54 km/h for 5 hours. Find the total distance covered.','Distance = Speed × Time = 54 × 5 = 270 km.'),
+  ('lbq_weekly_league_027','hi','एक ट्रेन 54 किमी/घंटा की एकसमान गति से 5 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 54 × 5 = 270 किमी।'),
+  ('lbq_weekly_league_028','en','The average of 5 consecutive even numbers centered at 74 is 74. What is their sum?','Sum = Average × Count = 74 × 5 = 370.'),
+  ('lbq_weekly_league_028','hi','74 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 74 है। उनका योग क्या है?','योग = औसत × संख्या = 74 × 5 = 370।'),
+  ('lbq_weekly_league_029','en','Find the simple interest on ₹3400 at 6% per annum for 4 years.','SI = (P × R × T) / 100 = (3400 × 6 × 4) / 100 = ₹816.'),
+  ('lbq_weekly_league_029','hi','₹3400 पर 6% वार्षिक दर से 4 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹816।'),
+  ('lbq_weekly_league_030','en','A sum of ₹180 is shared between A and B in the ratio 4 : 6. Find B''s share.','One unit = 180 ÷ 10 = 18. B''s share = 6 × 18 = ₹108.'),
+  ('lbq_weekly_league_030','hi','₹180 की राशि को A और B के बीच 4 : 6 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 180 ÷ 10 = 18। B का हिस्सा = ₹108।'),
+  ('lbq_weekly_league_031','en','An item bought for ₹440 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹440 = ₹66. Selling Price = ₹440 + ₹66 = ₹506.'),
+  ('lbq_weekly_league_031','hi','₹440 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 15% = ₹66। विक्रय मूल्य = ₹506।'),
+  ('lbq_weekly_league_032','en','A train travels at a uniform speed of 36 km/h for 2 hours. Find the total distance covered.','Distance = Speed × Time = 36 × 2 = 72 km.'),
+  ('lbq_weekly_league_032','hi','एक ट्रेन 36 किमी/घंटा की एकसमान गति से 2 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 36 × 2 = 72 किमी।'),
+  ('lbq_weekly_league_033','en','The average of 5 consecutive even numbers centered at 84 is 84. What is their sum?','Sum = Average × Count = 84 × 5 = 420.'),
+  ('lbq_weekly_league_033','hi','84 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 84 है। उनका योग क्या है?','योग = औसत × संख्या = 84 × 5 = 420।'),
+  ('lbq_weekly_league_034','en','Find the simple interest on ₹4400 at 7% per annum for 3 years.','SI = (P × R × T) / 100 = (4400 × 7 × 3) / 100 = ₹924.'),
+  ('lbq_weekly_league_034','hi','₹4400 पर 7% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹924।'),
+  ('lbq_weekly_league_035','en','A sum of ₹144 is shared between A and B in the ratio 5 : 7. Find B''s share.','One unit = 144 ÷ 12 = 12. B''s share = 7 × 12 = ₹84.'),
+  ('lbq_weekly_league_035','hi','₹144 की राशि को A और B के बीच 5 : 7 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 144 ÷ 12 = 12। B का हिस्सा = ₹84।'),
+  ('lbq_weekly_league_036','en','An item bought for ₹640 is sold at a 25% profit. What is the selling price?','Profit = 25% of ₹640 = ₹160. Selling Price = ₹640 + ₹160 = ₹800.'),
+  ('lbq_weekly_league_036','hi','₹640 में खरीदी गई एक वस्तु को 25% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹640 का 25% = ₹160। विक्रय मूल्य = ₹800।'),
+  ('lbq_weekly_league_037','en','A train travels at a uniform speed of 66 km/h for 3 hours. Find the total distance covered.','Distance = Speed × Time = 66 × 3 = 198 km.'),
+  ('lbq_weekly_league_037','hi','एक ट्रेन 66 किमी/घंटा की एकसमान गति से 3 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 66 × 3 = 198 किमी।'),
+  ('lbq_weekly_league_038','en','The average of 5 consecutive even numbers centered at 94 is 94. What is their sum?','Sum = Average × Count = 94 × 5 = 470.'),
+  ('lbq_weekly_league_038','hi','94 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 94 है। उनका योग क्या है?','योग = औसत × संख्या = 94 × 5 = 470।'),
+  ('lbq_weekly_league_039','en','Find the simple interest on ₹3000 at 8% per annum for 2 years.','SI = (P × R × T) / 100 = (3000 × 8 × 2) / 100 = ₹480.'),
+  ('lbq_weekly_league_039','hi','₹3000 पर 8% वार्षिक दर से 2 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹480।'),
+  ('lbq_weekly_league_040','en','A sum of ₹162 is shared between A and B in the ratio 2 : 4. Find B''s share.','One unit = 162 ÷ 6 = 27. B''s share = 4 × 27 = ₹108.'),
+  ('lbq_weekly_league_040','hi','₹162 की राशि को A और B के बीच 2 : 4 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 162 ÷ 6 = 27। B का हिस्सा = ₹108।'),
+  ('lbq_biweekly_league_001','en','An item bought for ₹840 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹840 = ₹84. Selling Price = ₹840 + ₹84 = ₹924.'),
+  ('lbq_biweekly_league_001','hi','₹840 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹840 का 10% = ₹84। विक्रय मूल्य = ₹924।'),
+  ('lbq_biweekly_league_002','en','A train travels at a uniform speed of 72 km/h for 4 hours. Find the total distance covered.','Distance = Speed × Time = 72 × 4 = 288 km.'),
+  ('lbq_biweekly_league_002','hi','एक ट्रेन 72 किमी/घंटा की एकसमान गति से 4 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 72 × 4 = 288 किमी।'),
+  ('lbq_biweekly_league_003','en','The average of 5 consecutive even numbers centered at 224 is 224. What is their sum?','Sum = Average × Count = 224 × 5 = 1120.'),
+  ('lbq_biweekly_league_003','hi','224 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 224 है। उनका योग क्या है?','योग = औसत × संख्या = 224 × 5 = 1120।'),
+  ('lbq_biweekly_league_004','en','Find the simple interest on ₹4000 at 5% per annum for 4 years.','SI = (P × R × T) / 100 = (4000 × 5 × 4) / 100 = ₹800.'),
+  ('lbq_biweekly_league_004','hi','₹4000 पर 5% वार्षिक दर से 4 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹800।'),
+  ('lbq_biweekly_league_005','en','A sum of ₹96 is shared between A and B in the ratio 3 : 5. Find B''s share.','One unit = 96 ÷ 8 = 12. B''s share = 5 × 12 = ₹60.'),
+  ('lbq_biweekly_league_005','hi','₹96 की राशि को A और B के बीच 3 : 5 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 96 ÷ 8 = 12। B का हिस्सा = ₹60।'),
+  ('lbq_biweekly_league_006','en','An item bought for ₹440 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹440 = ₹44. Selling Price = ₹440 + ₹44 = ₹484.'),
+  ('lbq_biweekly_league_006','hi','₹440 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 10% = ₹44। विक्रय मूल्य = ₹484।'),
+  ('lbq_biweekly_league_007','en','A train travels at a uniform speed of 54 km/h for 5 hours. Find the total distance covered.','Distance = Speed × Time = 54 × 5 = 270 km.'),
+  ('lbq_biweekly_league_007','hi','एक ट्रेन 54 किमी/घंटा की एकसमान गति से 5 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 54 × 5 = 270 किमी।'),
+  ('lbq_biweekly_league_008','en','The average of 5 consecutive even numbers centered at 234 is 234. What is their sum?','Sum = Average × Count = 234 × 5 = 1170.'),
+  ('lbq_biweekly_league_008','hi','234 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 234 है। उनका योग क्या है?','योग = औसत × संख्या = 234 × 5 = 1170।'),
+  ('lbq_biweekly_league_009','en','Find the simple interest on ₹2600 at 6% per annum for 3 years.','SI = (P × R × T) / 100 = (2600 × 6 × 3) / 100 = ₹468.'),
+  ('lbq_biweekly_league_009','hi','₹2600 पर 6% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹468।'),
+  ('lbq_biweekly_league_010','en','A sum of ₹270 is shared between A and B in the ratio 4 : 6. Find B''s share.','One unit = 270 ÷ 10 = 27. B''s share = 6 × 27 = ₹162.'),
+  ('lbq_biweekly_league_010','hi','₹270 की राशि को A और B के बीच 4 : 6 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 270 ÷ 10 = 27। B का हिस्सा = ₹162।'),
+  ('lbq_biweekly_league_011','en','An item bought for ₹640 is sold at a 10% profit. What is the selling price?','Profit = 10% of ₹640 = ₹64. Selling Price = ₹640 + ₹64 = ₹704.'),
+  ('lbq_biweekly_league_011','hi','₹640 में खरीदी गई एक वस्तु को 10% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹640 का 10% = ₹64। विक्रय मूल्य = ₹704।'),
+  ('lbq_biweekly_league_012','en','A train travels at a uniform speed of 36 km/h for 2 hours. Find the total distance covered.','Distance = Speed × Time = 36 × 2 = 72 km.'),
+  ('lbq_biweekly_league_012','hi','एक ट्रेन 36 किमी/घंटा की एकसमान गति से 2 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 36 × 2 = 72 किमी।'),
+  ('lbq_biweekly_league_013','en','The average of 5 consecutive even numbers centered at 244 is 244. What is their sum?','Sum = Average × Count = 244 × 5 = 1220.'),
+  ('lbq_biweekly_league_013','hi','244 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 244 है। उनका योग क्या है?','योग = औसत × संख्या = 244 × 5 = 1220।'),
+  ('lbq_biweekly_league_014','en','Find the simple interest on ₹3600 at 7% per annum for 2 years.','SI = (P × R × T) / 100 = (3600 × 7 × 2) / 100 = ₹504.'),
+  ('lbq_biweekly_league_014','hi','₹3600 पर 7% वार्षिक दर से 2 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹504।'),
+  ('lbq_biweekly_league_015','en','A sum of ₹252 is shared between A and B in the ratio 5 : 7. Find B''s share.','One unit = 252 ÷ 12 = 21. B''s share = 7 × 21 = ₹147.'),
+  ('lbq_biweekly_league_015','hi','₹252 की राशि को A और B के बीच 5 : 7 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 252 ÷ 12 = 21। B का हिस्सा = ₹147।'),
+  ('lbq_biweekly_league_016','en','An item bought for ₹840 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹840 = ₹126. Selling Price = ₹840 + ₹126 = ₹966.'),
+  ('lbq_biweekly_league_016','hi','₹840 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹840 का 15% = ₹126। विक्रय मूल्य = ₹966।'),
+  ('lbq_biweekly_league_017','en','A train travels at a uniform speed of 66 km/h for 3 hours. Find the total distance covered.','Distance = Speed × Time = 66 × 3 = 198 km.'),
+  ('lbq_biweekly_league_017','hi','एक ट्रेन 66 किमी/घंटा की एकसमान गति से 3 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 66 × 3 = 198 किमी।'),
+  ('lbq_biweekly_league_018','en','The average of 5 consecutive even numbers centered at 254 is 254. What is their sum?','Sum = Average × Count = 254 × 5 = 1270.'),
+  ('lbq_biweekly_league_018','hi','254 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 254 है। उनका योग क्या है?','योग = औसत × संख्या = 254 × 5 = 1270।'),
+  ('lbq_biweekly_league_019','en','Find the simple interest on ₹4600 at 8% per annum for 4 years.','SI = (P × R × T) / 100 = (4600 × 8 × 4) / 100 = ₹1472.'),
+  ('lbq_biweekly_league_019','hi','₹4600 पर 8% वार्षिक दर से 4 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹1472।'),
+  ('lbq_biweekly_league_020','en','A sum of ₹90 is shared between A and B in the ratio 2 : 4. Find B''s share.','One unit = 90 ÷ 6 = 15. B''s share = 4 × 15 = ₹60.'),
+  ('lbq_biweekly_league_020','hi','₹90 की राशि को A और B के बीच 2 : 4 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 90 ÷ 6 = 15। B का हिस्सा = ₹60।'),
+  ('lbq_biweekly_league_021','en','An item bought for ₹440 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹440 = ₹66. Selling Price = ₹440 + ₹66 = ₹506.'),
+  ('lbq_biweekly_league_021','hi','₹440 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 15% = ₹66। विक्रय मूल्य = ₹506।'),
+  ('lbq_biweekly_league_022','en','A train travels at a uniform speed of 48 km/h for 4 hours. Find the total distance covered.','Distance = Speed × Time = 48 × 4 = 192 km.'),
+  ('lbq_biweekly_league_022','hi','एक ट्रेन 48 किमी/घंटा की एकसमान गति से 4 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 48 × 4 = 192 किमी।'),
+  ('lbq_biweekly_league_023','en','The average of 5 consecutive even numbers centered at 264 is 264. What is their sum?','Sum = Average × Count = 264 × 5 = 1320.'),
+  ('lbq_biweekly_league_023','hi','264 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 264 है। उनका योग क्या है?','योग = औसत × संख्या = 264 × 5 = 1320।'),
+  ('lbq_biweekly_league_024','en','Find the simple interest on ₹3200 at 5% per annum for 3 years.','SI = (P × R × T) / 100 = (3200 × 5 × 3) / 100 = ₹480.'),
+  ('lbq_biweekly_league_024','hi','₹3200 पर 5% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹480।'),
+  ('lbq_biweekly_league_025','en','A sum of ₹240 is shared between A and B in the ratio 3 : 5. Find B''s share.','One unit = 240 ÷ 8 = 30. B''s share = 5 × 30 = ₹150.'),
+  ('lbq_biweekly_league_025','hi','₹240 की राशि को A और B के बीच 3 : 5 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 240 ÷ 8 = 30। B का हिस्सा = ₹150।'),
+  ('lbq_biweekly_league_026','en','An item bought for ₹640 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹640 = ₹96. Selling Price = ₹640 + ₹96 = ₹736.'),
+  ('lbq_biweekly_league_026','hi','₹640 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹640 का 15% = ₹96। विक्रय मूल्य = ₹736।'),
+  ('lbq_biweekly_league_027','en','A train travels at a uniform speed of 78 km/h for 5 hours. Find the total distance covered.','Distance = Speed × Time = 78 × 5 = 390 km.'),
+  ('lbq_biweekly_league_027','hi','एक ट्रेन 78 किमी/घंटा की एकसमान गति से 5 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 78 × 5 = 390 किमी।'),
+  ('lbq_biweekly_league_028','en','The average of 5 consecutive even numbers centered at 274 is 274. What is their sum?','Sum = Average × Count = 274 × 5 = 1370.'),
+  ('lbq_biweekly_league_028','hi','274 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 274 है। उनका योग क्या है?','योग = औसत × संख्या = 274 × 5 = 1370।'),
+  ('lbq_biweekly_league_029','en','Find the simple interest on ₹4200 at 6% per annum for 2 years.','SI = (P × R × T) / 100 = (4200 × 6 × 2) / 100 = ₹504.'),
+  ('lbq_biweekly_league_029','hi','₹4200 पर 6% वार्षिक दर से 2 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹504।'),
+  ('lbq_biweekly_league_030','en','A sum of ₹240 is shared between A and B in the ratio 4 : 6. Find B''s share.','One unit = 240 ÷ 10 = 24. B''s share = 6 × 24 = ₹144.'),
+  ('lbq_biweekly_league_030','hi','₹240 की राशि को A और B के बीच 4 : 6 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 240 ÷ 10 = 24। B का हिस्सा = ₹144।'),
+  ('lbq_biweekly_league_031','en','An item bought for ₹840 is sold at a 15% profit. What is the selling price?','Profit = 15% of ₹840 = ₹126. Selling Price = ₹840 + ₹126 = ₹966.'),
+  ('lbq_biweekly_league_031','hi','₹840 में खरीदी गई एक वस्तु को 15% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹840 का 15% = ₹126। विक्रय मूल्य = ₹966।'),
+  ('lbq_biweekly_league_032','en','A train travels at a uniform speed of 60 km/h for 2 hours. Find the total distance covered.','Distance = Speed × Time = 60 × 2 = 120 km.'),
+  ('lbq_biweekly_league_032','hi','एक ट्रेन 60 किमी/घंटा की एकसमान गति से 2 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 60 × 2 = 120 किमी।'),
+  ('lbq_biweekly_league_033','en','The average of 5 consecutive even numbers centered at 284 is 284. What is their sum?','Sum = Average × Count = 284 × 5 = 1420.'),
+  ('lbq_biweekly_league_033','hi','284 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 284 है। उनका योग क्या है?','योग = औसत × संख्या = 284 × 5 = 1420।'),
+  ('lbq_biweekly_league_034','en','Find the simple interest on ₹2800 at 7% per annum for 4 years.','SI = (P × R × T) / 100 = (2800 × 7 × 4) / 100 = ₹784.'),
+  ('lbq_biweekly_league_034','hi','₹2800 पर 7% वार्षिक दर से 4 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹784।'),
+  ('lbq_biweekly_league_035','en','A sum of ₹216 is shared between A and B in the ratio 5 : 7. Find B''s share.','One unit = 216 ÷ 12 = 18. B''s share = 7 × 18 = ₹126.'),
+  ('lbq_biweekly_league_035','hi','₹216 की राशि को A और B के बीच 5 : 7 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 216 ÷ 12 = 18। B का हिस्सा = ₹126।'),
+  ('lbq_biweekly_league_036','en','An item bought for ₹440 is sold at a 25% profit. What is the selling price?','Profit = 25% of ₹440 = ₹110. Selling Price = ₹440 + ₹110 = ₹550.'),
+  ('lbq_biweekly_league_036','hi','₹440 में खरीदी गई एक वस्तु को 25% लाभ पर बेचा जाता है। विक्रय मूल्य क्या है?','लाभ = ₹440 का 25% = ₹110। विक्रय मूल्य = ₹550।'),
+  ('lbq_biweekly_league_037','en','A train travels at a uniform speed of 42 km/h for 3 hours. Find the total distance covered.','Distance = Speed × Time = 42 × 3 = 126 km.'),
+  ('lbq_biweekly_league_037','hi','एक ट्रेन 42 किमी/घंटा की एकसमान गति से 3 घंटे चलती है। तय की गई कुल दूरी ज्ञात कीजिए।','दूरी = चाल × समय = 42 × 3 = 126 किमी।'),
+  ('lbq_biweekly_league_038','en','The average of 5 consecutive even numbers centered at 294 is 294. What is their sum?','Sum = Average × Count = 294 × 5 = 1470.'),
+  ('lbq_biweekly_league_038','hi','294 पर केंद्रित 5 क्रमागत सम संख्याओं का औसत 294 है। उनका योग क्या है?','योग = औसत × संख्या = 294 × 5 = 1470।'),
+  ('lbq_biweekly_league_039','en','Find the simple interest on ₹3800 at 8% per annum for 3 years.','SI = (P × R × T) / 100 = (3800 × 8 × 3) / 100 = ₹912.'),
+  ('lbq_biweekly_league_039','hi','₹3800 पर 8% वार्षिक दर से 3 वर्षों का साधारण ब्याज ज्ञात कीजिए।','साधारण ब्याज = (मूलधन × दर × समय) / 100 = ₹912।'),
+  ('lbq_biweekly_league_040','en','A sum of ₹72 is shared between A and B in the ratio 2 : 4. Find B''s share.','One unit = 72 ÷ 6 = 12. B''s share = 4 × 12 = ₹48.'),
+  ('lbq_biweekly_league_040','hi','₹72 की राशि को A और B के बीच 2 : 4 के अनुपात में बाँटा गया है। B का हिस्सा ज्ञात कीजिए।','एक इकाई = 72 ÷ 6 = 12। B का हिस्सा = ₹48।')
+ON CONFLICT(question_id,lang) DO NOTHING;
+
+INSERT INTO public.league_question_options(question_id,option_letter,text_en,text_hi)
+VALUES
+  ('lbq_weekly_league_001','A','₹484','₹484'),
+  ('lbq_weekly_league_001','B','₹464','₹464'),
+  ('lbq_weekly_league_001','C','₹504','₹504'),
+  ('lbq_weekly_league_001','D','₹524','₹524'),
+  ('lbq_weekly_league_002','A','180 km','180 km'),
+  ('lbq_weekly_league_002','B','192 km','192 km'),
+  ('lbq_weekly_league_002','C','210 km','210 km'),
+  ('lbq_weekly_league_002','D','216 km','216 km'),
+  ('lbq_weekly_league_003','A','110','110'),
+  ('lbq_weekly_league_003','B','130','130'),
+  ('lbq_weekly_league_003','C','120','120'),
+  ('lbq_weekly_league_003','D','140','140'),
+  ('lbq_weekly_league_004','A','₹510','₹510'),
+  ('lbq_weekly_league_004','B','₹455','₹455'),
+  ('lbq_weekly_league_004','C','₹540','₹540'),
+  ('lbq_weekly_league_004','D','₹480','₹480'),
+  ('lbq_weekly_league_005','A','₹135','₹135'),
+  ('lbq_weekly_league_005','B','₹81','₹81'),
+  ('lbq_weekly_league_005','C','₹162','₹162'),
+  ('lbq_weekly_league_005','D','₹108','₹108'),
+  ('lbq_weekly_league_006','A','₹684','₹684'),
+  ('lbq_weekly_league_006','B','₹704','₹704'),
+  ('lbq_weekly_league_006','C','₹724','₹724'),
+  ('lbq_weekly_league_006','D','₹744','₹744'),
+  ('lbq_weekly_league_007','A','378 km','378 km'),
+  ('lbq_weekly_league_007','B','408 km','408 km'),
+  ('lbq_weekly_league_007','C','390 km','390 km'),
+  ('lbq_weekly_league_007','D','414 km','414 km'),
+  ('lbq_weekly_league_008','A','160','160'),
+  ('lbq_weekly_league_008','B','180','180'),
+  ('lbq_weekly_league_008','C','190','190'),
+  ('lbq_weekly_league_008','D','170','170'),
+  ('lbq_weekly_league_009','A','₹504','₹504'),
+  ('lbq_weekly_league_009','B','₹534','₹534'),
+  ('lbq_weekly_league_009','C','₹479','₹479'),
+  ('lbq_weekly_league_009','D','₹564','₹564'),
+  ('lbq_weekly_league_010','A','₹84','₹84'),
+  ('lbq_weekly_league_010','B','₹126','₹126'),
+  ('lbq_weekly_league_010','C','₹147','₹147'),
+  ('lbq_weekly_league_010','D','₹105','₹105'),
+  ('lbq_weekly_league_011','A','₹904','₹904'),
+  ('lbq_weekly_league_011','B','₹944','₹944'),
+  ('lbq_weekly_league_011','C','₹924','₹924'),
+  ('lbq_weekly_league_011','D','₹964','₹964'),
+  ('lbq_weekly_league_012','A','108 km','108 km'),
+  ('lbq_weekly_league_012','B','138 km','138 km'),
+  ('lbq_weekly_league_012','C','144 km','144 km'),
+  ('lbq_weekly_league_012','D','120 km','120 km'),
+  ('lbq_weekly_league_013','A','220','220'),
+  ('lbq_weekly_league_013','B','210','210'),
+  ('lbq_weekly_league_013','C','230','230'),
+  ('lbq_weekly_league_013','D','240','240'),
+  ('lbq_weekly_league_014','A','₹814','₹814'),
+  ('lbq_weekly_league_014','B','₹784','₹784'),
+  ('lbq_weekly_league_014','C','₹759','₹759'),
+  ('lbq_weekly_league_014','D','₹844','₹844'),
+  ('lbq_weekly_league_015','A','₹75','₹75'),
+  ('lbq_weekly_league_015','B','₹120','₹120'),
+  ('lbq_weekly_league_015','C','₹105','₹105'),
+  ('lbq_weekly_league_015','D','₹90','₹90'),
+  ('lbq_weekly_league_016','A','₹486','₹486'),
+  ('lbq_weekly_league_016','B','₹526','₹526'),
+  ('lbq_weekly_league_016','C','₹546','₹546'),
+  ('lbq_weekly_league_016','D','₹506','₹506'),
+  ('lbq_weekly_league_017','A','126 km','126 km'),
+  ('lbq_weekly_league_017','B','114 km','114 km'),
+  ('lbq_weekly_league_017','C','144 km','144 km'),
+  ('lbq_weekly_league_017','D','150 km','150 km'),
+  ('lbq_weekly_league_018','A','260','260'),
+  ('lbq_weekly_league_018','B','270','270'),
+  ('lbq_weekly_league_018','C','280','280'),
+  ('lbq_weekly_league_018','D','290','290'),
+  ('lbq_weekly_league_019','A','₹942','₹942'),
+  ('lbq_weekly_league_019','B','₹887','₹887'),
+  ('lbq_weekly_league_019','C','₹912','₹912'),
+  ('lbq_weekly_league_019','D','₹972','₹972'),
+  ('lbq_weekly_league_020','A','₹60','₹60'),
+  ('lbq_weekly_league_020','B','₹150','₹150'),
+  ('lbq_weekly_league_020','C','₹90','₹90'),
+  ('lbq_weekly_league_020','D','₹120','₹120'),
+  ('lbq_weekly_league_021','A','₹736','₹736'),
+  ('lbq_weekly_league_021','B','₹716','₹716'),
+  ('lbq_weekly_league_021','C','₹756','₹756'),
+  ('lbq_weekly_league_021','D','₹776','₹776'),
+  ('lbq_weekly_league_022','A','276 km','276 km'),
+  ('lbq_weekly_league_022','B','288 km','288 km'),
+  ('lbq_weekly_league_022','C','306 km','306 km'),
+  ('lbq_weekly_league_022','D','312 km','312 km'),
+  ('lbq_weekly_league_023','A','310','310'),
+  ('lbq_weekly_league_023','B','330','330'),
+  ('lbq_weekly_league_023','C','320','320'),
+  ('lbq_weekly_league_023','D','340','340'),
+  ('lbq_weekly_league_024','A','₹270','₹270'),
+  ('lbq_weekly_league_024','B','₹215','₹215'),
+  ('lbq_weekly_league_024','C','₹300','₹300'),
+  ('lbq_weekly_league_024','D','₹240','₹240'),
+  ('lbq_weekly_league_025','A','₹120','₹120'),
+  ('lbq_weekly_league_025','B','₹72','₹72'),
+  ('lbq_weekly_league_025','C','₹144','₹144'),
+  ('lbq_weekly_league_025','D','₹96','₹96'),
+  ('lbq_weekly_league_026','A','₹946','₹946'),
+  ('lbq_weekly_league_026','B','₹966','₹966'),
+  ('lbq_weekly_league_026','C','₹986','₹986'),
+  ('lbq_weekly_league_026','D','₹1006','₹1006'),
+  ('lbq_weekly_league_027','A','258 km','258 km'),
+  ('lbq_weekly_league_027','B','288 km','288 km'),
+  ('lbq_weekly_league_027','C','270 km','270 km'),
+  ('lbq_weekly_league_027','D','294 km','294 km'),
+  ('lbq_weekly_league_028','A','360','360'),
+  ('lbq_weekly_league_028','B','380','380'),
+  ('lbq_weekly_league_028','C','390','390'),
+  ('lbq_weekly_league_028','D','370','370'),
+  ('lbq_weekly_league_029','A','₹816','₹816'),
+  ('lbq_weekly_league_029','B','₹846','₹846'),
+  ('lbq_weekly_league_029','C','₹791','₹791'),
+  ('lbq_weekly_league_029','D','₹876','₹876'),
+  ('lbq_weekly_league_030','A','₹72','₹72'),
+  ('lbq_weekly_league_030','B','₹108','₹108'),
+  ('lbq_weekly_league_030','C','₹126','₹126'),
+  ('lbq_weekly_league_030','D','₹90','₹90'),
+  ('lbq_weekly_league_031','A','₹486','₹486'),
+  ('lbq_weekly_league_031','B','₹526','₹526'),
+  ('lbq_weekly_league_031','C','₹506','₹506'),
+  ('lbq_weekly_league_031','D','₹546','₹546'),
+  ('lbq_weekly_league_032','A','60 km','60 km'),
+  ('lbq_weekly_league_032','B','90 km','90 km'),
+  ('lbq_weekly_league_032','C','96 km','96 km'),
+  ('lbq_weekly_league_032','D','72 km','72 km'),
+  ('lbq_weekly_league_033','A','420','420'),
+  ('lbq_weekly_league_033','B','410','410'),
+  ('lbq_weekly_league_033','C','430','430'),
+  ('lbq_weekly_league_033','D','440','440'),
+  ('lbq_weekly_league_034','A','₹954','₹954'),
+  ('lbq_weekly_league_034','B','₹924','₹924'),
+  ('lbq_weekly_league_034','C','₹899','₹899'),
+  ('lbq_weekly_league_034','D','₹984','₹984'),
+  ('lbq_weekly_league_035','A','₹60','₹60'),
+  ('lbq_weekly_league_035','B','₹96','₹96'),
+  ('lbq_weekly_league_035','C','₹84','₹84'),
+  ('lbq_weekly_league_035','D','₹72','₹72'),
+  ('lbq_weekly_league_036','A','₹780','₹780'),
+  ('lbq_weekly_league_036','B','₹820','₹820'),
+  ('lbq_weekly_league_036','C','₹840','₹840'),
+  ('lbq_weekly_league_036','D','₹800','₹800'),
+  ('lbq_weekly_league_037','A','198 km','198 km'),
+  ('lbq_weekly_league_037','B','186 km','186 km'),
+  ('lbq_weekly_league_037','C','216 km','216 km'),
+  ('lbq_weekly_league_037','D','222 km','222 km'),
+  ('lbq_weekly_league_038','A','460','460'),
+  ('lbq_weekly_league_038','B','470','470'),
+  ('lbq_weekly_league_038','C','480','480'),
+  ('lbq_weekly_league_038','D','490','490'),
+  ('lbq_weekly_league_039','A','₹510','₹510'),
+  ('lbq_weekly_league_039','B','₹455','₹455'),
+  ('lbq_weekly_league_039','C','₹480','₹480'),
+  ('lbq_weekly_league_039','D','₹540','₹540'),
+  ('lbq_weekly_league_040','A','₹54','₹54'),
+  ('lbq_weekly_league_040','B','₹135','₹135'),
+  ('lbq_weekly_league_040','C','₹81','₹81'),
+  ('lbq_weekly_league_040','D','₹108','₹108'),
+  ('lbq_biweekly_league_001','A','₹924','₹924'),
+  ('lbq_biweekly_league_001','B','₹904','₹904'),
+  ('lbq_biweekly_league_001','C','₹944','₹944'),
+  ('lbq_biweekly_league_001','D','₹964','₹964'),
+  ('lbq_biweekly_league_002','A','276 km','276 km'),
+  ('lbq_biweekly_league_002','B','288 km','288 km'),
+  ('lbq_biweekly_league_002','C','306 km','306 km'),
+  ('lbq_biweekly_league_002','D','312 km','312 km'),
+  ('lbq_biweekly_league_003','A','1110','1110'),
+  ('lbq_biweekly_league_003','B','1130','1130'),
+  ('lbq_biweekly_league_003','C','1120','1120'),
+  ('lbq_biweekly_league_003','D','1140','1140'),
+  ('lbq_biweekly_league_004','A','₹830','₹830'),
+  ('lbq_biweekly_league_004','B','₹775','₹775'),
+  ('lbq_biweekly_league_004','C','₹860','₹860'),
+  ('lbq_biweekly_league_004','D','₹800','₹800'),
+  ('lbq_biweekly_league_005','A','₹60','₹60'),
+  ('lbq_biweekly_league_005','B','₹36','₹36'),
+  ('lbq_biweekly_league_005','C','₹72','₹72'),
+  ('lbq_biweekly_league_005','D','₹48','₹48'),
+  ('lbq_biweekly_league_006','A','₹464','₹464'),
+  ('lbq_biweekly_league_006','B','₹484','₹484'),
+  ('lbq_biweekly_league_006','C','₹504','₹504'),
+  ('lbq_biweekly_league_006','D','₹524','₹524'),
+  ('lbq_biweekly_league_007','A','258 km','258 km'),
+  ('lbq_biweekly_league_007','B','288 km','288 km'),
+  ('lbq_biweekly_league_007','C','270 km','270 km'),
+  ('lbq_biweekly_league_007','D','294 km','294 km'),
+  ('lbq_biweekly_league_008','A','1160','1160'),
+  ('lbq_biweekly_league_008','B','1180','1180'),
+  ('lbq_biweekly_league_008','C','1190','1190'),
+  ('lbq_biweekly_league_008','D','1170','1170'),
+  ('lbq_biweekly_league_009','A','₹468','₹468'),
+  ('lbq_biweekly_league_009','B','₹498','₹498'),
+  ('lbq_biweekly_league_009','C','₹443','₹443'),
+  ('lbq_biweekly_league_009','D','₹528','₹528'),
+  ('lbq_biweekly_league_010','A','₹108','₹108'),
+  ('lbq_biweekly_league_010','B','₹162','₹162'),
+  ('lbq_biweekly_league_010','C','₹189','₹189'),
+  ('lbq_biweekly_league_010','D','₹135','₹135'),
+  ('lbq_biweekly_league_011','A','₹684','₹684'),
+  ('lbq_biweekly_league_011','B','₹724','₹724'),
+  ('lbq_biweekly_league_011','C','₹704','₹704'),
+  ('lbq_biweekly_league_011','D','₹744','₹744'),
+  ('lbq_biweekly_league_012','A','60 km','60 km'),
+  ('lbq_biweekly_league_012','B','90 km','90 km'),
+  ('lbq_biweekly_league_012','C','96 km','96 km'),
+  ('lbq_biweekly_league_012','D','72 km','72 km'),
+  ('lbq_biweekly_league_013','A','1220','1220'),
+  ('lbq_biweekly_league_013','B','1210','1210'),
+  ('lbq_biweekly_league_013','C','1230','1230'),
+  ('lbq_biweekly_league_013','D','1240','1240'),
+  ('lbq_biweekly_league_014','A','₹534','₹534'),
+  ('lbq_biweekly_league_014','B','₹504','₹504'),
+  ('lbq_biweekly_league_014','C','₹479','₹479'),
+  ('lbq_biweekly_league_014','D','₹564','₹564'),
+  ('lbq_biweekly_league_015','A','₹105','₹105'),
+  ('lbq_biweekly_league_015','B','₹168','₹168'),
+  ('lbq_biweekly_league_015','C','₹147','₹147'),
+  ('lbq_biweekly_league_015','D','₹126','₹126'),
+  ('lbq_biweekly_league_016','A','₹946','₹946'),
+  ('lbq_biweekly_league_016','B','₹986','₹986'),
+  ('lbq_biweekly_league_016','C','₹1006','₹1006'),
+  ('lbq_biweekly_league_016','D','₹966','₹966'),
+  ('lbq_biweekly_league_017','A','198 km','198 km'),
+  ('lbq_biweekly_league_017','B','186 km','186 km'),
+  ('lbq_biweekly_league_017','C','216 km','216 km'),
+  ('lbq_biweekly_league_017','D','222 km','222 km'),
+  ('lbq_biweekly_league_018','A','1260','1260'),
+  ('lbq_biweekly_league_018','B','1270','1270'),
+  ('lbq_biweekly_league_018','C','1280','1280'),
+  ('lbq_biweekly_league_018','D','1290','1290'),
+  ('lbq_biweekly_league_019','A','₹1502','₹1502'),
+  ('lbq_biweekly_league_019','B','₹1447','₹1447'),
+  ('lbq_biweekly_league_019','C','₹1472','₹1472'),
+  ('lbq_biweekly_league_019','D','₹1532','₹1532'),
+  ('lbq_biweekly_league_020','A','₹30','₹30'),
+  ('lbq_biweekly_league_020','B','₹75','₹75'),
+  ('lbq_biweekly_league_020','C','₹45','₹45'),
+  ('lbq_biweekly_league_020','D','₹60','₹60'),
+  ('lbq_biweekly_league_021','A','₹506','₹506'),
+  ('lbq_biweekly_league_021','B','₹486','₹486'),
+  ('lbq_biweekly_league_021','C','₹526','₹526'),
+  ('lbq_biweekly_league_021','D','₹546','₹546'),
+  ('lbq_biweekly_league_022','A','180 km','180 km'),
+  ('lbq_biweekly_league_022','B','192 km','192 km'),
+  ('lbq_biweekly_league_022','C','210 km','210 km'),
+  ('lbq_biweekly_league_022','D','216 km','216 km'),
+  ('lbq_biweekly_league_023','A','1310','1310'),
+  ('lbq_biweekly_league_023','B','1330','1330'),
+  ('lbq_biweekly_league_023','C','1320','1320'),
+  ('lbq_biweekly_league_023','D','1340','1340'),
+  ('lbq_biweekly_league_024','A','₹510','₹510'),
+  ('lbq_biweekly_league_024','B','₹455','₹455'),
+  ('lbq_biweekly_league_024','C','₹540','₹540'),
+  ('lbq_biweekly_league_024','D','₹480','₹480'),
+  ('lbq_biweekly_league_025','A','₹150','₹150'),
+  ('lbq_biweekly_league_025','B','₹90','₹90'),
+  ('lbq_biweekly_league_025','C','₹180','₹180'),
+  ('lbq_biweekly_league_025','D','₹120','₹120'),
+  ('lbq_biweekly_league_026','A','₹716','₹716'),
+  ('lbq_biweekly_league_026','B','₹736','₹736'),
+  ('lbq_biweekly_league_026','C','₹756','₹756'),
+  ('lbq_biweekly_league_026','D','₹776','₹776'),
+  ('lbq_biweekly_league_027','A','378 km','378 km'),
+  ('lbq_biweekly_league_027','B','408 km','408 km'),
+  ('lbq_biweekly_league_027','C','390 km','390 km'),
+  ('lbq_biweekly_league_027','D','414 km','414 km'),
+  ('lbq_biweekly_league_028','A','1360','1360'),
+  ('lbq_biweekly_league_028','B','1380','1380'),
+  ('lbq_biweekly_league_028','C','1390','1390'),
+  ('lbq_biweekly_league_028','D','1370','1370'),
+  ('lbq_biweekly_league_029','A','₹504','₹504'),
+  ('lbq_biweekly_league_029','B','₹534','₹534'),
+  ('lbq_biweekly_league_029','C','₹479','₹479'),
+  ('lbq_biweekly_league_029','D','₹564','₹564'),
+  ('lbq_biweekly_league_030','A','₹96','₹96'),
+  ('lbq_biweekly_league_030','B','₹144','₹144'),
+  ('lbq_biweekly_league_030','C','₹168','₹168'),
+  ('lbq_biweekly_league_030','D','₹120','₹120'),
+  ('lbq_biweekly_league_031','A','₹946','₹946'),
+  ('lbq_biweekly_league_031','B','₹986','₹986'),
+  ('lbq_biweekly_league_031','C','₹966','₹966'),
+  ('lbq_biweekly_league_031','D','₹1006','₹1006'),
+  ('lbq_biweekly_league_032','A','108 km','108 km'),
+  ('lbq_biweekly_league_032','B','138 km','138 km'),
+  ('lbq_biweekly_league_032','C','144 km','144 km'),
+  ('lbq_biweekly_league_032','D','120 km','120 km'),
+  ('lbq_biweekly_league_033','A','1420','1420'),
+  ('lbq_biweekly_league_033','B','1410','1410'),
+  ('lbq_biweekly_league_033','C','1430','1430'),
+  ('lbq_biweekly_league_033','D','1440','1440'),
+  ('lbq_biweekly_league_034','A','₹814','₹814'),
+  ('lbq_biweekly_league_034','B','₹784','₹784'),
+  ('lbq_biweekly_league_034','C','₹759','₹759'),
+  ('lbq_biweekly_league_034','D','₹844','₹844'),
+  ('lbq_biweekly_league_035','A','₹90','₹90'),
+  ('lbq_biweekly_league_035','B','₹144','₹144'),
+  ('lbq_biweekly_league_035','C','₹126','₹126'),
+  ('lbq_biweekly_league_035','D','₹108','₹108'),
+  ('lbq_biweekly_league_036','A','₹530','₹530'),
+  ('lbq_biweekly_league_036','B','₹570','₹570'),
+  ('lbq_biweekly_league_036','C','₹590','₹590'),
+  ('lbq_biweekly_league_036','D','₹550','₹550'),
+  ('lbq_biweekly_league_037','A','126 km','126 km'),
+  ('lbq_biweekly_league_037','B','114 km','114 km'),
+  ('lbq_biweekly_league_037','C','144 km','144 km'),
+  ('lbq_biweekly_league_037','D','150 km','150 km'),
+  ('lbq_biweekly_league_038','A','1460','1460'),
+  ('lbq_biweekly_league_038','B','1470','1470'),
+  ('lbq_biweekly_league_038','C','1480','1480'),
+  ('lbq_biweekly_league_038','D','1490','1490'),
+  ('lbq_biweekly_league_039','A','₹942','₹942'),
+  ('lbq_biweekly_league_039','B','₹887','₹887'),
+  ('lbq_biweekly_league_039','C','₹912','₹912'),
+  ('lbq_biweekly_league_039','D','₹972','₹972'),
+  ('lbq_biweekly_league_040','A','₹24','₹24'),
+  ('lbq_biweekly_league_040','B','₹60','₹60'),
+  ('lbq_biweekly_league_040','C','₹36','₹36'),
+  ('lbq_biweekly_league_040','D','₹48','₹48')
+ON CONFLICT(question_id,option_letter) DO NOTHING;
+
+DO $$
+DECLARE
+  v_type TEXT;
+  v_bank TEXT;
+  v_period_days INTEGER;
+  v_period_index INTEGER;
+  v_start TIMESTAMPTZ;
+  v_end TIMESTAMPTZ;
+  v_question_ids JSONB;
+  v_season_id TEXT;
+  v_count INTEGER;
+BEGIN
+  FOREACH v_type IN ARRAY ARRAY['weekly','biweekly'] LOOP
+    v_bank := CASE WHEN v_type='weekly' THEN 'weekly_league' ELSE 'biweekly_league' END;
+    v_period_days := CASE WHEN v_type='weekly' THEN 7 ELSE 14 END;
+    -- Same UTC cycle anchor as the TypeScript League engine.
+    v_period_index := GREATEST(0,FLOOR(EXTRACT(EPOCH FROM
+      (now()-'2026-01-05T00:00:00Z'::timestamptz)) / (v_period_days*86400))::INTEGER);
+    v_start := '2026-01-05T00:00:00Z'::timestamptz + v_period_index*v_period_days*INTERVAL '1 day';
+    v_end := v_start + v_period_days*INTERVAL '1 day';
+    SELECT COUNT(DISTINCT q.id) INTO v_count FROM public.league_questions q
+      WHERE q.bank_id=v_bank AND q.status='published'
+        AND q.id LIKE 'lbq_'||v_bank||'_%';
+    IF v_count < 40 THEN
+      RAISE EXCEPTION 'Expected 40 published starter questions for %, got %',v_bank,v_count;
+    END IF;
+    SELECT jsonb_agg(q.id ORDER BY q.id) INTO v_question_ids
+    FROM public.league_questions q WHERE q.bank_id=v_bank AND q.status='published'
+      AND q.id LIKE 'lbq_'||v_bank||'_%';
+    IF jsonb_array_length(v_question_ids) <> 40 THEN
+      RAISE EXCEPTION 'Expected exactly 40 starter questions for %',v_bank;
+    END IF;
+    v_season_id := 'league_'||v_type||'_s'||(v_period_index+1)::TEXT;
+    INSERT INTO public.league_seasons(
+      id,type,season_number,title,start_at,end_at,status,question_ids,is_locked
+    ) VALUES (
+      v_season_id,v_type,v_period_index+1,
+      CASE WHEN v_type='weekly' THEN 'Weekly League - Season ' ELSE 'Biweekly League - Season ' END || (v_period_index+1)::TEXT,
+      v_start,v_end,'active',v_question_ids,false
+    )
+    ON CONFLICT DO NOTHING;
+  END LOOP;
+END;
+$$;
+COMMIT;
+-- Align actual server-assigned bots with ten-tiers user calibration and honest result counts.
+BEGIN;
+
+INSERT INTO public.virtual_opponents(id,student_id,display_identity,rating,tier,skill_profile,is_active)
+VALUES
+  ('vopp_beginner_1','aaravpatel21','Aarav Patel 21',17,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_beginner_2','atharvmukherjee90','Atharv Mukherjee 90',50,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_beginner_3','pranavchoudhary85','Pranav Choudhary 85',83,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_beginner_4','irakumar53','Ira Kumar 53',117,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_beginner_5','meeradas22','Meera Das 22',150,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_beginner_6','saithakur87','Sai Thakur 87',183,'Beginner','{"baseAccuracy":0.36,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.14,"minResponseTimeMs":11500,"maxResponseTimeMs":21500,"skipProbability":0.22,"stallProbability":0.25,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_1','ayaankulkarni50','Ayaan Kulkarni 50',218,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_2','veerbansal98','Veer Bansal 98',251,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_3','kiaragupta76','Kiara Gupta 76',284,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_4','nehadeshmukh11','Neha Deshmukh 11',317,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_5','vivaangarg49','Vivaan Garg 49',350,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_novice_6','dhruvmehta26','Dhruv Mehta 26',383,'Novice','{"baseAccuracy":0.44,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.14,"minResponseTimeMs":9800,"maxResponseTimeMs":18500,"skipProbability":0.17,"stallProbability":0.2,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_1','ritviksethi70','Ritvik Sethi 70',417,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_2','ananyagoswami17','Ananya Goswami 17',450,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_3','avnireddy45','Avni Reddy 45',483,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_4','abhisheksaxena35','Abhishek Saxena 35',516,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_5','krishnarawat56','Krishna Rawat 56',549,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_learner_6','harshitiyer71','Harshit Iyer 71',582,'Learner','{"baseAccuracy":0.52,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.14,"minResponseTimeMs":8500,"maxResponseTimeMs":16200,"skipProbability":0.14,"stallProbability":0.16,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_1','kartiktripathi74','Kartik Tripathi 74',617,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_2','riyachauhan63','Riya Chauhan 63',650,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_3','tanvibhatia35','Tanvi Bhatia 35',683,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_4','arjunpathak41','Arjun Pathak 41',716,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_5','aarushyadav48','Aarush Yadav 48',749,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_intermediate_6','diyachopra84','Diya Chopra 84',782,'Intermediate','{"baseAccuracy":0.6,"easyAccuracyBonus":0.1,"hardAccuracyPenalty":0.13,"minResponseTimeMs":7200,"maxResponseTimeMs":13800,"skipProbability":0.1,"stallProbability":0.12,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_1','aadhyajoshi20','Aadhya Joshi 20',817,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_2','shreyabose65','Shreya Bose 65',850,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_3','aaravrajput89','Aarav Rajput 89',883,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_4','atharvmishra48','Atharv Mishra 48',916,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_5','pranavkapoor69','Pranav Kapoor 69',949,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_advanced_6','irabhardwaj84','Ira Bhardwaj 84',982,'Advanced','{"baseAccuracy":0.67,"easyAccuracyBonus":0.09,"hardAccuracyPenalty":0.12,"minResponseTimeMs":6000,"maxResponseTimeMs":11800,"skipProbability":0.08,"stallProbability":0.1,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_1','navyachatterjee88','Navya Chatterjee 88',1021,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_2','siddharthmittal59','Siddharth Mittal 59',1062,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_3','ayaansingh68','Ayaan Singh 68',1104,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_4','veerbanerjee12','Veer Banerjee 12',1145,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_5','kiarajain42','Kiara Jain 42',1187,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_skilled_6','nehapatel14','Neha Patel 14',1228,'Skilled','{"baseAccuracy":0.74,"easyAccuracyBonus":0.08,"hardAccuracyPenalty":0.1,"minResponseTimeMs":5000,"maxResponseTimeMs":10000,"skipProbability":0.06,"stallProbability":0.08,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_1','snehasrivastava60','Sneha Srivastava 60',1271,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_2','vihaansharma44','Vihaan Sharma 44',1312,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_3','ritvikmenon49','Ritvik Menon 49',1354,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_4','ananyaagarwal54','Ananya Agarwal 54',1395,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_5','avniverma87','Avni Verma 87',1437,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_expert_6','abhishekkulkarni30','Abhishek Kulkarni 30',1478,'Expert','{"baseAccuracy":0.8,"easyAccuracyBonus":0.07,"hardAccuracyPenalty":0.09,"minResponseTimeMs":4200,"maxResponseTimeMs":8600,"skipProbability":0.04,"stallProbability":0.06,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_1','mayankshukla17','Mayank Shukla 17',1525,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_2','shauryarathore84','Shaurya Rathore 84',1575,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_3','kartikarora25','Kartik Arora 25',1625,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_4','riyaupadhyay47','Riya Upadhyay 47',1674,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_5','tanvinair54','Tanvi Nair 54',1724,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_professional_6','arjunsethi84','Arjun Sethi 84',1774,'Professional','{"baseAccuracy":0.85,"easyAccuracyBonus":0.06,"hardAccuracyPenalty":0.08,"minResponseTimeMs":3600,"maxResponseTimeMs":7400,"skipProbability":0.03,"stallProbability":0.04,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_1','reyanshpandey25','Reyansh Pandey 25',1825,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_2','darshmalhotra55','Darsh Malhotra 55',1875,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_3','aadhyadwivedi39','Aadhya Dwivedi 39',1925,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_4','shreyatiwari57','Shreya Tiwari 57',1974,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_5','aaravkhanna44','Aarav Khanna 44',2024,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_master_6','atharvtripathi31','Atharv Tripathi 31',2074,'Master','{"baseAccuracy":0.89,"easyAccuracyBonus":0.05,"hardAccuracyPenalty":0.06,"minResponseTimeMs":3000,"maxResponseTimeMs":6400,"skipProbability":0.02,"stallProbability":0.03,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_1','kabirmukherjee48','Kabir Mukherjee 48',2129,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_2','rudrachoudhary73','Rudra Choudhary 73',2188,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_3','navyakumar42','Navya Kumar 42',2246,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_4','siddharthdas83','Siddharth Das 83',2304,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_5','ayaanthakur79','Ayaan Thakur 79',2363,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true),
+  ('vopp_elite_6','veerjoshi40','Veer Joshi 40',2421,'Elite','{"baseAccuracy":0.93,"easyAccuracyBonus":0.04,"hardAccuracyPenalty":0.05,"minResponseTimeMs":2500,"maxResponseTimeMs":5400,"skipProbability":0.015,"stallProbability":0.02,"historyAdaptationWeight":0.04}'::jsonb,true)
+ON CONFLICT DO NOTHING;
+
+-- Explicit PL/pgSQL branches avoid SQL statement-splitter ambiguity in
+-- nested inline CASE expressions while keeping scoring authoritative.
+CREATE OR REPLACE FUNCTION public._advance_virtual_knockout_answers(p_match_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $virtual_scoring$
+DECLARE
+  v_match public.league_matches%ROWTYPE;
+  v_profile JSONB;
+  v_bot_key TEXT;
+  v_idx INTEGER;
+  v_qid TEXT;
+  v_correct TEXT;
+  v_difficulty TEXT;
+  v_elapsed INTEGER := 0;
+  v_duration INTEGER;
+  v_min INTEGER;
+  v_max INTEGER;
+  v_accuracy NUMERIC;
+  v_skip NUMERIC;
+  v_stall NUMERIC;
+  v_multiplier NUMERIC;
+  v_skip_multiplier NUMERIC;
+  v_stall_multiplier NUMERIC;
+  v_base_accuracy NUMERIC;
+  v_easy_bonus NUMERIC;
+  v_hard_penalty NUMERIC;
+  v_seed TEXT;
+  v_a INTEGER;
+  v_b INTEGER;
+  v_c INTEGER;
+  v_d INTEGER;
+  v_e INTEGER;
+  v_choice TEXT;
+  v_is_correct BOOLEAN;
+  v_points INTEGER;
+  v_bonus INTEGER;
+  v_count INTEGER := 0;
+BEGIN
+  SELECT * INTO v_match
+  FROM public.league_matches
+  WHERE id = p_match_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN 0;
+  END IF;
+  IF v_match.status <> 'in_progress' OR NOT v_match.is_virtual_opponent THEN
+    RETURN 0;
+  END IF;
+  IF clock_timestamp() < v_match.started_at THEN
+    RETURN 0;
+  END IF;
+
+  SELECT vo.skill_profile INTO v_profile
+  FROM public.virtual_opponents AS vo
+  WHERE vo.id = v_match.virtual_opponent_id;
+  IF v_profile IS NULL THEN
+    RAISE EXCEPTION 'Virtual opponent is missing a server skill profile';
+  END IF;
+
+  v_min := GREATEST(1800, COALESCE((v_profile->>'minResponseTimeMs')::INTEGER, 8500));
+  v_max := GREATEST(v_min + 800, COALESCE((v_profile->>'maxResponseTimeMs')::INTEGER, 16200));
+  v_base_accuracy := COALESCE((v_profile->>'baseAccuracy')::NUMERIC, 0.52);
+  v_easy_bonus := COALESCE((v_profile->>'easyAccuracyBonus')::NUMERIC, 0.1);
+  v_hard_penalty := COALESCE((v_profile->>'hardAccuracyPenalty')::NUMERIC, 0.14);
+  v_skip := COALESCE((v_profile->>'skipProbability')::NUMERIC, 0.14);
+  v_stall := COALESCE((v_profile->>'stallProbability')::NUMERIC, 0.16);
+  v_bot_key := v_match.virtual_opponent_id;
+
+  FOR v_idx IN 0..(jsonb_array_length(v_match.question_ids) - 1) LOOP
+    v_qid := v_match.question_ids->>v_idx;
+
+    SELECT q.correct_option, q.difficulty
+      INTO v_correct, v_difficulty
+    FROM public.league_questions AS q
+    WHERE q.id = v_qid
+      AND q.bank_id = 'knockout_1v1'
+      AND q.status = 'published';
+    IF v_correct IS NULL THEN
+      RAISE EXCEPTION 'Virtual match references an unscorable question';
+    END IF;
+
+    v_seed := md5(p_match_id::TEXT || ':' || v_bot_key || ':' || v_idx::TEXT);
+    v_a := get_byte(decode(substr(v_seed, 1, 2), 'hex'), 0);
+    v_b := get_byte(decode(substr(v_seed, 3, 2), 'hex'), 0);
+    v_c := get_byte(decode(substr(v_seed, 5, 2), 'hex'), 0);
+    v_d := get_byte(decode(substr(v_seed, 7, 2), 'hex'), 0);
+    v_e := get_byte(decode(substr(v_seed, 9, 2), 'hex'), 0);
+
+    v_multiplier := 1.08;
+    v_stall_multiplier := 1;
+    v_skip_multiplier := 1;
+    IF v_difficulty = 'easy' THEN
+      v_multiplier := 0.92;
+      v_stall_multiplier := 0.6;
+      v_skip_multiplier := 0.65;
+    ELSIF v_difficulty = 'hard' THEN
+      v_multiplier := 1.38;
+      v_stall_multiplier := 1.5;
+      v_skip_multiplier := 1.55;
+    END IF;
+
+    v_duration := ROUND(
+      (v_min + ((v_a + v_b)::NUMERIC / 510) * (v_max - v_min)) * v_multiplier
+    )::INTEGER;
+    IF (v_c::NUMERIC / 256) < (v_stall * v_stall_multiplier) THEN
+      v_duration := v_duration + 2400 + v_e * 12;
+    END IF;
+    v_duration := GREATEST(1800, v_duration);
+
+    IF v_elapsed + v_duration > 120000 THEN
+      EXIT;
+    END IF;
+    v_elapsed := v_elapsed + v_duration;
+    IF v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+       > LEAST(clock_timestamp(), v_match.ends_at) THEN
+      EXIT;
+    END IF;
+
+    v_choice := NULL;
+    v_is_correct := FALSE;
+    IF (v_d::NUMERIC / 256) >= LEAST(0.55, v_skip * v_skip_multiplier) THEN
+      v_accuracy := v_base_accuracy;
+      IF v_difficulty = 'easy' THEN
+        v_accuracy := v_accuracy + v_easy_bonus;
+      ELSIF v_difficulty = 'hard' THEN
+        v_accuracy := v_accuracy - v_hard_penalty;
+      END IF;
+      v_accuracy := LEAST(0.95, GREATEST(0.20, v_accuracy));
+      v_is_correct :=
+        (get_byte(decode(substr(v_seed, 11, 2), 'hex'), 0)::NUMERIC / 256)
+          < v_accuracy;
+      IF v_is_correct THEN
+        v_choice := v_correct;
+      ELSE
+        v_choice := substr(
+          'ABCD',
+          ((strpos('ABCD', v_correct) +
+             get_byte(decode(substr(v_seed, 13, 2), 'hex'), 0) % 3) % 4) + 1,
+          1
+        );
+      END IF;
+    END IF;
+
+    v_bonus := 0;
+    v_points := 0;
+    IF v_choice IS NOT NULL THEN
+      IF v_is_correct THEN
+        v_points := 100;
+        IF v_duration <= 3000 THEN
+          v_bonus := 15;
+        ELSIF v_duration <= 6000 THEN
+          v_bonus := 10;
+        END IF;
+      ELSE
+        v_points := -25;
+      END IF;
+    END IF;
+
+    INSERT INTO public.league_match_answers(
+      match_id, participant_id, is_virtual, question_id, question_index,
+      selected_option_id, is_correct, response_time_ms,
+      base_points, speed_bonus, points_awarded, submitted_at
+    ) VALUES (
+      p_match_id, v_bot_key, TRUE, v_qid, v_idx,
+      v_choice, v_is_correct, v_duration,
+      v_points, v_bonus, v_points + v_bonus,
+      v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+    )
+    ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$virtual_scoring$;
+
+REVOKE ALL ON FUNCTION public._advance_virtual_knockout_answers(UUID) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._advance_virtual_knockout_answers(UUID) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.poll_knockout_matchmaking(
+  p_queue_id UUID,
+  p_question_ids JSONB DEFAULT '[]'::jsonb,
+  p_fallback_bot_id TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_countdown_end TIMESTAMPTZ := v_now + interval '3 seconds';
+  v_match_end TIMESTAMPTZ := v_countdown_end + interval '2 minutes';
+  v_queue public.matchmaking_queue%ROWTYPE;
+  v_peer public.matchmaking_queue%ROWTYPE;
+  v_match public.league_matches%ROWTYPE;
+  v_bot public.virtual_opponents%ROWTYPE;
+  v_has_bot BOOLEAN := false;
+  v_elapsed NUMERIC := 0;
+  v_qids JSONB;
+  v_bot_student_id TEXT := 'vo_calibrated';
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+
+  SELECT *
+  INTO v_queue
+  FROM public.matchmaking_queue
+  WHERE id = p_queue_id
+    AND user_id = v_uid
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'status', 'expired',
+      'match_type', NULL,
+      'queue_id', p_queue_id,
+      'elapsed_seconds', 0,
+      'real_only_window', false,
+      'match', NULL
+    );
+  END IF;
+
+  v_elapsed := GREATEST(0, EXTRACT(EPOCH FROM (v_now - v_queue.created_at)));
+
+  -- Already matched (e.g., paired by a second real player)
+  IF v_queue.status = 'matched' AND v_queue.matched_match_id IS NOT NULL THEN
+    SELECT * INTO v_match
+    FROM public.league_matches
+    WHERE id = v_queue.matched_match_id;
+
+    RETURN jsonb_build_object(
+      'status', 'matched',
+      'match_type', CASE WHEN COALESCE(v_match.is_virtual_opponent, false) THEN 'bot' ELSE 'real' END,
+      'queue_id', v_queue.id,
+      'match_id', v_queue.matched_match_id,
+      'elapsed_seconds', FLOOR(v_elapsed)::INTEGER,
+      'real_only_window', (v_elapsed < 15),
+      'match', to_jsonb(v_match)
+    );
+  END IF;
+
+  IF v_queue.status IN ('cancelled', 'expired') THEN
+    RETURN jsonb_build_object(
+      'status', v_queue.status,
+      'match_type', NULL,
+      'queue_id', v_queue.id,
+      'elapsed_seconds', FLOOR(v_elapsed)::INTEGER,
+      'real_only_window', false,
+      'match', NULL
+    );
+  END IF;
+
+  -- Check for a real waiting opponent FIRST in both 0-15s and 15-20s windows
+  SELECT mq.*
+  INTO v_peer
+  FROM public.matchmaking_queue mq
+  WHERE mq.status = 'searching'
+    AND mq.id <> v_queue.id
+    AND mq.user_id <> v_uid
+    AND mq.expires_at > v_now
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.league_matches lm
+      WHERE (lm.participant_one_id = mq.user_id OR lm.participant_two_id = mq.user_id)
+        AND lm.status = 'in_progress'
+        AND lm.ends_at > v_now
+    )
+  ORDER BY
+    CASE WHEN ABS(mq.rating_snapshot - v_queue.rating_snapshot) <= 150 THEN 0 ELSE 1 END ASC,
+    ABS(mq.rating_snapshot - v_queue.rating_snapshot) ASC,
+    mq.created_at ASC
+  LIMIT 1
+  FOR UPDATE SKIP LOCKED;
+
+  IF FOUND THEN
+    v_qids := public._pick_knockout_question_ids(p_question_ids);
+
+    INSERT INTO public.league_matches (
+      participant_one_id,
+      participant_one_student_id,
+      participant_two_id,
+      participant_two_student_id,
+      is_virtual_opponent,
+      question_ids,
+      status,
+      lifecycle_state,
+      countdown_ends_at,
+      started_at,
+      ends_at,
+      bank_id
+    )
+    VALUES (
+      v_queue.user_id,
+      v_queue.student_id,
+      v_peer.user_id,
+      v_peer.student_id,
+      false,
+      v_qids,
+      'in_progress',
+      'countdown',
+      v_countdown_end,
+      v_countdown_end,
+      v_match_end,
+      'knockout_1v1'
+    )
+    RETURNING * INTO v_match;
+
+    UPDATE public.matchmaking_queue
+    SET status = 'matched',
+        matched_match_id = v_match.id
+    WHERE id IN (v_queue.id, v_peer.id);
+
+    RETURN jsonb_build_object(
+      'status', 'matched',
+      'match_type', 'real',
+      'queue_id', v_queue.id,
+      'match_id', v_match.id,
+      'elapsed_seconds', FLOOR(v_elapsed)::INTEGER,
+      'real_only_window', (v_elapsed < 15),
+      'match', to_jsonb(v_match)
+    );
+  END IF;
+
+  -- STRICT 0-15s SERVER GUARD: NEVER assign a bot before 15 full seconds elapsed!
+  IF v_elapsed < 15 THEN
+    RETURN jsonb_build_object(
+      'status', 'searching',
+      'match_type', NULL,
+      'queue_id', v_queue.id,
+      'elapsed_seconds', FLOOR(v_elapsed)::INTEGER,
+      'real_only_window', true,
+      'match', NULL
+    );
+  END IF;
+
+  -- 15s+ window: select calibrated virtual opponent validated against public.virtual_opponents
+  -- The client can no longer pick a weaker/stronger bot via a supplied ID.
+  -- Only an active server bot from the authenticated player's rating tier
+  -- is eligible. Seeded tier profiles have 6 distinct rating bands each.
+  SELECT * INTO v_bot FROM public.virtual_opponents
+  WHERE is_active = true AND tier = v_queue.tier_snapshot
+  ORDER BY ABS(rating-v_queue.rating_snapshot) ASC,
+           md5(v_queue.id::TEXT || id) ASC
+  LIMIT 1;
+  v_has_bot := FOUND;
+  IF NOT v_has_bot THEN
+    RAISE EXCEPTION 'No active virtual opponents for League tier %',v_queue.tier_snapshot;
+  END IF;
+  v_bot_student_id := v_bot.student_id;
+
+  v_qids := public._pick_knockout_question_ids(p_question_ids);
+
+  -- Never fabricate a nonexistent virtual_opponent_id FK; pass NULL when no virtual_opponents row exists
+  INSERT INTO public.league_matches (
+    participant_one_id,
+    participant_one_student_id,
+    participant_two_id,
+    virtual_opponent_id,
+    participant_two_student_id,
+    is_virtual_opponent,
+    question_ids,
+    status,
+    lifecycle_state,
+    countdown_ends_at,
+    started_at,
+    ends_at,
+    bank_id
+  )
+  VALUES (
+    v_queue.user_id,
+    v_queue.student_id,
+    NULL,
+    v_bot.id,
+    v_bot_student_id,
+    true,
+    v_qids,
+    'in_progress',
+    'countdown',
+    v_countdown_end,
+    v_countdown_end,
+    v_match_end,
+    'knockout_1v1'
+  )
+  RETURNING * INTO v_match;
+
+  UPDATE public.matchmaking_queue
+  SET status = 'matched',
+      matched_match_id = v_match.id
+  WHERE id = v_queue.id;
+
+  RETURN jsonb_build_object(
+    'status', 'matched',
+    'match_type', 'bot',
+    'queue_id', v_queue.id,
+    'match_id', v_match.id,
+    'elapsed_seconds', FLOOR(v_elapsed)::INTEGER,
+    'real_only_window', false,
+    'bot_profile', CASE WHEN v_has_bot THEN to_jsonb(v_bot) ELSE NULL END,
+    'match', to_jsonb(v_match)
+  );
+END;
+$$;
+
+
+REVOKE ALL ON FUNCTION public.poll_knockout_matchmaking(UUID,JSONB,TEXT) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.poll_knockout_matchmaking(UUID,JSONB,TEXT) TO authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.get_knockout_live_state(p_match_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_p1 JSONB;
+  v_p2 JSONB;
+  v_p1_rating INTEGER;
+  v_p2_rating INTEGER;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Not a match participant' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status = 'in_progress' AND v_m.is_virtual_opponent THEN
+    PERFORM public._advance_virtual_knockout_answers(p_match_id);
+  END IF;
+  IF v_m.status = 'in_progress' AND timezone('utc',now()) >= v_m.ends_at THEN
+    PERFORM public.finish_knockout_match_server(p_match_id,false);
+    SELECT * INTO v_m FROM public.league_matches WHERE id=p_match_id;
+  END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_one_id THEN a.selected_option_id ELSE NULL END,
+    'did_answer',a.selected_option_id IS NOT NULL,'is_virtual',a.is_virtual,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p1 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=v_m.participant_one_id::TEXT;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id',a.id,'question_id',a.question_id,'question_index',a.question_index,
+    'selected_option_id',CASE WHEN v_uid = v_m.participant_two_id THEN a.selected_option_id ELSE NULL END,
+    'did_answer',a.selected_option_id IS NOT NULL,'is_virtual',a.is_virtual,
+    'is_correct',a.is_correct,'response_time_ms',a.response_time_ms,
+    'base_points',a.base_points,'speed_bonus',a.speed_bonus,'points_awarded',a.points_awarded,
+    'submitted_at',a.submitted_at) ORDER BY a.question_index),'[]'::jsonb)
+    INTO v_p2 FROM public.league_match_answers a WHERE a.match_id=p_match_id AND a.participant_id=CASE WHEN v_m.is_virtual_opponent
+      THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      ELSE v_m.participant_two_id::TEXT END;
+  SELECT rating INTO v_p1_rating FROM public.league_profiles WHERE user_id=v_m.participant_one_id;
+  IF v_m.is_virtual_opponent THEN
+    SELECT rating INTO v_p2_rating FROM public.virtual_opponents
+      WHERE id=v_m.virtual_opponent_id;
+    v_p2_rating:=COALESCE(v_p2_rating,400);
+  ELSE
+    SELECT rating INTO v_p2_rating FROM public.league_profiles WHERE user_id=v_m.participant_two_id;
+  END IF;
+  RETURN jsonb_build_object('match',to_jsonb(v_m),'participant_one_answers',v_p1,
+    'participant_two_answers',v_p2,'participant_one_rating',v_p1_rating,
+    'participant_two_rating',v_p2_rating);
+END;
+$$;
+
+
+REVOKE ALL ON FUNCTION public.get_knockout_live_state(UUID) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_knockout_live_state(UUID) TO authenticated,service_role;
+COMMIT;
+-- Bring server identities in line with the 100 x 100 Indian name pools.
+-- Preserve every bot's stable ID, League tier, rating, skill profile, activation,
+-- and match history; only prospective student IDs and display identities change.
+-- The previous 00020 migration must have populated 60 bots before this upgrade.
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext('zustudy_league_student_ids_v1'));
+DO $$
+DECLARE
+  v_rec RECORD;
+  v_candidate TEXT;
+  v_suffix INTEGER;
+  v_attempt INTEGER;
+  v_rows INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO v_rows FROM public.virtual_opponents
+    WHERE id LIKE 'vopp_%';
+  IF v_rows < 60 THEN
+    RAISE EXCEPTION 'Expected the 60 calibrated virtual opponents from migration 00020; found %',v_rows;
+  END IF;
+
+  FOR v_rec IN
+    SELECT * FROM (VALUES
+      ('vopp_beginner_1','Aarav','Patel',927),
+      ('vopp_beginner_2','Atharv','Mukherjee',247),
+      ('vopp_beginner_3','Pranav','Choudhary',190),
+      ('vopp_beginner_4','Ira','Chawla',160),
+      ('vopp_beginner_5','Meera','Singhal',710),
+      ('vopp_beginner_6','Manav','Krishnan',989),
+      ('vopp_novice_1','Ayaan','Kulkarni',729),
+      ('vopp_novice_2','Veer','Bansal',781),
+      ('vopp_novice_3','Kiara','Grover',826),
+      ('vopp_novice_4','Neha','Chaudhary',561),
+      ('vopp_novice_5','Ravi','Dave',667),
+      ('vopp_novice_6','Lakshya','Mehta',170),
+      ('vopp_learner_1','Ritvik','Sethi',547),
+      ('vopp_learner_2','Ananya','Goswami',737),
+      ('vopp_learner_3','Avni','Toor',317),
+      ('vopp_learner_4','Abhishek','Trivedi',438),
+      ('vopp_learner_5','Omkar','Patil',285),
+      ('vopp_learner_6','Raj','Iyer',138),
+      ('vopp_intermediate_1','Kartik','Tripathi',486),
+      ('vopp_intermediate_2','Riya','Narang',569),
+      ('vopp_intermediate_3','Tanvi','Sinha',635),
+      ('vopp_intermediate_4','Anshuman','Shetty',818),
+      ('vopp_intermediate_5','Harsh','Yadav',649),
+      ('vopp_intermediate_6','Ritesh','Chopra',316),
+      ('vopp_advanced_1','Aadhya','Puri',171),
+      ('vopp_advanced_2','Shreya','Goel',456),
+      ('vopp_advanced_3','Nishant','Subramanian',767),
+      ('vopp_advanced_4','Samarth','Mishra',373),
+      ('vopp_advanced_5','Aman','Kapoor',985),
+      ('vopp_advanced_6','Shivani','Bhardwaj',692),
+      ('vopp_skilled_1','Navya','Kashyap',418),
+      ('vopp_skilled_2','Siddharth','Thakkar',529),
+      ('vopp_skilled_3','Shivam','Singh',999),
+      ('vopp_skilled_4','Sahil','Banerjee',132),
+      ('vopp_skilled_5','Ishita','Jain',970),
+      ('vopp_skilled_6','Radhika','Ahluwalia',755),
+      ('vopp_expert_1','Sneha','Modi',277),
+      ('vopp_expert_2','Ansh','Sharma',757),
+      ('vopp_expert_3','Arnav','Menon',355),
+      ('vopp_expert_4','Aniket','Agarwal',502),
+      ('vopp_expert_5','Kriti','Sood',438),
+      ('vopp_expert_6','Khushi','Malik',237),
+      ('vopp_professional_1','Mayank','Bhat',240),
+      ('vopp_professional_2','Parth','Rathore',786),
+      ('vopp_professional_3','Kunal','Arora',712),
+      ('vopp_professional_4','Simran','Upadhyay',594),
+      ('vopp_professional_5','Divya','Brar',687),
+      ('vopp_professional_6','Arjun','Desai',709),
+      ('vopp_master_1','Ayush','Pandey',729),
+      ('vopp_master_2','Mohit','Malhotra',386),
+      ('vopp_master_3','Anushka','Dwivedi',647),
+      ('vopp_master_4','Priya','Tandon',891),
+      ('vopp_master_5','Aarav','Prasad',401),
+      ('vopp_master_6','Atharv','Hegde',483),
+      ('vopp_elite_1','Advik','Mukherjee',420),
+      ('vopp_elite_2','Sachin','Choudhary',689),
+      ('vopp_elite_3','Palak','Chawla',641),
+      ('vopp_elite_4','Vaishnavi','Singhal',398),
+      ('vopp_elite_5','Ayaan','Krishnan',241),
+      ('vopp_elite_6','Veer','Joshi',164)
+    ) AS seeds(bot_id,first_name,last_name,initial_suffix)
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.virtual_opponents WHERE id=v_rec.bot_id) THEN
+      RAISE EXCEPTION 'Missing calibrated bot %',v_rec.bot_id;
+    END IF;
+
+    v_suffix:=v_rec.initial_suffix;
+    FOR v_attempt IN 0..8999 LOOP
+      v_candidate:=lower(v_rec.first_name||v_rec.last_name||v_suffix::TEXT);
+      EXIT WHEN NOT EXISTS (
+        SELECT 1 FROM public.league_profiles lp
+        WHERE lower(lp.student_id)=v_candidate
+      ) AND NOT EXISTS (
+        SELECT 1 FROM public.virtual_opponents vo
+        WHERE lower(vo.student_id)=v_candidate AND vo.id<>v_rec.bot_id
+      );
+      -- Retry from the 3-4 digit suffix range, never adopt a student's ID.
+      v_suffix:=100+((v_rec.initial_suffix+v_attempt*37+19)%9900);
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM public.league_profiles WHERE lower(student_id)=v_candidate)
+      OR EXISTS (SELECT 1 FROM public.virtual_opponents
+                 WHERE lower(student_id)=v_candidate AND id<>v_rec.bot_id) THEN
+      RAISE EXCEPTION 'Unable to create unique virtual opponent Student ID for %',v_rec.bot_id;
+    END IF;
+    UPDATE public.virtual_opponents
+       SET student_id=v_candidate,
+           display_identity=v_rec.first_name||' '||v_rec.last_name||' '||v_suffix::TEXT
+     WHERE id=v_rec.bot_id;
+  END LOOP;
+END;
+$$;
+
+-- Serialize cross-table Student ID changes so authenticated human accounts
+-- and virtual opponents can never acquire the same Student ID on future writes.
+CREATE OR REPLACE FUNCTION public.enforce_unique_league_student_id_across_pools()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_league_student_ids_v1'));
+  IF TG_TABLE_NAME='league_profiles' THEN
+    IF EXISTS (SELECT 1 FROM public.virtual_opponents v
+               WHERE lower(v.student_id)=lower(NEW.student_id)) THEN
+      RAISE EXCEPTION 'Student ID is reserved for an existing practice opponent' USING ERRCODE='23505';
+    END IF;
+  ELSIF TG_TABLE_NAME='virtual_opponents' THEN
+    IF EXISTS (SELECT 1 FROM public.league_profiles p
+               WHERE lower(p.student_id)=lower(NEW.student_id)) THEN
+      RAISE EXCEPTION 'Student ID is already assigned to a registered student' USING ERRCODE='23505';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_guard_league_profile_student_ids ON public.league_profiles;
+CREATE TRIGGER trg_guard_league_profile_student_ids
+BEFORE INSERT OR UPDATE OF student_id ON public.league_profiles
+FOR EACH ROW EXECUTE FUNCTION public.enforce_unique_league_student_id_across_pools();
+DROP TRIGGER IF EXISTS trg_guard_virtual_opponent_student_ids ON public.virtual_opponents;
+CREATE TRIGGER trg_guard_virtual_opponent_student_ids
+BEFORE INSERT OR UPDATE OF student_id ON public.virtual_opponents
+FOR EACH ROW EXECUTE FUNCTION public.enforce_unique_league_student_id_across_pools();
+REVOKE ALL ON FUNCTION public.enforce_unique_league_student_id_across_pools()
+  FROM PUBLIC,anon,authenticated;
+COMMIT;
+-- User-owned, per-module snapshots for preferences that were previously
+-- browser-only. Never store official scores, XP, membership or purchases here.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.user_module_snapshots (
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  module_key TEXT NOT NULL CHECK (
+    module_key IN ('consistency.preferences','consistency.comeback')
+  ),
+  payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object' AND pg_column_size(payload) <= 65536),
+  client_updated_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, module_key)
+);
+
+ALTER TABLE public.user_module_snapshots ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS user_module_snapshots_select_self ON public.user_module_snapshots;
+CREATE POLICY user_module_snapshots_select_self
+ON public.user_module_snapshots FOR SELECT TO authenticated
+USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS user_module_snapshots_insert_self ON public.user_module_snapshots;
+CREATE POLICY user_module_snapshots_insert_self
+ON public.user_module_snapshots FOR INSERT TO authenticated
+WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS user_module_snapshots_update_self ON public.user_module_snapshots;
+CREATE POLICY user_module_snapshots_update_self
+ON public.user_module_snapshots FOR UPDATE TO authenticated
+USING (user_id = auth.uid())
+WITH CHECK (user_id = auth.uid());
+
+REVOKE ALL ON TABLE public.user_module_snapshots FROM PUBLIC,anon;
+GRANT SELECT,INSERT,UPDATE ON TABLE public.user_module_snapshots TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.guard_user_module_snapshot_version()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $module_guard$
+BEGIN
+  -- Out-of-order offline retries must not overwrite a more recent snapshot.
+  IF TG_OP = 'UPDATE' AND NEW.client_updated_at < OLD.client_updated_at THEN
+    RETURN OLD;
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$module_guard$;
+
+DROP TRIGGER IF EXISTS trg_guard_user_module_snapshot_version
+  ON public.user_module_snapshots;
+CREATE TRIGGER trg_guard_user_module_snapshot_version
+BEFORE UPDATE ON public.user_module_snapshots
+FOR EACH ROW EXECUTE FUNCTION public.guard_user_module_snapshot_version();
+
+COMMIT;
+﻿-- ZUSTUDY production permissions recovery
+-- Preserve existing RLS policies and student data.
+
+BEGIN;
+
+-- Authenticated student access, restricted by existing RLS.
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON TABLE
+  public.daily_subject_stories,
+  public.daily_subject_targets,
+  public.study_activity_records,
+  public.user_tour_progress
+TO authenticated;
+
+GRANT SELECT
+ON TABLE public.user_membership_entitlements
+TO authenticated;
+
+GRANT SELECT
+ON TABLE
+  public.league_matches,
+  public.league_seasons,
+  public.virtual_opponents
+TO authenticated;
+
+GRANT SELECT, INSERT, UPDATE
+ON TABLE
+  public.league_profiles,
+  public.league_participations
+TO authenticated;
+
+-- Trusted backend commerce access.
+-- Never expose service_role credentials to the frontend.
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON TABLE
+  public.commerce_settings,
+  public.membership_plans,
+  public.membership_prices,
+  public.membership_price_history,
+  public.membership_promotions,
+  public.coupon_campaigns,
+  public.coupon_codes,
+  public.coupon_redemptions,
+  public.coupon_reservation_holds,
+  public.membership_purchase_orders
+TO service_role;
+
+COMMIT;
+﻿-- ZUSTUDY financial and membership read permissions
+-- Preserve existing RLS and restrict student financial writes.
+
+BEGIN;
+
+-- Existing RLS policies determine which records
+-- students and administrators may read.
+
+GRANT SELECT
+ON TABLE
+  public.coin_ledger,
+  public.coin_wallets,
+  public.coin_reward_configurations,
+  public.membership_payment_records,
+  public.membership_periods,
+  public.payment_webhook_events,
+  public.reward_redemption_transactions,
+  public.user_referral_codes,
+  public.user_reward_inventory,
+  public.zcoin_reward_catalog
+TO authenticated;
+
+-- Trusted backend read access.
+
+GRANT SELECT
+ON TABLE
+  public.coin_ledger,
+  public.coin_wallets,
+  public.coin_reward_configurations,
+  public.membership_payment_records,
+  public.membership_periods,
+  public.payment_webhook_events,
+  public.reward_redemption_transactions,
+  public.user_referral_codes,
+  public.user_reward_inventory,
+  public.zcoin_reward_catalog
+TO service_role;
+
+COMMIT;
+﻿-- Restrict privileged League season activation.
+-- No existing match, season, or student data is modified.
+
+BEGIN;
+
+REVOKE ALL ON FUNCTION
+  public.activate_due_scheduled_league_content()
+FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION
+  public.activate_due_scheduled_league_content()
+TO service_role;
+
+COMMIT;
+-- ZUSTUDY League protected question banks: service-only maintenance rights.
+-- Previously applied directly in production; preserve in version control.
+BEGIN;
+GRANT SELECT, INSERT, UPDATE
+ON TABLE
+  public.league_questions,
+  public.league_question_translations,
+  public.league_question_options
+TO service_role;
+COMMIT;
+-- ZUSTUDY: Name-based permanent student IDs.
+-- WARNING: Review and test in staging before production.
+-- Replaces only legacy zsNNNNNN IDs, preserving auth UUIDs, ratings and scores.
+-- The suffix is five random digits; uniqueness is enforced by the existing unique
+-- student_id constraint plus a case-insensitive index and collision checks.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.zustudy_student_id_base(p_name text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $$
+  SELECT COALESCE(
+    NULLIF(
+      LEFT(
+        regexp_replace(
+          translate(
+            replace(replace(lower(coalesce(p_name, '')), 'æ', 'ae'), 'œ', 'oe'),
+            'áàâäãåāéèêëēíìîïīóòôöõōúùûüūñçýÿ',
+            'aaaaaaaeeeeeiiiiioooooouuuuuncyy'
+          ),
+          '[^a-z0-9]', '', 'g'
+        ),
+        40
+      ),
+      ''
+    ),
+    'student'
+  );
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS league_profiles_student_id_casefold_unique
+ON public.league_profiles ((lower(student_id)));
+
+-- Database-owned creation: browsers never assign the canonical ID.
+CREATE OR REPLACE FUNCTION public.provision_zustudy_student_id()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_name text;
+  v_base text;
+  v_candidate text;
+  v_attempt int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.league_profiles WHERE user_id = NEW.id) THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT COALESCE(
+           NULLIF(trim(u.raw_user_meta_data ->> 'full_name'), ''),
+           NULLIF(trim(u.raw_user_meta_data ->> 'name'), ''),
+           NULLIF(trim(NEW.display_name), ''),
+           'student'
+         ) INTO v_name
+  FROM auth.users u
+  WHERE u.id = NEW.id;
+  v_base := public.zustudy_student_id_base(v_name);
+
+  FOR v_attempt IN 1..100 LOOP
+    v_candidate := v_base || ((floor(random() * 90000) + 10000)::int)::text;
+    IF EXISTS (SELECT 1 FROM public.virtual_opponents WHERE lower(student_id) = lower(v_candidate)) THEN
+      CONTINUE;
+    END IF;
+    BEGIN
+      INSERT INTO public.league_profiles(user_id, student_id, rating, tier)
+      VALUES (NEW.id, v_candidate, 400, 'Learner')
+      ON CONFLICT (user_id) DO NOTHING;
+      RETURN NEW;
+    EXCEPTION WHEN unique_violation THEN
+      -- The unique constraint/index also covers concurrent registrations.
+      NULL;
+    END;
+  END LOOP;
+  RAISE EXCEPTION 'Unable to allocate a unique student ID';
+END;
+$$;
+
+-- Keep original signup trigger but ensure it points at the updated body.
+DROP TRIGGER IF EXISTS trg_provision_zustudy_student_id ON public.profiles;
+CREATE TRIGGER trg_provision_zustudy_student_id
+AFTER INSERT ON public.profiles
+FOR EACH ROW EXECUTE FUNCTION public.provision_zustudy_student_id();
+
+-- Rename only previously generated zsNNNNNN identifiers. Historical records
+-- are adjusted by canonical user_id, never by display name.
+CREATE TEMP TABLE zustudy_id_changes (
+  user_id uuid PRIMARY KEY,
+  old_id text NOT NULL UNIQUE,
+  new_id text NOT NULL UNIQUE
+) ON COMMIT DROP;
+
+DO $$
+DECLARE
+  r record;
+  v_base text;
+  v_new text;
+  i integer;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_legacy_student_id_migration_v1'));
+  FOR r IN
+    SELECT l.user_id, l.student_id AS old_id,
+           COALESCE(
+             NULLIF(trim(u.raw_user_meta_data ->> 'full_name'), ''),
+             NULLIF(trim(u.raw_user_meta_data ->> 'name'), ''),
+             NULLIF(trim(p.display_name), ''),
+             'student'
+           ) AS display_name
+    FROM public.league_profiles l
+    JOIN auth.users u ON u.id=l.user_id
+    LEFT JOIN public.profiles p ON p.id=l.user_id
+    WHERE l.student_id ~ '^zs[0-9]+$'
+    ORDER BY l.user_id
+    FOR UPDATE OF l
+  LOOP
+    v_base := public.zustudy_student_id_base(r.display_name);
+    v_new := NULL;
+    FOR i IN 1..100 LOOP
+      v_new := v_base || ((floor(random() * 90000) + 10000)::int)::text;
+      EXIT WHEN NOT EXISTS (
+        SELECT 1 FROM public.league_profiles WHERE lower(student_id)=lower(v_new)
+      ) AND NOT EXISTS (
+        SELECT 1 FROM public.virtual_opponents WHERE lower(student_id)=lower(v_new)
+      ) AND NOT EXISTS (
+        SELECT 1 FROM zustudy_id_changes WHERE lower(new_id)=lower(v_new)
+      );
+      v_new := NULL;
+    END LOOP;
+    IF v_new IS NULL THEN
+      RAISE EXCEPTION 'Cannot allocate unique student ID for user %', r.user_id;
+    END IF;
+    INSERT INTO zustudy_id_changes(user_id,old_id,new_id)
+    VALUES(r.user_id,r.old_id,v_new);
+  END LOOP;
+END;
+$$;
+
+UPDATE public.league_profiles lp
+SET student_id = c.new_id,
+    updated_at = timezone('utc', now())
+FROM zustudy_id_changes c
+WHERE lp.user_id = c.user_id AND lp.student_id = c.old_id;
+
+-- Other relational references used by League and matchmaking.
+UPDATE public.matchmaking_queue x SET student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.user_id=c.user_id AND x.student_id=c.old_id;
+-- A scored League result is immutable to ordinary clients. The existing
+-- BEFORE UPDATE score-verification trigger would reject this maintenance
+-- rename (or silently return OLD for a submitted result). Temporarily disable
+-- ONLY that trigger, within this migration's BEGIN/COMMIT transaction.
+-- The UPDATE below changes student_id only, joined by immutable auth user_id.
+-- The table lock and transactional DDL ensure no unprotected commit window.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'public.league_participations'::regclass
+      AND tgname = 'trg_verify_league_participation_score'
+      AND tgenabled = 'O'
+  ) THEN
+    RAISE EXCEPTION 'Expected League scoring trigger is absent or disabled';
+  END IF;
+END;
+$$;
+ALTER TABLE public.league_participations
+  DISABLE TRIGGER trg_verify_league_participation_score;
+UPDATE public.league_participations x SET student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.user_id=c.user_id AND x.student_id=c.old_id;
+ALTER TABLE public.league_participations
+  ENABLE TRIGGER trg_verify_league_participation_score;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM zustudy_id_changes c
+    JOIN public.league_participations x
+      ON x.user_id = c.user_id AND x.student_id = c.old_id
+  ) THEN
+    RAISE EXCEPTION 'Legacy League participation identifier remains after rename';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'public.league_participations'::regclass
+      AND tgname = 'trg_verify_league_participation_score'
+      AND tgenabled = 'O'
+  ) THEN
+    RAISE EXCEPTION 'League scoring trigger was not re-enabled';
+  END IF;
+END;
+$$;
+UPDATE public.league_season_leaderboard x SET student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.user_id=c.user_id AND x.student_id=c.old_id;
+UPDATE public.league_match_participants x SET student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.user_id=c.user_id AND x.student_id=c.old_id;
+UPDATE public.league_matches x SET participant_one_student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.participant_one_id=c.user_id AND x.participant_one_student_id=c.old_id;
+UPDATE public.league_matches x SET participant_two_student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.participant_two_id=c.user_id AND x.participant_two_student_id=c.old_id;
+UPDATE public.league_matches x SET winner_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.winner_id=c.old_id;
+UPDATE public.league_rating_history x SET opponent_student_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.opponent_student_id=c.old_id;
+UPDATE public.league_match_answers x SET participant_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.participant_id=c.old_id;
+UPDATE public.league_opponent_response_events x SET participant_id=c.new_id
+FROM zustudy_id_changes c
+WHERE x.participant_id=c.old_id;
+
+-- Some historical match summaries store student IDs as JSON object keys/values.
+-- Rewrite only exact old identifiers; all score values stay unchanged.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT old_id,new_id FROM zustudy_id_changes LOOP
+    UPDATE public.league_matches
+    SET final_scores=replace(final_scores::text,r.old_id,r.new_id)::jsonb
+    WHERE final_scores::text LIKE '%'||r.old_id||'%';
+    UPDATE public.league_matches
+    SET rating_changes=replace(rating_changes::text,r.old_id,r.new_id)::jsonb
+    WHERE rating_changes::text LIKE '%'||r.old_id||'%';
+    UPDATE public.league_match_results
+    SET summary_payload=replace(summary_payload::text,r.old_id,r.new_id)::jsonb
+    WHERE summary_payload::text LIKE '%'||r.old_id||'%';
+  END LOOP;
+END;
+$$;
+
+-- This migration does NOT touch auth.users IDs, user_subjects, timetables,
+-- study sessions, ratings, wins/losses/draws, quiz_attempts or payment data.
+COMMIT;
+-- ZUSTUDY: 120 bilingual ORIGINAL PRACTICE DRAFT questions.
+-- Explicitly NOT published; review before publication. Does not touch existing questions.
+-- 40 Percentage, 40 Ratio and Proportion, 40 Number Series.
+BEGIN;
+
+-- Restore only missing canonical curriculum references, preserving existing rows.
+-- Names, IDs, Hindi labels, and topic codes correspond to the application starter taxonomy.
+-- Conflict on a different unique code is deliberately NOT silenced.
+INSERT INTO public.taxonomy_subjects
+ (id,code,name_en,name_hi,is_active,is_archived,sort_order,payload)
+VALUES
+ ('tax_subj_mathematics','mathematics','Mathematics & Quantitative Aptitude','गणित एवं मात्रात्मक अभियोग्यता',true,false,1,
+  jsonb_build_object('id','tax_subj_mathematics','slug','mathematics','name','Mathematics & Quantitative Aptitude','nameHi','गणित एवं मात्रात्मक अभियोग्यता','category','competitive','displayOrder',1,'isActive',true,'isArchived',false)),
+ ('tax_subj_reasoning','reasoning','Logical & Analytical Reasoning','तार्किक एवं विश्लेषणात्मक क्षमता',true,false,2,
+  jsonb_build_object('id','tax_subj_reasoning','slug','reasoning','name','Logical & Analytical Reasoning','nameHi','तार्किक एवं विश्लेषणात्मक क्षमता','category','competitive','displayOrder',2,'isActive',true,'isArchived',false))
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.taxonomy_topics
+ (id,subject_id,code,name_en,name_hi,is_active,is_archived,sort_order,topic_code,payload)
+VALUES
+ ('tax_topic_math_percentage','tax_subj_mathematics','percentage','Percentage','प्रतिशतता',true,false,5,'QA-ARI-005',
+  jsonb_build_object('id','tax_topic_math_percentage','subjectId','tax_subj_mathematics','parentTopicId',null,'slug','percentage','name','Percentage','nameHi','प्रतिशतता','topicCode','QA-ARI-005','chapterName','Arithmetic','displayOrder',5,'isActive',true,'isArchived',false)),
+ ('tax_topic_math_ratio','tax_subj_mathematics','ratio-and-proportion','Ratio and Proportion','अनुपात एवं समानुपात',true,false,6,'QA-ARI-006',
+  jsonb_build_object('id','tax_topic_math_ratio','subjectId','tax_subj_mathematics','parentTopicId',null,'slug','ratio-and-proportion','name','Ratio and Proportion','nameHi','अनुपात एवं समानुपात','topicCode','QA-ARI-006','chapterName','Arithmetic','displayOrder',6,'isActive',true,'isArchived',false)),
+ ('tax_topic_reas_series','tax_subj_reasoning','series','Number & Alphanumeric Series','श्रृंखला (संख्या एवं अक्षर)',true,false,3,'VR-VER-003',
+  jsonb_build_object('id','tax_topic_reas_series','subjectId','tax_subj_reasoning','parentTopicId',null,'slug','series','name','Number & Alphanumeric Series','nameHi','श्रृंखला (संख्या एवं अक्षर)','topicCode','VR-VER-003','chapterName','Verbal Reasoning','displayOrder',3,'isActive',true,'isArchived',false))
+ON CONFLICT (id) DO NOTHING;
+
+-- Make sure preexisting rows do not point to the wrong subjects or topic codes.
+DO $$ BEGIN
+ IF EXISTS (
+   SELECT 1 FROM public.taxonomy_topics
+   WHERE (id='tax_topic_math_percentage' AND (subject_id <> 'tax_subj_mathematics' OR topic_code IS DISTINCT FROM 'QA-ARI-005'))
+      OR (id='tax_topic_math_ratio' AND (subject_id <> 'tax_subj_mathematics' OR topic_code IS DISTINCT FROM 'QA-ARI-006'))
+      OR (id='tax_topic_reas_series' AND (subject_id <> 'tax_subj_reasoning' OR topic_code IS DISTINCT FROM 'VR-VER-003'))
+ ) THEN RAISE EXCEPTION 'Canonical taxonomy row conflict; manual review required'; END IF;
+END $$;
+
+-- All three canonical taxonomy references must exist.
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.taxonomy_topics
+      WHERE id IN ('tax_topic_math_percentage','tax_topic_math_ratio','tax_topic_reas_series')) <> 3
+  THEN RAISE EXCEPTION 'Missing expected taxonomy topics; aborting seed'; END IF;
+  IF (SELECT count(*) FROM public.taxonomy_subjects
+      WHERE id IN ('tax_subj_mathematics','tax_subj_reasoning')) <> 2
+  THEN RAISE EXCEPTION 'Missing expected taxonomy subjects; aborting seed'; END IF;
+END $$;
+
+WITH source (id,subject_id,topic_id,topic_code,difficulty,payload) AS (
+  VALUES
+  ('ZST-NEW-QA-ARI-005-001', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-001","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 5% of 200.","statementHi":"200 का 5% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"1","textHi":"1"},{"id":"opt_b","text":"10","textHi":"10"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"20","textHi":"20"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"5% of 200 = 200 × 5/100 = 10.","explanationHi":"200 का 5% = 200 × 5/100 = 10।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-002', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-002","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 10% of 240.","statementHi":"240 का 10% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"34","textHi":"34"},{"id":"opt_b","text":"14","textHi":"14"},{"id":"opt_c","text":"44","textHi":"44"},{"id":"opt_d","text":"24","textHi":"24"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"10% of 240 = 240 × 10/100 = 24.","explanationHi":"240 का 10% = 240 × 10/100 = 24।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-003', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-003","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 15% of 280.","statementHi":"280 का 15% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"62","textHi":"62"},{"id":"opt_b","text":"42","textHi":"42"},{"id":"opt_c","text":"52","textHi":"52"},{"id":"opt_d","text":"32","textHi":"32"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"15% of 280 = 280 × 15/100 = 42.","explanationHi":"280 का 15% = 280 × 15/100 = 42।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-004', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-004","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 20% of 320.","statementHi":"320 का 20% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"84","textHi":"84"},{"id":"opt_b","text":"64","textHi":"64"},{"id":"opt_c","text":"74","textHi":"74"},{"id":"opt_d","text":"54","textHi":"54"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"20% of 320 = 320 × 20/100 = 64.","explanationHi":"320 का 20% = 320 × 20/100 = 64।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-005', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-005","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 25% of 360.","statementHi":"360 का 25% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"100","textHi":"100"},{"id":"opt_b","text":"80","textHi":"80"},{"id":"opt_c","text":"110","textHi":"110"},{"id":"opt_d","text":"90","textHi":"90"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"25% of 360 = 360 × 25/100 = 90.","explanationHi":"360 का 25% = 360 × 25/100 = 90।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-006', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-006","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 30% of 400.","statementHi":"400 का 30% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"140","textHi":"140"},{"id":"opt_b","text":"130","textHi":"130"},{"id":"opt_c","text":"110","textHi":"110"},{"id":"opt_d","text":"120","textHi":"120"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"30% of 400 = 400 × 30/100 = 120.","explanationHi":"400 का 30% = 400 × 30/100 = 120।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-007', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-007","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 35% of 440.","statementHi":"440 का 35% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"144","textHi":"144"},{"id":"opt_b","text":"164","textHi":"164"},{"id":"opt_c","text":"154","textHi":"154"},{"id":"opt_d","text":"174","textHi":"174"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"35% of 440 = 440 × 35/100 = 154.","explanationHi":"440 का 35% = 440 × 35/100 = 154।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-008', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-008","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 40% of 480.","statementHi":"480 का 40% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"202","textHi":"202"},{"id":"opt_b","text":"182","textHi":"182"},{"id":"opt_c","text":"192","textHi":"192"},{"id":"opt_d","text":"212","textHi":"212"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"40% of 480 = 480 × 40/100 = 192.","explanationHi":"480 का 40% = 480 × 40/100 = 192।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-009', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-009","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 45% of 520.","statementHi":"520 का 45% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"244","textHi":"244"},{"id":"opt_b","text":"234","textHi":"234"},{"id":"opt_c","text":"224","textHi":"224"},{"id":"opt_d","text":"254","textHi":"254"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"45% of 520 = 520 × 45/100 = 234.","explanationHi":"520 का 45% = 520 × 45/100 = 234।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-010', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-010","topicCode":"QA-ARI-005","type":"single_choice","statement":"Calculate 50% of 560.","statementHi":"560 का 50% ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"280","textHi":"280"},{"id":"opt_b","text":"290","textHi":"290"},{"id":"opt_c","text":"300","textHi":"300"},{"id":"opt_d","text":"270","textHi":"270"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"50% of 560 = 560 × 50/100 = 280.","explanationHi":"560 का 50% = 560 × 50/100 = 280।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-011', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-011","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 10% from 120. What is the final value?","statementHi":"एक मात्रा 120 से 10% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"132","textHi":"132"},{"id":"opt_b","text":"152","textHi":"152"},{"id":"opt_c","text":"122","textHi":"122"},{"id":"opt_d","text":"120","textHi":"120"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The final amount is 120 × (100+10)/100 = 132.","explanationHi":"अंतिम मान = 120 × (100+10)/100 = 132।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-012', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-012","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 15% from 140. What is the final value?","statementHi":"एक मात्रा 140 से 15% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"151","textHi":"151"},{"id":"opt_b","text":"161","textHi":"161"},{"id":"opt_c","text":"140","textHi":"140"},{"id":"opt_d","text":"181","textHi":"181"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The final amount is 140 × (100+15)/100 = 161.","explanationHi":"अंतिम मान = 140 × (100+15)/100 = 161।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-013', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-013","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 20% from 160. What is the final value?","statementHi":"एक मात्रा 160 से 20% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"182","textHi":"182"},{"id":"opt_b","text":"160","textHi":"160"},{"id":"opt_c","text":"192","textHi":"192"},{"id":"opt_d","text":"212","textHi":"212"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The final amount is 160 × (100+20)/100 = 192.","explanationHi":"अंतिम मान = 160 × (100+20)/100 = 192।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-014', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-014","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 25% from 180. What is the final value?","statementHi":"एक मात्रा 180 से 25% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"180","textHi":"180"},{"id":"opt_b","text":"245","textHi":"245"},{"id":"opt_c","text":"215","textHi":"215"},{"id":"opt_d","text":"225","textHi":"225"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"The final amount is 180 × (100+25)/100 = 225.","explanationHi":"अंतिम मान = 180 × (100+25)/100 = 225।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-015', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-015","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 30% from 200. What is the final value?","statementHi":"एक मात्रा 200 से 30% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"260","textHi":"260"},{"id":"opt_b","text":"200","textHi":"200"},{"id":"opt_c","text":"250","textHi":"250"},{"id":"opt_d","text":"280","textHi":"280"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The final amount is 200 × (100+30)/100 = 260.","explanationHi":"अंतिम मान = 200 × (100+30)/100 = 260।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-016', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-016","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 35% from 220. What is the final value?","statementHi":"एक मात्रा 220 से 35% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"297","textHi":"297"},{"id":"opt_b","text":"317","textHi":"317"},{"id":"opt_c","text":"220","textHi":"220"},{"id":"opt_d","text":"287","textHi":"287"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The final amount is 220 × (100+35)/100 = 297.","explanationHi":"अंतिम मान = 220 × (100+35)/100 = 297।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-017', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-017","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 40% from 240. What is the final value?","statementHi":"एक मात्रा 240 से 40% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"356","textHi":"356"},{"id":"opt_b","text":"240","textHi":"240"},{"id":"opt_c","text":"336","textHi":"336"},{"id":"opt_d","text":"326","textHi":"326"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The final amount is 240 × (100+40)/100 = 336.","explanationHi":"अंतिम मान = 240 × (100+40)/100 = 336।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-018', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-018","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 45% from 260. What is the final value?","statementHi":"एक मात्रा 260 से 45% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"367","textHi":"367"},{"id":"opt_b","text":"397","textHi":"397"},{"id":"opt_c","text":"377","textHi":"377"},{"id":"opt_d","text":"260","textHi":"260"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The final amount is 260 × (100+45)/100 = 377.","explanationHi":"अंतिम मान = 260 × (100+45)/100 = 377।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-019', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-019","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 50% from 280. What is the final value?","statementHi":"एक मात्रा 280 से 50% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"420","textHi":"420"},{"id":"opt_b","text":"440","textHi":"440"},{"id":"opt_c","text":"410","textHi":"410"},{"id":"opt_d","text":"280","textHi":"280"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The final amount is 280 × (100+50)/100 = 420.","explanationHi":"अंतिम मान = 280 × (100+50)/100 = 420।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-020', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-020","topicCode":"QA-ARI-005","type":"single_choice","statement":"A quantity increases by 55% from 300. What is the final value?","statementHi":"एक मात्रा 300 से 55% बढ़ती है। अंतिम मान कितना होगा?","language":"en","options":[{"id":"opt_a","text":"455","textHi":"455"},{"id":"opt_b","text":"465","textHi":"465"},{"id":"opt_c","text":"485","textHi":"485"},{"id":"opt_d","text":"300","textHi":"300"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The final amount is 300 × (100+55)/100 = 465.","explanationHi":"अंतिम मान = 300 × (100+55)/100 = 465।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-021', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-021","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹200. After a 10% discount, how much is paid?","statementHi":"अंकित मूल्य ₹200 है। 10% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"207","textHi":"207"},{"id":"opt_b","text":"200","textHi":"200"},{"id":"opt_c","text":"180","textHi":"180"},{"id":"opt_d","text":"160","textHi":"160"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Price after discount = 200 × (100−10)/100 = ₹180.","explanationHi":"छूट के बाद मूल्य = 200 × (100−10)/100 = ₹180।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-022', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-022","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹240. After a 15% discount, how much is paid?","statementHi":"अंकित मूल्य ₹240 है। 15% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"224","textHi":"224"},{"id":"opt_b","text":"204","textHi":"204"},{"id":"opt_c","text":"240","textHi":"240"},{"id":"opt_d","text":"184","textHi":"184"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Price after discount = 240 × (100−15)/100 = ₹204.","explanationHi":"छूट के बाद मूल्य = 240 × (100−15)/100 = ₹204।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-023', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-023","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹280. After a 20% discount, how much is paid?","statementHi":"अंकित मूल्य ₹280 है। 20% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"244","textHi":"244"},{"id":"opt_b","text":"280","textHi":"280"},{"id":"opt_c","text":"224","textHi":"224"},{"id":"opt_d","text":"204","textHi":"204"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Price after discount = 280 × (100−20)/100 = ₹224.","explanationHi":"छूट के बाद मूल्य = 280 × (100−20)/100 = ₹224।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-024', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-024","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹320. After a 25% discount, how much is paid?","statementHi":"अंकित मूल्य ₹320 है। 25% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"320","textHi":"320"},{"id":"opt_b","text":"240","textHi":"240"},{"id":"opt_c","text":"260","textHi":"260"},{"id":"opt_d","text":"220","textHi":"220"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Price after discount = 320 × (100−25)/100 = ₹240.","explanationHi":"छूट के बाद मूल्य = 320 × (100−25)/100 = ₹240।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-025', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-025","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹360. After a 30% discount, how much is paid?","statementHi":"अंकित मूल्य ₹360 है। 30% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"272","textHi":"272"},{"id":"opt_b","text":"232","textHi":"232"},{"id":"opt_c","text":"360","textHi":"360"},{"id":"opt_d","text":"252","textHi":"252"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Price after discount = 360 × (100−30)/100 = ₹252.","explanationHi":"छूट के बाद मूल्य = 360 × (100−30)/100 = ₹252।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-026', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-026","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹400. After a 35% discount, how much is paid?","statementHi":"अंकित मूल्य ₹400 है। 35% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"240","textHi":"240"},{"id":"opt_b","text":"260","textHi":"260"},{"id":"opt_c","text":"400","textHi":"400"},{"id":"opt_d","text":"280","textHi":"280"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Price after discount = 400 × (100−35)/100 = ₹260.","explanationHi":"छूट के बाद मूल्य = 400 × (100−35)/100 = ₹260।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-027', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-027","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹440. After a 40% discount, how much is paid?","statementHi":"अंकित मूल्य ₹440 है। 40% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"264","textHi":"264"},{"id":"opt_b","text":"244","textHi":"244"},{"id":"opt_c","text":"284","textHi":"284"},{"id":"opt_d","text":"440","textHi":"440"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Price after discount = 440 × (100−40)/100 = ₹264.","explanationHi":"छूट के बाद मूल्य = 440 × (100−40)/100 = ₹264।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-028', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-028","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹480. After a 45% discount, how much is paid?","statementHi":"अंकित मूल्य ₹480 है। 45% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"244","textHi":"244"},{"id":"opt_b","text":"480","textHi":"480"},{"id":"opt_c","text":"264","textHi":"264"},{"id":"opt_d","text":"284","textHi":"284"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Price after discount = 480 × (100−45)/100 = ₹264.","explanationHi":"छूट के बाद मूल्य = 480 × (100−45)/100 = ₹264।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-029', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-029","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹520. After a 50% discount, how much is paid?","statementHi":"अंकित मूल्य ₹520 है। 50% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"260","textHi":"260"},{"id":"opt_b","text":"280","textHi":"280"},{"id":"opt_c","text":"520","textHi":"520"},{"id":"opt_d","text":"240","textHi":"240"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Price after discount = 520 × (100−50)/100 = ₹260.","explanationHi":"छूट के बाद मूल्य = 520 × (100−50)/100 = ₹260।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-030', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'medium', '{"id":"ZST-NEW-QA-ARI-005-030","topicCode":"QA-ARI-005","type":"single_choice","statement":"The marked price is ₹560. After a 55% discount, how much is paid?","statementHi":"अंकित मूल्य ₹560 है। 55% छूट के बाद कितना भुगतान होगा?","language":"en","options":[{"id":"opt_a","text":"560","textHi":"560"},{"id":"opt_b","text":"252","textHi":"252"},{"id":"opt_c","text":"232","textHi":"232"},{"id":"opt_d","text":"272","textHi":"272"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Price after discount = 560 × (100−55)/100 = ₹252.","explanationHi":"छूट के बाद मूल्य = 560 × (100−55)/100 = ₹252।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-031', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-031","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 300 is 30?","statementHi":"300 का कितने प्रतिशत 30 है?","language":"en","options":[{"id":"opt_a","text":"15","textHi":"15"},{"id":"opt_b","text":"20","textHi":"20"},{"id":"opt_c","text":"5","textHi":"5"},{"id":"opt_d","text":"10","textHi":"10"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Percentage = (30/300) × 100 = 10%.","explanationHi":"प्रतिशत = (30/300) × 100 = 10%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-032', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-032","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 320 is 48?","statementHi":"320 का कितने प्रतिशत 48 है?","language":"en","options":[{"id":"opt_a","text":"10","textHi":"10"},{"id":"opt_b","text":"20","textHi":"20"},{"id":"opt_c","text":"15","textHi":"15"},{"id":"opt_d","text":"25","textHi":"25"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Percentage = (48/320) × 100 = 15%.","explanationHi":"प्रतिशत = (48/320) × 100 = 15%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-033', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-033","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 340 is 68?","statementHi":"340 का कितने प्रतिशत 68 है?","language":"en","options":[{"id":"opt_a","text":"25","textHi":"25"},{"id":"opt_b","text":"30","textHi":"30"},{"id":"opt_c","text":"15","textHi":"15"},{"id":"opt_d","text":"20","textHi":"20"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Percentage = (68/340) × 100 = 20%.","explanationHi":"प्रतिशत = (68/340) × 100 = 20%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-034', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-034","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 360 is 90?","statementHi":"360 का कितने प्रतिशत 90 है?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"35","textHi":"35"},{"id":"opt_c","text":"25","textHi":"25"},{"id":"opt_d","text":"20","textHi":"20"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Percentage = (90/360) × 100 = 25%.","explanationHi":"प्रतिशत = (90/360) × 100 = 25%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-035', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-035","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 380 is 114?","statementHi":"380 का कितने प्रतिशत 114 है?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"25","textHi":"25"},{"id":"opt_c","text":"35","textHi":"35"},{"id":"opt_d","text":"40","textHi":"40"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Percentage = (114/380) × 100 = 30%.","explanationHi":"प्रतिशत = (114/380) × 100 = 30%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-036', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-036","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 400 is 140?","statementHi":"400 का कितने प्रतिशत 140 है?","language":"en","options":[{"id":"opt_a","text":"45","textHi":"45"},{"id":"opt_b","text":"35","textHi":"35"},{"id":"opt_c","text":"40","textHi":"40"},{"id":"opt_d","text":"30","textHi":"30"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Percentage = (140/400) × 100 = 35%.","explanationHi":"प्रतिशत = (140/400) × 100 = 35%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-037', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-037","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 420 is 168?","statementHi":"420 का कितने प्रतिशत 168 है?","language":"en","options":[{"id":"opt_a","text":"45","textHi":"45"},{"id":"opt_b","text":"50","textHi":"50"},{"id":"opt_c","text":"40","textHi":"40"},{"id":"opt_d","text":"35","textHi":"35"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Percentage = (168/420) × 100 = 40%.","explanationHi":"प्रतिशत = (168/420) × 100 = 40%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-038', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-038","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 440 is 198?","statementHi":"440 का कितने प्रतिशत 198 है?","language":"en","options":[{"id":"opt_a","text":"55","textHi":"55"},{"id":"opt_b","text":"45","textHi":"45"},{"id":"opt_c","text":"50","textHi":"50"},{"id":"opt_d","text":"40","textHi":"40"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Percentage = (198/440) × 100 = 45%.","explanationHi":"प्रतिशत = (198/440) × 100 = 45%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-039', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-039","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 460 is 230?","statementHi":"460 का कितने प्रतिशत 230 है?","language":"en","options":[{"id":"opt_a","text":"50","textHi":"50"},{"id":"opt_b","text":"45","textHi":"45"},{"id":"opt_c","text":"55","textHi":"55"},{"id":"opt_d","text":"60","textHi":"60"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Percentage = (230/460) × 100 = 50%.","explanationHi":"प्रतिशत = (230/460) × 100 = 50%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-005-040', 'tax_subj_mathematics', 'tax_topic_math_percentage', 'QA-ARI-005', 'easy', '{"id":"ZST-NEW-QA-ARI-005-040","topicCode":"QA-ARI-005","type":"single_choice","statement":"What percentage of 480 is 264?","statementHi":"480 का कितने प्रतिशत 264 है?","language":"en","options":[{"id":"opt_a","text":"65","textHi":"65"},{"id":"opt_b","text":"50","textHi":"50"},{"id":"opt_c","text":"60","textHi":"60"},{"id":"opt_d","text":"55","textHi":"55"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Percentage = (264/480) × 100 = 55%.","explanationHi":"प्रतिशत = (264/480) × 100 = 55%।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_percentage","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-001', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-001","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹25 is shared in the ratio 2:3. Find the second share in rupees.","statementHi":"₹25 को 2:3 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"15","textHi":"15"},{"id":"opt_b","text":"20","textHi":"20"},{"id":"opt_c","text":"10","textHi":"10"},{"id":"opt_d","text":"25","textHi":"25"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each part = 25/(2+3) = 5; second share = 3 × 5 = 15.","explanationHi":"एक भाग = 25/(2+3) = 5; दूसरा हिस्सा = 3 × 5 = 15।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-002', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-002","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹42 is shared in the ratio 3:4. Find the second share in rupees.","statementHi":"₹42 को 3:4 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"18","textHi":"18"},{"id":"opt_b","text":"42","textHi":"42"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"24","textHi":"24"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Each part = 42/(3+4) = 6; second share = 4 × 6 = 24.","explanationHi":"एक भाग = 42/(3+4) = 6; दूसरा हिस्सा = 4 × 6 = 24।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-003', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-003","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹63 is shared in the ratio 4:5. Find the second share in rupees.","statementHi":"₹63 को 4:5 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"63","textHi":"63"},{"id":"opt_b","text":"35","textHi":"35"},{"id":"opt_c","text":"42","textHi":"42"},{"id":"opt_d","text":"28","textHi":"28"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Each part = 63/(4+5) = 7; second share = 5 × 7 = 35.","explanationHi":"एक भाग = 63/(4+5) = 7; दूसरा हिस्सा = 5 × 7 = 35।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-004', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-004","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹88 is shared in the ratio 5:6. Find the second share in rupees.","statementHi":"₹88 को 5:6 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"48","textHi":"48"},{"id":"opt_b","text":"88","textHi":"88"},{"id":"opt_c","text":"56","textHi":"56"},{"id":"opt_d","text":"40","textHi":"40"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each part = 88/(5+6) = 8; second share = 6 × 8 = 48.","explanationHi":"एक भाग = 88/(5+6) = 8; दूसरा हिस्सा = 6 × 8 = 48।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-005', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-005","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹117 is shared in the ratio 6:7. Find the second share in rupees.","statementHi":"₹117 को 6:7 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"117","textHi":"117"},{"id":"opt_b","text":"72","textHi":"72"},{"id":"opt_c","text":"63","textHi":"63"},{"id":"opt_d","text":"54","textHi":"54"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Each part = 117/(6+7) = 9; second share = 7 × 9 = 63.","explanationHi":"एक भाग = 117/(6+7) = 9; दूसरा हिस्सा = 7 × 9 = 63।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-006', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-006","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹150 is shared in the ratio 7:8. Find the second share in rupees.","statementHi":"₹150 को 7:8 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"150","textHi":"150"},{"id":"opt_b","text":"70","textHi":"70"},{"id":"opt_c","text":"90","textHi":"90"},{"id":"opt_d","text":"80","textHi":"80"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Each part = 150/(7+8) = 10; second share = 8 × 10 = 80.","explanationHi":"एक भाग = 150/(7+8) = 10; दूसरा हिस्सा = 8 × 10 = 80।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-007', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-007","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹187 is shared in the ratio 8:9. Find the second share in rupees.","statementHi":"₹187 को 8:9 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"187","textHi":"187"},{"id":"opt_b","text":"88","textHi":"88"},{"id":"opt_c","text":"110","textHi":"110"},{"id":"opt_d","text":"99","textHi":"99"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Each part = 187/(8+9) = 11; second share = 9 × 11 = 99.","explanationHi":"एक भाग = 187/(8+9) = 11; दूसरा हिस्सा = 9 × 11 = 99।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-008', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-008","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹228 is shared in the ratio 9:10. Find the second share in rupees.","statementHi":"₹228 को 9:10 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"120","textHi":"120"},{"id":"opt_b","text":"132","textHi":"132"},{"id":"opt_c","text":"108","textHi":"108"},{"id":"opt_d","text":"228","textHi":"228"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each part = 228/(9+10) = 12; second share = 10 × 12 = 120.","explanationHi":"एक भाग = 228/(9+10) = 12; दूसरा हिस्सा = 10 × 12 = 120।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-009', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-009","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹273 is shared in the ratio 10:11. Find the second share in rupees.","statementHi":"₹273 को 10:11 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"156","textHi":"156"},{"id":"opt_b","text":"273","textHi":"273"},{"id":"opt_c","text":"143","textHi":"143"},{"id":"opt_d","text":"130","textHi":"130"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Each part = 273/(10+11) = 13; second share = 11 × 13 = 143.","explanationHi":"एक भाग = 273/(10+11) = 13; दूसरा हिस्सा = 11 × 13 = 143।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-010', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-010","topicCode":"QA-ARI-006","type":"single_choice","statement":"₹322 is shared in the ratio 11:12. Find the second share in rupees.","statementHi":"₹322 को 11:12 के अनुपात में बाँटा जाता है। दूसरा हिस्सा कितने रुपये है?","language":"en","options":[{"id":"opt_a","text":"154","textHi":"154"},{"id":"opt_b","text":"322","textHi":"322"},{"id":"opt_c","text":"168","textHi":"168"},{"id":"opt_d","text":"182","textHi":"182"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Each part = 322/(11+12) = 14; second share = 12 × 14 = 168.","explanationHi":"एक भाग = 322/(11+12) = 14; दूसरा हिस्सा = 12 × 14 = 168।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-011', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-011","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 2:5 = 6:x, find x.","statementHi":"यदि 2:5 = 6:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"17","textHi":"17"},{"id":"opt_b","text":"15","textHi":"15"},{"id":"opt_c","text":"10","textHi":"10"},{"id":"opt_d","text":"20","textHi":"20"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Cross-multiplying, x = 6 × 5/2 = 15.","explanationHi":"क्रॉस गुणा करने पर x = 6 × 5/2 = 15।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-012', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-012","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 3:6 = 12:x, find x.","statementHi":"यदि 3:6 = 12:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"27","textHi":"27"},{"id":"opt_b","text":"18","textHi":"18"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"24","textHi":"24"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Cross-multiplying, x = 12 × 6/3 = 24.","explanationHi":"क्रॉस गुणा करने पर x = 12 × 6/3 = 24।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-013', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-013","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 4:7 = 20:x, find x.","statementHi":"यदि 4:7 = 20:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"39","textHi":"39"},{"id":"opt_b","text":"42","textHi":"42"},{"id":"opt_c","text":"35","textHi":"35"},{"id":"opt_d","text":"28","textHi":"28"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Cross-multiplying, x = 20 × 7/4 = 35.","explanationHi":"क्रॉस गुणा करने पर x = 20 × 7/4 = 35।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-014', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-014","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 5:8 = 30:x, find x.","statementHi":"यदि 5:8 = 30:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"40","textHi":"40"},{"id":"opt_b","text":"56","textHi":"56"},{"id":"opt_c","text":"53","textHi":"53"},{"id":"opt_d","text":"48","textHi":"48"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Cross-multiplying, x = 30 × 8/5 = 48.","explanationHi":"क्रॉस गुणा करने पर x = 30 × 8/5 = 48।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-015', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-015","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 6:9 = 42:x, find x.","statementHi":"यदि 6:9 = 42:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"63","textHi":"63"},{"id":"opt_b","text":"54","textHi":"54"},{"id":"opt_c","text":"69","textHi":"69"},{"id":"opt_d","text":"72","textHi":"72"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Cross-multiplying, x = 42 × 9/6 = 63.","explanationHi":"क्रॉस गुणा करने पर x = 42 × 9/6 = 63।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-016', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-016","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 7:10 = 56:x, find x.","statementHi":"यदि 7:10 = 56:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"87","textHi":"87"},{"id":"opt_b","text":"80","textHi":"80"},{"id":"opt_c","text":"90","textHi":"90"},{"id":"opt_d","text":"70","textHi":"70"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Cross-multiplying, x = 56 × 10/7 = 80.","explanationHi":"क्रॉस गुणा करने पर x = 56 × 10/7 = 80।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-017', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-017","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 8:11 = 72:x, find x.","statementHi":"यदि 8:11 = 72:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"88","textHi":"88"},{"id":"opt_b","text":"99","textHi":"99"},{"id":"opt_c","text":"107","textHi":"107"},{"id":"opt_d","text":"110","textHi":"110"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Cross-multiplying, x = 72 × 11/8 = 99.","explanationHi":"क्रॉस गुणा करने पर x = 72 × 11/8 = 99।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-018', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-018","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 9:12 = 90:x, find x.","statementHi":"यदि 9:12 = 90:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"129","textHi":"129"},{"id":"opt_b","text":"108","textHi":"108"},{"id":"opt_c","text":"120","textHi":"120"},{"id":"opt_d","text":"132","textHi":"132"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Cross-multiplying, x = 90 × 12/9 = 120.","explanationHi":"क्रॉस गुणा करने पर x = 90 × 12/9 = 120।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-019', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-019","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 10:13 = 110:x, find x.","statementHi":"यदि 10:13 = 110:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"143","textHi":"143"},{"id":"opt_b","text":"130","textHi":"130"},{"id":"opt_c","text":"153","textHi":"153"},{"id":"opt_d","text":"156","textHi":"156"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Cross-multiplying, x = 110 × 13/10 = 143.","explanationHi":"क्रॉस गुणा करने पर x = 110 × 13/10 = 143।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-020', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-020","topicCode":"QA-ARI-006","type":"single_choice","statement":"If 11:14 = 132:x, find x.","statementHi":"यदि 11:14 = 132:x है, तो x ज्ञात कीजिए।","language":"en","options":[{"id":"opt_a","text":"154","textHi":"154"},{"id":"opt_b","text":"168","textHi":"168"},{"id":"opt_c","text":"182","textHi":"182"},{"id":"opt_d","text":"179","textHi":"179"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Cross-multiplying, x = 132 × 14/11 = 168.","explanationHi":"क्रॉस गुणा करने पर x = 132 × 14/11 = 168।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-021', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-021","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 3:6; the first is 24. What is their difference?","statementHi":"दो मात्राओं का अनुपात 3:6 है; पहली मात्रा 24 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"32","textHi":"32"},{"id":"opt_b","text":"16","textHi":"16"},{"id":"opt_c","text":"24","textHi":"24"},{"id":"opt_d","text":"40","textHi":"40"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"One ratio unit = 24/3 = 8; difference = (6−3) × 8 = 24.","explanationHi":"अनुपात का एक भाग = 24/3 = 8; अंतर = (6−3) × 8 = 24।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-022', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-022","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 4:7; the first is 36. What is their difference?","statementHi":"दो मात्राओं का अनुपात 4:7 है; पहली मात्रा 36 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"27","textHi":"27"},{"id":"opt_b","text":"36","textHi":"36"},{"id":"opt_c","text":"45","textHi":"45"},{"id":"opt_d","text":"18","textHi":"18"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"One ratio unit = 36/4 = 9; difference = (7−4) × 9 = 27.","explanationHi":"अनुपात का एक भाग = 36/4 = 9; अंतर = (7−4) × 9 = 27।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-023', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-023","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 5:8; the first is 50. What is their difference?","statementHi":"दो मात्राओं का अनुपात 5:8 है; पहली मात्रा 50 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"20","textHi":"20"},{"id":"opt_c","text":"40","textHi":"40"},{"id":"opt_d","text":"50","textHi":"50"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"One ratio unit = 50/5 = 10; difference = (8−5) × 10 = 30.","explanationHi":"अनुपात का एक भाग = 50/5 = 10; अंतर = (8−5) × 10 = 30।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-024', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-024","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 6:9; the first is 66. What is their difference?","statementHi":"दो मात्राओं का अनुपात 6:9 है; पहली मात्रा 66 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"33","textHi":"33"},{"id":"opt_b","text":"55","textHi":"55"},{"id":"opt_c","text":"22","textHi":"22"},{"id":"opt_d","text":"44","textHi":"44"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"One ratio unit = 66/6 = 11; difference = (9−6) × 11 = 33.","explanationHi":"अनुपात का एक भाग = 66/6 = 11; अंतर = (9−6) × 11 = 33।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-025', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-025","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 7:10; the first is 84. What is their difference?","statementHi":"दो मात्राओं का अनुपात 7:10 है; पहली मात्रा 84 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"24","textHi":"24"},{"id":"opt_b","text":"48","textHi":"48"},{"id":"opt_c","text":"60","textHi":"60"},{"id":"opt_d","text":"36","textHi":"36"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"One ratio unit = 84/7 = 12; difference = (10−7) × 12 = 36.","explanationHi":"अनुपात का एक भाग = 84/7 = 12; अंतर = (10−7) × 12 = 36।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-026', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-026","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 8:11; the first is 104. What is their difference?","statementHi":"दो मात्राओं का अनुपात 8:11 है; पहली मात्रा 104 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"26","textHi":"26"},{"id":"opt_b","text":"52","textHi":"52"},{"id":"opt_c","text":"65","textHi":"65"},{"id":"opt_d","text":"39","textHi":"39"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"One ratio unit = 104/8 = 13; difference = (11−8) × 13 = 39.","explanationHi":"अनुपात का एक भाग = 104/8 = 13; अंतर = (11−8) × 13 = 39।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-027', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-027","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 9:12; the first is 126. What is their difference?","statementHi":"दो मात्राओं का अनुपात 9:12 है; पहली मात्रा 126 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"42","textHi":"42"},{"id":"opt_b","text":"28","textHi":"28"},{"id":"opt_c","text":"70","textHi":"70"},{"id":"opt_d","text":"56","textHi":"56"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"One ratio unit = 126/9 = 14; difference = (12−9) × 14 = 42.","explanationHi":"अनुपात का एक भाग = 126/9 = 14; अंतर = (12−9) × 14 = 42।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-028', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-028","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 10:13; the first is 150. What is their difference?","statementHi":"दो मात्राओं का अनुपात 10:13 है; पहली मात्रा 150 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"75","textHi":"75"},{"id":"opt_c","text":"60","textHi":"60"},{"id":"opt_d","text":"45","textHi":"45"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"One ratio unit = 150/10 = 15; difference = (13−10) × 15 = 45.","explanationHi":"अनुपात का एक भाग = 150/10 = 15; अंतर = (13−10) × 15 = 45।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-029', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-029","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 11:14; the first is 176. What is their difference?","statementHi":"दो मात्राओं का अनुपात 11:14 है; पहली मात्रा 176 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"48","textHi":"48"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"64","textHi":"64"},{"id":"opt_d","text":"80","textHi":"80"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"One ratio unit = 176/11 = 16; difference = (14−11) × 16 = 48.","explanationHi":"अनुपात का एक भाग = 176/11 = 16; अंतर = (14−11) × 16 = 48।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-030', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'medium', '{"id":"ZST-NEW-QA-ARI-006-030","topicCode":"QA-ARI-006","type":"single_choice","statement":"Two quantities are in the ratio 12:15; the first is 204. What is their difference?","statementHi":"दो मात्राओं का अनुपात 12:15 है; पहली मात्रा 204 है। उनका अंतर कितना है?","language":"en","options":[{"id":"opt_a","text":"68","textHi":"68"},{"id":"opt_b","text":"51","textHi":"51"},{"id":"opt_c","text":"34","textHi":"34"},{"id":"opt_d","text":"85","textHi":"85"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"One ratio unit = 204/12 = 17; difference = (15−12) × 17 = 51.","explanationHi":"अनुपात का एक भाग = 204/12 = 17; अंतर = (15−12) × 17 = 51।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-031', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-031","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 2:3, and there are 50 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 2:3 है, कुल 50 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"20","textHi":"20"},{"id":"opt_b","text":"50","textHi":"50"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"37","textHi":"37"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Boys = 50 × 2/(2+3) = 20.","explanationHi":"लड़के = 50 × 2/(2+3) = 20।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-032', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-032","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 3:4, and there are 77 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 3:4 है, कुल 77 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"51","textHi":"51"},{"id":"opt_b","text":"77","textHi":"77"},{"id":"opt_c","text":"44","textHi":"44"},{"id":"opt_d","text":"33","textHi":"33"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Boys = 77 × 3/(3+4) = 33.","explanationHi":"लड़के = 77 × 3/(3+4) = 33।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-033', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-033","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 4:5, and there are 108 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 4:5 है, कुल 108 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"67","textHi":"67"},{"id":"opt_b","text":"60","textHi":"60"},{"id":"opt_c","text":"48","textHi":"48"},{"id":"opt_d","text":"108","textHi":"108"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Boys = 108 × 4/(4+5) = 48.","explanationHi":"लड़के = 108 × 4/(4+5) = 48।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-034', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-034","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 5:6, and there are 143 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 5:6 है, कुल 143 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"65","textHi":"65"},{"id":"opt_b","text":"143","textHi":"143"},{"id":"opt_c","text":"78","textHi":"78"},{"id":"opt_d","text":"85","textHi":"85"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Boys = 143 × 5/(5+6) = 65.","explanationHi":"लड़के = 143 × 5/(5+6) = 65।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-035', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-035","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 6:7, and there are 182 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 6:7 है, कुल 182 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"84","textHi":"84"},{"id":"opt_b","text":"98","textHi":"98"},{"id":"opt_c","text":"105","textHi":"105"},{"id":"opt_d","text":"182","textHi":"182"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Boys = 182 × 6/(6+7) = 84.","explanationHi":"लड़के = 182 × 6/(6+7) = 84।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-036', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-036","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 7:8, and there are 225 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 7:8 है, कुल 225 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"127","textHi":"127"},{"id":"opt_b","text":"225","textHi":"225"},{"id":"opt_c","text":"120","textHi":"120"},{"id":"opt_d","text":"105","textHi":"105"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Boys = 225 × 7/(7+8) = 105.","explanationHi":"लड़के = 225 × 7/(7+8) = 105।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-037', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-037","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 8:9, and there are 272 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 8:9 है, कुल 272 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"144","textHi":"144"},{"id":"opt_b","text":"128","textHi":"128"},{"id":"opt_c","text":"272","textHi":"272"},{"id":"opt_d","text":"151","textHi":"151"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Boys = 272 × 8/(8+9) = 128.","explanationHi":"लड़के = 272 × 8/(8+9) = 128।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-038', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-038","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 9:10, and there are 323 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 9:10 है, कुल 323 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"177","textHi":"177"},{"id":"opt_b","text":"170","textHi":"170"},{"id":"opt_c","text":"153","textHi":"153"},{"id":"opt_d","text":"323","textHi":"323"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Boys = 323 × 9/(9+10) = 153.","explanationHi":"लड़के = 323 × 9/(9+10) = 153।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-039', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-039","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 10:11, and there are 378 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 10:11 है, कुल 378 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"378","textHi":"378"},{"id":"opt_b","text":"198","textHi":"198"},{"id":"opt_c","text":"205","textHi":"205"},{"id":"opt_d","text":"180","textHi":"180"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Boys = 378 × 10/(10+11) = 180.","explanationHi":"लड़के = 378 × 10/(10+11) = 180।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-QA-ARI-006-040', 'tax_subj_mathematics', 'tax_topic_math_ratio', 'QA-ARI-006', 'easy', '{"id":"ZST-NEW-QA-ARI-006-040","topicCode":"QA-ARI-006","type":"single_choice","statement":"The ratio of boys to girls is 11:12, and there are 437 students. How many boys are there?","statementHi":"लड़कों और लड़कियों का अनुपात 11:12 है, कुल 437 विद्यार्थी हैं। लड़के कितने हैं?","language":"en","options":[{"id":"opt_a","text":"235","textHi":"235"},{"id":"opt_b","text":"209","textHi":"209"},{"id":"opt_c","text":"228","textHi":"228"},{"id":"opt_d","text":"437","textHi":"437"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Boys = 437 × 11/(11+12) = 209.","explanationHi":"लड़के = 437 × 11/(11+12) = 209।","subjectId":"tax_subj_mathematics","topicId":"tax_topic_math_ratio","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-001', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-001","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 3, 5, 7, 9, 11, ?","statementHi":"अगला पद ज्ञात कीजिए: 3, 5, 7, 9, 11, ?","language":"en","options":[{"id":"opt_a","text":"11","textHi":"11"},{"id":"opt_b","text":"13","textHi":"13"},{"id":"opt_c","text":"17","textHi":"17"},{"id":"opt_d","text":"15","textHi":"15"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Every term increases by 2, so 11+2 = 13.","explanationHi":"हर पद में 2 जोड़ा जाता है, इसलिए 11+2 = 13।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-002', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-002","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 5, 8, 11, 14, 17, ?","statementHi":"अगला पद ज्ञात कीजिए: 5, 8, 11, 14, 17, ?","language":"en","options":[{"id":"opt_a","text":"20","textHi":"20"},{"id":"opt_b","text":"23","textHi":"23"},{"id":"opt_c","text":"17","textHi":"17"},{"id":"opt_d","text":"26","textHi":"26"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Every term increases by 3, so 17+3 = 20.","explanationHi":"हर पद में 3 जोड़ा जाता है, इसलिए 17+3 = 20।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-003', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-003","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 7, 11, 15, 19, 23, ?","statementHi":"अगला पद ज्ञात कीजिए: 7, 11, 15, 19, 23, ?","language":"en","options":[{"id":"opt_a","text":"31","textHi":"31"},{"id":"opt_b","text":"27","textHi":"27"},{"id":"opt_c","text":"23","textHi":"23"},{"id":"opt_d","text":"35","textHi":"35"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Every term increases by 4, so 23+4 = 27.","explanationHi":"हर पद में 4 जोड़ा जाता है, इसलिए 23+4 = 27।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-004', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-004","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 9, 14, 19, 24, 29, ?","statementHi":"अगला पद ज्ञात कीजिए: 9, 14, 19, 24, 29, ?","language":"en","options":[{"id":"opt_a","text":"29","textHi":"29"},{"id":"opt_b","text":"44","textHi":"44"},{"id":"opt_c","text":"34","textHi":"34"},{"id":"opt_d","text":"39","textHi":"39"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Every term increases by 5, so 29+5 = 34.","explanationHi":"हर पद में 5 जोड़ा जाता है, इसलिए 29+5 = 34।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-005', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-005","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 11, 17, 23, 29, 35, ?","statementHi":"अगला पद ज्ञात कीजिए: 11, 17, 23, 29, 35, ?","language":"en","options":[{"id":"opt_a","text":"53","textHi":"53"},{"id":"opt_b","text":"47","textHi":"47"},{"id":"opt_c","text":"41","textHi":"41"},{"id":"opt_d","text":"35","textHi":"35"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Every term increases by 6, so 35+6 = 41.","explanationHi":"हर पद में 6 जोड़ा जाता है, इसलिए 35+6 = 41।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-006', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-006","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 13, 20, 27, 34, 41, ?","statementHi":"अगला पद ज्ञात कीजिए: 13, 20, 27, 34, 41, ?","language":"en","options":[{"id":"opt_a","text":"62","textHi":"62"},{"id":"opt_b","text":"55","textHi":"55"},{"id":"opt_c","text":"41","textHi":"41"},{"id":"opt_d","text":"48","textHi":"48"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Every term increases by 7, so 41+7 = 48.","explanationHi":"हर पद में 7 जोड़ा जाता है, इसलिए 41+7 = 48।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-007', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-007","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 15, 23, 31, 39, 47, ?","statementHi":"अगला पद ज्ञात कीजिए: 15, 23, 31, 39, 47, ?","language":"en","options":[{"id":"opt_a","text":"71","textHi":"71"},{"id":"opt_b","text":"47","textHi":"47"},{"id":"opt_c","text":"55","textHi":"55"},{"id":"opt_d","text":"63","textHi":"63"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Every term increases by 8, so 47+8 = 55.","explanationHi":"हर पद में 8 जोड़ा जाता है, इसलिए 47+8 = 55।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-008', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-008","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 17, 26, 35, 44, 53, ?","statementHi":"अगला पद ज्ञात कीजिए: 17, 26, 35, 44, 53, ?","language":"en","options":[{"id":"opt_a","text":"53","textHi":"53"},{"id":"opt_b","text":"62","textHi":"62"},{"id":"opt_c","text":"71","textHi":"71"},{"id":"opt_d","text":"80","textHi":"80"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Every term increases by 9, so 53+9 = 62.","explanationHi":"हर पद में 9 जोड़ा जाता है, इसलिए 53+9 = 62।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-009', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-009","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 19, 29, 39, 49, 59, ?","statementHi":"अगला पद ज्ञात कीजिए: 19, 29, 39, 49, 59, ?","language":"en","options":[{"id":"opt_a","text":"69","textHi":"69"},{"id":"opt_b","text":"59","textHi":"59"},{"id":"opt_c","text":"79","textHi":"79"},{"id":"opt_d","text":"89","textHi":"89"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Every term increases by 10, so 59+10 = 69.","explanationHi":"हर पद में 10 जोड़ा जाता है, इसलिए 59+10 = 69।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-010', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'easy', '{"id":"ZST-NEW-VR-VER-003-010","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term: 21, 32, 43, 54, 65, ?","statementHi":"अगला पद ज्ञात कीजिए: 21, 32, 43, 54, 65, ?","language":"en","options":[{"id":"opt_a","text":"65","textHi":"65"},{"id":"opt_b","text":"98","textHi":"98"},{"id":"opt_c","text":"76","textHi":"76"},{"id":"opt_d","text":"87","textHi":"87"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Every term increases by 11, so 65+11 = 76.","explanationHi":"हर पद में 11 जोड़ा जाता है, इसलिए 65+11 = 76।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"easy","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-011', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-011","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 2, 4, 8, 16, 32, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 2, 4, 8, 16, 32, ?","language":"en","options":[{"id":"opt_a","text":"64","textHi":"64"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"68","textHi":"68"},{"id":"opt_d","text":"66","textHi":"66"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 2; 32 × 2 = 64.","explanationHi":"हर पद को 2 से गुणा किया जाता है; 32 × 2 = 64।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-012', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-012","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 3, 9, 27, 81, 243, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 3, 9, 27, 81, 243, ?","language":"en","options":[{"id":"opt_a","text":"243","textHi":"243"},{"id":"opt_b","text":"729","textHi":"729"},{"id":"opt_c","text":"735","textHi":"735"},{"id":"opt_d","text":"732","textHi":"732"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Each term is multiplied by 3; 243 × 3 = 729.","explanationHi":"हर पद को 3 से गुणा किया जाता है; 243 × 3 = 729।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-013', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-013","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 4, 8, 16, 32, 64, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 4, 8, 16, 32, 64, ?","language":"en","options":[{"id":"opt_a","text":"128","textHi":"128"},{"id":"opt_b","text":"132","textHi":"132"},{"id":"opt_c","text":"130","textHi":"130"},{"id":"opt_d","text":"64","textHi":"64"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 2; 64 × 2 = 128.","explanationHi":"हर पद को 2 से गुणा किया जाता है; 64 × 2 = 128।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-014', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-014","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 5, 15, 45, 135, 405, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 5, 15, 45, 135, 405, ?","language":"en","options":[{"id":"opt_a","text":"1215","textHi":"1215"},{"id":"opt_b","text":"405","textHi":"405"},{"id":"opt_c","text":"1218","textHi":"1218"},{"id":"opt_d","text":"1221","textHi":"1221"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 3; 405 × 3 = 1215.","explanationHi":"हर पद को 3 से गुणा किया जाता है; 405 × 3 = 1215।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-015', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-015","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 6, 12, 24, 48, 96, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 6, 12, 24, 48, 96, ?","language":"en","options":[{"id":"opt_a","text":"196","textHi":"196"},{"id":"opt_b","text":"192","textHi":"192"},{"id":"opt_c","text":"194","textHi":"194"},{"id":"opt_d","text":"96","textHi":"96"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Each term is multiplied by 2; 96 × 2 = 192.","explanationHi":"हर पद को 2 से गुणा किया जाता है; 96 × 2 = 192।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-016', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-016","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 7, 21, 63, 189, 567, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 7, 21, 63, 189, 567, ?","language":"en","options":[{"id":"opt_a","text":"1707","textHi":"1707"},{"id":"opt_b","text":"1704","textHi":"1704"},{"id":"opt_c","text":"567","textHi":"567"},{"id":"opt_d","text":"1701","textHi":"1701"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Each term is multiplied by 3; 567 × 3 = 1701.","explanationHi":"हर पद को 3 से गुणा किया जाता है; 567 × 3 = 1701।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-017', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-017","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 8, 16, 32, 64, 128, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 8, 16, 32, 64, 128, ?","language":"en","options":[{"id":"opt_a","text":"256","textHi":"256"},{"id":"opt_b","text":"260","textHi":"260"},{"id":"opt_c","text":"128","textHi":"128"},{"id":"opt_d","text":"258","textHi":"258"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 2; 128 × 2 = 256.","explanationHi":"हर पद को 2 से गुणा किया जाता है; 128 × 2 = 256।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-018', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-018","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 9, 27, 81, 243, 729, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 9, 27, 81, 243, 729, ?","language":"en","options":[{"id":"opt_a","text":"2190","textHi":"2190"},{"id":"opt_b","text":"2187","textHi":"2187"},{"id":"opt_c","text":"729","textHi":"729"},{"id":"opt_d","text":"2193","textHi":"2193"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Each term is multiplied by 3; 729 × 3 = 2187.","explanationHi":"हर पद को 3 से गुणा किया जाता है; 729 × 3 = 2187।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-019', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-019","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 10, 20, 40, 80, 160, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 10, 20, 40, 80, 160, ?","language":"en","options":[{"id":"opt_a","text":"320","textHi":"320"},{"id":"opt_b","text":"322","textHi":"322"},{"id":"opt_c","text":"324","textHi":"324"},{"id":"opt_d","text":"160","textHi":"160"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 2; 160 × 2 = 320.","explanationHi":"हर पद को 2 से गुणा किया जाता है; 160 × 2 = 320।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-020', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-020","topicCode":"VR-VER-003","type":"single_choice","statement":"Complete the multiplicative series: 11, 33, 99, 297, 891, ?","statementHi":"गुणात्मक श्रेणी पूरी कीजिए: 11, 33, 99, 297, 891, ?","language":"en","options":[{"id":"opt_a","text":"2673","textHi":"2673"},{"id":"opt_b","text":"2679","textHi":"2679"},{"id":"opt_c","text":"2676","textHi":"2676"},{"id":"opt_d","text":"891","textHi":"891"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Each term is multiplied by 3; 891 × 3 = 2673.","explanationHi":"हर पद को 3 से गुणा किया जाता है; 891 × 3 = 2673।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-021', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-021","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 3, 4, 7, 12, 19, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 3, 4, 7, 12, 19, ?","language":"en","options":[{"id":"opt_a","text":"33","textHi":"33"},{"id":"opt_b","text":"26","textHi":"26"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"28","textHi":"28"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 19+9 = 28.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 19+9 = 28।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-022', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-022","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 4, 5, 8, 13, 20, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 4, 5, 8, 13, 20, ?","language":"en","options":[{"id":"opt_a","text":"27","textHi":"27"},{"id":"opt_b","text":"29","textHi":"29"},{"id":"opt_c","text":"31","textHi":"31"},{"id":"opt_d","text":"34","textHi":"34"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 20+9 = 29.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 20+9 = 29।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-023', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-023","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 5, 6, 9, 14, 21, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 5, 6, 9, 14, 21, ?","language":"en","options":[{"id":"opt_a","text":"35","textHi":"35"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"30","textHi":"30"},{"id":"opt_d","text":"28","textHi":"28"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 21+9 = 30.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 21+9 = 30।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-024', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-024","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 6, 7, 10, 15, 22, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 6, 7, 10, 15, 22, ?","language":"en","options":[{"id":"opt_a","text":"36","textHi":"36"},{"id":"opt_b","text":"33","textHi":"33"},{"id":"opt_c","text":"31","textHi":"31"},{"id":"opt_d","text":"29","textHi":"29"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 22+9 = 31.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 22+9 = 31।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-025', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-025","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 7, 8, 11, 16, 23, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 7, 8, 11, 16, 23, ?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"37","textHi":"37"},{"id":"opt_c","text":"32","textHi":"32"},{"id":"opt_d","text":"34","textHi":"34"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 23+9 = 32.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 23+9 = 32।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-026', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-026","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 8, 9, 12, 17, 24, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 8, 9, 12, 17, 24, ?","language":"en","options":[{"id":"opt_a","text":"31","textHi":"31"},{"id":"opt_b","text":"35","textHi":"35"},{"id":"opt_c","text":"38","textHi":"38"},{"id":"opt_d","text":"33","textHi":"33"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 24+9 = 33.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 24+9 = 33।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-027', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-027","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 9, 10, 13, 18, 25, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 9, 10, 13, 18, 25, ?","language":"en","options":[{"id":"opt_a","text":"39","textHi":"39"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"34","textHi":"34"},{"id":"opt_d","text":"36","textHi":"36"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 25+9 = 34.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 25+9 = 34।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-028', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-028","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 10, 11, 14, 19, 26, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 10, 11, 14, 19, 26, ?","language":"en","options":[{"id":"opt_a","text":"40","textHi":"40"},{"id":"opt_b","text":"37","textHi":"37"},{"id":"opt_c","text":"35","textHi":"35"},{"id":"opt_d","text":"33","textHi":"33"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 26+9 = 35.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 26+9 = 35।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-029', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-029","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 11, 12, 15, 20, 27, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 11, 12, 15, 20, 27, ?","language":"en","options":[{"id":"opt_a","text":"34","textHi":"34"},{"id":"opt_b","text":"36","textHi":"36"},{"id":"opt_c","text":"41","textHi":"41"},{"id":"opt_d","text":"38","textHi":"38"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 27+9 = 36.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 27+9 = 36।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-030', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'medium', '{"id":"ZST-NEW-VR-VER-003-030","topicCode":"VR-VER-003","type":"single_choice","statement":"Identify the missing next number: 12, 13, 16, 21, 28, ?","statementHi":"अगली लुप्त संख्या ज्ञात कीजिए: 12, 13, 16, 21, 28, ?","language":"en","options":[{"id":"opt_a","text":"37","textHi":"37"},{"id":"opt_b","text":"39","textHi":"39"},{"id":"opt_c","text":"42","textHi":"42"},{"id":"opt_d","text":"35","textHi":"35"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The increments are 1,3,5,7; the next increment is 9, so 28+9 = 37.","explanationHi":"अंतर क्रमशः 1,3,5,7 हैं; अगला अंतर 9 है, इसलिए 28+9 = 37।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"medium","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-031', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-031","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 2, 4, 8, 14, 22, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 2, 4, 8, 14, 22, ?","language":"en","options":[{"id":"opt_a","text":"30","textHi":"30"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"34","textHi":"34"},{"id":"opt_d","text":"36","textHi":"36"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Differences are 2, 4, 6, 8; next is 10. Thus 22+10 = 32.","explanationHi":"अंतर 2, 4, 6, 8 हैं; अगला 10 होगा। अतः 22+10 = 32।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-032', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-032","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 3, 6, 12, 21, 33, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 3, 6, 12, 21, 33, ?","language":"en","options":[{"id":"opt_a","text":"51","textHi":"51"},{"id":"opt_b","text":"54","textHi":"54"},{"id":"opt_c","text":"48","textHi":"48"},{"id":"opt_d","text":"45","textHi":"45"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Differences are 3, 6, 9, 12; next is 15. Thus 33+15 = 48.","explanationHi":"अंतर 3, 6, 9, 12 हैं; अगला 15 होगा। अतः 33+15 = 48।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-033', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-033","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 4, 8, 16, 28, 44, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 4, 8, 16, 28, 44, ?","language":"en","options":[{"id":"opt_a","text":"72","textHi":"72"},{"id":"opt_b","text":"68","textHi":"68"},{"id":"opt_c","text":"64","textHi":"64"},{"id":"opt_d","text":"60","textHi":"60"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Differences are 4, 8, 12, 16; next is 20. Thus 44+20 = 64.","explanationHi":"अंतर 4, 8, 12, 16 हैं; अगला 20 होगा। अतः 44+20 = 64।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-034', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-034","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 5, 10, 20, 35, 55, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 5, 10, 20, 35, 55, ?","language":"en","options":[{"id":"opt_a","text":"85","textHi":"85"},{"id":"opt_b","text":"75","textHi":"75"},{"id":"opt_c","text":"80","textHi":"80"},{"id":"opt_d","text":"90","textHi":"90"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Differences are 5, 10, 15, 20; next is 25. Thus 55+25 = 80.","explanationHi":"अंतर 5, 10, 15, 20 हैं; अगला 25 होगा। अतः 55+25 = 80।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-035', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-035","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 6, 12, 24, 42, 66, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 6, 12, 24, 42, 66, ?","language":"en","options":[{"id":"opt_a","text":"108","textHi":"108"},{"id":"opt_b","text":"90","textHi":"90"},{"id":"opt_c","text":"102","textHi":"102"},{"id":"opt_d","text":"96","textHi":"96"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Differences are 6, 12, 18, 24; next is 30. Thus 66+30 = 96.","explanationHi":"अंतर 6, 12, 18, 24 हैं; अगला 30 होगा। अतः 66+30 = 96।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-036', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-036","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 7, 14, 28, 49, 77, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 7, 14, 28, 49, 77, ?","language":"en","options":[{"id":"opt_a","text":"126","textHi":"126"},{"id":"opt_b","text":"119","textHi":"119"},{"id":"opt_c","text":"105","textHi":"105"},{"id":"opt_d","text":"112","textHi":"112"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Differences are 7, 14, 21, 28; next is 35. Thus 77+35 = 112.","explanationHi":"अंतर 7, 14, 21, 28 हैं; अगला 35 होगा। अतः 77+35 = 112।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-037', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-037","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 8, 16, 32, 56, 88, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 8, 16, 32, 56, 88, ?","language":"en","options":[{"id":"opt_a","text":"144","textHi":"144"},{"id":"opt_b","text":"136","textHi":"136"},{"id":"opt_c","text":"128","textHi":"128"},{"id":"opt_d","text":"120","textHi":"120"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Differences are 8, 16, 24, 32; next is 40. Thus 88+40 = 128.","explanationHi":"अंतर 8, 16, 24, 32 हैं; अगला 40 होगा। अतः 88+40 = 128।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-038', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-038","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 9, 18, 36, 63, 99, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 9, 18, 36, 63, 99, ?","language":"en","options":[{"id":"opt_a","text":"144","textHi":"144"},{"id":"opt_b","text":"135","textHi":"135"},{"id":"opt_c","text":"153","textHi":"153"},{"id":"opt_d","text":"162","textHi":"162"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Differences are 9, 18, 27, 36; next is 45. Thus 99+45 = 144.","explanationHi":"अंतर 9, 18, 27, 36 हैं; अगला 45 होगा। अतः 99+45 = 144।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-039', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-039","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 10, 20, 40, 70, 110, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 10, 20, 40, 70, 110, ?","language":"en","options":[{"id":"opt_a","text":"170","textHi":"170"},{"id":"opt_b","text":"150","textHi":"150"},{"id":"opt_c","text":"180","textHi":"180"},{"id":"opt_d","text":"160","textHi":"160"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"Differences are 10, 20, 30, 40; next is 50. Thus 110+50 = 160.","explanationHi":"अंतर 10, 20, 30, 40 हैं; अगला 50 होगा। अतः 110+50 = 160।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('ZST-NEW-VR-VER-003-040', 'tax_subj_reasoning', 'tax_topic_reas_series', 'VR-VER-003', 'hard', '{"id":"ZST-NEW-VR-VER-003-040","topicCode":"VR-VER-003","type":"single_choice","statement":"Find the next term of the series: 11, 22, 44, 77, 121, ?","statementHi":"श्रेणी का अगला पद ज्ञात कीजिए: 11, 22, 44, 77, 121, ?","language":"en","options":[{"id":"opt_a","text":"198","textHi":"198"},{"id":"opt_b","text":"176","textHi":"176"},{"id":"opt_c","text":"165","textHi":"165"},{"id":"opt_d","text":"187","textHi":"187"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Differences are 11, 22, 33, 44; next is 55. Thus 121+55 = 176.","explanationHi":"अंतर 11, 22, 33, 44 हैं; अगला 55 होगा। अतः 121+55 = 176।","subjectId":"tax_subj_reasoning","topicId":"tax_topic_reas_series","subtopicId":null,"examCategoryIds":["tax_exam_ssc","tax_exam_railway"],"examCodes":["SSC_CGL","RRB_NTPC"],"difficulty":"hard","marks":2,"negativeMarks":0.5,"estimatedSeconds":60,"tags":["bilingual","new-draft-20261124"],"source":{"sourceType":"original","sourceName":"ZUSTUDY bilingual practice draft batch 2026-11-24","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"review":{"reviewerNotes":"AI-assisted draft; requires human editorial approval before publishing."},"status":"draft","version":1,"versionHistory":[],"authorName":"ZUSTUDY Draft Generation","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb)
+)
+INSERT INTO public.questions (
+  id,type,status,difficulty,subject_id,topic_id,exam_ids,language_mode,
+  marks,negative_marks,tags,is_sample,version,payload,topic_code
+)
+SELECT id,'single_choice','draft',difficulty,subject_id,topic_id,
+  ARRAY['tax_exam_ssc','tax_exam_railway']::text[],'bilingual',
+  2,0.5,ARRAY['bilingual','new-draft-20261124']::text[],false,1,payload,topic_code
+FROM source
+ON CONFLICT (id) DO NOTHING;
+
+COMMIT;
+-- OPTIONAL ZUSTUDY release gate: execute ONLY after editorial approval.
+-- Publishes exactly the 120 NEW questions from migration 00006.
+-- Does not change main 3,100-item static MCQ release flag or League banks.
+BEGIN;
+DO $$
+DECLARE n integer;
+BEGIN
+  SELECT count(*) INTO n FROM public.questions
+  WHERE id LIKE 'ZST-NEW-%' AND status = 'draft';
+  IF n <> 120 THEN
+    RAISE EXCEPTION 'Expected exactly 120 draft questions, found %; publication aborted', n;
+  END IF;
+END $$;
+
+UPDATE public.questions
+SET status = 'published',
+    published_at = now(),
+    updated_at = now(),
+    payload = jsonb_set(
+      jsonb_set(payload, '{status}', '"published"'::jsonb, true),
+      '{review,publishedAt}', to_jsonb(to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')), true
+    )
+WHERE id LIKE 'ZST-NEW-%' AND status = 'draft';
+COMMIT;
+-- ZUSTUDY original five-subject question extension (100 editorial DRAFTS).
+-- NEVER publish by merely running this migration. Protect existing production data.
+BEGIN;
+
+INSERT INTO public.taxonomy_subjects
+(id,code,name_en,name_hi,is_active,is_archived,sort_order,payload)
+VALUES
+  ('tax_subj_speed_maths','speed-maths','Speed Maths','स्पीड मैथ्स एवं त्वरित गणना',true,false,6,'{"id":"tax_subj_speed_maths","subjectCode":"SM","slug":"speed-maths","name":"Speed Maths","nameHi":"स्पीड मैथ्स एवं त्वरित गणना","category":"competitive","displayOrder":6,"isActive":true,"isArchived":false,"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_subj_general_awareness','general-awareness','General Awareness & GK','सामान्य जागरूकता एवं सामान्य ज्ञान',true,false,4,'{"id":"tax_subj_general_awareness","subjectCode":"GA","slug":"general-awareness","name":"General Awareness & GK","nameHi":"सामान्य जागरूकता एवं सामान्य ज्ञान","category":"competitive","displayOrder":4,"isActive":true,"isArchived":false,"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_subj_computer','computer-awareness','Computer Knowledge','कंप्यूटर ज्ञान एवं जागरूकता',true,false,7,'{"id":"tax_subj_computer","subjectCode":"CK","slug":"computer-awareness","name":"Computer Knowledge","nameHi":"कंप्यूटर ज्ञान एवं जागरूकता","category":"competitive","displayOrder":7,"isActive":true,"isArchived":false,"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_subj_professional_knowledge','professional-knowledge','Professional Knowledge','व्यावसायिक ज्ञान (IT Officer)',true,false,5,'{"id":"tax_subj_professional_knowledge","subjectCode":"PK","slug":"professional-knowledge","name":"Professional Knowledge","nameHi":"व्यावसायिक ज्ञान (IT Officer)","category":"competitive","displayOrder":5,"isActive":true,"isArchived":false,"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_subj_english','english','English Language & Comprehension','अंग्रेज़ी भाषा एवं बोधगम्यता',true,false,3,'{"id":"tax_subj_english","subjectCode":"EN","slug":"english","name":"English Language & Comprehension","nameHi":"अंग्रेज़ी भाषा एवं बोधगम्यता","category":"competitive","displayOrder":3,"isActive":true,"isArchived":false,"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.taxonomy_topics
+(id,subject_id,code,name_en,name_hi,is_active,is_archived,sort_order,topic_code,payload)
+VALUES
+  ('tax_topic_speed_approx','tax_subj_speed_maths','approximation-and-mental-math','Approximation, Squares, Cubes & Percentage Splits','सन्निकटन, वर्ग, घन एवं प्रतिशत विभाजन',true,false,1,'SM-CAL-001','{"id":"tax_topic_speed_approx","subjectId":"tax_subj_speed_maths","topicCode":"SM-CAL-001","parentTopicId":null,"slug":"approximation-and-mental-math","name":"Approximation, Squares, Cubes & Percentage Splits","nameHi":"सन्निकटन, वर्ग, घन एवं प्रतिशत विभाजन","chapterName":"Rapid Calculation & Approximation","applicableExamIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"displayOrder":1,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_sm_percentage_fractions_speed','tax_subj_speed_maths','fractions-percentage-speed','Fraction-to-Percentage Rapid Splits','भिन्न-प्रतिशत रूपांतरण एवं त्वरित गणना',true,false,2,'SM-CAL-002','{"id":"tax_topic_sm_percentage_fractions_speed","subjectId":"tax_subj_speed_maths","topicCode":"SM-CAL-002","parentTopicId":null,"slug":"fractions-percentage-speed","name":"Fraction-to-Percentage Rapid Splits","nameHi":"भिन्न-प्रतिशत रूपांतरण एवं त्वरित गणना","chapterName":"Rapid Calculation & Approximation","applicableExamIds":["tax_exam_banking","tax_exam_ssc"],"displayOrder":2,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_ga_polity','tax_subj_general_awareness','indian-polity-constitution','Indian Polity & Constitution','भारतीय राजव्यवस्था एवं संविधान',true,false,1,'GA-POL-001','{"id":"tax_topic_ga_polity","subjectId":"tax_subj_general_awareness","topicCode":"GA-POL-001","parentTopicId":null,"slug":"indian-polity-constitution","name":"Indian Polity & Constitution","nameHi":"भारतीय राजव्यवस्था एवं संविधान","chapterName":"Indian Polity & Constitution","applicableExamIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"displayOrder":1,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_ga_static_gk','tax_subj_general_awareness','static-gk-culture','Static GK, National Parks & Indian Heritage','स्टैटिक सामान्य ज्ञान, राष्ट्रीय उद्यान एवं धरोहर',true,false,2,'GA-STA-001','{"id":"tax_topic_ga_static_gk","subjectId":"tax_subj_general_awareness","topicCode":"GA-STA-001","parentTopicId":null,"slug":"static-gk-culture","name":"Static GK, National Parks & Indian Heritage","nameHi":"स्टैटिक सामान्य ज्ञान, राष्ट्रीय उद्यान एवं धरोहर","chapterName":"Static GK & Heritage","applicableExamIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"displayOrder":2,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_comp_fundamentals','tax_subj_computer','computer-architecture-os','Hardware, Memory & Operating Systems','हार्डवेयर, मेमोरी एवं ऑपरेटिंग सिस्टम',true,false,1,'CK-HW-001','{"id":"tax_topic_comp_fundamentals","subjectId":"tax_subj_computer","topicCode":"CK-HW-001","parentTopicId":null,"slug":"computer-architecture-os","name":"Hardware, Memory & Operating Systems","nameHi":"हार्डवेयर, मेमोरी एवं ऑपरेटिंग सिस्टम","chapterName":"Hardware, Memory & Operating Systems","applicableExamIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"displayOrder":1,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_comp_networking','tax_subj_computer','networking-and-security','Networking, Internet & Cybersecurity','नेटवर्किंग, इंटरनेट एवं साइबर सुरक्षा',true,false,2,'CK-NET-001','{"id":"tax_topic_comp_networking","subjectId":"tax_subj_computer","topicCode":"CK-NET-001","parentTopicId":null,"slug":"networking-and-security","name":"Networking, Internet & Cybersecurity","nameHi":"नेटवर्किंग, इंटरनेट एवं साइबर सुरक्षा","chapterName":"Networking, Internet & Cybersecurity","applicableExamIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"displayOrder":2,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_prof_it_so','tax_subj_professional_knowledge','specialist-officer-it-dbms','DBMS, Software Engineering & Data Structures','डीबीएमएस, सॉफ्टवेयर इंजीनियरिंग एवं डेटा स्ट्रक्चर',true,false,1,'PK-IT-001','{"id":"tax_topic_prof_it_so","subjectId":"tax_subj_professional_knowledge","topicCode":"PK-IT-001","parentTopicId":null,"slug":"specialist-officer-it-dbms","name":"DBMS, Software Engineering & Data Structures","nameHi":"डीबीएमएस, सॉफ्टवेयर इंजीनियरिंग एवं डेटा स्ट्रक्चर","chapterName":"Database, Software Engineering & Data Structures","applicableExamIds":["tax_exam_banking"],"displayOrder":1,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_pk_os_networks','tax_subj_professional_knowledge','os-computer-networks','Operating Systems & Computer Networks','ऑपरेटिंग सिस्टम एवं कंप्यूटर नेटवर्क',true,false,2,'PK-IT-002','{"id":"tax_topic_pk_os_networks","subjectId":"tax_subj_professional_knowledge","topicCode":"PK-IT-002","parentTopicId":null,"slug":"os-computer-networks","name":"Operating Systems & Computer Networks","nameHi":"ऑपरेटिंग सिस्टम एवं कंप्यूटर नेटवर्क","chapterName":"Operating Systems & Computer Networks","applicableExamIds":["tax_exam_banking"],"displayOrder":2,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_eng_grammar','tax_subj_english','grammar-error-detection','Grammar & Error Detection','व्याकरण एवं त्रुटि पहचान',true,false,1,'EN-GRM-001','{"id":"tax_topic_eng_grammar","subjectId":"tax_subj_english","topicCode":"EN-GRM-001","parentTopicId":null,"slug":"grammar-error-detection","name":"Grammar & Error Detection","nameHi":"व्याकरण एवं त्रुटि पहचान","chapterName":"Grammar & Usage","applicableExamIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"displayOrder":1,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb),
+  ('tax_topic_eng_vocabulary','tax_subj_english','vocabulary','Vocabulary, Idioms & One-Word Substitution','शब्दावली, मुहावरे एवं अनेक शब्दों के लिए एक शब्द',true,false,2,'EN-VOC-001','{"id":"tax_topic_eng_vocabulary","subjectId":"tax_subj_english","topicCode":"EN-VOC-001","parentTopicId":null,"slug":"vocabulary","name":"Vocabulary, Idioms & One-Word Substitution","nameHi":"शब्दावली, मुहावरे एवं अनेक शब्दों के लिए एक शब्द","chapterName":"Vocabulary & Word Power","applicableExamIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"displayOrder":2,"isActive":true,"isArchived":false,"difficulty":"medium","createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z"}'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_speed_approx' AND (subject_id <> 'tax_subj_speed_maths' OR topic_code IS DISTINCT FROM 'SM-CAL-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_speed_approx'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_sm_percentage_fractions_speed' AND (subject_id <> 'tax_subj_speed_maths' OR topic_code IS DISTINCT FROM 'SM-CAL-002')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_sm_percentage_fractions_speed'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_ga_polity' AND (subject_id <> 'tax_subj_general_awareness' OR topic_code IS DISTINCT FROM 'GA-POL-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_ga_polity'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_ga_static_gk' AND (subject_id <> 'tax_subj_general_awareness' OR topic_code IS DISTINCT FROM 'GA-STA-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_ga_static_gk'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_comp_fundamentals' AND (subject_id <> 'tax_subj_computer' OR topic_code IS DISTINCT FROM 'CK-HW-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_comp_fundamentals'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_comp_networking' AND (subject_id <> 'tax_subj_computer' OR topic_code IS DISTINCT FROM 'CK-NET-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_comp_networking'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_prof_it_so' AND (subject_id <> 'tax_subj_professional_knowledge' OR topic_code IS DISTINCT FROM 'PK-IT-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_prof_it_so'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_pk_os_networks' AND (subject_id <> 'tax_subj_professional_knowledge' OR topic_code IS DISTINCT FROM 'PK-IT-002')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_pk_os_networks'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_eng_grammar' AND (subject_id <> 'tax_subj_english' OR topic_code IS DISTINCT FROM 'EN-GRM-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_eng_grammar'; END IF;
+  IF EXISTS (SELECT 1 FROM public.taxonomy_topics WHERE id='tax_topic_eng_vocabulary' AND (subject_id <> 'tax_subj_english' OR topic_code IS DISTINCT FROM 'EN-VOC-001')) THEN RAISE EXCEPTION 'Topic taxonomy conflict: tax_topic_eng_vocabulary'; END IF;
+ IF (SELECT count(*) FROM public.taxonomy_subjects WHERE id IN ('tax_subj_speed_maths','tax_subj_general_awareness','tax_subj_computer','tax_subj_professional_knowledge','tax_subj_english')) <> 5 THEN
+  RAISE EXCEPTION 'Missing expected five taxonomy subjects'; END IF;
+ IF (SELECT count(*) FROM public.taxonomy_topics WHERE id IN ('tax_topic_speed_approx','tax_topic_sm_percentage_fractions_speed','tax_topic_ga_polity','tax_topic_ga_static_gk','tax_topic_comp_fundamentals','tax_topic_comp_networking','tax_topic_prof_it_so','tax_topic_pk_os_networks','tax_topic_eng_grammar','tax_topic_eng_vocabulary')) <> 10 THEN
+  RAISE EXCEPTION 'Missing expected ten taxonomy topics'; END IF;
+END $$;
+
+WITH source(id,subject_id,topic_id,topic_code,difficulty,language_mode,exam_ids,payload) AS (
+ VALUES
+  ('ZST-FIVE-SM-CAL-001-001','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','easy','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-001","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 18 × 25 mentally.","statementHi":"18 × 25 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"460","textHi":"460"},{"id":"opt_b","text":"450","textHi":"450"},{"id":"opt_c","text":"440","textHi":"440"},{"id":"opt_d","text":"470","textHi":"470"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"18 × 25 = 450.","explanationHi":"18 × 25 = 450।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-002','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','easy','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-002","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 24 × 16 mentally.","statementHi":"24 × 16 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"384","textHi":"384"},{"id":"opt_b","text":"394","textHi":"394"},{"id":"opt_c","text":"374","textHi":"374"},{"id":"opt_d","text":"404","textHi":"404"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"24 × 16 = 384.","explanationHi":"24 × 16 = 384।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-003','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','easy','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-003","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 36 × 15 mentally.","statementHi":"36 × 15 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"560","textHi":"560"},{"id":"opt_b","text":"550","textHi":"550"},{"id":"opt_c","text":"530","textHi":"530"},{"id":"opt_d","text":"540","textHi":"540"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"36 × 15 = 540.","explanationHi":"36 × 15 = 540।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-004','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','easy','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-004","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 45 × 12 mentally.","statementHi":"45 × 12 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"530","textHi":"530"},{"id":"opt_b","text":"550","textHi":"550"},{"id":"opt_c","text":"540","textHi":"540"},{"id":"opt_d","text":"560","textHi":"560"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"45 × 12 = 540.","explanationHi":"45 × 12 = 540।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-005','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','easy','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-005","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 72 × 11 mentally.","statementHi":"72 × 11 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"802","textHi":"802"},{"id":"opt_b","text":"792","textHi":"792"},{"id":"opt_c","text":"782","textHi":"782"},{"id":"opt_d","text":"812","textHi":"812"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"72 × 11 = 792.","explanationHi":"72 × 11 = 792।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-006','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','medium','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-006","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 28 × 35 mentally.","statementHi":"28 × 35 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"980","textHi":"980"},{"id":"opt_b","text":"990","textHi":"990"},{"id":"opt_c","text":"970","textHi":"970"},{"id":"opt_d","text":"1000","textHi":"1000"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"28 × 35 = 980.","explanationHi":"28 × 35 = 980।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-007','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','medium','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-007","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 64 × 17 mentally.","statementHi":"64 × 17 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"1108","textHi":"1108"},{"id":"opt_b","text":"1098","textHi":"1098"},{"id":"opt_c","text":"1078","textHi":"1078"},{"id":"opt_d","text":"1088","textHi":"1088"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"64 × 17 = 1088.","explanationHi":"64 × 17 = 1088।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-008','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','medium','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-008","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 125 × 8 mentally.","statementHi":"125 × 8 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"990","textHi":"990"},{"id":"opt_b","text":"1010","textHi":"1010"},{"id":"opt_c","text":"1000","textHi":"1000"},{"id":"opt_d","text":"1020","textHi":"1020"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"125 × 8 = 1000.","explanationHi":"125 × 8 = 1000।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-009','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','medium','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-009","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 48 × 25 mentally.","statementHi":"48 × 25 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"1210","textHi":"1210"},{"id":"opt_b","text":"1200","textHi":"1200"},{"id":"opt_c","text":"1190","textHi":"1190"},{"id":"opt_d","text":"1220","textHi":"1220"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"48 × 25 = 1200.","explanationHi":"48 × 25 = 1200।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-001-010','tax_subj_speed_maths','tax_topic_speed_approx','SM-CAL-001','medium','bilingual','{tax_exam_banking,tax_exam_ssc,tax_exam_railway}','{"id":"ZST-FIVE-SM-CAL-001-010","topicCode":"SM-CAL-001","type":"single_choice","statement":"Calculate 96 × 15 mentally.","statementHi":"96 × 15 का मानसिक गणना से मान निकालिए।","language":"en","options":[{"id":"opt_a","text":"1440","textHi":"1440"},{"id":"opt_b","text":"1450","textHi":"1450"},{"id":"opt_c","text":"1430","textHi":"1430"},{"id":"opt_d","text":"1460","textHi":"1460"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"96 × 15 = 1440.","explanationHi":"96 × 15 = 1440।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_speed_approx","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-001','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','easy','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-001","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 1/2 into a percentage.","statementHi":"1/2 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"60%","textHi":"60%"},{"id":"opt_b","text":"50%","textHi":"50%"},{"id":"opt_c","text":"40%","textHi":"40%"},{"id":"opt_d","text":"70%","textHi":"70%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"(1/2) × 100 = 50%.","explanationHi":"(1/2) × 100 = 50%।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-002','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','easy','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-002","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 1/4 into a percentage.","statementHi":"1/4 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"25%","textHi":"25%"},{"id":"opt_b","text":"35%","textHi":"35%"},{"id":"opt_c","text":"15%","textHi":"15%"},{"id":"opt_d","text":"45%","textHi":"45%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"(1/4) × 100 = 25%.","explanationHi":"(1/4) × 100 = 25%।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-003','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','easy','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-003","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 3/4 into a percentage.","statementHi":"3/4 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"95%","textHi":"95%"},{"id":"opt_b","text":"85%","textHi":"85%"},{"id":"opt_c","text":"65%","textHi":"65%"},{"id":"opt_d","text":"75%","textHi":"75%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"(3/4) × 100 = 75%.","explanationHi":"(3/4) × 100 = 75%।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-004','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','easy','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-004","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 1/5 into a percentage.","statementHi":"1/5 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"10%","textHi":"10%"},{"id":"opt_b","text":"30%","textHi":"30%"},{"id":"opt_c","text":"20%","textHi":"20%"},{"id":"opt_d","text":"40%","textHi":"40%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"(1/5) × 100 = 20%.","explanationHi":"(1/5) × 100 = 20%।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-005','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','easy','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-005","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 2/5 into a percentage.","statementHi":"2/5 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"50%","textHi":"50%"},{"id":"opt_b","text":"40%","textHi":"40%"},{"id":"opt_c","text":"30%","textHi":"30%"},{"id":"opt_d","text":"60%","textHi":"60%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"(2/5) × 100 = 40%.","explanationHi":"(2/5) × 100 = 40%।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-006','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','medium','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-006","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 3/5 into a percentage.","statementHi":"3/5 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"60%","textHi":"60%"},{"id":"opt_b","text":"70%","textHi":"70%"},{"id":"opt_c","text":"50%","textHi":"50%"},{"id":"opt_d","text":"80%","textHi":"80%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"(3/5) × 100 = 60%.","explanationHi":"(3/5) × 100 = 60%।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-007','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','medium','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-007","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 1/8 into a percentage.","statementHi":"1/8 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"32.5%","textHi":"32.5%"},{"id":"opt_b","text":"22.5%","textHi":"22.5%"},{"id":"opt_c","text":"2.5%","textHi":"2.5%"},{"id":"opt_d","text":"12.5%","textHi":"12.5%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"(1/8) × 100 = 12.5%.","explanationHi":"(1/8) × 100 = 12.5%।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-008','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','medium','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-008","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 3/8 into a percentage.","statementHi":"3/8 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"27.5%","textHi":"27.5%"},{"id":"opt_b","text":"47.5%","textHi":"47.5%"},{"id":"opt_c","text":"37.5%","textHi":"37.5%"},{"id":"opt_d","text":"57.5%","textHi":"57.5%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"(3/8) × 100 = 37.5%.","explanationHi":"(3/8) × 100 = 37.5%।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-009','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','medium','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-009","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 5/8 into a percentage.","statementHi":"5/8 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"72.5%","textHi":"72.5%"},{"id":"opt_b","text":"62.5%","textHi":"62.5%"},{"id":"opt_c","text":"52.5%","textHi":"52.5%"},{"id":"opt_d","text":"82.5%","textHi":"82.5%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"(5/8) × 100 = 62.5%.","explanationHi":"(5/8) × 100 = 62.5%।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-SM-CAL-002-010','tax_subj_speed_maths','tax_topic_sm_percentage_fractions_speed','SM-CAL-002','medium','bilingual','{tax_exam_banking,tax_exam_ssc}','{"id":"ZST-FIVE-SM-CAL-002-010","topicCode":"SM-CAL-002","type":"single_choice","statement":"Convert 7/8 into a percentage.","statementHi":"7/8 को प्रतिशत में बदलिए।","language":"en","options":[{"id":"opt_a","text":"87.5%","textHi":"87.5%"},{"id":"opt_b","text":"97.5%","textHi":"97.5%"},{"id":"opt_c","text":"77.5%","textHi":"77.5%"},{"id":"opt_d","text":"107.5%","textHi":"107.5%"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"(7/8) × 100 = 87.5%.","explanationHi":"(7/8) × 100 = 87.5%।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking","tax_exam_ssc"],"examCodes":[],"subjectId":"tax_subj_speed_maths","topicId":"tax_topic_sm_percentage_fractions_speed","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","sm-cal-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-001','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-001","topicCode":"GA-POL-001","type":"single_choice","statement":"Which Part of the Indian Constitution contains Fundamental Rights?","statementHi":"भारतीय संविधान के किस भाग में मौलिक अधिकार हैं?","language":"en","options":[{"id":"opt_a","text":"Part I","textHi":"भाग I"},{"id":"opt_b","text":"Part II","textHi":"भाग II"},{"id":"opt_c","text":"Part III","textHi":"भाग III"},{"id":"opt_d","text":"Part IV","textHi":"भाग IV"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Fundamental Rights are in Part III (Articles 12–35).","explanationHi":"मौलिक अधिकार भाग III (अनुच्छेद 12–35) में हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-002','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-002","topicCode":"GA-POL-001","type":"single_choice","statement":"Which Article guarantees equality before the law?","statementHi":"कौन-सा अनुच्छेद विधि के समक्ष समानता सुनिश्चित करता है?","language":"en","options":[{"id":"opt_a","text":"Article 14","textHi":"अनुच्छेद 14"},{"id":"opt_b","text":"Article 19","textHi":"अनुच्छेद 19"},{"id":"opt_c","text":"Article 21","textHi":"अनुच्छेद 21"},{"id":"opt_d","text":"Article 32","textHi":"अनुच्छेद 32"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Article 14 guarantees equality before the law and equal protection of laws.","explanationHi":"अनुच्छेद 14 विधि के समक्ष समानता और विधियों के समान संरक्षण की गारंटी देता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-003','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-003","topicCode":"GA-POL-001","type":"single_choice","statement":"Who is the constitutional head of the Union executive in India?","statementHi":"भारत में संघ की कार्यपालिका का संवैधानिक प्रमुख कौन है?","language":"en","options":[{"id":"opt_a","text":"Prime Minister","textHi":"प्रधानमंत्री"},{"id":"opt_b","text":"President","textHi":"राष्ट्रपति"},{"id":"opt_c","text":"Chief Justice of India","textHi":"भारत के मुख्य न्यायाधीश"},{"id":"opt_d","text":"Speaker of Lok Sabha","textHi":"लोकसभा अध्यक्ष"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The President is the constitutional head of the Union executive.","explanationHi":"राष्ट्रपति संघ की कार्यपालिका के संवैधानिक प्रमुख हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-004','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-004","topicCode":"GA-POL-001","type":"single_choice","statement":"Which House of Parliament is a permanent body?","statementHi":"संसद का कौन-सा सदन स्थायी निकाय है?","language":"en","options":[{"id":"opt_a","text":"Lok Sabha","textHi":"लोकसभा"},{"id":"opt_b","text":"Rajya Sabha","textHi":"राज्यसभा"},{"id":"opt_c","text":"Both houses","textHi":"दोनों सदन"},{"id":"opt_d","text":"Neither house","textHi":"कोई भी सदन नहीं"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The Rajya Sabha is not dissolved; one-third of its members retire every two years.","explanationHi":"राज्यसभा भंग नहीं होती; इसके एक-तिहाई सदस्य हर दो वर्ष में सेवानिवृत्त होते हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-005','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-005","topicCode":"GA-POL-001","type":"single_choice","statement":"The Directive Principles of State Policy appear in which Part?","statementHi":"राज्य के नीति निदेशक तत्व किस भाग में हैं?","language":"en","options":[{"id":"opt_a","text":"Part II","textHi":"भाग II"},{"id":"opt_b","text":"Part III","textHi":"भाग III"},{"id":"opt_c","text":"Part IV","textHi":"भाग IV"},{"id":"opt_d","text":"Part V","textHi":"भाग V"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The Directive Principles are in Part IV.","explanationHi":"नीति निदेशक तत्व भाग IV में हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-006','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-006","topicCode":"GA-POL-001","type":"single_choice","statement":"Which Article provides the right to constitutional remedies?","statementHi":"संवैधानिक उपचारों का अधिकार किस अनुच्छेद में दिया गया है?","language":"en","options":[{"id":"opt_a","text":"Article 17","textHi":"अनुच्छेद 17"},{"id":"opt_b","text":"Article 25","textHi":"अनुच्छेद 25"},{"id":"opt_c","text":"Article 32","textHi":"अनुच्छेद 32"},{"id":"opt_d","text":"Article 44","textHi":"अनुच्छेद 44"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Article 32 allows a person to approach the Supreme Court to enforce Fundamental Rights.","explanationHi":"अनुच्छेद 32 मौलिक अधिकारों के प्रवर्तन हेतु सर्वोच्च न्यायालय जाने की अनुमति देता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-007','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-007","topicCode":"GA-POL-001","type":"single_choice","statement":"Who presides over the Lok Sabha in ordinary proceedings?","statementHi":"सामान्य कार्यवाही में लोकसभा की अध्यक्षता कौन करता है?","language":"en","options":[{"id":"opt_a","text":"President","textHi":"राष्ट्रपति"},{"id":"opt_b","text":"Speaker","textHi":"लोकसभा अध्यक्ष"},{"id":"opt_c","text":"Vice-President","textHi":"उपराष्ट्रपति"},{"id":"opt_d","text":"Governor","textHi":"राज्यपाल"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The Speaker presides over Lok Sabha proceedings.","explanationHi":"लोकसभा की कार्यवाही की अध्यक्षता लोकसभा अध्यक्ष करते हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-008','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-008","topicCode":"GA-POL-001","type":"single_choice","statement":"Fundamental Duties were added by which Constitutional Amendment?","statementHi":"मौलिक कर्तव्य किस संविधान संशोधन से जोड़े गए?","language":"en","options":[{"id":"opt_a","text":"24th","textHi":"24वाँ"},{"id":"opt_b","text":"42nd","textHi":"42वाँ"},{"id":"opt_c","text":"44th","textHi":"44वाँ"},{"id":"opt_d","text":"73rd","textHi":"73वाँ"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The 42nd Amendment Act, 1976 added Fundamental Duties.","explanationHi":"42वें संविधान संशोधन अधिनियम, 1976 ने मौलिक कर्तव्य जोड़े।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-009','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-009","topicCode":"GA-POL-001","type":"single_choice","statement":"Which schedule lists the languages recognized by the Constitution?","statementHi":"संविधान द्वारा मान्यता प्राप्त भाषाएँ किस अनुसूची में हैं?","language":"en","options":[{"id":"opt_a","text":"Fifth Schedule","textHi":"पाँचवीं अनुसूची"},{"id":"opt_b","text":"Sixth Schedule","textHi":"छठी अनुसूची"},{"id":"opt_c","text":"Eighth Schedule","textHi":"आठवीं अनुसूची"},{"id":"opt_d","text":"Tenth Schedule","textHi":"दसवीं अनुसूची"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The Eighth Schedule lists constitutionally recognized languages.","explanationHi":"आठवीं अनुसूची में संविधान द्वारा मान्यता प्राप्त भाषाएँ सूचीबद्ध हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-POL-001-010','tax_subj_general_awareness','tax_topic_ga_polity','GA-POL-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_civil_services,tax_exam_state_govt,tax_exam_police_defence}','{"id":"ZST-FIVE-GA-POL-001-010","topicCode":"GA-POL-001","type":"single_choice","statement":"Who administers the oath of office to the President of India?","statementHi":"भारत के राष्ट्रपति को पद की शपथ कौन दिलाता है?","language":"en","options":[{"id":"opt_a","text":"Prime Minister","textHi":"प्रधानमंत्री"},{"id":"opt_b","text":"Chief Justice of India","textHi":"भारत के मुख्य न्यायाधीश"},{"id":"opt_c","text":"Lok Sabha Speaker","textHi":"लोकसभा अध्यक्ष"},{"id":"opt_d","text":"Attorney General","textHi":"महान्यायवादी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The Chief Justice of India, or the senior-most available Supreme Court judge, administers the oath.","explanationHi":"भारत के मुख्य न्यायाधीश, या उनकी अनुपस्थिति में सर्वोच्च न्यायालय के वरिष्ठतम उपलब्ध न्यायाधीश, शपथ दिलाते हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_civil_services","tax_exam_state_govt","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_polity","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-pol-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-001','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-001","topicCode":"GA-STA-001","type":"single_choice","statement":"Kaziranga National Park is located in which state?","statementHi":"काजीरंगा राष्ट्रीय उद्यान किस राज्य में है?","language":"en","options":[{"id":"opt_a","text":"Assam","textHi":"असम"},{"id":"opt_b","text":"Rajasthan","textHi":"राजस्थान"},{"id":"opt_c","text":"Kerala","textHi":"केरल"},{"id":"opt_d","text":"Gujarat","textHi":"गुजरात"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Kaziranga National Park is in Assam.","explanationHi":"काजीरंगा राष्ट्रीय उद्यान असम में है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-002','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-002","topicCode":"GA-STA-001","type":"single_choice","statement":"Which Indian classical dance form originated in Kerala?","statementHi":"कौन-सा भारतीय शास्त्रीय नृत्य केरल से संबंधित है?","language":"en","options":[{"id":"opt_a","text":"Kathakali","textHi":"कथकली"},{"id":"opt_b","text":"Kathak","textHi":"कथक"},{"id":"opt_c","text":"Manipuri","textHi":"मणिपुरी"},{"id":"opt_d","text":"Odissi","textHi":"ओडिसी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Kathakali developed in Kerala.","explanationHi":"कथकली का विकास केरल में हुआ।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-003','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-003","topicCode":"GA-STA-001","type":"single_choice","statement":"The Ajanta Caves are in which state?","statementHi":"अजंता गुफाएँ किस राज्य में हैं?","language":"en","options":[{"id":"opt_a","text":"Madhya Pradesh","textHi":"मध्य प्रदेश"},{"id":"opt_b","text":"Maharashtra","textHi":"महाराष्ट्र"},{"id":"opt_c","text":"Odisha","textHi":"ओडिशा"},{"id":"opt_d","text":"Bihar","textHi":"बिहार"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The Ajanta Caves are in Maharashtra.","explanationHi":"अजंता गुफाएँ महाराष्ट्र में हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-004','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-004","topicCode":"GA-STA-001","type":"single_choice","statement":"Which monument is located in Agra?","statementHi":"आगरा में कौन-सा स्मारक स्थित है?","language":"en","options":[{"id":"opt_a","text":"Qutub Minar","textHi":"कुतुब मीनार"},{"id":"opt_b","text":"Gateway of India","textHi":"गेटवे ऑफ इंडिया"},{"id":"opt_c","text":"Taj Mahal","textHi":"ताजमहल"},{"id":"opt_d","text":"Sanchi Stupa","textHi":"साँची स्तूप"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The Taj Mahal is located in Agra, Uttar Pradesh.","explanationHi":"ताजमहल आगरा, उत्तर प्रदेश में स्थित है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-005','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','easy','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-005","topicCode":"GA-STA-001","type":"single_choice","statement":"Bharatanatyam is traditionally associated with which state?","statementHi":"भरतनाट्यम परंपरागत रूप से किस राज्य से जुड़ा है?","language":"en","options":[{"id":"opt_a","text":"Tamil Nadu","textHi":"तमिलनाडु"},{"id":"opt_b","text":"Punjab","textHi":"पंजाब"},{"id":"opt_c","text":"Assam","textHi":"असम"},{"id":"opt_d","text":"Goa","textHi":"गोवा"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Bharatanatyam is a classical dance form associated with Tamil Nadu.","explanationHi":"भरतनाट्यम तमिलनाडु से जुड़ा शास्त्रीय नृत्य है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-006','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-006","topicCode":"GA-STA-001","type":"single_choice","statement":"In which state is Gir National Park located?","statementHi":"गिर राष्ट्रीय उद्यान किस राज्य में है?","language":"en","options":[{"id":"opt_a","text":"Gujarat","textHi":"गुजरात"},{"id":"opt_b","text":"Assam","textHi":"असम"},{"id":"opt_c","text":"Uttarakhand","textHi":"उत्तराखंड"},{"id":"opt_d","text":"Karnataka","textHi":"कर्नाटक"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Gir National Park is in Gujarat.","explanationHi":"गिर राष्ट्रीय उद्यान गुजरात में है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-007','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-007","topicCode":"GA-STA-001","type":"single_choice","statement":"Which city is home to the Golden Temple?","statementHi":"स्वर्ण मंदिर किस शहर में है?","language":"en","options":[{"id":"opt_a","text":"Amritsar","textHi":"अमृतसर"},{"id":"opt_b","text":"Jaipur","textHi":"जयपुर"},{"id":"opt_c","text":"Varanasi","textHi":"वाराणसी"},{"id":"opt_d","text":"Bhopal","textHi":"भोपाल"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The Golden Temple is in Amritsar, Punjab.","explanationHi":"स्वर्ण मंदिर अमृतसर, पंजाब में है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-008','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-008","topicCode":"GA-STA-001","type":"single_choice","statement":"The Sun Temple at Konark is in which state?","statementHi":"कोणार्क का सूर्य मंदिर किस राज्य में है?","language":"en","options":[{"id":"opt_a","text":"Odisha","textHi":"ओडिशा"},{"id":"opt_b","text":"Bihar","textHi":"बिहार"},{"id":"opt_c","text":"Gujarat","textHi":"गुजरात"},{"id":"opt_d","text":"Haryana","textHi":"हरियाणा"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The Konark Sun Temple is in Odisha.","explanationHi":"कोणार्क सूर्य मंदिर ओडिशा में है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-009','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-009","topicCode":"GA-STA-001","type":"single_choice","statement":"Which famous stupa is in Madhya Pradesh?","statementHi":"कौन-सा प्रसिद्ध स्तूप मध्य प्रदेश में है?","language":"en","options":[{"id":"opt_a","text":"Sanchi Stupa","textHi":"साँची स्तूप"},{"id":"opt_b","text":"Dhamek Stupa","textHi":"धमेक स्तूप"},{"id":"opt_c","text":"Shanti Stupa Leh","textHi":"शांति स्तूप लेह"},{"id":"opt_d","text":"Kesariya Stupa","textHi":"केसरिया स्तूप"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Sanchi Stupa is in Madhya Pradesh.","explanationHi":"साँची स्तूप मध्य प्रदेश में है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-GA-STA-001-010','tax_subj_general_awareness','tax_topic_ga_static_gk','GA-STA-001','medium','bilingual','{tax_exam_ssc,tax_exam_railway,tax_exam_state_govt}','{"id":"ZST-FIVE-GA-STA-001-010","topicCode":"GA-STA-001","type":"single_choice","statement":"Which Indian state is known for the classical dance Odissi?","statementHi":"ओडिसी शास्त्रीय नृत्य किस राज्य से संबंधित है?","language":"en","options":[{"id":"opt_a","text":"Odisha","textHi":"ओडिशा"},{"id":"opt_b","text":"Kerala","textHi":"केरल"},{"id":"opt_c","text":"Manipur","textHi":"मणिपुर"},{"id":"opt_d","text":"Andhra Pradesh","textHi":"आंध्र प्रदेश"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Odissi is a classical dance tradition of Odisha.","explanationHi":"ओडिसी ओडिशा की शास्त्रीय नृत्य परंपरा है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_railway","tax_exam_state_govt"],"examCodes":[],"subjectId":"tax_subj_general_awareness","topicId":"tax_topic_ga_static_gk","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ga-sta-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-001','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-001","topicCode":"CK-HW-001","type":"single_choice","statement":"Which component executes arithmetic and logical operations?","statementHi":"कौन-सा घटक अंकगणितीय तथा तार्किक क्रियाएँ करता है?","language":"en","options":[{"id":"opt_a","text":"ALU","textHi":"एएलयू"},{"id":"opt_b","text":"SSD","textHi":"एसएसडी"},{"id":"opt_c","text":"Monitor","textHi":"मॉनिटर"},{"id":"opt_d","text":"Printer","textHi":"प्रिंटर"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"The Arithmetic Logic Unit (ALU) performs arithmetic and logic operations.","explanationHi":"अंकगणित एवं तर्क इकाई (ALU) ये क्रियाएँ करती है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-002','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-002","topicCode":"CK-HW-001","type":"single_choice","statement":"Which memory normally loses its contents when power is switched off?","statementHi":"बिजली बंद होने पर सामान्यतः कौन-सी मेमोरी अपना डेटा खो देती है?","language":"en","options":[{"id":"opt_a","text":"ROM","textHi":"रोम"},{"id":"opt_b","text":"RAM","textHi":"रैम"},{"id":"opt_c","text":"SSD","textHi":"एसएसडी"},{"id":"opt_d","text":"Flash memory","textHi":"फ्लैश मेमोरी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"RAM is volatile memory.","explanationHi":"रैम अस्थिर (वोलेटाइल) मेमोरी है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-003','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-003","topicCode":"CK-HW-001","type":"single_choice","statement":"Which device is primarily used to enter typed text?","statementHi":"टाइप किया गया पाठ दर्ज करने के लिए मुख्यतः कौन-सा उपकरण है?","language":"en","options":[{"id":"opt_a","text":"Keyboard","textHi":"कीबोर्ड"},{"id":"opt_b","text":"Monitor","textHi":"मॉनिटर"},{"id":"opt_c","text":"Speaker","textHi":"स्पीकर"},{"id":"opt_d","text":"Projector","textHi":"प्रोजेक्टर"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A keyboard is an input device for typed text.","explanationHi":"कीबोर्ड पाठ दर्ज करने वाला इनपुट उपकरण है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-004','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-004","topicCode":"CK-HW-001","type":"single_choice","statement":"What does CPU stand for?","statementHi":"CPU का पूरा नाम क्या है?","language":"en","options":[{"id":"opt_a","text":"Central Processing Unit","textHi":"सेंट्रल प्रोसेसिंग यूनिट"},{"id":"opt_b","text":"Computer Primary Utility","textHi":"कंप्यूटर प्राइमरी यूटिलिटी"},{"id":"opt_c","text":"Central Program Upload","textHi":"सेंट्रल प्रोग्राम अपलोड"},{"id":"opt_d","text":"Core Power Unit","textHi":"कोर पावर यूनिट"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"CPU stands for Central Processing Unit.","explanationHi":"CPU का अर्थ सेंट्रल प्रोसेसिंग यूनिट है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-005','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-005","topicCode":"CK-HW-001","type":"single_choice","statement":"Which storage device has no moving mechanical platters?","statementHi":"किस स्टोरेज उपकरण में घूमने वाली यांत्रिक प्लेटें नहीं होतीं?","language":"en","options":[{"id":"opt_a","text":"Hard disk drive","textHi":"हार्ड डिस्क ड्राइव"},{"id":"opt_b","text":"Solid-state drive","textHi":"सॉलिड-स्टेट ड्राइव"},{"id":"opt_c","text":"Optical disc drive","textHi":"ऑप्टिकल डिस्क ड्राइव"},{"id":"opt_d","text":"Floppy drive","textHi":"फ्लॉपी ड्राइव"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"An SSD uses solid-state memory and has no spinning platters.","explanationHi":"SSD सॉलिड-स्टेट मेमोरी प्रयोग करता है; इसमें घूमने वाली प्लेटें नहीं होतीं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-006','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-006","topicCode":"CK-HW-001","type":"single_choice","statement":"Which software manages hardware resources and provides services to applications?","statementHi":"हार्डवेयर संसाधनों का प्रबंधन तथा ऐप को सेवाएँ कौन देता है?","language":"en","options":[{"id":"opt_a","text":"Operating system","textHi":"ऑपरेटिंग सिस्टम"},{"id":"opt_b","text":"Spreadsheet","textHi":"स्प्रेडशीट"},{"id":"opt_c","text":"Web browser","textHi":"वेब ब्राउज़र"},{"id":"opt_d","text":"Text document","textHi":"पाठ दस्तावेज"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"An operating system manages hardware and application services.","explanationHi":"ऑपरेटिंग सिस्टम हार्डवेयर और ऐप सेवाओं का प्रबंधन करता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-007','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-007","topicCode":"CK-HW-001","type":"single_choice","statement":"Which number system uses only the digits 0 and 1?","statementHi":"कौन-सी संख्या पद्धति केवल 0 और 1 का उपयोग करती है?","language":"en","options":[{"id":"opt_a","text":"Decimal","textHi":"दशमलव"},{"id":"opt_b","text":"Octal","textHi":"अष्टाधारी"},{"id":"opt_c","text":"Binary","textHi":"द्विआधारी"},{"id":"opt_d","text":"Hexadecimal","textHi":"षोडशाधारी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Binary is base 2 and uses digits 0 and 1.","explanationHi":"द्विआधारी पद्धति का आधार 2 है और इसमें 0 तथा 1 होते हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-008','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-008","topicCode":"CK-HW-001","type":"single_choice","statement":"How many bits are in one byte?","statementHi":"एक बाइट में कितने बिट होते हैं?","language":"en","options":[{"id":"opt_a","text":"4","textHi":"4"},{"id":"opt_b","text":"8","textHi":"8"},{"id":"opt_c","text":"16","textHi":"16"},{"id":"opt_d","text":"32","textHi":"32"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"One byte equals eight bits.","explanationHi":"एक बाइट में आठ बिट होते हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-009','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-009","topicCode":"CK-HW-001","type":"single_choice","statement":"Which is an example of an output device?","statementHi":"कौन-सा आउटपुट उपकरण का उदाहरण है?","language":"en","options":[{"id":"opt_a","text":"Mouse","textHi":"माउस"},{"id":"opt_b","text":"Scanner","textHi":"स्कैनर"},{"id":"opt_c","text":"Monitor","textHi":"मॉनिटर"},{"id":"opt_d","text":"Microphone","textHi":"माइक्रोफोन"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"A monitor displays computer output.","explanationHi":"मॉनिटर कंप्यूटर का आउटपुट प्रदर्शित करता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-HW-001-010','tax_subj_computer','tax_topic_comp_fundamentals','CK-HW-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-HW-001-010","topicCode":"CK-HW-001","type":"single_choice","statement":"What is the main purpose of an operating system file system?","statementHi":"ऑपरेटिंग सिस्टम में फाइल सिस्टम का मुख्य उद्देश्य क्या है?","language":"en","options":[{"id":"opt_a","text":"Organize stored files","textHi":"संग्रहीत फाइलें व्यवस्थित करना"},{"id":"opt_b","text":"Increase screen brightness","textHi":"स्क्रीन की चमक बढ़ाना"},{"id":"opt_c","text":"Create electrical power","textHi":"बिजली उत्पन्न करना"},{"id":"opt_d","text":"Cool the processor","textHi":"प्रोसेसर ठंडा करना"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A file system organizes and locates files on storage.","explanationHi":"फाइल सिस्टम स्टोरेज में फाइलों को व्यवस्थित और खोजने योग्य बनाता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_fundamentals","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-hw-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-001','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-001","topicCode":"CK-NET-001","type":"single_choice","statement":"What does HTTPS add to HTTP for ordinary web connections?","statementHi":"सामान्य वेब कनेक्शन में HTTPS, HTTP के साथ क्या जोड़ता है?","language":"en","options":[{"id":"opt_a","text":"Encryption via TLS","textHi":"TLS द्वारा एन्क्रिप्शन"},{"id":"opt_b","text":"Extra screen resolution","textHi":"अधिक स्क्रीन रिज़ॉल्यूशन"},{"id":"opt_c","text":"Faster CPU clock","textHi":"तेज़ CPU क्लॉक"},{"id":"opt_d","text":"Automatic antivirus installation","textHi":"अपने आप एंटीवायरस इंस्टॉल"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"HTTPS uses TLS to secure data in transit.","explanationHi":"HTTPS संचरण में डेटा सुरक्षित करने के लिए TLS का उपयोग करता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-002','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-002","topicCode":"CK-NET-001","type":"single_choice","statement":"Which device primarily forwards packets between different IP networks?","statementHi":"अलग-अलग IP नेटवर्कों के बीच पैकेट मुख्यतः कौन भेजता है?","language":"en","options":[{"id":"opt_a","text":"Router","textHi":"राउटर"},{"id":"opt_b","text":"Keyboard","textHi":"कीबोर्ड"},{"id":"opt_c","text":"Monitor","textHi":"मॉनिटर"},{"id":"opt_d","text":"USB hub","textHi":"यूएसबी हब"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A router forwards IP packets between networks.","explanationHi":"राउटर नेटवर्कों के बीच IP पैकेट भेजता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-003','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-003","topicCode":"CK-NET-001","type":"single_choice","statement":"Which protocol translates domain names into IP addresses?","statementHi":"डोमेन नाम को IP पते में कौन-सी सेवा बदलती है?","language":"en","options":[{"id":"opt_a","text":"DNS","textHi":"डीएनएस"},{"id":"opt_b","text":"SMTP","textHi":"एसएमटीपी"},{"id":"opt_c","text":"FTP","textHi":"एफटीपी"},{"id":"opt_d","text":"SSH","textHi":"एसएसएच"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"DNS resolves domain names to IP addresses.","explanationHi":"DNS डोमेन नामों को IP पतों में हल करता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-004','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-004","topicCode":"CK-NET-001","type":"single_choice","statement":"Which is a strong account security measure?","statementHi":"खाते की सुरक्षा मजबूत करने का कौन-सा उपाय है?","language":"en","options":[{"id":"opt_a","text":"Reuse one password everywhere","textHi":"हर जगह एक पासवर्ड"},{"id":"opt_b","text":"Enable multi-factor authentication","textHi":"बहु-कारक प्रमाणीकरण चालू करना"},{"id":"opt_c","text":"Share OTPs with friends","textHi":"OTP मित्रों को देना"},{"id":"opt_d","text":"Disable updates","textHi":"अपडेट बंद करना"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Multi-factor authentication adds a separate verification factor.","explanationHi":"बहु-कारक प्रमाणीकरण एक अतिरिक्त सत्यापन स्तर जोड़ता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-005','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','easy','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-005","topicCode":"CK-NET-001","type":"single_choice","statement":"In an IPv4 address, how many bits are there?","statementHi":"IPv4 पते में कितने बिट होते हैं?","language":"en","options":[{"id":"opt_a","text":"16","textHi":"16"},{"id":"opt_b","text":"32","textHi":"32"},{"id":"opt_c","text":"64","textHi":"64"},{"id":"opt_d","text":"128","textHi":"128"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"An IPv4 address is 32 bits.","explanationHi":"IPv4 पता 32 बिट का होता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-006','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-006","topicCode":"CK-NET-001","type":"single_choice","statement":"Which protocol is commonly used to send email between mail servers?","statementHi":"मेल सर्वरों के बीच ईमेल भेजने के लिए सामान्यतः कौन-सा प्रोटोकॉल प्रयुक्त होता है?","language":"en","options":[{"id":"opt_a","text":"SMTP","textHi":"एसएमटीपी"},{"id":"opt_b","text":"IMAP","textHi":"आईएमएपी"},{"id":"opt_c","text":"DNS","textHi":"डीएनएस"},{"id":"opt_d","text":"DHCP","textHi":"डीएचसीपी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"SMTP is used to transfer outgoing mail between servers.","explanationHi":"SMTP का उपयोग सर्वरों के बीच ईमेल भेजने में होता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-007','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-007","topicCode":"CK-NET-001","type":"single_choice","statement":"Which attack tries to trick users into revealing passwords through deceptive messages?","statementHi":"धोखे वाले संदेशों से पासवर्ड जानने का प्रयास किस प्रकार का हमला है?","language":"en","options":[{"id":"opt_a","text":"Phishing","textHi":"फ़िशिंग"},{"id":"opt_b","text":"Defragmentation","textHi":"डीफ्रैगमेंटेशन"},{"id":"opt_c","text":"Compression","textHi":"कम्प्रेशन"},{"id":"opt_d","text":"Indexing","textHi":"इंडेक्सिंग"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Phishing impersonates trusted sources to steal credentials.","explanationHi":"फ़िशिंग विश्वसनीय स्रोत का रूप लेकर गोपनीय जानकारी चुराने का प्रयास करती है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-008','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-008","topicCode":"CK-NET-001","type":"single_choice","statement":"Which OSI layer is associated with routing of IP packets?","statementHi":"OSI मॉडल की कौन-सी परत IP पैकेट की रूटिंग से संबंधित है?","language":"en","options":[{"id":"opt_a","text":"Physical","textHi":"भौतिक"},{"id":"opt_b","text":"Data Link","textHi":"डेटा लिंक"},{"id":"opt_c","text":"Network","textHi":"नेटवर्क"},{"id":"opt_d","text":"Application","textHi":"एप्लिकेशन"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Routing occurs at the Network layer (Layer 3).","explanationHi":"रूटिंग नेटवर्क परत (लेयर 3) पर होती है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-009','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-009","topicCode":"CK-NET-001","type":"single_choice","statement":"What is the default port number for HTTPS?","statementHi":"HTTPS का सामान्य डिफ़ॉल्ट पोर्ट नंबर क्या है?","language":"en","options":[{"id":"opt_a","text":"21","textHi":"21"},{"id":"opt_b","text":"25","textHi":"25"},{"id":"opt_c","text":"80","textHi":"80"},{"id":"opt_d","text":"443","textHi":"443"}],"answer":{"kind":"single_choice","correctOptionId":"opt_d"},"explanation":"HTTPS normally uses TCP port 443.","explanationHi":"HTTPS सामान्यतः TCP पोर्ट 443 का उपयोग करता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-CK-NET-001-010','tax_subj_computer','tax_topic_comp_networking','CK-NET-001','medium','bilingual','{tax_exam_ssc,tax_exam_banking,tax_exam_railway}','{"id":"ZST-FIVE-CK-NET-001-010","topicCode":"CK-NET-001","type":"single_choice","statement":"A firewall is primarily used to do what?","statementHi":"फायरवॉल मुख्यतः क्या करता है?","language":"en","options":[{"id":"opt_a","text":"Filter network traffic by rules","textHi":"नियमों से नेटवर्क ट्रैफिक छाँटना"},{"id":"opt_b","text":"Increase disk capacity","textHi":"डिस्क क्षमता बढ़ाना"},{"id":"opt_c","text":"Print documents","textHi":"दस्तावेज़ छापना"},{"id":"opt_d","text":"Compile programs","textHi":"प्रोग्राम संकलित करना"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A firewall permits or blocks traffic based on security rules.","explanationHi":"फायरवॉल सुरक्षा नियमों के आधार पर ट्रैफिक अनुमति या अवरुद्ध करता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_railway"],"examCodes":[],"subjectId":"tax_subj_computer","topicId":"tax_topic_comp_networking","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","ck-net-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-001','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-001","topicCode":"PK-IT-001","type":"single_choice","statement":"Which SQL statement retrieves rows from a database table?","statementHi":"डेटाबेस तालिका से पंक्तियाँ प्राप्त करने वाला SQL कथन कौन-सा है?","language":"en","options":[{"id":"opt_a","text":"SELECT","textHi":"SELECT"},{"id":"opt_b","text":"DROP","textHi":"DROP"},{"id":"opt_c","text":"TRUNCATE","textHi":"TRUNCATE"},{"id":"opt_d","text":"GRANT","textHi":"GRANT"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"SELECT queries table data.","explanationHi":"SELECT तालिका का डेटा पूछने के लिए उपयोग होता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-002','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-002","topicCode":"PK-IT-001","type":"single_choice","statement":"Which database key uniquely identifies each row in a table?","statementHi":"तालिका की हर पंक्ति को विशिष्ट पहचान देने वाली कुंजी क्या है?","language":"en","options":[{"id":"opt_a","text":"Primary key","textHi":"प्राथमिक कुंजी"},{"id":"opt_b","text":"Foreign key only","textHi":"केवल विदेशी कुंजी"},{"id":"opt_c","text":"View","textHi":"व्यू"},{"id":"opt_d","text":"Index name","textHi":"इंडेक्स नाम"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A primary key uniquely identifies a row and cannot be null.","explanationHi":"प्राथमिक कुंजी पंक्ति को विशिष्ट पहचान देती है और NULL नहीं हो सकती।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-003','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-003","topicCode":"PK-IT-001","type":"single_choice","statement":"Which SQL join returns only matching rows from both tables?","statementHi":"कौन-सा SQL जॉइन दोनों तालिकाओं की केवल मेल खाती पंक्तियाँ लौटाता है?","language":"en","options":[{"id":"opt_a","text":"INNER JOIN","textHi":"INNER JOIN"},{"id":"opt_b","text":"FULL OUTER JOIN","textHi":"FULL OUTER JOIN"},{"id":"opt_c","text":"CROSS JOIN","textHi":"CROSS JOIN"},{"id":"opt_d","text":"LEFT JOIN","textHi":"LEFT JOIN"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"INNER JOIN returns rows that meet the join condition in both tables.","explanationHi":"INNER JOIN केवल वे पंक्तियाँ लौटाता है जो दोनों तालिकाओं में जॉइन शर्त पूरी करें।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-004','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-004","topicCode":"PK-IT-001","type":"single_choice","statement":"Which normal form requires every attribute to contain atomic values?","statementHi":"कौन-सा नॉर्मल फॉर्म प्रत्येक गुण का मान अविभाज्य होने की मांग करता है?","language":"en","options":[{"id":"opt_a","text":"First normal form","textHi":"पहला नॉर्मल फॉर्म"},{"id":"opt_b","text":"Second normal form","textHi":"दूसरा नॉर्मल फॉर्म"},{"id":"opt_c","text":"Third normal form","textHi":"तीसरा नॉर्मल फॉर्म"},{"id":"opt_d","text":"BCNF","textHi":"बीसीएनएफ"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"First Normal Form (1NF) requires atomic attribute values.","explanationHi":"पहला नॉर्मल फॉर्म (1NF) अविभाज्य गुण मान चाहता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-005','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-005","topicCode":"PK-IT-001","type":"single_choice","statement":"Which ACID property means a transaction is all-or-nothing?","statementHi":"कौन-सा ACID गुण लेन-देन को पूर्णतः या बिल्कुल नहीं लागू करता है?","language":"en","options":[{"id":"opt_a","text":"Consistency","textHi":"संगति"},{"id":"opt_b","text":"Atomicity","textHi":"परमाणुकता"},{"id":"opt_c","text":"Isolation","textHi":"पृथक्करण"},{"id":"opt_d","text":"Durability","textHi":"स्थायित्व"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Atomicity ensures a transaction commits fully or rolls back.","explanationHi":"परमाणुकता सुनिश्चित करती है कि लेन-देन पूरा हो या वापस ले लिया जाए।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-006','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-006","topicCode":"PK-IT-001","type":"single_choice","statement":"Which data structure follows last-in, first-out?","statementHi":"कौन-सी डेटा संरचना लास्ट-इन, फर्स्ट-आउट नियम अपनाती है?","language":"en","options":[{"id":"opt_a","text":"Queue","textHi":"क्यू"},{"id":"opt_b","text":"Stack","textHi":"स्टैक"},{"id":"opt_c","text":"Binary search tree","textHi":"बाइनरी सर्च ट्री"},{"id":"opt_d","text":"Graph","textHi":"ग्राफ"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"A stack uses LIFO order.","explanationHi":"स्टैक LIFO क्रम में काम करता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-007','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-007","topicCode":"PK-IT-001","type":"single_choice","statement":"A queue typically follows which ordering rule?","statementHi":"क्यू सामान्यतः किस क्रम नियम का पालन करती है?","language":"en","options":[{"id":"opt_a","text":"LIFO","textHi":"LIFO"},{"id":"opt_b","text":"FIFO","textHi":"FIFO"},{"id":"opt_c","text":"Random","textHi":"यादृच्छिक"},{"id":"opt_d","text":"Priority only","textHi":"केवल प्राथमिकता"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"A basic queue uses first-in, first-out (FIFO).","explanationHi":"साधारण क्यू फर्स्ट-इन, फर्स्ट-आउट (FIFO) अपनाती है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-008','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-008","topicCode":"PK-IT-001","type":"single_choice","statement":"What is the worst-case time complexity of binary search on a sorted array?","statementHi":"क्रमबद्ध सरणी में बाइनरी सर्च की सबसे खराब स्थिति का समय जटिलता क्या है?","language":"en","options":[{"id":"opt_a","text":"O(1)","textHi":"O(1)"},{"id":"opt_b","text":"O(log n)","textHi":"O(log n)"},{"id":"opt_c","text":"O(n)","textHi":"O(n)"},{"id":"opt_d","text":"O(n²)","textHi":"O(n²)"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Binary search halves its search interval each step, giving O(log n).","explanationHi":"बाइनरी सर्च हर चरण में खोज क्षेत्र आधा करता है; समय O(log n) है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-009','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-009","topicCode":"PK-IT-001","type":"single_choice","statement":"Which SQL command removes a table definition and its data?","statementHi":"कौन-सा SQL कमांड तालिका की परिभाषा और उसका डेटा हटाता है?","language":"en","options":[{"id":"opt_a","text":"DELETE FROM","textHi":"DELETE FROM"},{"id":"opt_b","text":"DROP TABLE","textHi":"DROP TABLE"},{"id":"opt_c","text":"SELECT","textHi":"SELECT"},{"id":"opt_d","text":"UPDATE","textHi":"UPDATE"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"DROP TABLE removes the table object, not just its rows.","explanationHi":"DROP TABLE केवल पंक्तियाँ नहीं बल्कि पूरी तालिका हटाता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-001-010','tax_subj_professional_knowledge','tax_topic_prof_it_so','PK-IT-001','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-001-010","topicCode":"PK-IT-001","type":"single_choice","statement":"Which software development practice writes tests before implementation?","statementHi":"कार्यान्वयन से पहले परीक्षण लिखने का विकास अभ्यास क्या है?","language":"en","options":[{"id":"opt_a","text":"Test-driven development","textHi":"टेस्ट-ड्रिवन डेवलपमेंट"},{"id":"opt_b","text":"Waterfall planning","textHi":"वॉटरफॉल योजना"},{"id":"opt_c","text":"Code minification","textHi":"कोड मिनिफिकेशन"},{"id":"opt_d","text":"Data replication","textHi":"डेटा प्रतिकृति"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Test-driven development begins by writing a failing test.","explanationHi":"टेस्ट-ड्रिवन डेवलपमेंट की शुरुआत विफल परीक्षण लिखने से होती है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_prof_it_so","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-001','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-001","topicCode":"PK-IT-002","type":"single_choice","statement":"Which scheduling policy serves tasks in arrival order?","statementHi":"कौन-सी शेड्यूलिंग नीति कार्यों को आगमन क्रम में चलाती है?","language":"en","options":[{"id":"opt_a","text":"First-Come, First-Served","textHi":"फर्स्ट-कम फर्स्ट-सर्व्ड"},{"id":"opt_b","text":"Shortest Remaining Time First","textHi":"शॉर्टेस्ट रिमेनिंग टाइम"},{"id":"opt_c","text":"Round Robin","textHi":"राउंड रॉबिन"},{"id":"opt_d","text":"Priority preemptive","textHi":"प्रीएम्प्टिव प्रायोरिटी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"FCFS schedules tasks in arrival order.","explanationHi":"FCFS कार्यों को उनके आने के क्रम में चलाता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-002','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-002","topicCode":"PK-IT-002","type":"single_choice","statement":"What is a deadlock in operating systems?","statementHi":"ऑपरेटिंग सिस्टम में डेडलॉक क्या है?","language":"en","options":[{"id":"opt_a","text":"Processes wait indefinitely for each other’s resources","textHi":"प्रक्रियाएँ एक-दूसरे के संसाधनों के लिए अनिश्चितकाल प्रतीक्षा करती हैं"},{"id":"opt_b","text":"Processor runs faster","textHi":"प्रोसेसर तेज़ चलता है"},{"id":"opt_c","text":"Disk becomes read-only","textHi":"डिस्क केवल-पढ़ने की होती है"},{"id":"opt_d","text":"Files are encrypted","textHi":"फाइलें एन्क्रिप्ट होती हैं"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Deadlock is a cycle of blocked processes waiting on unavailable resources.","explanationHi":"डेडलॉक में अवरुद्ध प्रक्रियाएँ एक-दूसरे के संसाधनों की प्रतीक्षा करती रहती हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-003','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-003","topicCode":"PK-IT-002","type":"single_choice","statement":"Which memory-management technique divides virtual memory into fixed-size pages?","statementHi":"कौन-सी मेमोरी तकनीक वर्चुअल मेमोरी को समान आकार के पृष्ठों में बाँटती है?","language":"en","options":[{"id":"opt_a","text":"Paging","textHi":"पेजिंग"},{"id":"opt_b","text":"Segmentation only","textHi":"केवल सेगमेंटेशन"},{"id":"opt_c","text":"Spooling","textHi":"स्पूलिंग"},{"id":"opt_d","text":"Buffering","textHi":"बफरिंग"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Paging divides virtual memory into fixed-size pages.","explanationHi":"पेजिंग वर्चुअल मेमोरी को निश्चित आकार के पृष्ठों में विभाजित करती है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-004','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-004","topicCode":"PK-IT-002","type":"single_choice","statement":"A semaphore is used primarily for what?","statementHi":"सेमाफोर का मुख्य उपयोग क्या है?","language":"en","options":[{"id":"opt_a","text":"Process synchronization","textHi":"प्रक्रिया समन्वय"},{"id":"opt_b","text":"Rendering graphics","textHi":"ग्राफिक्स बनाना"},{"id":"opt_c","text":"Encrypting passwords","textHi":"पासवर्ड एन्क्रिप्शन"},{"id":"opt_d","text":"Sorting files","textHi":"फाइलें क्रमबद्ध करना"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Semaphores coordinate concurrent access to shared resources.","explanationHi":"सेमाफोर साझा संसाधनों पर समवर्ती पहुँच का समन्वय करते हैं।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-005','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','easy','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-005","topicCode":"PK-IT-002","type":"single_choice","statement":"Which protocol establishes a reliable, ordered byte stream?","statementHi":"कौन-सा प्रोटोकॉल विश्वसनीय क्रमबद्ध बाइट स्ट्रीम देता है?","language":"en","options":[{"id":"opt_a","text":"UDP","textHi":"यूडीपी"},{"id":"opt_b","text":"TCP","textHi":"टीसीपी"},{"id":"opt_c","text":"ICMP","textHi":"आईसीएमपी"},{"id":"opt_d","text":"ARP","textHi":"एआरपी"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"TCP provides reliable in-order delivery of a byte stream.","explanationHi":"TCP बाइट स्ट्रीम की विश्वसनीय क्रमबद्ध डिलीवरी देता है।","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-006','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-006","topicCode":"PK-IT-002","type":"single_choice","statement":"Which addressing scheme uses 128-bit addresses?","statementHi":"किस पता प्रणाली में 128-बिट पते होते हैं?","language":"en","options":[{"id":"opt_a","text":"IPv4","textHi":"IPv4"},{"id":"opt_b","text":"IPv6","textHi":"IPv6"},{"id":"opt_c","text":"MAC-48","textHi":"MAC-48"},{"id":"opt_d","text":"Port numbers","textHi":"पोर्ट नंबर"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"IPv6 addresses are 128 bits long.","explanationHi":"IPv6 पते 128-बिट लंबे होते हैं।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-007','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-007","topicCode":"PK-IT-002","type":"single_choice","statement":"Which OSI layer provides end-to-end transport between hosts?","statementHi":"OSI की कौन-सी परत होस्टों के बीच एंड-टू-एंड ट्रांसपोर्ट देती है?","language":"en","options":[{"id":"opt_a","text":"Network","textHi":"नेटवर्क"},{"id":"opt_b","text":"Transport","textHi":"ट्रांसपोर्ट"},{"id":"opt_c","text":"Session","textHi":"सेशन"},{"id":"opt_d","text":"Presentation","textHi":"प्रेजेंटेशन"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The Transport layer (Layer 4) provides end-to-end transport services.","explanationHi":"ट्रांसपोर्ट परत (लेयर 4) एंड-टू-एंड सेवा देती है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-008','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-008","topicCode":"PK-IT-002","type":"single_choice","statement":"What does a page fault indicate?","statementHi":"पेज फॉल्ट क्या दर्शाता है?","language":"en","options":[{"id":"opt_a","text":"Referenced page is not currently in main memory","textHi":"संदर्भित पृष्ठ अभी मुख्य मेमोरी में नहीं है"},{"id":"opt_b","text":"CPU is physically broken","textHi":"CPU खराब है"},{"id":"opt_c","text":"Network cable is unplugged","textHi":"नेटवर्क केबल निकली है"},{"id":"opt_d","text":"Disk has no partitions","textHi":"डिस्क में पार्टीशन नहीं"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"A page fault occurs when accessing a page not currently mapped as present in physical memory.","explanationHi":"पेज फॉल्ट तब होता है जब आवश्यक पृष्ठ भौतिक मेमोरी में उपस्थित नहीं होता।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-009','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-009","topicCode":"PK-IT-002","type":"single_choice","statement":"Which device uses MAC addresses to forward Ethernet frames?","statementHi":"ईथरनेट फ्रेम भेजने हेतु MAC पतों का उपयोग कौन करता है?","language":"en","options":[{"id":"opt_a","text":"Switch","textHi":"स्विच"},{"id":"opt_b","text":"Router only","textHi":"केवल राउटर"},{"id":"opt_c","text":"Modem only","textHi":"केवल मॉडेम"},{"id":"opt_d","text":"CPU","textHi":"CPU"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"An Ethernet switch forwards frames based on MAC addresses.","explanationHi":"ईथरनेट स्विच MAC पते के आधार पर फ्रेम भेजता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-PK-IT-002-010','tax_subj_professional_knowledge','tax_topic_pk_os_networks','PK-IT-002','medium','bilingual','{tax_exam_banking}','{"id":"ZST-FIVE-PK-IT-002-010","topicCode":"PK-IT-002","type":"single_choice","statement":"Which command-line utility commonly tests IP connectivity using ICMP echo?","statementHi":"ICMP इको से IP कनेक्टिविटी जाँचने वाली सामान्य कमांड कौन-सी है?","language":"en","options":[{"id":"opt_a","text":"ping","textHi":"ping"},{"id":"opt_b","text":"mkdir","textHi":"mkdir"},{"id":"opt_c","text":"grep","textHi":"grep"},{"id":"opt_d","text":"chmod","textHi":"chmod"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"ping sends ICMP echo requests to test reachability.","explanationHi":"ping पहुँच जाँचने के लिए ICMP इको अनुरोध भेजता है।","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_banking"],"examCodes":[],"subjectId":"tax_subj_professional_knowledge","topicId":"tax_topic_pk_os_networks","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","pk-it-002"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-001','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-001","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the grammatically correct sentence.","language":"en","options":[{"id":"opt_a","text":"She do not like tea."},{"id":"opt_b","text":"She does not likes tea."},{"id":"opt_c","text":"She does not like tea."},{"id":"opt_d","text":"She not likes tea."}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"With “she,” use “does not” followed by the base verb “like.”","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-002','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-002","topicCode":"EN-GRM-001","type":"single_choice","statement":"Fill in the blank: Neither of the answers ___ correct.","language":"en","options":[{"id":"opt_a","text":"are"},{"id":"opt_b","text":"were"},{"id":"opt_c","text":"is"},{"id":"opt_d","text":"have"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"“Neither” is singular here, so “is” agrees with the subject.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-003','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-003","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the correct article: He is ___ honest person.","language":"en","options":[{"id":"opt_a","text":"a"},{"id":"opt_b","text":"an"},{"id":"opt_c","text":"the"},{"id":"opt_d","text":"no article"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"“Honest” starts with a vowel sound because the h is silent; use “an.”","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-004','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-004","topicCode":"EN-GRM-001","type":"single_choice","statement":"Fill in the blank: If I ___ more time, I would learn French.","language":"en","options":[{"id":"opt_a","text":"have"},{"id":"opt_b","text":"had"},{"id":"opt_c","text":"will have"},{"id":"opt_d","text":"having"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"A hypothetical present condition takes “if + past simple” and “would + base verb.”","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-005','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-005","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the sentence with correct subject-verb agreement.","language":"en","options":[{"id":"opt_a","text":"Each of the students have a badge."},{"id":"opt_b","text":"Each of the students has a badge."},{"id":"opt_c","text":"Each of the students having a badge."},{"id":"opt_d","text":"Each of the students are a badge."}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The subject “each” is singular and takes “has.”","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-006','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-006","topicCode":"EN-GRM-001","type":"single_choice","statement":"Fill in the blank: By the time she arrived, the train ___.","language":"en","options":[{"id":"opt_a","text":"leaves"},{"id":"opt_b","text":"has left"},{"id":"opt_c","text":"had left"},{"id":"opt_d","text":"leave"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"Past perfect “had left” marks an earlier past action.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-007','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-007","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the correct preposition: She is interested ___ astronomy.","language":"en","options":[{"id":"opt_a","text":"on"},{"id":"opt_b","text":"at"},{"id":"opt_c","text":"in"},{"id":"opt_d","text":"for"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The standard collocation is “interested in.”","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-008','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-008","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the correct passive voice: “The chef prepared the meal.”","language":"en","options":[{"id":"opt_a","text":"The meal is prepare by the chef."},{"id":"opt_b","text":"The meal was prepared by the chef."},{"id":"opt_c","text":"The meal has prepare by the chef."},{"id":"opt_d","text":"The meal prepared the chef."}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"Past simple active becomes “was/were + past participle” in passive voice.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-009','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-009","topicCode":"EN-GRM-001","type":"single_choice","statement":"Choose the sentence that correctly uses “since.”","language":"en","options":[{"id":"opt_a","text":"He has been working here since 2020."},{"id":"opt_b","text":"He has been working here for 2020."},{"id":"opt_c","text":"He is working here since 2020."},{"id":"opt_d","text":"He worked here since 2020 and still does."}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"Use “since” with the starting point of a period that continues to the present.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-GRM-001-010','tax_subj_english','tax_topic_eng_grammar','EN-GRM-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence,tax_exam_civil_services}','{"id":"ZST-FIVE-EN-GRM-001-010","topicCode":"EN-GRM-001","type":"single_choice","statement":"Select the correct verb: The list of items ___ on the desk.","language":"en","options":[{"id":"opt_a","text":"are"},{"id":"opt_b","text":"were"},{"id":"opt_c","text":"is"},{"id":"opt_d","text":"have"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"The head noun “list” is singular; “of items” does not change agreement.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence","tax_exam_civil_services"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_grammar","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-grm-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-001','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-001","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the synonym of “abundant.”","language":"en","options":[{"id":"opt_a","text":"scarce"},{"id":"opt_b","text":"plentiful"},{"id":"opt_c","text":"fragile"},{"id":"opt_d","text":"hidden"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"“Abundant” means plentiful or available in large quantities.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-002','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-002","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the antonym of “reluctant.”","language":"en","options":[{"id":"opt_a","text":"willing"},{"id":"opt_b","text":"hesitant"},{"id":"opt_c","text":"unwilling"},{"id":"opt_d","text":"doubtful"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"“Reluctant” means unwilling; its opposite is willing.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-003','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-003","topicCode":"EN-VOC-001","type":"single_choice","statement":"What does the idiom “break the ice” mean?","language":"en","options":[{"id":"opt_a","text":"Damage something fragile"},{"id":"opt_b","text":"Start a friendly conversation"},{"id":"opt_c","text":"End a partnership"},{"id":"opt_d","text":"Lose one’s temper"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"“Break the ice” means to ease initial social awkwardness.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-004','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-004","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the synonym of “meticulous.”","language":"en","options":[{"id":"opt_a","text":"careless"},{"id":"opt_b","text":"precise"},{"id":"opt_c","text":"reckless"},{"id":"opt_d","text":"hasty"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"“Meticulous” describes great attention to detail.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-005','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','easy','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-005","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the antonym of “transparent.”","language":"en","options":[{"id":"opt_a","text":"clear"},{"id":"opt_b","text":"visible"},{"id":"opt_c","text":"opaque"},{"id":"opt_d","text":"open"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"“Opaque” is the opposite of transparent.","difficulty":"easy","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-006','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-006","topicCode":"EN-VOC-001","type":"single_choice","statement":"A person who studies the origin of words is an ___.","language":"en","options":[{"id":"opt_a","text":"etymologist"},{"id":"opt_b","text":"entomologist"},{"id":"opt_c","text":"ornithologist"},{"id":"opt_d","text":"geologist"}],"answer":{"kind":"single_choice","correctOptionId":"opt_a"},"explanation":"An etymologist studies the origins and historical development of words.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-007','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-007","topicCode":"EN-VOC-001","type":"single_choice","statement":"What does “once in a blue moon” mean?","language":"en","options":[{"id":"opt_a","text":"very frequently"},{"id":"opt_b","text":"very rarely"},{"id":"opt_c","text":"every evening"},{"id":"opt_d","text":"without permission"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"The idiom means that something happens very rarely.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-008','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-008","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the correct spelling.","language":"en","options":[{"id":"opt_a","text":"Accomodation"},{"id":"opt_b","text":"Acommodation"},{"id":"opt_c","text":"Accommodation"},{"id":"opt_d","text":"Acomodation"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"“Accommodation” is spelled with double c and double m.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-009','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-009","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the synonym of “concise.”","language":"en","options":[{"id":"opt_a","text":"lengthy"},{"id":"opt_b","text":"brief"},{"id":"opt_c","text":"vague"},{"id":"opt_d","text":"confusing"}],"answer":{"kind":"single_choice","correctOptionId":"opt_b"},"explanation":"“Concise” means brief while conveying necessary information.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb),
+  ('ZST-FIVE-EN-VOC-001-010','tax_subj_english','tax_topic_eng_vocabulary','EN-VOC-001','medium','en','{tax_exam_ssc,tax_exam_banking,tax_exam_police_defence}','{"id":"ZST-FIVE-EN-VOC-001-010","topicCode":"EN-VOC-001","type":"single_choice","statement":"Choose the antonym of “expand.”","language":"en","options":[{"id":"opt_a","text":"enlarge"},{"id":"opt_b","text":"extend"},{"id":"opt_c","text":"contract"},{"id":"opt_d","text":"increase"}],"answer":{"kind":"single_choice","correctOptionId":"opt_c"},"explanation":"“Contract” means to become smaller, the opposite of expand.","difficulty":"medium","status":"draft","examCategoryIds":["tax_exam_ssc","tax_exam_banking","tax_exam_police_defence"],"examCodes":[],"subjectId":"tax_subj_english","topicId":"tax_topic_eng_vocabulary","marks":2,"negativeMarks":0.5,"tags":["original","five-subjects","review-required","en-voc-001"],"source":{"sourceType":"original","sourceName":"ZUSTUDY five-subject starter set","licenseType":"original_zustudy","isSampleData":false,"redistributable":true},"createdAt":"2026-11-24T00:00:00.000Z","updatedAt":"2026-11-24T00:00:00.000Z","version":1,"versionHistory":[],"authorName":"ZUSTUDY draft content","estimatedSeconds":60,"subtopicId":null,"review":{"reviewerNotes":"Editorial review required before publication."}}'::jsonb)
+)
+INSERT INTO public.questions
+(id,type,status,difficulty,subject_id,topic_id,exam_ids,language_mode,marks,negative_marks,tags,is_sample,version,payload,topic_code)
+SELECT id,'single_choice','draft',difficulty,subject_id,topic_id,exam_ids::text[],language_mode,
+ 2,0.5,ARRAY['original','five-subjects','review-required']::text[],false,1,payload,topic_code
+FROM source
+ON CONFLICT (id) DO NOTHING;
+
+-- Assertion prevents silently claiming success if any rows were unavailable.
+DO $$ BEGIN
+ IF (SELECT count(*) FROM public.questions WHERE id LIKE 'ZST-FIVE-%') <> 100 THEN
+  RAISE EXCEPTION 'Five-subject draft seed count is not exactly 100'; END IF;
+ IF EXISTS (SELECT 1 FROM public.questions WHERE id LIKE 'ZST-FIVE-%' AND status <> 'draft') THEN
+  RAISE EXCEPTION 'Refusing to seed over non-draft five-subject questions'; END IF;
+END $$;
+COMMIT;
+-- REVIEW GATE. Do not copy into migrations until all 100 questions pass review.
+BEGIN;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM public.questions WHERE id LIKE 'ZST-FIVE-%' AND status='draft') <> 100 THEN
+  RAISE EXCEPTION 'Expected exactly 100 draft five-subject questions'; END IF;
+ IF (SELECT count(*) FROM public.questions WHERE id LIKE 'ZST-FIVE-%' AND language_mode='en' AND subject_id='tax_subj_english') <> 20 THEN
+  RAISE EXCEPTION 'English-only question count must be exactly 20'; END IF;
+END $$;
+UPDATE public.questions
+SET status='published',
+    payload=jsonb_set(jsonb_set(payload,'{status}','"published"'::jsonb),'{review,publishedAt}',to_jsonb(now()::text),true),
+    updated_at=now()
+WHERE id LIKE 'ZST-FIVE-%' AND status='draft';
+COMMIT;
+-- Backfill the relational publication timestamp omitted by migration 00009.
+-- Preserve existing question content, status, review metadata and timestamps.
+-- Staging first; subsequently apply to production in migration order.
+BEGIN;
+DO $$
+DECLARE
+  v_total integer;
+  v_published integer;
+BEGIN
+  SELECT count(*), count(*) FILTER (WHERE status = 'published')
+  INTO v_total, v_published
+  FROM public.questions
+  WHERE id LIKE 'ZST-FIVE-%';
+
+  IF v_total <> 100 OR v_published <> 100 THEN
+    RAISE EXCEPTION 'Expected exactly 100 published ZST-FIVE questions; found total %, published %', v_total, v_published;
+  END IF;
+END $$;
+
+UPDATE public.questions
+SET published_at = COALESCE(
+  NULLIF(payload #>> '{review,publishedAt}', '')::timestamptz,
+  updated_at,
+  now()
+)
+WHERE id LIKE 'ZST-FIVE-%'
+  AND status = 'published'
+  AND published_at IS NULL;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.questions
+    WHERE id LIKE 'ZST-FIVE-%'
+      AND (status <> 'published' OR published_at IS NULL)
+  ) THEN
+    RAISE EXCEPTION 'Five-subject publication timestamp verification failed';
+  END IF;
+END $$;
+COMMIT;
+-- Dynamic Knockout v1: exam-style bounded procedural questions.
+-- Deliberately isolated from the three permanent question banks.
+BEGIN;
+CREATE OR REPLACE FUNCTION public._knockout_v2_templates()
+RETURNS TABLE(template_id text, subject_code text, difficulty text, topic_code text, estimated_seconds integer)
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ VALUES
+('cancel_product','SM','easy','SM-CAL-001',4),
+('percent_eighth','SM','easy','SM-CAL-002',4),
+('square_root_sum','SM','easy','SM-ROOT-001',4),
+('difference_squares','SM','easy','SM-ROOT-001',4),
+('operator_chain','SM','easy','SM-CAL-001',4),
+('fraction_cancel','SM','medium','SM-CAL-002',7),
+('fraction_difference','SM','medium','SM-CAL-002',7),
+('approximation','SM','medium','SM-CAL-001',7),
+('series_diff','SM','medium','SM-SER-001',7),
+('missing_factor','SM','medium','SM-CAL-001',7),
+('combined_percents','SM','hard','SM-CAL-002',9),
+('identity_fraction','SM','hard','SM-ROOT-001',9),
+('series_double','SM','hard','SM-SER-001',9),
+('root_bodmas','SM','hard','SM-ROOT-001',9),
+('reverse_fraction','SM','hard','SM-CAL-002',9),
+('cost_price','QA','easy','QA-ARI-008',4),
+('ratio_share','QA','easy','QA-ARI-006',4),
+('average_missing','QA','easy','QA-ARI-007',4),
+('si_double','QA','easy','QA-ARI-009',4),
+('train_pole','QA','easy','QA-ARI-012',4),
+('age_ratio','QA','easy','QA-ARI-016',4),
+('hcf_lcm','QA','medium','QA-ARI-003',7),
+('net_percent','QA','medium','QA-ARI-005',7),
+('time_work','QA','medium','QA-ARI-010',7),
+('pipes','QA','medium','QA-ARI-011',7),
+('algebra_identity','QA','medium','QA-ALG-001',7),
+('triangles','QA','medium','QA-GEO-002',7),
+('mixture','QA','medium','QA-ARI-014',7),
+('boats','QA','medium','QA-ARI-013',7),
+('reverse_percent','QA','hard','QA-ARI-005',9),
+('efficiency','QA','hard','QA-ARI-010',9),
+('ci_difference','QA','hard','QA-ARI-009',9),
+('discount_profit','QA','hard','QA-ARI-008',9),
+('polynomial_remainder','QA','hard','QA-ALG-004',9),
+('volume_scaling','QA','hard','QA-GEO-006',9),
+('speed_equal_distance','QA','hard','QA-ARI-012',9),
+('direction_triple','VR','easy','VR-LOG-001',4),
+('ranking_total','VR','easy','VR-VER-004',4),
+('calendar_offset','VR','easy','VR-VER-003',4),
+('number_analogy','VR','easy','VR-VER-001',4),
+('set_count','VR','medium','VR-VER-005',7),
+('rank_swap','VR','medium','VR-VER-004',7),
+('operator_substitute','VR','medium','VR-LOG-003',7),
+('clock_angle','VR','medium','VR-LOG-001',7),
+('direction_three','VR','hard','VR-LOG-001',9),
+('rank_between','VR','hard','VR-VER-004',9),
+('three_sets','VR','hard','VR-VER-005',9),
+('coded_shift','VR','hard','VR-VER-002',9),
+('sm_fraction_percent','SM','easy','SM-CAL-002',4),
+('sm_25_shortcut','SM','easy','SM-CAL-001',4),
+('sm_square_ending5','SM','easy','SM-ROOT-001',4),
+('sm_gp','SM','easy','SM-SER-001',4),
+('sm_exact_exponent','SM','medium','SM-ROOT-001',7),
+('sm_fraction_lcm','SM','medium','SM-CAL-002',7),
+('sm_approx_percent','SM','medium','SM-CAL-001',7),
+('sm_missing_divisor','SM','medium','SM-CAL-001',7),
+('sm_quad_sum','SM','hard','SM-SER-001',9),
+('sm_alternating','SM','hard','SM-SER-001',9),
+('sm_root_ratio','SM','hard','SM-ROOT-001',9),
+('sm_reverse_percent','SM','hard','SM-CAL-002',9),
+('qa_divisibility','QA','easy','QA-ARI-001-S01',4),
+('qa_unit_digit','QA','medium','QA-ARI-001',7),
+('qa_remainder','QA','easy','QA-ARI-001',4),
+('qa_simple_interest','QA','easy','QA-ARI-009',4),
+('qa_partnership','QA','medium','QA-ARI-015',7),
+('qa_linear','QA','easy','QA-ALG-002',4),
+('qa_quadratic_root','QA','medium','QA-ALG-003',7),
+('qa_ratio_chain','QA','medium','QA-ARI-006',7),
+('qa_average_replace','QA','medium','QA-ARI-007',7),
+('qa_angle_ratio','QA','easy','QA-GEO-002',4),
+('qa_rectangle','QA','easy','QA-GEO-004',4),
+('qa_area_scale','QA','medium','QA-GEO-005',7),
+('qa_circle_area','QA','medium','QA-GEO-003',7),
+('qa_trig_ratio','QA','medium','QA-TRI-001',7),
+('qa_trig_identity','QA','hard','QA-TRI-002',9),
+('qa_height_shadow','QA','medium','QA-TRI-003',7),
+('qa_di_growth','QA','medium','QA-DI-001',7),
+('qa_work_remaining','QA','hard','QA-ARI-010',9),
+('qa_mixture_dilute','QA','hard','QA-ARI-014',9),
+('qa_ci_amount','QA','hard','QA-ARI-009',9),
+('qa_modular','QA','hard','QA-ARI-001',9),
+('vr_alphabet_positions','VR','easy','VR-VER-003',4),
+('vr_letter_series','VR','medium','VR-VER-003',7),
+('vr_relation_chain','VR','medium','VR-LOG-003',7),
+('vr_syllogism','VR','medium','VR-LOG-002',7),
+('vr_seat_linear','VR','hard','VR-PUZ-001',9),
+('vr_blood_relation','VR','medium','VR-LOG-001',7),
+('vr_set_only','VR','medium','VR-VER-005',7),
+('vr_order_gap','VR','hard','VR-VER-004',9),
+('vr_matrix','VR','hard','VR-VER-001',9),
+('vr_clock_elapsed','VR','easy','VR-LOG-001',4)
+$$;
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_question(p_template text,p_seed text)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ h bytea := decode(md5(p_seed||':'||p_template),'hex');
+ a integer := get_byte(h,0)*256+get_byte(h,1);
+ b integer := get_byte(h,2)*256+get_byte(h,3);
+ c integer := get_byte(h,4)*256+get_byte(h,5);
+ d integer := get_byte(h,6)*256+get_byte(h,7);
+ x integer; y integer; z integer; w integer;
+ answer numeric; wrong numeric[]; correct_text text; raw_options text[];
+ q_en text; q_hi text; ex_en text; ex_hi text;
+ word text; alphabet constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+ opts jsonb; correct_letter text; v_meta record;
+BEGIN
+ SELECT * INTO STRICT v_meta FROM public._knockout_v2_templates() t WHERE t.template_id=p_template;
+ CASE p_template
+WHEN 'cancel_product' THEN
+x:=6+a%15; y:=3+b%7; z:=2+c%5;
+ q_en := format('%s × %s ÷ %s = ?',x*z,y,z); q_hi := format('%s × %s ÷ %s = ?',x*z,y,z); answer := (x*y); wrong := ARRAY[x*y+z,x*y-y,x*y+y]::numeric[]; ex_en := format('Cancel %s first; %s × %s.',z,x,y); ex_hi := format('पहले %s से काटें; %s × %s।',z,x,y);
+WHEN 'percent_eighth' THEN
+x:= (ARRAY[1,3,5,7])[1+a%4]; y:= 10+b%81;
+ q_en := format('%s%% of %s = ?',trim_scale(x*12.5),8*y); q_hi := format('%s%% का मान, संख्या %s में = ?',trim_scale(x*12.5),8*y); answer := (x*y); wrong := ARRAY[(x+1)*y,(x-1)*y,x*y+10]::numeric[]; ex_en := format('Use %s/8: %s × %s.',x,x,y); ex_hi := format('%s/8 का उपयोग करें: %s × %s।',x,x,y);
+WHEN 'square_root_sum' THEN
+x:=12+a%25; y:=3+b%12;
+ q_en := format('√%s + ∛%s = ?',x*x,y*y*y); q_hi := format('√%s + ∛%s = ?',x*x,y*y*y); answer := (x+y); wrong := ARRAY[x-y,x+y+2,x+y-2]::numeric[]; ex_en := format('Roots are %s and %s; add.',x,y); ex_hi := format('मूल %s और %s हैं; जोड़ें।',x,y);
+WHEN 'difference_squares' THEN
+x:=5*(5+a%6); y:=2+b%5;
+ q_en := format('%s² − %s² = ?',x+y,x-y); q_hi := format('%s² − %s² = ?',x+y,x-y); answer := (4*x*y); wrong := ARRAY[2*x*y,4*x*y+2*y,4*x*y-2*y]::numeric[]; ex_en := format('Use (a+b)(a−b) = %s × %s.',2*x,2*y); ex_hi := format('(a+b)(a−b) = %s × %s।',2*x,2*y);
+WHEN 'operator_chain' THEN
+x:=5+a%14; y:=3+b%9; z:=2+c%6; w:=2+d%12;
+ q_en := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); q_hi := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); answer := (x*y+w); wrong := ARRAY[x*(y+w),x*y-w,x*y+w+z]::numeric[]; ex_en := format('Divide first: %s × %s + %s.',x,y,w); ex_hi := format('पहले भाग दें: %s × %s + %s।',x,y,w);
+WHEN 'fraction_cancel' THEN
+x:=2+a%6; y:=3+b%10; z:=5+c%16; w:=4+d%15;
+ q_en := format('%s/%s of %s + 3/8 of %s = ?',x,x+2,(x+2)*y,8*w); q_hi := format('%s/%s × %s + 3/8 × %s = ?',x,x+2,(x+2)*y,8*w); answer := (x*y+3*w); wrong := ARRAY[x*y+w,x*y+8*w,x*y-3*w]::numeric[]; ex_en := format('Cancel denominators: %s + %s.',x*y,3*w); ex_hi := format('हर काटें: %s + %s।',x*y,3*w);
+WHEN 'fraction_difference' THEN
+x:=3+a%10; y:=2+b%9;
+ q_en := format('Write %s/12 + %s/18 − 1/9 as n/36. Find n.',x,y); q_hi := format('%s/12 + %s/18 − 1/9 को 36 हर में लिखने पर अंश क्या है?',x,y); answer := (3*x+2*y-4); wrong := ARRAY[3*x+2*y+4,2*x+3*y-4,3*x+2*y-2]::numeric[]; ex_en := format('With denominator 36: %s + %s − 4.',3*x,2*y); ex_hi := format('36 हर पर: %s + %s − 4।',3*x,2*y);
+WHEN 'approximation' THEN
+x:=10*(3+a%8); y:=2+b%6; z:=10*(2+c%6); x:=z*(2+a%6);
+ q_en := format('Round each number to nearest integer: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); q_hi := format('प्रत्येक संख्या को निकटतम पूर्णांक तक पूर्णांकित करें: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); answer := (round(x*y::numeric/z,2)); wrong := ARRAY[round(x*y::numeric/z,2)+1,round(x*y::numeric/z,2)+2,round(x*y::numeric/z,2)+3]::numeric[]; ex_en := format('Round to %s × %s ÷ %s; answer to two decimal places.',x,y,z); ex_hi := format('%s × %s ÷ %s; उत्तर दो दशमलव स्थान तक।',x,y,z);
+WHEN 'series_diff' THEN
+x:=3+a%15; y:=3+b%9; z:=1+c%5;
+ q_en := format('%s, %s, %s, %s, %s, ? (differences grow by a constant)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); q_hi := format('%s, %s, %s, %s, %s, ? (अंतर समान दर से बढ़ते हैं)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); answer := (x+5*y+10*z); wrong := ARRAY[x+5*y+6*z,x+5*y+9*z,x+5*y+11*z]::numeric[]; ex_en := format('Differences start at %s and increase by %s.',y,z); ex_hi := format('अंतर %s से शुरू होकर %s बढ़ते हैं।',y,z);
+WHEN 'missing_factor' THEN
+x:=4+a%13; y:=4+b%14; z:=2+c%5;
+ q_en := format('? × %s = %s%% of %s',y,25,4*x*y); q_hi := format('? × %s = %s%% × %s',y,25,4*x*y); answer := (x); wrong := ARRAY[x+y,4*x,x+z]::numeric[]; ex_en := format('25%% = 1/4; divide by %s.',y); ex_hi := format('25%% = 1/4; %s से भाग दें।',y);
+WHEN 'combined_percents' THEN
+x:=10+a%40; y:=8+b%30; z:=2+c%6;
+ q_en := format('(37.5%% of %s + 25%% of %s) ÷ %s = ?',8*x*z,4*y*z,z); q_hi := format('(37.5%% × %s + 25%% × %s) ÷ %s = ?',8*x*z,4*y*z,z); answer := (3*x+y); wrong := ARRAY[3*x+2*y,5*x+y,3*x+y+z]::numeric[]; ex_en := format('37.5%% = 3/8, 25%% = 1/4; cancel %s. Then %s + %s.',z,3*x,y); ex_hi := format('37.5%% = 3/8, 25%% = 1/4; %s काटें। फिर %s + %s।',z,3*x,y);
+WHEN 'identity_fraction' THEN
+x:=5*(6+a%7); y:=2+b%4; z:=2+c%4;
+ q_en := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); q_hi := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); answer := (2*x*y); wrong := ARRAY[x*y,2*x*y+y,2*x*y-y]::numeric[]; ex_en := format('Difference of squares: %s × %s ÷ %s.',2*x,2*y*z,2*z); ex_hi := format('वर्गों का अंतर: %s × %s ÷ %s।',2*x,2*y*z,2*z);
+WHEN 'series_double' THEN
+x:=3+a%15; y:=1+b%9;
+ q_en := format('%s, %s, %s, %s, %s, ? (same operation at each step)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); q_hi := format('%s, %s, %s, %s, %s, ? (हर चरण में समान क्रिया)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); answer := (32*x+31*y); wrong := ARRAY[32*x+30*y,32*x+32*y,16*x+31*y]::numeric[]; ex_en := format('Multiply by 2, then add %s.',y); ex_hi := format('2 से गुणा, फिर %s जोड़ें।',y);
+WHEN 'root_bodmas' THEN
+x:=15+a%24; y:=3+b%8; z:=2+c%6; w:=4+d%9;
+ q_en := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); q_hi := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); answer := ((x+y)*z-w*w); wrong := ARRAY[x+y*z-w*w,(x+y)*z-w,(x+y)*z+w*w]::numeric[]; ex_en := format('Evaluate roots: (%s + %s) × %s − %s².',x,y,z,w); ex_hi := format('मूल निकालें: (%s + %s) × %s − %s²।',x,y,z,w);
+WHEN 'reverse_fraction' THEN
+x:=8+a%30; y:=3+b%8;
+ q_en := format('5/8 of a number plus 1/4 of that number equals %s. Find the number.',7*x*y); q_hi := format('एक संख्या का 5/8 और 1/4 मिलकर %s है। संख्या क्या है?',7*x*y); answer := (8*x*y); wrong := ARRAY[7*x*y,6*x*y,9*x*y]::numeric[]; ex_en := format('5/8 + 1/4 = 7/8; multiply %s by 8/7.',7*x*y); ex_hi := format('5/8 + 1/4 = 7/8; %s को 8/7 से गुणा करें।',7*x*y);
+WHEN 'cost_price' THEN
+x:=100*(2+a%35); y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('An article sells for ₹%s at %s%% profit. Find cost price (₹).',x*(100+y)/100,y); q_hi := format('एक वस्तु ₹%s में %s%% लाभ पर बिकी। क्रय मूल्य (₹) ज्ञात करें।',x*(100+y)/100,y); answer := (x); wrong := ARRAY[x*(100+y)/100,x-x*y/100,x+x*y/100]::numeric[]; ex_en := format('Selling price = cost price × %s/100.',100+y); ex_hi := format('विक्रय मूल्य = क्रय मूल्य × %s/100।',100+y);
+WHEN 'ratio_share' THEN
+x:=2+a%5; y:=3+b%6; z:=5*(4+c%20);
+ q_en := format('Divide ₹%s in ratio %s:%s. Find first share (₹).',(x+y)*z,x,y); q_hi := format('₹%s को %s:%s में बाँटें। पहला भाग (₹) क्या है?',(x+y)*z,x,y); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('One part is %s; multiply by %s.',z,x); ex_hi := format('एक भाग %s है; %s से गुणा करें।',z,x);
+WHEN 'average_missing' THEN
+x:=4+a%8; y:=15+b%30; z:=2+c%8;
+ q_en := format('The mean of %s numbers is %s. The sum of the other numbers is %s. Find the missing number.',x,y,x*y-(y+z)); q_hi := format('%s संख्याओं का औसत %s है। शेष संख्याओं का योग %s है। लुप्त संख्या ज्ञात करें।',x,y,x*y-(y+z)); answer := (y+z); wrong := ARRAY[y,y-z,y+2*z]::numeric[]; ex_en := format('Total %s; subtract %s.',x*y,x*y-(y+z)); ex_hi := format('कुल %s; %s घटाएँ।',x*y,x*y-(y+z));
+WHEN 'si_double' THEN
+x:=(ARRAY[4,5,8,10,20])[1+a%5];
+ q_en := format('A sum doubles in %s years at simple interest. Find annual rate (%%).',x); q_hi := format('साधारण ब्याज पर राशि %s वर्षों में दोगुनी होती है। वार्षिक दर (%%) क्या है?',x); answer := (100::numeric/x); wrong := ARRAY[200::numeric/x,50::numeric/x,100::numeric/x+5]::numeric[]; ex_en := format('100%% interest in %s years.',x); ex_hi := format('%s वर्षों में 100%% ब्याज।',x);
+WHEN 'train_pole' THEN
+x:=5*(3+a%8); y:=4+b%14;
+ q_en := format('A %s m train travels at %s km/h. Time to cross a pole (s)?',x*y,x*18/5); q_hi := format('%s मीटर लंबी रेलगाड़ी %s किमी/घंटा से चलती है। खंभा पार करने का समय (सेकंड)?',x*y,x*18/5); answer := (y); wrong := ARRAY[y+2,y-2,y*2]::numeric[]; ex_en := format('Speed = %s m/s; divide length by speed.',x); ex_hi := format('गति = %s मी/से; लंबाई को गति से भाग दें।',x);
+WHEN 'age_ratio' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%6;
+ q_en := format('Ages A:B = %s:%s; difference %s years. Find A’s age.',x,y,(y-x)*z); q_hi := format('आयु A:B = %s:%s; अंतर %s वर्ष। A की आयु ज्ञात करें।',x,y,(y-x)*z); answer := (x*z); wrong := ARRAY[y*z,(y-x)*z,(x+1)*z]::numeric[]; ex_en := format('One part = %s years; A has %s parts.',z,x); ex_hi := format('एक भाग = %s वर्ष; A के %s भाग हैं।',z,x);
+WHEN 'hcf_lcm' THEN
+x:=2+a%12; y:=2+b%9; z:=y+1;
+ q_en := format('HCF = %s, LCM = %s, one number = %s. Find the other.',x,x*y*z,x*y); q_hi := format('म.स. = %s, ल.स. = %s, एक संख्या = %s। दूसरी संख्या ज्ञात करें।',x,x*y*z,x*y); answer := (x*z); wrong := ARRAY[x*y,x*y*z,x*(z+1)]::numeric[]; ex_en := format('Product = HCF × LCM; divide by %s.',x*y); ex_hi := format('गुणनफल = म.स. × ल.स.; %s से भाग दें।',x*y);
+WHEN 'net_percent' THEN
+x:=(ARRAY[10,20,25,40,50])[1+a%5]; y:=(ARRAY[5,10,15,20])[1+b%4];
+ q_en := format('Price rises %s%%, then falls %s%%. Net signed change (%%; negative = decrease)?',x,y); q_hi := format('मूल्य %s%% बढ़ा, फिर %s%% घटा। शुद्ध परिवर्तन (%%; ऋणात्मक = कमी)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Net = %s − %s − (%s × %s)/100.',x,y,x,y); ex_hi := format('शुद्ध = %s − %s − (%s × %s)/100।',x,y,x,y);
+WHEN 'time_work' THEN
+x:=3+a%16; y:=(ARRAY[2,3,4])[1+b%3];
+ q_en := format('A finishes in %s days, B in %s days. Together (days)?',x*(y+1),x*(y+1)*y); q_hi := format('A %s दिन में, B %s दिन में काम करता है। साथ में कितने दिन?',x*(y+1),x*(y+1)*y); answer := (x*y); wrong := ARRAY[x*(y+1),x*y+1,x*y-1]::numeric[]; ex_en := format('Combined rate = 1/%s + 1/%s; invert.',x*(y+1),x*(y+1)*y); ex_hi := format('संयुक्त दर = 1/%s + 1/%s; व्युत्क्रम लें।',x*(y+1),x*(y+1)*y);
+WHEN 'pipes' THEN
+x:=3+a%10; y:=2+b%3;
+ q_en := format('A pipe fills in %s h; a drain empties in %s h. Net fill time (h)?',x*(y-1),x*y); q_hi := format('एक पाइप %s घंटे में भरता है; निकास %s घंटे में खाली करता है। भरने का समय (घंटे)?',x*(y-1),x*y); answer := (x*y*(y-1)); wrong := ARRAY[x*y,x*(y-1),x*y*(y-1)+x]::numeric[]; ex_en := format('Net rate = 1/%s − 1/%s; invert.',x*(y-1),x*y); ex_hi := format('शुद्ध दर = 1/%s − 1/%s; व्युत्क्रम लें।',x*(y-1),x*y);
+WHEN 'algebra_identity' THEN
+x:=3+a%13;
+ q_en := format('If x + 1/x = %s, find x² + 1/x².',x); q_hi := format('यदि x + 1/x = %s, तो x² + 1/x² ज्ञात करें।',x); answer := (x*x-2); wrong := ARRAY[x*x,x*x+2,x*x-1]::numeric[]; ex_en := format('Square the given value and subtract 2: %s² − 2.',x); ex_hi := format('दिए मान का वर्ग लेकर 2 घटाएँ: %s² − 2।',x);
+WHEN 'triangles' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%10;
+ q_en := format('Similar triangles have area ratio %s:%s. Smaller perimeter %s cm. Larger perimeter (cm)?',x*x,y*y,x*z); q_hi := format('समरूप त्रिभुजों के क्षेत्रफल का अनुपात %s:%s है। छोटा परिमाप %s सेमी। बड़ा परिमाप (सेमी)?',x*x,y*y,x*z); answer := (y*z); wrong := ARRAY[x*z,y*z+z,y*z-z]::numeric[]; ex_en := format('Perimeters are in ratio %s:%s.',x,y); ex_hi := format('परिमापों का अनुपात %s:%s है।',x,y);
+WHEN 'mixture' THEN
+x:=2+a%6; y:=3+b%7; z:=2+c%10;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L)?',x,y,(x+y)*z); q_hi := format('%s:%s के अनुपात में दूध:पानी, कुल %s लीटर। पानी (लीटर)?',x,y,(x+y)*z); answer := (y*z); wrong := ARRAY[x*z,(x+y)*z,(y+1)*z]::numeric[]; ex_en := format('One part = %s L; water has %s parts.',z,y); ex_hi := format('एक भाग = %s लीटर; पानी के %s भाग।',z,y);
+WHEN 'boats' THEN
+x:=8+a%20; y:=2+b%6;
+ q_en := format('Downstream speed %s km/h; upstream %s km/h. Still-water speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह गति %s किमी/घंटा; प्रतिप्रवाह %s किमी/घंटा। शांत जल में गति?',x+y,x-y); answer := (x); wrong := ARRAY[y,x+y,x-y]::numeric[]; ex_en := format('Average the two speeds: (%s + %s)/2.',x+y,x-y); ex_hi := format('दोनों गतियों का औसत: (%s + %s)/2।',x+y,x-y);
+WHEN 'reverse_percent' THEN
+x:=(ARRAY[20,50,60,75])[1+a%4];
+ q_en := format('A price falls %s%%. What percentage increase on the reduced price restores it?',x); q_hi := format('मूल्य %s%% घटता है। घटे मूल्य में कितने प्रतिशत वृद्धि से मूल मूल्य लौटेगा?',x); answer := (round(100*x::numeric/(100-x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100-x),2)+5]::numeric[]; ex_en := format('Use %s/(100−%s) × 100, rounded to two decimals.',x,x); ex_hi := format('%s/(100−%s) × 100, दो दशमलव तक।',x,x);
+WHEN 'efficiency' THEN
+x:=(ARRAY[25,50,100])[1+a%3]; y:=4*(2+b%7);
+ q_en := format('A is %s%% more efficient than B. Together they finish in %s days. B alone (days)?',x,y); q_hi := format('A, B से %s%% अधिक दक्ष है। दोनों %s दिन में काम करते हैं। B अकेला कितने दिन?',x,y); answer := (y*(200+x)/100); wrong := ARRAY[y*(100+x)/100,2*y,y*(200+x)/100+y]::numeric[]; ex_en := format('Total efficiency in B units = %s/100; multiply %s.',200+x,y); ex_hi := format('B की इकाई में कुल दक्षता = %s/100; %s से गुणा करें।',200+x,y);
+WHEN 'ci_difference' THEN
+x:=1000*(2+a%12); y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('On ₹%s at %s%% p.a., find CI minus SI for two years (₹), annual compounding.',x,y); q_hi := format('₹%s पर %s%% वार्षिक दर से दो वर्षों के चक्रवृद्धि और साधारण ब्याज का अंतर (₹) ज्ञात करें।',x,y); answer := (x*y*y/10000); wrong := ARRAY[x*y/100,2*x*y*y/10000,x*y*y/10000+10]::numeric[]; ex_en := format('Difference = P(r/100)² = %s × (%s/100)².',x,y); ex_hi := format('अंतर = P(r/100)² = %s × (%s/100)²।',x,y);
+WHEN 'discount_profit' THEN
+x:=(ARRAY[20,25,40,50])[1+a%4]; y:=(ARRAY[10,20,25])[1+b%3];
+ q_en := format('Marked price is %s%% above cost. Discount %s%%. Net signed profit %% (negative = loss)?',x,y); q_hi := format('अंकित मूल्य लागत से %s%% अधिक है। छूट %s%%। शुद्ध लाभ %% (ऋणात्मक = हानि)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Multiplier = (1+%s/100)(1−%s/100).',x,y); ex_hi := format('गुणक = (1+%s/100)(1−%s/100)।',x,y);
+WHEN 'polynomial_remainder' THEN
+x:=2+a%7; y:=2+b%8; z:=2+c%10;
+ q_en := format('Find the remainder when x² + %sx − %s is divided by x − %s.',y,z,x); q_hi := format('x² + %sx − %s को x − %s से भाग देने पर शेषफल क्या होगा?',y,z,x); answer := (x*x+y*x-z); wrong := ARRAY[x*x+y*x+z,x*x-y*x-z,y*x-z]::numeric[]; ex_en := format('Remainder theorem: substitute x=%s.',x); ex_hi := format('शेषफल प्रमेय: x=%s रखें।',x);
+WHEN 'volume_scaling' THEN
+x:=(ARRAY[10,20,25,50])[1+a%4];
+ q_en := format('A cube’s edge increases by %s%%. Find volume increase (%%), rounded to 2 decimals.',x); q_hi := format('घन की भुजा %s%% बढ़ती है। आयतन वृद्धि (%%), दो दशमलव तक ज्ञात करें।',x); answer := (round(100*((1+x/100.0)^3-1),2)); wrong := ARRAY[3*x,2*x+x*x/100.0,x*x/100.0]::numeric[]; ex_en := format('Volume scales as (1+%s/100)³.',x); ex_hi := format('आयतन (1+%s/100)³ के अनुपात में बदलता है।',x);
+WHEN 'speed_equal_distance' THEN
+x:=5*(1+a%4); y:=(ARRAY[2,3])[1+b%2];
+ q_en := format('Equal distances are covered at %s and %s km/h. Average speed (km/h)?',x*(y+1),x*(y+1)*y); q_hi := format('समान दूरियाँ %s और %s किमी/घंटा से तय की गईं। औसत गति (किमी/घंटा)?',x*(y+1),x*(y+1)*y); answer := (2*x*y); wrong := ARRAY[x*(y+1),x*(y+1)*(y+1)/2.0,x*y]::numeric[]; ex_en := format('For equal distances use 2ab/(a+b): a=%s, b=%s.',x*(y+1),x*(y+1)*y); ex_hi := format('समान दूरी के लिए 2ab/(a+b): a=%s, b=%s।',x*(y+1),x*(y+1)*y);
+WHEN 'direction_triple' THEN
+x:=2+a%12;
+ q_en := format('Walk %s m north, then %s m east. Shortest distance from start (m)?',3*x,4*x); q_hi := format('%s मीटर उत्तर, फिर %s मीटर पूर्व चले। प्रारंभ से न्यूनतम दूरी (मीटर)?',3*x,4*x); answer := (5*x); wrong := ARRAY[7*x,4*x,6*x]::numeric[]; ex_en := format('Use the 3:4:5 right triangle, scaled by %s.',x); ex_hi := format('3:4:5 समकोण त्रिभुज, गुणक %s।',x);
+WHEN 'ranking_total' THEN
+x:=6+a%25; y:=7+b%25;
+ q_en := format('A is at position %s from the left and %s from the right. Total people?',x,y); q_hi := format('A बाएँ से %sवें और दाएँ से %sवें स्थान पर है। कुल व्यक्ति?',x,y); answer := (x+y-1); wrong := ARRAY[x+y,x+y-2,x+y+1]::numeric[]; ex_en := format('Total = %s + %s − 1.',x,y); ex_hi := format('कुल = %s + %s − 1।',x,y);
+WHEN 'calendar_offset' THEN
+x:=1+a%7; y:=15+b%80;
+ q_en := format('If today has weekday number %s (Monday=1, Sunday=7), what number is the day after %s days?',x,y); q_hi := format('यदि आज का वार क्रमांक %s है (सोमवार=1, रविवार=7), %s दिन बाद वार क्रमांक क्या होगा?',x,y); answer := ((x-1+y)%7+1); wrong := ARRAY[(x+y)%7+1,(x-2+y)%7+1,(x+1+y)%7+1]::numeric[]; ex_en := format('Add %s modulo 7 to weekday %s.',y,x); ex_hi := format('%s को 7 के शेष के अनुसार वार %s में जोड़ें।',y,x);
+WHEN 'number_analogy' THEN
+x:=3+a%12; y:=x+1+b%6;
+ q_en := format('Using n²+1 as the rule: %s : %s :: %s : ?',x,x*x+1,y); q_hi := format('नियम n²+1 है: %s : %s :: %s : ?',x,x*x+1,y); answer := (y*y+1); wrong := ARRAY[y*y,y*y-1,y*y+y]::numeric[]; ex_en := format('Apply %s² + 1.',y); ex_hi := format('%s² + 1 लागू करें।',y);
+WHEN 'set_count' THEN
+x:=10+a%30; y:=8+b%20; z:=4+c%10; w:=3+d%15;
+ q_en := format('Of %s students, %s study A, %s study B, %s both. How many study neither?',x+y+z+w,x+z,y+z,z); q_hi := format('%s छात्रों में %s A पढ़ते हैं, %s B, %s दोनों। कोई भी नहीं पढ़ने वाले कितने?',x+y+z+w,x+z,y+z,z); answer := (w); wrong := ARRAY[w+z,w+2*z,w+1]::numeric[]; ex_en := format('Neither = total − A − B + both = %s.',w); ex_hi := format('कोई नहीं = कुल − A − B + दोनों = %s।',w);
+WHEN 'rank_swap' THEN
+x:=5+a%20; y:=x+2+b%14; z:=y+4+c%18;
+ q_en := format('In a row of %s people, A is %s from left and B is %s from left. After they exchange places, A’s rank from right?',z,x,y); q_hi := format('%s व्यक्तियों की पंक्ति में A बाएँ से %s और B बाएँ से %s है। स्थान बदलने पर A दाएँ से कौन से क्रम पर?',z,x,y); answer := (z-y+1); wrong := ARRAY[z-x+1,z-y,z-y+2]::numeric[]; ex_en := format('After swap A occupies B’s rank: %s − %s + 1.',z,y); ex_hi := format('बदलने पर A का स्थान B का है: %s − %s + 1।',z,y);
+WHEN 'operator_substitute' THEN
+x:=3+a%9; y:=2+b%8; z:=4+c%12;
+ q_en := format('If + means × and − means +, evaluate %s + %s − %s using standard precedence after substitution.',x,y,z); q_hi := format('यदि + का अर्थ × और − का अर्थ + है, तो चिह्न बदलकर मानक क्रम से %s + %s − %s हल करें।',x,y,z); answer := (x*y+z); wrong := ARRAY[(x+y)*z,x*y-z,x+y+z]::numeric[]; ex_en := format('Replace operators: %s × %s + %s.',x,y,z); ex_hi := format('चिह्न बदलें: %s × %s + %s।',x,y,z);
+WHEN 'clock_angle' THEN
+x:=1+a%11; y:=(ARRAY[0,10,20,30,40,50])[1+b%6];
+ q_en := format('Smaller angle between clock hands at %s:%s (degrees)?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे घड़ी की सुइयों के बीच छोटा कोण (डिग्री)?',x,lpad(y::text,2,'0')); answer := (least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))); wrong := ARRAY[least(abs(30*x-6*y),360-abs(30*x-6*y)),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-5),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-10)]::numeric[]; ex_en := format('Compute |30×%s − 5.5×%s|; take smaller arc.',x,y); ex_hi := format('|30×%s − 5.5×%s| निकालें; छोटा कोण लें।',x,y);
+WHEN 'direction_three' THEN
+x:=2+a%10; y:=3+b%10;
+ q_en := format('Walk %s m north, %s m east, then %s m south. Shortest distance (m)?',3*x+y,4*x,y); q_hi := format('%s मीटर उत्तर, %s मीटर पूर्व, फिर %s मीटर दक्षिण। न्यूनतम दूरी (मीटर)?',3*x+y,4*x,y); answer := (5*x); wrong := ARRAY[7*x,4*x,5*x+y]::numeric[]; ex_en := format('Net north %s m, east %s m; use Pythagoras.',3*x,4*x); ex_hi := format('शुद्ध उत्तर %s मीटर, पूर्व %s मीटर; पाइथागोरस लगाएँ।',3*x,4*x);
+WHEN 'rank_between' THEN
+x:=5+a%20; y:=4+b%16; z:=x+y+5+c%15;
+ q_en := format('In a row of %s, A is %s from left and B is %s from right. How many stand between them?',z,x,y); q_hi := format('%s की पंक्ति में A बाएँ से %s और B दाएँ से %s है। दोनों के बीच कितने?',z,x,y); answer := (z-x-y); wrong := ARRAY[z-x-y+1,z-x-y-1,z-x-y+2]::numeric[]; ex_en := format('B’s left rank = %s − %s + 1; subtract A’s rank and 1.',z,y); ex_hi := format('B का बायाँ क्रम = %s − %s + 1; A का क्रम और 1 घटाएँ।',z,y);
+WHEN 'three_sets' THEN
+x:=10+a%20; y:=8+b%20; z:=7+c%20; w:=3+d%7;
+ q_en := format('%s study A, %s B, %s C. Each pair overlaps in %s students, and no one studies all three. How many study at least one?',x+2*w,y+2*w,z+2*w,w); q_hi := format('%s A, %s B, %s C पढ़ते हैं। हर दो समूहों में %s समान छात्र हैं, तीनों में कोई नहीं। कम से कम एक पढ़ने वाले कितने?',x+2*w,y+2*w,z+2*w,w); answer := (x+y+z+3*w); wrong := ARRAY[x+y+z+6*w,x+y+z+4*w,x+y+z+2*w]::numeric[]; ex_en := format('Sum the three counts and subtract 3 × %s.',w); ex_hi := format('तीनों का योग लेकर 3 × %s घटाएँ।',w);
+WHEN 'coded_shift' THEN
+word := (ARRAY['BANK','LOAN','MATH','RAIL','EXAM','CODE','TIME','RATE','WORK','CASH','FUND','DATA','BOOK','NOTE','RANK','QUIZ'])[1+a%16]; x:=2+b%5;
+ q_en := format('Shift each letter of %s forward by %s (wrap Z to A). Code?',word,x); q_hi := format('%s के प्रत्येक अक्षर को %s स्थान आगे बढ़ाएँ (Z के बाद A)। कूट?',word,x); correct_text := translate(word,alphabet,substr(alphabet,x+1)||left(alphabet,x)); raw_options := ARRAY[translate(word,alphabet,substr(alphabet,x)||left(alphabet,x-1)),translate(word,alphabet,substr(alphabet,x+2)||left(alphabet,x+1)),translate(word,alphabet,right(alphabet,x)||left(alphabet,26-x))]::text[]; ex_en := format('Shift each alphabet position by +%s modulo 26.',x); ex_hi := format('हर अक्षर को +%s स्थान, 26 के चक्र में बढ़ाएँ।',x);
+WHEN 'sm_fraction_percent' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Convert %s/8 to a percentage (%%).',x); q_hi := format('%s/8 को प्रतिशत (%%) में बदलें।',x); answer := (x*12.5); wrong := ARRAY[x*10,x*25,x*12.5+5]::numeric[]; ex_en := format('Multiply %s/8 by 100.',x); ex_hi := format('%s/8 को 100 से गुणा करें।',x);
+WHEN 'sm_25_shortcut' THEN
+x:=4*(5+a%19);
+ q_en := format('%s × 25 = ?',x); q_hi := format('%s × 25 = ?',x); answer := (x*25); wrong := ARRAY[x*20,x*50,x*25+25]::numeric[]; ex_en := format('Multiply by 100 and divide by 4: %s ÷ 4 × 100.',x); ex_hi := format('100 से गुणा और 4 से भाग: %s ÷ 4 × 100।',x);
+WHEN 'sm_square_ending5' THEN
+x:=2+a%7;
+ q_en := format('%s² = ?',10*x+5); q_hi := format('%s² = ?',10*x+5); answer := (100*x*(x+1)+25); wrong := ARRAY[100*x*x+25,100*x*(x+1)+5,100*x*(x+2)+25]::numeric[]; ex_en := format('Multiply %s by %s and append 25.',x,x+1); ex_hi := format('%s को %s से गुणा करें और अंत में 25 लगाएँ।',x,x+1);
+WHEN 'sm_gp' THEN
+x:=2+a%8;y:=2+b%2;
+ q_en := format('%s, %s, %s, %s, ? (constant ratio)',x,x*y,x*y*y,x*y*y*y); q_hi := format('%s, %s, %s, %s, ? (समान अनुपात)',x,x*y,x*y*y,x*y*y*y); answer := (x*y*y*y*y); wrong := ARRAY[x*y*y*y+y,x*y*y*y*(y+1),x*y*y*y*y+x]::numeric[]; ex_en := format('Multiply each term by %s.',y); ex_hi := format('हर पद को %s से गुणा करें।',y);
+WHEN 'sm_exact_exponent' THEN
+x:=2+a%3; y:=2+b%3; z:=2+c%3;
+ q_en := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); q_hi := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); answer := (x::numeric^(z+1)); wrong := ARRAY[x::numeric^z,x::numeric^(z+2),x::numeric^(y+z)]::numeric[]; ex_en := format('Add multiplication exponents and subtract division exponent; exponent = %s.',z+1); ex_hi := format('गुणा की घात जोड़ें, भाग की घटाएँ; घात = %s।',z+1);
+WHEN 'sm_fraction_lcm' THEN
+x:=4+a%3;y:=2+b%4;
+ q_en := format('Write %s/6 − %s/9 as n/18. Find n.',x,y); q_hi := format('%s/6 − %s/9 को n/18 में लिखें। n ज्ञात करें।',x,y); answer := (3*x-2*y); wrong := ARRAY[3*x+2*y,2*x-3*y,3*x-y]::numeric[]; ex_en := format('Use common denominator 18: %s − %s.',3*x,2*y); ex_hi := format('समान हर 18: %s − %s।',3*x,2*y);
+WHEN 'sm_approx_percent' THEN
+x:=40+4*(a%20);y:=2+b%4;
+ q_en := format('Round operands to nearest integers: 25.01%% of %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); q_hi := format('संख्याओं को निकटतम पूर्णांक तक पूर्णांकित करें: 25.01%% × %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); answer := (x/4); wrong := ARRAY[x/2,x/4+2,x/4-2]::numeric[]; ex_en := format('Round to 25%% of %s ÷ %s; 25%% = 1/4.',x*y,y); ex_hi := format('25%% × %s ÷ %s; 25%% = 1/4।',x*y,y);
+WHEN 'sm_missing_divisor' THEN
+x:=6+a%12;y:=3+b%9;z:=2+c%6;
+ q_en := format('%s ÷ ? + %s = %s',x*y,z,x+z); q_hi := format('%s ÷ ? + %s = %s',x*y,z,x+z); answer := (y); wrong := ARRAY[x,y+z,y+1]::numeric[]; ex_en := format('Subtract %s from the right; then divide %s by %s.',z,x*y,x); ex_hi := format('दाईं ओर से %s घटाएँ; फिर %s को %s से भाग दें।',z,x*y,x);
+WHEN 'sm_quad_sum' THEN
+x:=2+a%7;y:=x+1+b%6;
+ q_en := format('x² − %sx + %s = 0. Find the sum of its two roots.',x+y,x*y); q_hi := format('x² − %sx + %s = 0। दोनों मूलों का योग क्या है?',x+y,x*y); answer := (x+y); wrong := ARRAY[x*y,x+y+1,x+y-1]::numeric[]; ex_en := format('For a monic quadratic the sum is the negative of the x coefficient: %s.',x+y); ex_hi := format('द्विघात में मूलों का योग x के गुणांक का ऋणात्मक: %s।',x+y);
+WHEN 'sm_alternating' THEN
+x:=3+a%10;y:=2+b%5;z:=3+c%7;
+ q_en := format('%s, %s, %s, %s, %s, ? (alternate × and +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); q_hi := format('%s, %s, %s, %s, %s, ? (बारी-बारी × और +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); answer := (((x*y+z)*y+z)*y); wrong := ARRAY[((x*y+z)*y+z)+z,((x*y+z)*y+z)*y+z,((x*y+z)*y+z)*(y+1)]::numeric[]; ex_en := format('Alternate ×%s and +%s; next operation is multiplication.',y,z); ex_hi := format('बारी-बारी ×%s और +%s; अगली क्रिया गुणा है।',y,z);
+WHEN 'sm_root_ratio' THEN
+x:=3+a%9;y:=3+b%7;z:=2+c%5;
+ q_en := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); q_hi := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); answer := (x+y); wrong := ARRAY[x*z+y,x*y,x+y+z]::numeric[]; ex_en := format('The square-root quotient is %s; cube root is %s.',x,y); ex_hi := format('वर्गमूल का भागफल %s; घनमूल %s।',x,y);
+WHEN 'sm_reverse_percent' THEN
+x:=20+a%60; y:=(ARRAY[4,5,8,10])[1+b%4];
+ q_en := format('%s%% of a number equals %s. Find the number.',trim_scale(100.0/y),x); q_hi := format('एक संख्या का %s%% = %s। संख्या ज्ञात करें।',trim_scale(100.0/y),x); answer := (x*y); wrong := ARRAY[x*(y-1),x*(y+1),x+y]::numeric[]; ex_en := format('The percentage equals 1/%s; multiply by %s.',y,y); ex_hi := format('प्रतिशत 1/%s है; %s से गुणा करें।',y,y);
+WHEN 'qa_divisibility' THEN
+x:=2+a%6;y:=1+b%7;z:=(9-(x+y)%9)%9;
+ q_en := format('Find digit d so the 3-digit number %s d %s is divisible by 9 (d may be 0–8).',x,y); q_hi := format('तीन अंकों की संख्या %s d %s को 9 से विभाज्य बनाने वाला d (0–8) ज्ञात करें।',x,y); answer := (z); wrong := ARRAY[(z+1)%9,(z+2)%9,(z+4)%9]::numeric[]; ex_en := format('Digit sum %s + d must be a multiple of 9.',x+y); ex_hi := format('अंकों का योग %s + d, 9 का गुणज होना चाहिए।',x+y);
+WHEN 'qa_unit_digit' THEN
+x:=(ARRAY[2,3,7,8])[1+a%4];y:=12+b%60;
+ q_en := format('Find the unit digit of %s^%s.',x,y); q_hi := format('%s^%s का इकाई अंक क्या है?',x,y); answer := ((x::numeric^((y-1)%4+1))%10); wrong := ARRAY[((x::numeric^((y-1)%4+1))%10+1)%10,((x::numeric^((y-1)%4+1))%10+3)%10,((x::numeric^((y-1)%4+1))%10+5)%10]::numeric[]; ex_en := format('Unit digits repeat every four powers; reduce %s modulo 4.',y); ex_hi := format('इकाई अंक चार घातों में दोहरते हैं; %s को 4 से भाग का शेष लें।',y);
+WHEN 'qa_remainder' THEN
+x:=6+a%8;y:=2+b%10;z:=1+c%(x-1);
+ q_en := format('What is the remainder when %s is divided by %s?',x*y+z,x); q_hi := format('%s को %s से भाग देने पर शेषफल क्या है?',x*y+z,x); answer := (z); wrong := ARRAY[(z+1)%x,(z+2)%x,(z+3)%x]::numeric[]; ex_en := format('%s = %s × %s + %s.',x*y+z,x,y,z); ex_hi := format('%s = %s × %s + %s।',x*y+z,x,y,z);
+WHEN 'qa_simple_interest' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,12,15])[1+b%4];z:=2+c%4;
+ q_en := format('Simple interest on ₹%s at %s%% p.a. for %s years (₹)?',x,y,z); q_hi := format('₹%s पर %s%% वार्षिक दर से %s वर्षों का साधारण ब्याज (₹)?',x,y,z); answer := (x*y*z/100); wrong := ARRAY[x*y/100,x*y*z/100+x/10,x*y*z/100-x/10]::numeric[]; ex_en := format('SI = %s × %s × %s / 100.',x,y,z); ex_hi := format('साधारण ब्याज = %s × %s × %s / 100।',x,y,z);
+WHEN 'qa_partnership' THEN
+x:=2+a%5;y:=3+b%6;z:=100*(3+c%9);
+ q_en := format('A invests ₹%s and B ₹%s for equal time. Total profit ₹%s. A’s share (₹)?',1000*x,1000*y,(x+y)*z); q_hi := format('A ₹%s और B ₹%s समान समय के लिए लगाते हैं। कुल लाभ ₹%s। A का भाग (₹)?',1000*x,1000*y,(x+y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Profit ratio = %s:%s; one part = ₹%s.',x,y,z); ex_hi := format('लाभ अनुपात = %s:%s; एक भाग = ₹%s।',x,y,z);
+WHEN 'qa_linear' THEN
+x:=3+a%12;y:=2+b%6;z:=4+c%13;
+ q_en := format('Solve %sx + %s = %s.',y,z,y*x+z); q_hi := format('%sx + %s = %s हल करें।',y,z,y*x+z); answer := (x); wrong := ARRAY[x+1,x-1,x+z]::numeric[]; ex_en := format('Subtract %s then divide by %s.',z,y); ex_hi := format('%s घटाकर %s से भाग दें।',z,y);
+WHEN 'qa_quadratic_root' THEN
+x:=2+a%8;y:=x+1+b%5;
+ q_en := format('Find the larger root of x² − %sx + %s = 0.',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का बड़ा मूल ज्ञात करें।',x+y,x*y); answer := (y); wrong := ARRAY[x,x+y,y+1]::numeric[]; ex_en := format('Factor as (x−%s)(x−%s).',x,y); ex_hi := format('गुणनखंड (x−%s)(x−%s)।',x,y);
+WHEN 'qa_ratio_chain' THEN
+x:=2+a%5;y:=3+b%5;z:=2+c%5;w:=2+d%4;
+ q_en := format('A:B = %s:%s and B:C = %s:%s. If C = %s, find A.',x,y,y*z,w,w*5); q_hi := format('A:B = %s:%s और B:C = %s:%s। यदि C = %s, तो A ज्ञात करें।',x,y,y*z,w,w*5); answer := (x*z*5); wrong := ARRAY[x*5,y*z*5,(x*z+1)*5]::numeric[]; ex_en := format('A:B:C = %s:%s:%s; multiply first part by 5.',x*z,y*z,w); ex_hi := format('A:B:C = %s:%s:%s; पहले भाग को 5 से गुणा करें।',x*z,y*z,w);
+WHEN 'qa_average_replace' THEN
+x:=4+a%8;y:=12+b%30;z:=2+c%4;w:=10+d%18;
+ q_en := format('Mean of %s numbers is %s. Replace %s with %s. New mean?',x,y,w,w+x*z); q_hi := format('%s संख्याओं का औसत %s है। %s को %s से बदलें। नया औसत?',x,y,w,w+x*z); answer := (y+z); wrong := ARRAY[y-z,y+x*z,y+z+1]::numeric[]; ex_en := format('Total increases by %s; mean rises by %s.',x*z,z); ex_hi := format('योग %s बढ़ता है; औसत %s बढ़ता है।',x*z,z);
+WHEN 'qa_angle_ratio' THEN
+x:=(ARRAY[2,3,6])[1+a%3];
+ q_en := format('Triangle angles are in ratio 1:2:%s. Largest angle (degrees)?',x); q_hi := format('त्रिभुज के कोण 1:2:%s अनुपात में हैं। सबसे बड़ा कोण (डिग्री)?',x); answer := (round(180.0*x/(3+x),2)); wrong := ARRAY[round(180.0/(3+x),2),round(360.0/(3+x),2),round(180.0*x/(3+x),2)+5]::numeric[]; ex_en := format('Divide 180 by %s, multiply by %s; round to 2 decimals.',3+x,x); ex_hi := format('180 को %s से भाग, %s से गुणा; दो दशमलव तक।',3+x,x);
+WHEN 'qa_rectangle' THEN
+x:=5+a%20;y:=x+2+b%10;
+ q_en := format('Rectangle length %s cm, perimeter %s cm. Find width (cm).',y,2*(x+y)); q_hi := format('आयत की लंबाई %s सेमी, परिमाप %s सेमी। चौड़ाई (सेमी)?',y,2*(x+y)); answer := (x); wrong := ARRAY[y,x+y,x+1]::numeric[]; ex_en := format('Half perimeter = %s; subtract length.',x+y); ex_hi := format('अर्धपरिमाप = %s; लंबाई घटाएँ।',x+y);
+WHEN 'qa_area_scale' THEN
+x:=(ARRAY[10,20,25,30,50])[1+a%5];
+ q_en := format('Square side increases by %s%%. Area increases by what percentage?',x); q_hi := format('वर्ग की भुजा %s%% बढ़ती है। क्षेत्रफल कितने प्रतिशत बढ़ेगा?',x); answer := (2*x+x*x/100.0); wrong := ARRAY[x,2*x,3*x]::numeric[]; ex_en := format('Area scales as (1+%s/100)².',x); ex_hi := format('क्षेत्रफल (1+%s/100)² से बदलता है।',x);
+WHEN 'qa_circle_area' THEN
+x:=7*(1+a%4);
+ q_en := format('Circle radius %s cm. Area (cm²), using π=22/7?',x); q_hi := format('वृत्त की त्रिज्या %s सेमी। π=22/7 लेकर क्षेत्रफल (सेमी²)?',x); answer := (22*x*x/7); wrong := ARRAY[44*x/7,22*x/7,22*x*x/7+22]::numeric[]; ex_en := format('Area = 22/7 × %s².',x); ex_hi := format('क्षेत्रफल = 22/7 × %s²।',x);
+WHEN 'qa_trig_ratio' THEN
+x:=1+a%6;
+ q_en := format('An acute angle has opposite side %s and hypotenuse %s in a right triangle. Find adjacent side.',3*x,5*x); q_hi := format('समकोण त्रिभुज में न्यून कोण की सम्मुख भुजा %s, कर्ण %s है। आसन्न भुजा ज्ञात करें।',3*x,5*x); answer := (4*x); wrong := ARRAY[3*x,5*x,2*x]::numeric[]; ex_en := format('Use 3:4:5 triangle, scale %s.',x); ex_hi := format('3:4:5 त्रिभुज का गुणक %s।',x);
+WHEN 'qa_trig_identity' THEN
+x:=2+a%5;y:=1+b%4;
+ q_en := format('If tan²θ = %s/%s, express sec²θ as n/%s. Find n.',x,y,y); q_hi := format('यदि tan²θ = %s/%s है, तो sec²θ = n/%s में n ज्ञात करें।',x,y,y); answer := (x+y); wrong := ARRAY[x,y,x+y+1]::numeric[]; ex_en := format('sec²θ = 1 + tan²θ = (%s+%s)/%s.',x,y,y); ex_hi := format('sec²θ = 1 + tan²θ = (%s+%s)/%s।',x,y,y);
+WHEN 'qa_height_shadow' THEN
+x:=5+a%24;
+ q_en := format('A pole casts a shadow of %s m when the sun elevation is 45°. Height (m)?',x); q_hi := format('सूर्य का उन्नयन कोण 45° है, खंभे की छाया %s मीटर। ऊँचाई (मीटर)?',x); answer := (x); wrong := ARRAY[2*x,x+2,x-2]::numeric[]; ex_en := format('tan 45° = 1; height equals %s m.',x); ex_hi := format('tan 45° = 1; ऊँचाई %s मीटर।',x);
+WHEN 'qa_di_growth' THEN
+x:=20*(5+a%12);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Sales: January %s units; February %s units. Percentage growth (%%)?',x,x*(100+y)/100); q_hi := format('बिक्री: जनवरी %s इकाई; फरवरी %s इकाई। प्रतिशत वृद्धि (%%)?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[100-y,y+5,y/2.0]::numeric[]; ex_en := format('Growth = (new − old)/old × 100; difference %s.',x*y/100); ex_hi := format('वृद्धि = (नया − पुराना)/पुराना × 100; अंतर %s।',x*y/100);
+WHEN 'qa_work_remaining' THEN
+x:=2+a%6;y:=2+b%4;z:=1+c%3;
+ q_en := format('A can finish in %s days; after working alone %s days, find n if remaining fraction is n/%s.',x*y,x,y); q_hi := format('A %s दिनों में काम कर सकता है; %s दिन काम करने के बाद शेष अंश n/%s में n ज्ञात करें।',x*y,x,y); answer := (y-1); wrong := ARRAY[1,y,y+1]::numeric[]; ex_en := format('A completed 1/%s, so %s/%s remains.',y,y-1,y); ex_hi := format('A ने 1/%s किया, शेष %s/%s।',y,y-1,y);
+WHEN 'qa_mixture_dilute' THEN
+x:=4+a%8;y:=2+b%4;z:=2+c%5;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L) must be added to make the ratio 1:1?',y+x,y,(x+2*y)*z); q_hi := format('%s:%s अनुपात में दूध:पानी, कुल %s लीटर। अनुपात 1:1 के लिए कितना पानी (लीटर) मिलाएँ?',y+x,y,(x+2*y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Milk exceeds water by %s parts, each %s L.',x,z); ex_hi := format('दूध पानी से %s भाग अधिक है; एक भाग %s लीटर।',x,z);
+WHEN 'qa_ci_amount' THEN
+x:=1000*(2+a%7);y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('Amount on ₹%s at %s%% compound interest annually for 2 years (₹)?',x,y); q_hi := format('₹%s पर %s%% वार्षिक चक्रवृद्धि ब्याज से 2 वर्ष बाद राशि (₹)?',x,y); answer := (x*(100+y)*(100+y)/10000); wrong := ARRAY[x*(100+2*y)/100,x*y*y/10000,x*(100+y)/100]::numeric[]; ex_en := format('Amount = %s × (%s/100)².',x,100+y); ex_hi := format('राशि = %s × (%s/100)²।',x,100+y);
+WHEN 'qa_modular' THEN
+x:=4+a%7;y:=3+b%6;z:=1+c%(x-1);
+ q_en := format('If N leaves remainder %s when divided by %s, what remainder does %sN leave?',z,x,y); q_hi := format('N का शेष %s है, भाजक %s। %sN का शेष क्या होगा?',z,x,y); answer := ((z*y)%x); wrong := ARRAY[((z*y)%x+1)%x,((z*y)%x+2)%x,((z*y)%x+3)%x]::numeric[]; ex_en := format('Reduce %s × %s modulo %s.',z,y,x); ex_hi := format('%s × %s को %s से भाग का शेष।',z,y,x);
+WHEN 'vr_alphabet_positions' THEN
+x:=2+a%20;y:=1+b%5;
+ q_en := format('How many letters are strictly between alphabet positions %s and %s?',x,x+y); q_hi := format('वर्णमाला के स्थान %s और %s के बीच कितने अक्षर हैं?',x,x+y); answer := (y-1); wrong := ARRAY[y,y+1,y+2]::numeric[]; ex_en := format('Subtract positions and then subtract 1: %s−%s−1.',x+y,x); ex_hi := format('स्थानों का अंतर लेकर 1 घटाएँ: %s−%s−1।',x+y,x);
+WHEN 'vr_letter_series' THEN
+x:=1+a%5;y:=2+b%3;
+ q_en := format('Find alphabet position of next letter: %s, %s, %s, %s, ? (constant forward gap).',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); q_hi := format('अगले अक्षर का स्थान क्रमांक: %s, %s, %s, %s, ? (समान आगे का अंतर)।',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); answer := (x+4*y); wrong := ARRAY[x+4*y+1,x+4*y-1,x+4*y+2]::numeric[]; ex_en := format('Add %s to each alphabet position. Answer is the position number.',y); ex_hi := format('हर वर्णमाला स्थान में %s जोड़ें। उत्तर स्थान क्रमांक है।',y);
+WHEN 'vr_relation_chain' THEN
+x:=1+a%6; word:=substr(alphabet,x,4);
+ q_en := format('%s > %s ≥ %s = %s. Relation between first and last letter?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); q_hi := format('%s > %s ≥ %s = %s। पहले और अंतिम अक्षर का संबंध?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); correct_text := '>'; raw_options := ARRAY['<','=','Cannot determine / निर्धारित नहीं']::text[]; ex_en := format('Strict > followed by ≥ and = implies >.'); ex_hi := format('कठोर > के बाद ≥ और = से > निष्कर्ष।');
+WHEN 'vr_syllogism' THEN
+x:=1+a%15; word:=substr(alphabet,x,3);
+ q_en := format('All %s are %s. No %s is %s. Which conclusion about first and last groups follows?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('सभी %s, %s हैं। कोई %s, %s नहीं है। पहले और अंतिम समूह पर कौन-सा निष्कर्ष सही है?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Disjoint / असंबद्ध'; raw_options := ARRAY['All overlap / सभी समान','Some overlap / कुछ समान','Undetermined / अनिश्चित']::text[]; ex_en := format('First group is inside the middle group, which is disjoint from the last.'); ex_hi := format('पहला समूह मध्य समूह के भीतर है, जो अंतिम से असंबद्ध है।');
+WHEN 'vr_seat_linear' THEN
+x:=1+a%20; word:=substr(alphabet,x,5);
+ q_en := format('Five people %s sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of centre. Who is fourth from left?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ q_hi := format('पाँच व्यक्ति %s उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
+WHEN 'vr_blood_relation' THEN
+x:=1+a%21;word:=substr(alphabet,x,3);
+ q_en := format('%s is the mother of %s. %s is the father of %s. How is the first person related to the last?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('%s, %s की माता है। %s, %s का पिता है। पहली व्यक्ति का अंतिम से संबंध?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Grandmother / दादी'; raw_options := ARRAY['Mother / माता','Sister / बहन','Aunt / चाची']::text[]; ex_en := format('Mother of the father is paternal grandmother.'); ex_hi := format('पिता की माता दादी है।');
+WHEN 'vr_set_only' THEN
+x:=8+a%25;y:=7+b%20;z:=3+c%8;
+ q_en := format('%s study A, %s study B, %s both. How many study exactly one?',x+z,y+z,z); q_hi := format('%s A पढ़ते हैं, %s B, %s दोनों। ठीक एक पढ़ने वाले कितने?',x+z,y+z,z); answer := (x+y); wrong := ARRAY[x+y+z,x+y+2*z,x+y-z]::numeric[]; ex_en := format('Add both totals and subtract twice the intersection: %s × 2.',z); ex_hi := format('दोनों योग में से प्रतिच्छेद का दुगुना घटाएँ: %s × 2।',z);
+WHEN 'vr_order_gap' THEN
+x:=5+a%18;y:=3+b%9;z:=4+c%10;
+ q_en := format('A is %s from left. B is %s places to A’s right (position difference). There are %s people to B’s right. Total row size?',x,y,z); q_hi := format('A बाएँ से %s है। B, A से %s स्थान दाएँ है। B के दाएँ %s व्यक्ति हैं। कुल कितने?',x,y,z); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y+z-1,x+z]::numeric[]; ex_en := format('B’s left rank is %s; add %s.',x+y,z); ex_hi := format('B का बायाँ क्रम %s; %s जोड़ें।',x+y,z);
+WHEN 'vr_matrix' THEN
+x:=2+a%6;y:=3+b%6;z:=2+c%5;
+ q_en := format('Rows follow (first × second) + 1. (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); q_hi := format('पंक्ति नियम (पहला × दूसरा) + 1। (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); answer := (y*z+1); wrong := ARRAY[y*z,y+z+1,y*z-1]::numeric[]; ex_en := format('%s × %s + 1.',y,z); ex_hi := format('%s × %s + 1।',y,z);
+WHEN 'vr_clock_elapsed' THEN
+x:=1+a%11;y:=(ARRAY[5,10,15,20,25])[1+b%5];
+ q_en := format('At %s:%s, how many minutes until the next full hour?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे अगले पूरे घंटे तक कितने मिनट हैं?',x,lpad(y::text,2,'0')); answer := (60-y); wrong := ARRAY[y,60-y+5,60-y-5]::numeric[]; ex_en := format('60 − %s minutes.',y); ex_hi := format('60 − %s मिनट।',y);
+ ELSE RAISE EXCEPTION 'Unknown Knockout template';
+ END CASE;
+ IF correct_text IS NULL THEN
+   IF answer IS NULL THEN RAISE EXCEPTION 'Missing numeric answer'; END IF;
+   correct_text := trim_scale(answer)::text;
+   SELECT array_agg(trim_scale(s.n)::text ORDER BY s.rank) INTO raw_options
+   FROM (
+     SELECT n,min(ord) AS rank FROM unnest(COALESCE(wrong,ARRAY[]::numeric[]) ||
+         ARRAY[answer+1,answer-1,answer+2,answer-2,answer+3,answer+5,answer+10]) WITH ORDINALITY AS u(n,ord)
+     WHERE n IS NOT NULL AND n<>answer
+       AND (answer<0 OR n>=0 OR p_template IN ('net_percent','discount_profit','root_bodmas','polynomial_remainder'))
+       AND (p_template <> 'clock_angle' OR n BETWEEN 0 AND 180)
+       AND (p_template NOT IN ('qa_divisibility','qa_unit_digit') OR n BETWEEN 0 AND 9)
+     GROUP BY n ORDER BY min(ord) LIMIT 3
+   ) s;
+ END IF;
+ raw_options := array_append(raw_options,correct_text);
+ IF raw_options IS NULL OR cardinality(raw_options)<>4 OR (SELECT count(DISTINCT v) FROM unnest(raw_options) v)<>4
+    OR NULLIF(trim(q_en),'') IS NULL OR NULLIF(trim(q_hi),'') IS NULL OR NULLIF(trim(ex_en),'') IS NULL OR NULLIF(trim(ex_hi),'') IS NULL THEN
+   RAISE EXCEPTION 'Invalid question for %',p_template;
+ END IF;
+ SELECT jsonb_agg(jsonb_build_object('letter',o.letter,'text_en',split_part(o.v,' / ',1),'text_hi',CASE WHEN strpos(o.v,' / ')>0 THEN split_part(o.v,' / ',2) ELSE o.v END) ORDER BY o.letter),
+        max(o.letter) FILTER(WHERE o.v=correct_text)
+ INTO opts,correct_letter FROM (
+   SELECT v,substr('ABCD',row_number() OVER(ORDER BY md5(p_seed||':option:'||v),v)::integer,1) AS letter
+   FROM unnest(raw_options) AS u(v)
+ ) o;
+ RETURN jsonb_build_object('template',p_template,'subject',v_meta.subject_code,'topic',v_meta.topic_code,
+    'category',v_meta.subject_code||' · '||v_meta.topic_code||' · '||replace(p_template,'_',' '),
+    'difficulty',v_meta.difficulty,'estimated_seconds',v_meta.estimated_seconds,
+    'statement_en',q_en,'statement_hi',q_hi,'options_json',opts,'correct_option',correct_letter,
+    'explanation_en',ex_en,'explanation_hi',ex_hi,'fingerprint',md5(p_template||':'||q_en));
+END;
+$$;
+REVOKE ALL ON FUNCTION public._knockout_v2_templates() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public._knockout_v2_question(text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._knockout_v2_templates(),public._knockout_v2_question(text,text) TO service_role;
+COMMIT;
+-- Private immutable match sets, feature flag OFF by default. No bank mutations.
+BEGIN;
+CREATE TABLE IF NOT EXISTS public.knockout_v2_config (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ enabled boolean NOT NULL DEFAULT false
+);
+INSERT INTO public.knockout_v2_config(singleton,enabled) VALUES(true,false) ON CONFLICT DO NOTHING;
+ALTER TABLE public.knockout_v2_config ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.knockout_v2_config FROM PUBLIC,anon,authenticated;
+GRANT SELECT,UPDATE ON public.knockout_v2_config TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.knockout_v2_match_sets (
+ match_id uuid PRIMARY KEY REFERENCES public.league_matches(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+ generator_version integer NOT NULL CHECK(generator_version=1),
+ seed text NOT NULL,
+ questions jsonb NOT NULL CHECK(jsonb_typeof(questions)='array' AND jsonb_array_length(questions)=15),
+ shared_rating integer NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.knockout_v2_match_sets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.knockout_v2_match_sets FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.knockout_v2_match_sets TO service_role;
+
+-- Deterministic selection with exact 5/6/4 subject balance; one template per match.
+-- Respect total reference solving-time budget (easy=4, medium=7, hard=9 seconds).
+CREATE OR REPLACE FUNCTION public._knockout_v2_build_set(p_seed text,p_rating integer,p_excluded text[] DEFAULT ARRAY[]::text[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ easy_target integer;
+ hard_target integer;
+ subjects text[] := ARRAY['SM','QA','VR'];
+ quotas integer[] := ARRAY[5,6,4];
+ selected text[] := ARRAY[]::text[];
+ seen text[] := COALESCE(p_excluded,ARRAY[]::text[]);
+ items jsonb := '[]'::jsonb;
+ output jsonb;
+ tpl record; q jsonb; s integer; j integer; k integer;
+ requested text; diff_order text[];
+ seed_i text;
+BEGIN
+ easy_target := CASE WHEN p_rating<=200 THEN 7 WHEN p_rating<400 THEN 6 WHEN p_rating<600 THEN 4
+ WHEN p_rating<800 THEN 3 WHEN p_rating<1250 THEN 2 WHEN p_rating<1800 THEN 1 ELSE 0 END;
+ hard_target := CASE WHEN p_rating<=200 THEN 1 WHEN p_rating<400 THEN 2 WHEN p_rating<600 THEN 3
+ WHEN p_rating<1000 THEN 4 WHEN p_rating<1500 THEN 5 WHEN p_rating<2100 THEN 6 ELSE 7 END;
+ -- Seeded difficulty slots distribute exact difficulty quotas across categories.
+ SELECT array_agg(d ORDER BY md5(p_seed||':difficulty:'||i::text)) INTO diff_order
+ FROM (SELECT i,CASE WHEN i<=easy_target THEN 'easy' WHEN i>15-hard_target THEN 'hard' ELSE 'medium' END AS d FROM generate_series(1,15) i) v;
+ -- Each subject has enough distinct templates per difficulty to meet the standard allocation.
+ -- Fail closed if a registry change ever violates this invariant.
+ k:=0;
+ FOR s IN 1..3 LOOP
+  FOR j IN 1..quotas[s] LOOP
+   k:=k+1; requested:=diff_order[k];
+   SELECT * INTO tpl FROM public._knockout_v2_templates() t
+     WHERE t.subject_code=subjects[s] AND t.difficulty=requested AND NOT(t.template_id=ANY(selected))
+     ORDER BY CASE WHEN t.difficulty=requested THEN 0 WHEN t.difficulty='medium' THEN 1 ELSE 2 END,
+       md5(p_seed||':template:'||k||':'||t.template_id)
+     LIMIT 1;
+   IF NOT FOUND OR tpl.difficulty<>requested THEN RAISE EXCEPTION 'Insufficient distinct templates for %/%',subjects[s],requested; END IF;
+   selected:=array_append(selected,tpl.template_id);
+   q:=NULL;
+   FOR attempt IN 1..24 LOOP
+     seed_i:=p_seed||':'||k||':'||attempt;
+     q:=public._knockout_v2_question(tpl.template_id,seed_i);
+     IF NOT ((q->>'fingerprint')=ANY(seen)) THEN EXIT; END IF;
+     q:=NULL;
+   END LOOP;
+   IF q IS NULL THEN
+     -- Small finite template spaces can be exhausted by recent history.
+     -- Never duplicate a question within this match; templates already unique.
+     q:=public._knockout_v2_question(tpl.template_id,p_seed||':relaxed:'||k);
+   END IF;
+   seen:=array_append(seen,q->>'fingerprint');
+   items:=items||jsonb_build_array(q);
+  END LOOP;
+ END LOOP;
+ IF (SELECT sum((v->>'estimated_seconds')::integer) FROM jsonb_array_elements(items) v)>120 THEN
+   RAISE EXCEPTION 'Generated match exceeds reference time budget';
+ END IF;
+ SELECT jsonb_agg(v ORDER BY md5(p_seed||':order:'||(v->>'template'))) INTO output FROM jsonb_array_elements(items) v;
+ RETURN output;
+END;
+$$;
+
+-- One atomic trigger covers both enqueue and poll RPCs; IDs are opaque and
+-- private seed/snapshot never enters the publicly readable league_matches row.
+CREATE OR REPLACE FUNCTION public._knockout_v2_assign()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE
+ v_seed text; v_rating integer; v_p1 integer; v_p2 integer;
+ v_recent text[]; v_questions jsonb; v_ids jsonb;
+BEGIN
+ IF NEW.bank_id IS DISTINCT FROM 'knockout_1v1' OR NEW.status IS DISTINCT FROM 'in_progress'
+    OR NOT COALESCE((SELECT enabled FROM public.knockout_v2_config WHERE singleton),false) THEN RETURN NEW; END IF;
+ SELECT rating INTO v_p1 FROM public.league_profiles WHERE user_id=NEW.participant_one_id;
+ IF NEW.is_virtual_opponent THEN
+   SELECT rating INTO v_p2 FROM public.virtual_opponents WHERE id=NEW.virtual_opponent_id;
+ ELSE
+   SELECT rating INTO v_p2 FROM public.league_profiles WHERE user_id=NEW.participant_two_id;
+ END IF;
+ v_rating:=(COALESCE(v_p1,400)+COALESCE(v_p2,v_p1,400))/2;
+ SELECT COALESCE(array_agg(DISTINCT q->>'fingerprint'),ARRAY[]::text[]) INTO v_recent
+ FROM (
+   (SELECT m.id FROM public.league_matches m WHERE m.participant_one_id=NEW.participant_one_id OR m.participant_two_id=NEW.participant_one_id ORDER BY m.created_at DESC LIMIT 20)
+   UNION
+   (SELECT m.id FROM public.league_matches m WHERE NEW.participant_two_id IS NOT NULL AND (m.participant_one_id=NEW.participant_two_id OR m.participant_two_id=NEW.participant_two_id) ORDER BY m.created_at DESC LIMIT 20)
+ ) recent JOIN public.knockout_v2_match_sets s ON s.match_id=recent.id
+ CROSS JOIN LATERAL jsonb_array_elements(s.questions) q;
+ v_seed:=gen_random_uuid()::text||gen_random_uuid()::text;
+ v_questions:=public._knockout_v2_build_set(v_seed,v_rating,v_recent);
+ SELECT jsonb_agg('kv2_'||NEW.id::text||'_'||(ord-1)::text ORDER BY ord)
+ INTO v_ids FROM jsonb_array_elements(v_questions) WITH ORDINALITY a(q,ord);
+ NEW.question_ids:=v_ids;
+ INSERT INTO public.knockout_v2_match_sets(match_id,generator_version,seed,questions,shared_rating)
+ VALUES(NEW.id,1,v_seed,v_questions,v_rating);
+ -- Give the full countdown AFTER generating the question set.
+ NEW.countdown_ends_at:=clock_timestamp()+interval '3 seconds';
+ NEW.started_at:=NEW.countdown_ends_at;
+ NEW.ends_at:=NEW.started_at+interval '120 seconds';
+ RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_zustudy_knockout_v2_assign ON public.league_matches;
+CREATE TRIGGER trg_zustudy_knockout_v2_assign BEFORE INSERT ON public.league_matches
+ FOR EACH ROW EXECUTE FUNCTION public._knockout_v2_assign();
+
+-- Private lookup supports both old bank questions and generated sets.
+CREATE OR REPLACE FUNCTION public._knockout_v2_scoring_question(p_match_id uuid,p_question_id text)
+RETURNS TABLE(correct_option text,difficulty text)
+LANGUAGE sql STABLE SET search_path=public,pg_catalog AS $$
+ SELECT q->>'correct_option',q->>'difficulty'
+ FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(s.questions) WITH ORDINALITY a(q,ord)
+ WHERE s.match_id=p_match_id AND p_question_id='kv2_'||p_match_id::text||'_'||(ord-1)::text
+ UNION ALL
+ SELECT lq.correct_option,lq.difficulty FROM public.league_questions lq
+ WHERE lq.id=p_question_id AND lq.bank_id='knockout_1v1'
+ AND NOT EXISTS(SELECT 1 FROM public.knockout_v2_match_sets s WHERE s.match_id=p_match_id)
+$$;
+
+-- Use the same RPC signature for old clients; include no answer key until completed.
+CREATE OR REPLACE FUNCTION public.get_knockout_match_questions_safe(p_match_id UUID)
+RETURNS TABLE (
+  question_index INTEGER,
+  question_id TEXT,
+  category TEXT,
+  difficulty TEXT,
+  statement_en TEXT,
+  statement_hi TEXT,
+  options_json JSONB,
+  correct_option TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_match public.league_matches%ROWTYPE;
+BEGIN
+  SELECT * INTO v_match FROM public.league_matches WHERE id = p_match_id;
+  IF v_match.id IS NULL THEN
+    RAISE EXCEPTION 'Match not found.';
+  END IF;
+  IF v_user_id IS NULL OR (
+    v_match.participant_one_id IS DISTINCT FROM v_user_id
+    AND v_match.participant_two_id IS DISTINCT FROM v_user_id
+    AND NOT public.is_admin()
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized match access.';
+  END IF;
+  -- Do not reveal questions during pre-match countdown
+  IF v_match.status = 'in_progress' AND clock_timestamp() < COALESCE(v_match.countdown_ends_at, v_match.started_at) THEN
+    RETURN;
+  END IF;
+
+  IF EXISTS(SELECT 1 FROM public.knockout_v2_match_sets s WHERE s.match_id=p_match_id) THEN
+    RETURN QUERY SELECT (a.ord-1)::integer,
+      'kv2_'||p_match_id::text||'_'||(a.ord-1)::text,
+      a.q->>'category',a.q->>'difficulty',a.q->>'statement_en',a.q->>'statement_hi',
+      a.q->'options_json',CASE WHEN v_match.status='completed' THEN a.q->>'correct_option' ELSE NULL END
+    FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(s.questions) WITH ORDINALITY a(q,ord)
+    WHERE s.match_id=p_match_id ORDER BY a.ord;
+    RETURN;
+  END IF;
+  RETURN QUERY
+  SELECT
+    (ord.ordinality - 1)::INTEGER AS question_index,
+    lq.id AS question_id,
+    lq.category,
+    lq.difficulty,
+    tr_en.statement AS statement_en,
+    tr_hi.statement AS statement_hi,
+    (
+      SELECT jsonb_agg(jsonb_build_object(
+        'letter', o.option_letter,
+        'text_en', o.text_en,
+        'text_hi', o.text_hi
+      ) ORDER BY o.option_letter)
+      FROM public.league_question_options o
+      WHERE o.question_id = lq.id
+    ) AS options_json,
+    CASE WHEN v_match.status = 'completed' THEN lq.correct_option ELSE NULL END AS correct_option
+  FROM jsonb_array_elements_text(v_match.question_ids) WITH ORDINALITY AS ord(qid, ordinality)
+  JOIN public.league_questions lq ON lq.id = ord.qid
+  LEFT JOIN public.league_question_translations tr_en ON tr_en.question_id = lq.id AND tr_en.lang = 'en'
+  LEFT JOIN public.league_question_translations tr_hi ON tr_hi.question_id = lq.id AND tr_hi.lang = 'hi'
+  ORDER BY ord.ordinality ASC;
+END;
+$$;
+
+-- A separate result-only endpoint avoids changing the old reader's return type.
+CREATE OR REPLACE FUNCTION public.get_knockout_v2_review(p_match_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE v_match public.league_matches%ROWTYPE; v_result jsonb;
+BEGIN
+ SELECT * INTO v_match FROM public.league_matches WHERE id=p_match_id;
+ IF NOT FOUND OR auth.uid() IS NULL OR
+   (auth.uid() IS DISTINCT FROM v_match.participant_one_id AND auth.uid() IS DISTINCT FROM v_match.participant_two_id)
+ THEN RAISE EXCEPTION 'Unauthorized match review' USING ERRCODE='42501'; END IF;
+ IF v_match.status<>'completed' THEN RETURN '[]'::jsonb; END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('question_id','kv2_'||p_match_id::text||'_'||(ord-1)::text,
+ 'correct_option',q->>'correct_option','explanation_en',q->>'explanation_en','explanation_hi',q->>'explanation_hi',
+ 'subject',q->>'subject','topic',q->>'topic','statement_en',q->>'statement_en','statement_hi',q->>'statement_hi','options_json',q->'options_json') ORDER BY ord),'[]'::jsonb)
+ INTO v_result FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(s.questions) WITH ORDINALITY a(q,ord)
+ WHERE s.match_id=p_match_id;
+ RETURN v_result;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_knockout_answer(
+  p_match_id UUID,
+  p_question_index INTEGER,
+  p_selected_option_id TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  is_correct BOOLEAN,
+  base_points INTEGER,
+  speed_bonus INTEGER,
+  points_awarded INTEGER
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_match public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := clock_timestamp();
+  v_qid TEXT;
+  v_correct_option TEXT;
+  v_is_correct BOOLEAN := false;
+  v_base INTEGER := 0;
+  v_bonus INTEGER := 0;
+  v_elapsed_ms INTEGER := 4000;
+  v_prev_submitted TIMESTAMPTZ;
+  v_existing public.league_match_answers%ROWTYPE;
+BEGIN
+  SELECT * INTO v_match FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF v_match.id IS NULL THEN
+    RAISE EXCEPTION 'Match not found.';
+  END IF;
+  IF v_user_id IS NULL OR (
+    v_match.participant_one_id IS DISTINCT FROM v_user_id
+    AND v_match.participant_two_id IS DISTINCT FROM v_user_id
+  ) THEN
+    RAISE EXCEPTION 'Only match participants may submit answers.';
+  END IF;
+  v_now := clock_timestamp();
+  IF v_match.status <> 'in_progress' THEN
+    RAISE EXCEPTION 'Match is no longer accepting answers.';
+  END IF;
+  IF v_now < v_match.started_at THEN
+    RAISE EXCEPTION 'Match countdown has not completed yet.';
+  END IF;
+  IF v_now > v_match.ends_at THEN
+    RAISE EXCEPTION 'Match timer has expired.';
+  END IF;
+
+  IF p_question_index IS NULL OR p_question_index < 0 OR p_question_index >= jsonb_array_length(v_match.question_ids) THEN
+    RAISE EXCEPTION 'Invalid question index';
+  END IF;
+  IF p_selected_option_id IS NOT NULL AND p_selected_option_id NOT IN ('A','B','C','D') THEN
+    RAISE EXCEPTION 'Invalid option';
+  END IF;
+  v_qid := v_match.question_ids ->> p_question_index;
+  IF v_qid IS NULL THEN
+    RAISE EXCEPTION 'Invalid question index.';
+  END IF;
+
+  SELECT * INTO v_existing FROM public.league_match_answers
+    WHERE match_id=p_match_id AND participant_id=v_user_id::text AND question_id=v_qid;
+  IF FOUND THEN
+    RETURN QUERY SELECT v_existing.is_correct,v_existing.base_points,v_existing.speed_bonus,v_existing.points_awarded;
+    RETURN;
+  END IF;
+  IF p_question_index <> (SELECT count(*) FROM public.league_match_answers WHERE match_id=p_match_id AND participant_id=v_user_id::text) THEN
+    RAISE EXCEPTION 'Questions must be answered or skipped in order';
+  END IF;
+  SELECT COALESCE(MAX(submitted_at), v_match.started_at)
+  INTO v_prev_submitted
+  FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_user_id::text;
+
+  v_elapsed_ms := GREATEST(250, floor(EXTRACT(EPOCH FROM (v_now - v_prev_submitted)) * 1000)::integer);
+
+  IF p_selected_option_id IS NOT NULL THEN
+    SELECT q.correct_option INTO STRICT v_correct_option FROM public._knockout_v2_scoring_question(p_match_id,v_qid) q;
+    v_is_correct := (UPPER(TRIM(p_selected_option_id)) = UPPER(TRIM(COALESCE(v_correct_option, ''))));
+    IF v_is_correct THEN
+      v_base := 100;
+      IF v_elapsed_ms <= 3000 THEN
+        v_bonus := 15;
+      ELSIF v_elapsed_ms <= 6000 THEN
+        v_bonus := 10;
+      END IF;
+    ELSE
+      v_base := -25;
+    END IF;
+  END IF;
+
+  INSERT INTO public.league_match_answers (
+    match_id, participant_id, is_virtual, question_id, question_index,
+    selected_option_id, is_correct, response_time_ms, base_points, speed_bonus, points_awarded, submitted_at
+  ) VALUES (
+    p_match_id, v_user_id::text, false, v_qid, p_question_index,
+    p_selected_option_id, v_is_correct, v_elapsed_ms, v_base, v_bonus, v_base + v_bonus, v_now
+  )
+  ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+  RETURN QUERY SELECT v_is_correct, v_base, v_bonus, (v_base + v_bonus);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public._advance_virtual_knockout_answers(p_match_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $virtual_scoring$
+DECLARE
+  v_match public.league_matches%ROWTYPE;
+  v_profile JSONB;
+  v_bot_key TEXT;
+  v_idx INTEGER;
+  v_qid TEXT;
+  v_correct TEXT;
+  v_difficulty TEXT;
+  v_elapsed INTEGER := 0;
+  v_duration INTEGER;
+  v_min INTEGER;
+  v_max INTEGER;
+  v_accuracy NUMERIC;
+  v_skip NUMERIC;
+  v_stall NUMERIC;
+  v_multiplier NUMERIC;
+  v_skip_multiplier NUMERIC;
+  v_stall_multiplier NUMERIC;
+  v_base_accuracy NUMERIC;
+  v_easy_bonus NUMERIC;
+  v_hard_penalty NUMERIC;
+  v_seed TEXT;
+  v_a INTEGER;
+  v_b INTEGER;
+  v_c INTEGER;
+  v_d INTEGER;
+  v_e INTEGER;
+  v_choice TEXT;
+  v_is_correct BOOLEAN;
+  v_points INTEGER;
+  v_bonus INTEGER;
+  v_count INTEGER := 0;
+BEGIN
+  SELECT * INTO v_match
+  FROM public.league_matches
+  WHERE id = p_match_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN 0;
+  END IF;
+  IF v_match.status <> 'in_progress' OR NOT v_match.is_virtual_opponent THEN
+    RETURN 0;
+  END IF;
+  IF clock_timestamp() < v_match.started_at THEN
+    RETURN 0;
+  END IF;
+
+  SELECT vo.skill_profile INTO v_profile
+  FROM public.virtual_opponents AS vo
+  WHERE vo.id = v_match.virtual_opponent_id;
+  IF v_profile IS NULL THEN
+    RAISE EXCEPTION 'Virtual opponent is missing a server skill profile';
+  END IF;
+
+  v_min := GREATEST(1800, COALESCE((v_profile->>'minResponseTimeMs')::INTEGER, 8500));
+  v_max := GREATEST(v_min + 800, COALESCE((v_profile->>'maxResponseTimeMs')::INTEGER, 16200));
+  v_base_accuracy := COALESCE((v_profile->>'baseAccuracy')::NUMERIC, 0.52);
+  v_easy_bonus := COALESCE((v_profile->>'easyAccuracyBonus')::NUMERIC, 0.1);
+  v_hard_penalty := COALESCE((v_profile->>'hardAccuracyPenalty')::NUMERIC, 0.14);
+  v_skip := COALESCE((v_profile->>'skipProbability')::NUMERIC, 0.14);
+  v_stall := COALESCE((v_profile->>'stallProbability')::NUMERIC, 0.16);
+  v_bot_key := v_match.virtual_opponent_id;
+
+  FOR v_idx IN 0..(jsonb_array_length(v_match.question_ids) - 1) LOOP
+    v_qid := v_match.question_ids->>v_idx;
+
+    SELECT q.correct_option,q.difficulty INTO v_correct,v_difficulty
+    FROM public._knockout_v2_scoring_question(p_match_id,v_qid) q;
+    IF v_correct IS NULL THEN
+      RAISE EXCEPTION 'Virtual match references an unscorable question';
+    END IF;
+
+    v_seed := md5(p_match_id::TEXT || ':' || v_bot_key || ':' || v_idx::TEXT);
+    v_a := get_byte(decode(substr(v_seed, 1, 2), 'hex'), 0);
+    v_b := get_byte(decode(substr(v_seed, 3, 2), 'hex'), 0);
+    v_c := get_byte(decode(substr(v_seed, 5, 2), 'hex'), 0);
+    v_d := get_byte(decode(substr(v_seed, 7, 2), 'hex'), 0);
+    v_e := get_byte(decode(substr(v_seed, 9, 2), 'hex'), 0);
+
+    v_multiplier := 1.08;
+    v_stall_multiplier := 1;
+    v_skip_multiplier := 1;
+    IF v_difficulty = 'easy' THEN
+      v_multiplier := 0.92;
+      v_stall_multiplier := 0.6;
+      v_skip_multiplier := 0.65;
+    ELSIF v_difficulty = 'hard' THEN
+      v_multiplier := 1.38;
+      v_stall_multiplier := 1.5;
+      v_skip_multiplier := 1.55;
+    END IF;
+
+    v_duration := ROUND(
+      (v_min + ((v_a + v_b)::NUMERIC / 510) * (v_max - v_min)) * v_multiplier
+    )::INTEGER;
+    IF (v_c::NUMERIC / 256) < (v_stall * v_stall_multiplier) THEN
+      v_duration := v_duration + 2400 + v_e * 12;
+    END IF;
+    v_duration := GREATEST(1800, v_duration);
+
+    IF v_elapsed + v_duration > 120000 THEN
+      EXIT;
+    END IF;
+    v_elapsed := v_elapsed + v_duration;
+    IF v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+       > LEAST(clock_timestamp(), v_match.ends_at) THEN
+      EXIT;
+    END IF;
+
+    v_choice := NULL;
+    v_is_correct := FALSE;
+    IF (v_d::NUMERIC / 256) >= LEAST(0.55, v_skip * v_skip_multiplier) THEN
+      v_accuracy := v_base_accuracy;
+      IF v_difficulty = 'easy' THEN
+        v_accuracy := v_accuracy + v_easy_bonus;
+      ELSIF v_difficulty = 'hard' THEN
+        v_accuracy := v_accuracy - v_hard_penalty;
+      END IF;
+      v_accuracy := LEAST(0.95, GREATEST(0.20, v_accuracy));
+      v_is_correct :=
+        (get_byte(decode(substr(v_seed, 11, 2), 'hex'), 0)::NUMERIC / 256)
+          < v_accuracy;
+      IF v_is_correct THEN
+        v_choice := v_correct;
+      ELSE
+        v_choice := substr(
+          'ABCD',
+          ((strpos('ABCD', v_correct) +
+             get_byte(decode(substr(v_seed, 13, 2), 'hex'), 0) % 3) % 4) + 1,
+          1
+        );
+      END IF;
+    END IF;
+
+    v_bonus := 0;
+    v_points := 0;
+    IF v_choice IS NOT NULL THEN
+      IF v_is_correct THEN
+        v_points := 100;
+        IF v_duration <= 3000 THEN
+          v_bonus := 15;
+        ELSIF v_duration <= 6000 THEN
+          v_bonus := 10;
+        END IF;
+      ELSE
+        v_points := -25;
+      END IF;
+    END IF;
+
+    INSERT INTO public.league_match_answers(
+      match_id, participant_id, is_virtual, question_id, question_index,
+      selected_option_id, is_correct, response_time_ms,
+      base_points, speed_bonus, points_awarded, submitted_at
+    ) VALUES (
+      p_match_id, v_bot_key, TRUE, v_qid, v_idx,
+      v_choice, v_is_correct, v_duration,
+      v_points, v_bonus, v_points + v_bonus,
+      v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+    )
+    ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$virtual_scoring$;
+REVOKE ALL ON FUNCTION public._knockout_v2_build_set(text,integer,text[]),public._knockout_v2_assign(),public._knockout_v2_scoring_question(uuid,text),public._advance_virtual_knockout_answers(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._knockout_v2_build_set(text,integer,text[]),public._knockout_v2_scoring_question(uuid,text),public._advance_virtual_knockout_answers(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.get_knockout_match_questions_safe(uuid),public.get_knockout_v2_review(uuid),public.submit_knockout_answer(uuid,integer,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_knockout_match_questions_safe(uuid),public.get_knockout_v2_review(uuid),public.submit_knockout_answer(uuid,integer,text) TO authenticated;
+-- Deprecated assignment RPC bypasses the human-first waiting window; modern clients use enqueue/poll.
+REVOKE EXECUTE ON FUNCTION public.assign_knockout_match(uuid) FROM PUBLIC,anon,authenticated;
+COMMIT;
+-- Expand to 150 reviewed generator definitions. Existing match snapshots remain immutable.
+-- Apply only with the feature flag disabled. Re-enable after validation.
+BEGIN;
+DO $guard$
+BEGIN
+ IF EXISTS (SELECT 1 FROM public.knockout_v2_config WHERE singleton AND enabled) THEN
+   RAISE EXCEPTION 'Disable dynamic Knockout before applying the generator expansion';
+ END IF;
+END;
+$guard$;
+ALTER TABLE public.knockout_v2_match_sets
+ DROP CONSTRAINT knockout_v2_match_sets_generator_version_check,
+ ADD CONSTRAINT knockout_v2_match_sets_generator_version_check CHECK (generator_version IN (1,2));
+CREATE OR REPLACE FUNCTION public._knockout_v2_templates()
+RETURNS TABLE(template_id text, subject_code text, difficulty text, topic_code text, estimated_seconds integer)
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ VALUES
+('cancel_product','SM','easy','SM-CAL-001',4),
+('percent_eighth','SM','easy','SM-CAL-002',4),
+('square_root_sum','SM','easy','SM-ROOT-001',4),
+('difference_squares','SM','easy','SM-ROOT-001',4),
+('operator_chain','SM','easy','SM-CAL-001',4),
+('fraction_cancel','SM','medium','SM-CAL-002',7),
+('fraction_difference','SM','medium','SM-CAL-002',7),
+('approximation','SM','medium','SM-CAL-001',7),
+('series_diff','SM','medium','SM-SER-001',7),
+('missing_factor','SM','medium','SM-CAL-001',7),
+('combined_percents','SM','hard','SM-CAL-002',9),
+('identity_fraction','SM','hard','SM-ROOT-001',9),
+('series_double','SM','hard','SM-SER-001',9),
+('root_bodmas','SM','hard','SM-ROOT-001',9),
+('reverse_fraction','SM','hard','SM-CAL-002',9),
+('cost_price','QA','easy','QA-ARI-008',4),
+('ratio_share','QA','easy','QA-ARI-006',4),
+('average_missing','QA','easy','QA-ARI-007',4),
+('si_double','QA','easy','QA-ARI-009',4),
+('train_pole','QA','easy','QA-ARI-012',4),
+('age_ratio','QA','easy','QA-ARI-016',4),
+('hcf_lcm','QA','medium','QA-ARI-003',7),
+('net_percent','QA','medium','QA-ARI-005',7),
+('time_work','QA','medium','QA-ARI-010',7),
+('pipes','QA','medium','QA-ARI-011',7),
+('algebra_identity','QA','medium','QA-ALG-001',7),
+('triangles','QA','medium','QA-GEO-002',7),
+('mixture','QA','medium','QA-ARI-014',7),
+('boats','QA','medium','QA-ARI-013',7),
+('reverse_percent','QA','hard','QA-ARI-005',9),
+('efficiency','QA','hard','QA-ARI-010',9),
+('ci_difference','QA','hard','QA-ARI-009',9),
+('discount_profit','QA','hard','QA-ARI-008',9),
+('polynomial_remainder','QA','hard','QA-ALG-004',9),
+('volume_scaling','QA','hard','QA-GEO-006',9),
+('speed_equal_distance','QA','hard','QA-ARI-012',9),
+('direction_triple','VR','easy','VR-LOG-001',4),
+('ranking_total','VR','easy','VR-VER-004',4),
+('calendar_offset','VR','easy','VR-VER-003',4),
+('number_analogy','VR','easy','VR-VER-001',4),
+('set_count','VR','medium','VR-VER-005',7),
+('rank_swap','VR','medium','VR-VER-004',7),
+('operator_substitute','VR','medium','VR-LOG-003',7),
+('clock_angle','VR','medium','VR-LOG-001',7),
+('direction_three','VR','hard','VR-LOG-001',9),
+('rank_between','VR','hard','VR-VER-004',9),
+('three_sets','VR','hard','VR-VER-005',9),
+('coded_shift','VR','hard','VR-VER-002',9),
+('sm_fraction_percent','SM','easy','SM-CAL-002',4),
+('sm_25_shortcut','SM','easy','SM-CAL-001',4),
+('sm_square_ending5','SM','easy','SM-ROOT-001',4),
+('sm_gp','SM','easy','SM-SER-001',4),
+('sm_exact_exponent','SM','medium','SM-ROOT-001',7),
+('sm_fraction_lcm','SM','medium','SM-CAL-002',7),
+('sm_approx_percent','SM','medium','SM-CAL-001',7),
+('sm_missing_divisor','SM','medium','SM-CAL-001',7),
+('sm_quad_sum','SM','hard','SM-SER-001',9),
+('sm_alternating','SM','hard','SM-SER-001',9),
+('sm_root_ratio','SM','hard','SM-ROOT-001',9),
+('sm_reverse_percent','SM','hard','SM-CAL-002',9),
+('qa_divisibility','QA','easy','QA-ARI-001-S01',4),
+('qa_unit_digit','QA','medium','QA-ARI-001',7),
+('qa_remainder','QA','easy','QA-ARI-001',4),
+('qa_simple_interest','QA','easy','QA-ARI-009',4),
+('qa_partnership','QA','medium','QA-ARI-015',7),
+('qa_linear','QA','easy','QA-ALG-002',4),
+('qa_quadratic_root','QA','medium','QA-ALG-003',7),
+('qa_ratio_chain','QA','medium','QA-ARI-006',7),
+('qa_average_replace','QA','medium','QA-ARI-007',7),
+('qa_angle_ratio','QA','easy','QA-GEO-002',4),
+('qa_rectangle','QA','easy','QA-GEO-004',4),
+('qa_area_scale','QA','medium','QA-GEO-005',7),
+('qa_circle_area','QA','medium','QA-GEO-003',7),
+('qa_trig_ratio','QA','medium','QA-TRI-001',7),
+('qa_trig_identity','QA','hard','QA-TRI-002',9),
+('qa_height_shadow','QA','medium','QA-TRI-003',7),
+('qa_di_growth','QA','medium','QA-DI-001',7),
+('qa_work_remaining','QA','hard','QA-ARI-010',9),
+('qa_mixture_dilute','QA','hard','QA-ARI-014',9),
+('qa_ci_amount','QA','hard','QA-ARI-009',9),
+('qa_modular','QA','hard','QA-ARI-001',9),
+('vr_alphabet_positions','VR','easy','VR-VER-003',4),
+('vr_letter_series','VR','medium','VR-VER-003',7),
+('vr_relation_chain','VR','medium','VR-LOG-003',7),
+('vr_syllogism','VR','medium','VR-LOG-002',7),
+('vr_seat_linear','VR','hard','VR-PUZ-001',9),
+('vr_blood_relation','VR','medium','VR-LOG-001',7),
+('vr_set_only','VR','medium','VR-VER-005',7),
+('vr_order_gap','VR','hard','VR-VER-004',9),
+('vr_matrix','VR','hard','VR-VER-001',9),
+('vr_clock_elapsed','VR','easy','VR-LOG-001',4),
+('sm_half_double','SM','easy','SM-CAL-001',4),
+('sm_multiply_125','SM','easy','SM-CAL-001',4),
+('sm_decimal_scale','SM','easy','SM-CAL-001',4),
+('sm_fraction_of_difference','SM','medium','SM-CAL-002',7),
+('sm_fraction_of_fraction','SM','medium','SM-CAL-002',7),
+('sm_decimal_divide','SM','easy','SM-CAL-001',4),
+('sm_percent_thirds','SM','easy','SM-CAL-002',4),
+('sm_percent_difference','SM','medium','SM-CAL-002',7),
+('sm_approx_sum','SM','medium','SM-CAL-001',7),
+('sm_series_squares','SM','medium','SM-SER-001',7),
+('sm_series_halving','SM','medium','SM-SER-001',7),
+('sm_power_quotient','SM','medium','SM-ROOT-001',7),
+('sm_root_product','SM','medium','SM-ROOT-001',7),
+('sm_square_sum_identity','SM','hard','SM-ROOT-001',9),
+('sm_quad_product','SM','hard','SM-SER-001',9),
+('sm_nested_fraction','SM','hard','SM-CAL-002',9),
+('sm_percent_equation','SM','hard','SM-CAL-002',9),
+('qa_prime_factor_count','QA','medium','QA-ARI-001',7),
+('qa_lcm_pair','QA','easy','QA-ARI-003',4),
+('qa_hcf_pair','QA','easy','QA-ARI-003',4),
+('qa_decimal_fraction','QA','easy','QA-ARI-004',4),
+('qa_fraction_comparison','QA','medium','QA-ARI-004',7),
+('qa_population_growth','QA','easy','QA-ARI-005',4),
+('qa_expenditure_constant','QA','hard','QA-ARI-005',9),
+('qa_inverse_workers','QA','medium','QA-ARI-010',7),
+('qa_direct_ratio','QA','easy','QA-ARI-006',4),
+('qa_weighted_average','QA','medium','QA-ARI-007',7),
+('qa_average_removed','QA','medium','QA-ARI-007',7),
+('qa_discount_reverse','QA','medium','QA-ARI-008',7),
+('qa_successive_discounts','QA','hard','QA-ARI-008',9),
+('qa_profit_percent','QA','easy','QA-ARI-008',4),
+('qa_si_principal','QA','medium','QA-ARI-009',7),
+('qa_work_rate_reverse','QA','hard','QA-ARI-010',9),
+('qa_pipes_two_inlets','QA','medium','QA-ARI-011',7),
+('qa_relative_train','QA','medium','QA-ARI-012',7),
+('qa_train_platform','QA','medium','QA-ARI-012',7),
+('qa_boat_stream','QA','easy','QA-ARI-013',4),
+('qa_alligation','QA','hard','QA-ARI-014',9),
+('qa_partnership_time','QA','hard','QA-ARI-015',9),
+('qa_age_future','QA','medium','QA-ARI-016',7),
+('qa_simultaneous_sum','QA','medium','QA-ALG-002',7),
+('qa_algebra_cubic','QA','hard','QA-ALG-001',9),
+('qa_quadratic_discriminant','QA','medium','QA-ALG-003',7),
+('qa_polygon_angles','QA','medium','QA-GEO-001',7),
+('qa_rhombus_area','QA','easy','QA-GEO-004',4),
+('qa_cylinder_volume','QA','medium','QA-GEO-006',7),
+('qa_di_share','QA','medium','QA-DI-001',7),
+('vr_reverse_rank','VR','easy','VR-VER-004',4),
+('vr_mirror_position','VR','easy','VR-VER-003',4),
+('vr_number_analogy_cube','VR','medium','VR-VER-001',7),
+('vr_classification_square','VR','medium','VR-VER-001',7),
+('vr_coded_sum','VR','medium','VR-VER-002',7),
+('vr_direction_return','VR','easy','VR-LOG-001',4),
+('vr_calendar_back','VR','medium','VR-VER-003',7),
+('vr_clock_duration','VR','medium','VR-LOG-001',7),
+('vr_set_union','VR','medium','VR-VER-005',7),
+('vr_rank_change','VR','hard','VR-VER-004',9),
+('vr_operator_reverse','VR','hard','VR-LOG-003',9),
+('vr_linear_positions','VR','hard','VR-PUZ-001',9)
+$$;
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_question(p_template text,p_seed text)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ h bytea := decode(md5(p_seed||':'||p_template),'hex');
+ a integer := get_byte(h,0)*256+get_byte(h,1);
+ b integer := get_byte(h,2)*256+get_byte(h,3);
+ c integer := get_byte(h,4)*256+get_byte(h,5);
+ d integer := get_byte(h,6)*256+get_byte(h,7);
+ x integer; y integer; z integer; w integer;
+ answer numeric; wrong numeric[]; correct_text text; raw_options text[];
+ q_en text; q_hi text; ex_en text; ex_hi text;
+ word text; alphabet constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+ opts jsonb; correct_letter text; v_meta record;
+BEGIN
+ SELECT * INTO STRICT v_meta FROM public._knockout_v2_templates() t WHERE t.template_id=p_template;
+ CASE p_template
+WHEN 'cancel_product' THEN
+x:=6+a%15; y:=3+b%7; z:=2+c%5;
+ q_en := format('%s × %s ÷ %s = ?',x*z,y,z); q_hi := format('%s × %s ÷ %s = ?',x*z,y,z); answer := (x*y); wrong := ARRAY[x*y+z,x*y-y,x*y+y]::numeric[]; ex_en := format('Cancel %s first; %s × %s.',z,x,y); ex_hi := format('पहले %s से काटें; %s × %s।',z,x,y);
+WHEN 'percent_eighth' THEN
+x:= (ARRAY[1,3,5,7])[1+a%4]; y:= 10+b%81;
+ q_en := format('%s%% of %s = ?',trim_scale(x*12.5),8*y); q_hi := format('%s%% का मान, संख्या %s में = ?',trim_scale(x*12.5),8*y); answer := (x*y); wrong := ARRAY[(x+1)*y,(x-1)*y,x*y+10]::numeric[]; ex_en := format('Use %s/8: %s × %s.',x,x,y); ex_hi := format('%s/8 का उपयोग करें: %s × %s।',x,x,y);
+WHEN 'square_root_sum' THEN
+x:=12+a%25; y:=3+b%12;
+ q_en := format('√%s + ∛%s = ?',x*x,y*y*y); q_hi := format('√%s + ∛%s = ?',x*x,y*y*y); answer := (x+y); wrong := ARRAY[x-y,x+y+2,x+y-2]::numeric[]; ex_en := format('Roots are %s and %s; add.',x,y); ex_hi := format('मूल %s और %s हैं; जोड़ें।',x,y);
+WHEN 'difference_squares' THEN
+x:=5*(5+a%6); y:=2+b%5;
+ q_en := format('%s² − %s² = ?',x+y,x-y); q_hi := format('%s² − %s² = ?',x+y,x-y); answer := (4*x*y); wrong := ARRAY[2*x*y,4*x*y+2*y,4*x*y-2*y]::numeric[]; ex_en := format('Use (a+b)(a−b) = %s × %s.',2*x,2*y); ex_hi := format('(a+b)(a−b) = %s × %s।',2*x,2*y);
+WHEN 'operator_chain' THEN
+x:=5+a%14; y:=3+b%9; z:=2+c%6; w:=2+d%12;
+ q_en := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); q_hi := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); answer := (x*y+w); wrong := ARRAY[x*(y+w),x*y-w,x*y+w+z]::numeric[]; ex_en := format('Divide first: %s × %s + %s.',x,y,w); ex_hi := format('पहले भाग दें: %s × %s + %s।',x,y,w);
+WHEN 'fraction_cancel' THEN
+x:=2+a%6; y:=3+b%10; z:=5+c%16; w:=4+d%15;
+ q_en := format('%s/%s of %s + 3/8 of %s = ?',x,x+2,(x+2)*y,8*w); q_hi := format('%s/%s × %s + 3/8 × %s = ?',x,x+2,(x+2)*y,8*w); answer := (x*y+3*w); wrong := ARRAY[x*y+w,x*y+8*w,x*y-3*w]::numeric[]; ex_en := format('Cancel denominators: %s + %s.',x*y,3*w); ex_hi := format('हर काटें: %s + %s।',x*y,3*w);
+WHEN 'fraction_difference' THEN
+x:=3+a%10; y:=2+b%9;
+ q_en := format('Write %s/12 + %s/18 − 1/9 as n/36. Find n.',x,y); q_hi := format('%s/12 + %s/18 − 1/9 को 36 हर में लिखने पर अंश क्या है?',x,y); answer := (3*x+2*y-4); wrong := ARRAY[3*x+2*y+4,2*x+3*y-4,3*x+2*y-2]::numeric[]; ex_en := format('With denominator 36: %s + %s − 4.',3*x,2*y); ex_hi := format('36 हर पर: %s + %s − 4।',3*x,2*y);
+WHEN 'approximation' THEN
+x:=10*(3+a%8); y:=2+b%6; z:=10*(2+c%6); x:=z*(2+a%6);
+ q_en := format('Round each number to nearest integer: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); q_hi := format('प्रत्येक संख्या को निकटतम पूर्णांक तक पूर्णांकित करें: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); answer := (round(x*y::numeric/z,2)); wrong := ARRAY[round(x*y::numeric/z,2)+1,round(x*y::numeric/z,2)+2,round(x*y::numeric/z,2)+3]::numeric[]; ex_en := format('Round to %s × %s ÷ %s; answer to two decimal places.',x,y,z); ex_hi := format('%s × %s ÷ %s; उत्तर दो दशमलव स्थान तक।',x,y,z);
+WHEN 'series_diff' THEN
+x:=3+a%15; y:=3+b%9; z:=1+c%5;
+ q_en := format('%s, %s, %s, %s, %s, ? (differences grow by a constant)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); q_hi := format('%s, %s, %s, %s, %s, ? (अंतर समान दर से बढ़ते हैं)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); answer := (x+5*y+10*z); wrong := ARRAY[x+5*y+6*z,x+5*y+9*z,x+5*y+11*z]::numeric[]; ex_en := format('Differences start at %s and increase by %s.',y,z); ex_hi := format('अंतर %s से शुरू होकर %s बढ़ते हैं।',y,z);
+WHEN 'missing_factor' THEN
+x:=4+a%13; y:=4+b%14; z:=2+c%5;
+ q_en := format('? × %s = %s%% of %s',y,25,4*x*y); q_hi := format('? × %s = %s%% × %s',y,25,4*x*y); answer := (x); wrong := ARRAY[x+y,4*x,x+z]::numeric[]; ex_en := format('25%% = 1/4; divide by %s.',y); ex_hi := format('25%% = 1/4; %s से भाग दें।',y);
+WHEN 'combined_percents' THEN
+x:=10+a%40; y:=8+b%30; z:=2+c%6;
+ q_en := format('(37.5%% of %s + 25%% of %s) ÷ %s = ?',8*x*z,4*y*z,z); q_hi := format('(37.5%% × %s + 25%% × %s) ÷ %s = ?',8*x*z,4*y*z,z); answer := (3*x+y); wrong := ARRAY[3*x+2*y,5*x+y,3*x+y+z]::numeric[]; ex_en := format('37.5%% = 3/8, 25%% = 1/4; cancel %s. Then %s + %s.',z,3*x,y); ex_hi := format('37.5%% = 3/8, 25%% = 1/4; %s काटें। फिर %s + %s।',z,3*x,y);
+WHEN 'identity_fraction' THEN
+x:=5*(6+a%7); y:=2+b%4; z:=2+c%4;
+ q_en := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); q_hi := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); answer := (2*x*y); wrong := ARRAY[x*y,2*x*y+y,2*x*y-y]::numeric[]; ex_en := format('Difference of squares: %s × %s ÷ %s.',2*x,2*y*z,2*z); ex_hi := format('वर्गों का अंतर: %s × %s ÷ %s।',2*x,2*y*z,2*z);
+WHEN 'series_double' THEN
+x:=3+a%15; y:=1+b%9;
+ q_en := format('%s, %s, %s, %s, %s, ? (same operation at each step)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); q_hi := format('%s, %s, %s, %s, %s, ? (हर चरण में समान क्रिया)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); answer := (32*x+31*y); wrong := ARRAY[32*x+30*y,32*x+32*y,16*x+31*y]::numeric[]; ex_en := format('Multiply by 2, then add %s.',y); ex_hi := format('2 से गुणा, फिर %s जोड़ें।',y);
+WHEN 'root_bodmas' THEN
+x:=15+a%24; y:=3+b%8; z:=2+c%6; w:=4+d%9;
+ q_en := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); q_hi := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); answer := ((x+y)*z-w*w); wrong := ARRAY[x+y*z-w*w,(x+y)*z-w,(x+y)*z+w*w]::numeric[]; ex_en := format('Evaluate roots: (%s + %s) × %s − %s².',x,y,z,w); ex_hi := format('मूल निकालें: (%s + %s) × %s − %s²।',x,y,z,w);
+WHEN 'reverse_fraction' THEN
+x:=8+a%30; y:=3+b%8;
+ q_en := format('5/8 of a number plus 1/4 of that number equals %s. Find the number.',7*x*y); q_hi := format('एक संख्या का 5/8 और 1/4 मिलकर %s है। संख्या क्या है?',7*x*y); answer := (8*x*y); wrong := ARRAY[7*x*y,6*x*y,9*x*y]::numeric[]; ex_en := format('5/8 + 1/4 = 7/8; multiply %s by 8/7.',7*x*y); ex_hi := format('5/8 + 1/4 = 7/8; %s को 8/7 से गुणा करें।',7*x*y);
+WHEN 'cost_price' THEN
+x:=100*(2+a%35); y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('An article sells for ₹%s at %s%% profit. Find cost price (₹).',x*(100+y)/100,y); q_hi := format('एक वस्तु ₹%s में %s%% लाभ पर बिकी। क्रय मूल्य (₹) ज्ञात करें।',x*(100+y)/100,y); answer := (x); wrong := ARRAY[x*(100+y)/100,x-x*y/100,x+x*y/100]::numeric[]; ex_en := format('Selling price = cost price × %s/100.',100+y); ex_hi := format('विक्रय मूल्य = क्रय मूल्य × %s/100।',100+y);
+WHEN 'ratio_share' THEN
+x:=2+a%5; y:=3+b%6; z:=5*(4+c%20);
+ q_en := format('Divide ₹%s in ratio %s:%s. Find first share (₹).',(x+y)*z,x,y); q_hi := format('₹%s को %s:%s में बाँटें। पहला भाग (₹) क्या है?',(x+y)*z,x,y); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('One part is %s; multiply by %s.',z,x); ex_hi := format('एक भाग %s है; %s से गुणा करें।',z,x);
+WHEN 'average_missing' THEN
+x:=4+a%8; y:=15+b%30; z:=2+c%8;
+ q_en := format('The mean of %s numbers is %s. The sum of the other numbers is %s. Find the missing number.',x,y,x*y-(y+z)); q_hi := format('%s संख्याओं का औसत %s है। शेष संख्याओं का योग %s है। लुप्त संख्या ज्ञात करें।',x,y,x*y-(y+z)); answer := (y+z); wrong := ARRAY[y,y-z,y+2*z]::numeric[]; ex_en := format('Total %s; subtract %s.',x*y,x*y-(y+z)); ex_hi := format('कुल %s; %s घटाएँ।',x*y,x*y-(y+z));
+WHEN 'si_double' THEN
+x:=(ARRAY[4,5,8,10,20])[1+a%5];
+ q_en := format('A sum doubles in %s years at simple interest. Find annual rate (%%).',x); q_hi := format('साधारण ब्याज पर राशि %s वर्षों में दोगुनी होती है। वार्षिक दर (%%) क्या है?',x); answer := (100::numeric/x); wrong := ARRAY[200::numeric/x,50::numeric/x,100::numeric/x+5]::numeric[]; ex_en := format('100%% interest in %s years.',x); ex_hi := format('%s वर्षों में 100%% ब्याज।',x);
+WHEN 'train_pole' THEN
+x:=5*(3+a%8); y:=4+b%14;
+ q_en := format('A %s m train travels at %s km/h. Time to cross a pole (s)?',x*y,x*18/5); q_hi := format('%s मीटर लंबी रेलगाड़ी %s किमी/घंटा से चलती है। खंभा पार करने का समय (सेकंड)?',x*y,x*18/5); answer := (y); wrong := ARRAY[y+2,y-2,y*2]::numeric[]; ex_en := format('Speed = %s m/s; divide length by speed.',x); ex_hi := format('गति = %s मी/से; लंबाई को गति से भाग दें।',x);
+WHEN 'age_ratio' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%6;
+ q_en := format('Ages A:B = %s:%s; difference %s years. Find A’s age.',x,y,(y-x)*z); q_hi := format('आयु A:B = %s:%s; अंतर %s वर्ष। A की आयु ज्ञात करें।',x,y,(y-x)*z); answer := (x*z); wrong := ARRAY[y*z,(y-x)*z,(x+1)*z]::numeric[]; ex_en := format('One part = %s years; A has %s parts.',z,x); ex_hi := format('एक भाग = %s वर्ष; A के %s भाग हैं।',z,x);
+WHEN 'hcf_lcm' THEN
+x:=2+a%12; y:=2+b%9; z:=y+1;
+ q_en := format('HCF = %s, LCM = %s, one number = %s. Find the other.',x,x*y*z,x*y); q_hi := format('म.स. = %s, ल.स. = %s, एक संख्या = %s। दूसरी संख्या ज्ञात करें।',x,x*y*z,x*y); answer := (x*z); wrong := ARRAY[x*y,x*y*z,x*(z+1)]::numeric[]; ex_en := format('Product = HCF × LCM; divide by %s.',x*y); ex_hi := format('गुणनफल = म.स. × ल.स.; %s से भाग दें।',x*y);
+WHEN 'net_percent' THEN
+x:=(ARRAY[10,20,25,40,50])[1+a%5]; y:=(ARRAY[5,10,15,20])[1+b%4];
+ q_en := format('Price rises %s%%, then falls %s%%. Net signed change (%%; negative = decrease)?',x,y); q_hi := format('मूल्य %s%% बढ़ा, फिर %s%% घटा। शुद्ध परिवर्तन (%%; ऋणात्मक = कमी)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Net = %s − %s − (%s × %s)/100.',x,y,x,y); ex_hi := format('शुद्ध = %s − %s − (%s × %s)/100।',x,y,x,y);
+WHEN 'time_work' THEN
+x:=3+a%16; y:=(ARRAY[2,3,4])[1+b%3];
+ q_en := format('A finishes in %s days, B in %s days. Together (days)?',x*(y+1),x*(y+1)*y); q_hi := format('A %s दिन में, B %s दिन में काम करता है। साथ में कितने दिन?',x*(y+1),x*(y+1)*y); answer := (x*y); wrong := ARRAY[x*(y+1),x*y+1,x*y-1]::numeric[]; ex_en := format('Combined rate = 1/%s + 1/%s; invert.',x*(y+1),x*(y+1)*y); ex_hi := format('संयुक्त दर = 1/%s + 1/%s; व्युत्क्रम लें।',x*(y+1),x*(y+1)*y);
+WHEN 'pipes' THEN
+x:=3+a%10; y:=2+b%3;
+ q_en := format('A pipe fills in %s h; a drain empties in %s h. Net fill time (h)?',x*(y-1),x*y); q_hi := format('एक पाइप %s घंटे में भरता है; निकास %s घंटे में खाली करता है। भरने का समय (घंटे)?',x*(y-1),x*y); answer := (x*y*(y-1)); wrong := ARRAY[x*y,x*(y-1),x*y*(y-1)+x]::numeric[]; ex_en := format('Net rate = 1/%s − 1/%s; invert.',x*(y-1),x*y); ex_hi := format('शुद्ध दर = 1/%s − 1/%s; व्युत्क्रम लें।',x*(y-1),x*y);
+WHEN 'algebra_identity' THEN
+x:=3+a%13;
+ q_en := format('If x + 1/x = %s, find x² + 1/x².',x); q_hi := format('यदि x + 1/x = %s, तो x² + 1/x² ज्ञात करें।',x); answer := (x*x-2); wrong := ARRAY[x*x,x*x+2,x*x-1]::numeric[]; ex_en := format('Square the given value and subtract 2: %s² − 2.',x); ex_hi := format('दिए मान का वर्ग लेकर 2 घटाएँ: %s² − 2।',x);
+WHEN 'triangles' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%10;
+ q_en := format('Similar triangles have area ratio %s:%s. Smaller perimeter %s cm. Larger perimeter (cm)?',x*x,y*y,x*z); q_hi := format('समरूप त्रिभुजों के क्षेत्रफल का अनुपात %s:%s है। छोटा परिमाप %s सेमी। बड़ा परिमाप (सेमी)?',x*x,y*y,x*z); answer := (y*z); wrong := ARRAY[x*z,y*z+z,y*z-z]::numeric[]; ex_en := format('Perimeters are in ratio %s:%s.',x,y); ex_hi := format('परिमापों का अनुपात %s:%s है।',x,y);
+WHEN 'mixture' THEN
+x:=2+a%6; y:=3+b%7; z:=2+c%10;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L)?',x,y,(x+y)*z); q_hi := format('%s:%s के अनुपात में दूध:पानी, कुल %s लीटर। पानी (लीटर)?',x,y,(x+y)*z); answer := (y*z); wrong := ARRAY[x*z,(x+y)*z,(y+1)*z]::numeric[]; ex_en := format('One part = %s L; water has %s parts.',z,y); ex_hi := format('एक भाग = %s लीटर; पानी के %s भाग।',z,y);
+WHEN 'boats' THEN
+x:=8+a%20; y:=2+b%6;
+ q_en := format('Downstream speed %s km/h; upstream %s km/h. Still-water speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह गति %s किमी/घंटा; प्रतिप्रवाह %s किमी/घंटा। शांत जल में गति?',x+y,x-y); answer := (x); wrong := ARRAY[y,x+y,x-y]::numeric[]; ex_en := format('Average the two speeds: (%s + %s)/2.',x+y,x-y); ex_hi := format('दोनों गतियों का औसत: (%s + %s)/2।',x+y,x-y);
+WHEN 'reverse_percent' THEN
+x:=(ARRAY[20,50,60,75])[1+a%4];
+ q_en := format('A price falls %s%%. What percentage increase on the reduced price restores it?',x); q_hi := format('मूल्य %s%% घटता है। घटे मूल्य में कितने प्रतिशत वृद्धि से मूल मूल्य लौटेगा?',x); answer := (round(100*x::numeric/(100-x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100-x),2)+5]::numeric[]; ex_en := format('Use %s/(100−%s) × 100, rounded to two decimals.',x,x); ex_hi := format('%s/(100−%s) × 100, दो दशमलव तक।',x,x);
+WHEN 'efficiency' THEN
+x:=(ARRAY[25,50,100])[1+a%3]; y:=4*(2+b%7);
+ q_en := format('A is %s%% more efficient than B. Together they finish in %s days. B alone (days)?',x,y); q_hi := format('A, B से %s%% अधिक दक्ष है। दोनों %s दिन में काम करते हैं। B अकेला कितने दिन?',x,y); answer := (y*(200+x)/100); wrong := ARRAY[y*(100+x)/100,2*y,y*(200+x)/100+y]::numeric[]; ex_en := format('Total efficiency in B units = %s/100; multiply %s.',200+x,y); ex_hi := format('B की इकाई में कुल दक्षता = %s/100; %s से गुणा करें।',200+x,y);
+WHEN 'ci_difference' THEN
+x:=1000*(2+a%12); y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('On ₹%s at %s%% p.a., find CI minus SI for two years (₹), annual compounding.',x,y); q_hi := format('₹%s पर %s%% वार्षिक दर से दो वर्षों के चक्रवृद्धि और साधारण ब्याज का अंतर (₹) ज्ञात करें।',x,y); answer := (x*y*y/10000); wrong := ARRAY[x*y/100,2*x*y*y/10000,x*y*y/10000+10]::numeric[]; ex_en := format('Difference = P(r/100)² = %s × (%s/100)².',x,y); ex_hi := format('अंतर = P(r/100)² = %s × (%s/100)²।',x,y);
+WHEN 'discount_profit' THEN
+x:=(ARRAY[20,25,40,50])[1+a%4]; y:=(ARRAY[10,20,25])[1+b%3];
+ q_en := format('Marked price is %s%% above cost. Discount %s%%. Net signed profit %% (negative = loss)?',x,y); q_hi := format('अंकित मूल्य लागत से %s%% अधिक है। छूट %s%%। शुद्ध लाभ %% (ऋणात्मक = हानि)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Multiplier = (1+%s/100)(1−%s/100).',x,y); ex_hi := format('गुणक = (1+%s/100)(1−%s/100)।',x,y);
+WHEN 'polynomial_remainder' THEN
+x:=2+a%7; y:=2+b%8; z:=2+c%10;
+ q_en := format('Find the remainder when x² + %sx − %s is divided by x − %s.',y,z,x); q_hi := format('x² + %sx − %s को x − %s से भाग देने पर शेषफल क्या होगा?',y,z,x); answer := (x*x+y*x-z); wrong := ARRAY[x*x+y*x+z,x*x-y*x-z,y*x-z]::numeric[]; ex_en := format('Remainder theorem: substitute x=%s.',x); ex_hi := format('शेषफल प्रमेय: x=%s रखें।',x);
+WHEN 'volume_scaling' THEN
+x:=(ARRAY[10,20,25,50])[1+a%4];
+ q_en := format('A cube’s edge increases by %s%%. Find volume increase (%%), rounded to 2 decimals.',x); q_hi := format('घन की भुजा %s%% बढ़ती है। आयतन वृद्धि (%%), दो दशमलव तक ज्ञात करें।',x); answer := (round(100*((1+x/100.0)^3-1),2)); wrong := ARRAY[3*x,2*x+x*x/100.0,x*x/100.0]::numeric[]; ex_en := format('Volume scales as (1+%s/100)³.',x); ex_hi := format('आयतन (1+%s/100)³ के अनुपात में बदलता है।',x);
+WHEN 'speed_equal_distance' THEN
+x:=5*(1+a%4); y:=(ARRAY[2,3])[1+b%2];
+ q_en := format('Equal distances are covered at %s and %s km/h. Average speed (km/h)?',x*(y+1),x*(y+1)*y); q_hi := format('समान दूरियाँ %s और %s किमी/घंटा से तय की गईं। औसत गति (किमी/घंटा)?',x*(y+1),x*(y+1)*y); answer := (2*x*y); wrong := ARRAY[x*(y+1),x*(y+1)*(y+1)/2.0,x*y]::numeric[]; ex_en := format('For equal distances use 2ab/(a+b): a=%s, b=%s.',x*(y+1),x*(y+1)*y); ex_hi := format('समान दूरी के लिए 2ab/(a+b): a=%s, b=%s।',x*(y+1),x*(y+1)*y);
+WHEN 'direction_triple' THEN
+x:=2+a%12;
+ q_en := format('Walk %s m north, then %s m east. Shortest distance from start (m)?',3*x,4*x); q_hi := format('%s मीटर उत्तर, फिर %s मीटर पूर्व चले। प्रारंभ से न्यूनतम दूरी (मीटर)?',3*x,4*x); answer := (5*x); wrong := ARRAY[7*x,4*x,6*x]::numeric[]; ex_en := format('Use the 3:4:5 right triangle, scaled by %s.',x); ex_hi := format('3:4:5 समकोण त्रिभुज, गुणक %s।',x);
+WHEN 'ranking_total' THEN
+x:=6+a%25; y:=7+b%25;
+ q_en := format('A is at position %s from the left and %s from the right. Total people?',x,y); q_hi := format('A बाएँ से %sवें और दाएँ से %sवें स्थान पर है। कुल व्यक्ति?',x,y); answer := (x+y-1); wrong := ARRAY[x+y,x+y-2,x+y+1]::numeric[]; ex_en := format('Total = %s + %s − 1.',x,y); ex_hi := format('कुल = %s + %s − 1।',x,y);
+WHEN 'calendar_offset' THEN
+x:=1+a%7; y:=15+b%80;
+ q_en := format('If today has weekday number %s (Monday=1, Sunday=7), what number is the day after %s days?',x,y); q_hi := format('यदि आज का वार क्रमांक %s है (सोमवार=1, रविवार=7), %s दिन बाद वार क्रमांक क्या होगा?',x,y); answer := ((x-1+y)%7+1); wrong := ARRAY[(x+y)%7+1,(x-2+y)%7+1,(x+1+y)%7+1]::numeric[]; ex_en := format('Add %s modulo 7 to weekday %s.',y,x); ex_hi := format('%s को 7 के शेष के अनुसार वार %s में जोड़ें।',y,x);
+WHEN 'number_analogy' THEN
+x:=3+a%12; y:=x+1+b%6;
+ q_en := format('Using n²+1 as the rule: %s : %s :: %s : ?',x,x*x+1,y); q_hi := format('नियम n²+1 है: %s : %s :: %s : ?',x,x*x+1,y); answer := (y*y+1); wrong := ARRAY[y*y,y*y-1,y*y+y]::numeric[]; ex_en := format('Apply %s² + 1.',y); ex_hi := format('%s² + 1 लागू करें।',y);
+WHEN 'set_count' THEN
+x:=10+a%30; y:=8+b%20; z:=4+c%10; w:=3+d%15;
+ q_en := format('Of %s students, %s study A, %s study B, %s both. How many study neither?',x+y+z+w,x+z,y+z,z); q_hi := format('%s छात्रों में %s A पढ़ते हैं, %s B, %s दोनों। कोई भी नहीं पढ़ने वाले कितने?',x+y+z+w,x+z,y+z,z); answer := (w); wrong := ARRAY[w+z,w+2*z,w+1]::numeric[]; ex_en := format('Neither = total − A − B + both = %s.',w); ex_hi := format('कोई नहीं = कुल − A − B + दोनों = %s।',w);
+WHEN 'rank_swap' THEN
+x:=5+a%20; y:=x+2+b%14; z:=y+4+c%18;
+ q_en := format('In a row of %s people, A is %s from left and B is %s from left. After they exchange places, A’s rank from right?',z,x,y); q_hi := format('%s व्यक्तियों की पंक्ति में A बाएँ से %s और B बाएँ से %s है। स्थान बदलने पर A दाएँ से कौन से क्रम पर?',z,x,y); answer := (z-y+1); wrong := ARRAY[z-x+1,z-y,z-y+2]::numeric[]; ex_en := format('After swap A occupies B’s rank: %s − %s + 1.',z,y); ex_hi := format('बदलने पर A का स्थान B का है: %s − %s + 1।',z,y);
+WHEN 'operator_substitute' THEN
+x:=3+a%9; y:=2+b%8; z:=4+c%12;
+ q_en := format('If + means × and − means +, evaluate %s + %s − %s using standard precedence after substitution.',x,y,z); q_hi := format('यदि + का अर्थ × और − का अर्थ + है, तो चिह्न बदलकर मानक क्रम से %s + %s − %s हल करें।',x,y,z); answer := (x*y+z); wrong := ARRAY[(x+y)*z,x*y-z,x+y+z]::numeric[]; ex_en := format('Replace operators: %s × %s + %s.',x,y,z); ex_hi := format('चिह्न बदलें: %s × %s + %s।',x,y,z);
+WHEN 'clock_angle' THEN
+x:=1+a%11; y:=(ARRAY[0,10,20,30,40,50])[1+b%6];
+ q_en := format('Smaller angle between clock hands at %s:%s (degrees)?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे घड़ी की सुइयों के बीच छोटा कोण (डिग्री)?',x,lpad(y::text,2,'0')); answer := (least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))); wrong := ARRAY[least(abs(30*x-6*y),360-abs(30*x-6*y)),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-5),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-10)]::numeric[]; ex_en := format('Compute |30×%s − 5.5×%s|; take smaller arc.',x,y); ex_hi := format('|30×%s − 5.5×%s| निकालें; छोटा कोण लें।',x,y);
+WHEN 'direction_three' THEN
+x:=2+a%10; y:=3+b%10;
+ q_en := format('Walk %s m north, %s m east, then %s m south. Shortest distance (m)?',3*x+y,4*x,y); q_hi := format('%s मीटर उत्तर, %s मीटर पूर्व, फिर %s मीटर दक्षिण। न्यूनतम दूरी (मीटर)?',3*x+y,4*x,y); answer := (5*x); wrong := ARRAY[7*x,4*x,5*x+y]::numeric[]; ex_en := format('Net north %s m, east %s m; use Pythagoras.',3*x,4*x); ex_hi := format('शुद्ध उत्तर %s मीटर, पूर्व %s मीटर; पाइथागोरस लगाएँ।',3*x,4*x);
+WHEN 'rank_between' THEN
+x:=5+a%20; y:=4+b%16; z:=x+y+5+c%15;
+ q_en := format('In a row of %s, A is %s from left and B is %s from right. How many stand between them?',z,x,y); q_hi := format('%s की पंक्ति में A बाएँ से %s और B दाएँ से %s है। दोनों के बीच कितने?',z,x,y); answer := (z-x-y); wrong := ARRAY[z-x-y+1,z-x-y-1,z-x-y+2]::numeric[]; ex_en := format('B’s left rank = %s − %s + 1; subtract A’s rank and 1.',z,y); ex_hi := format('B का बायाँ क्रम = %s − %s + 1; A का क्रम और 1 घटाएँ।',z,y);
+WHEN 'three_sets' THEN
+x:=10+a%20; y:=8+b%20; z:=7+c%20; w:=3+d%7;
+ q_en := format('%s study A, %s B, %s C. Each pair overlaps in %s students, and no one studies all three. How many study at least one?',x+2*w,y+2*w,z+2*w,w); q_hi := format('%s A, %s B, %s C पढ़ते हैं। हर दो समूहों में %s समान छात्र हैं, तीनों में कोई नहीं। कम से कम एक पढ़ने वाले कितने?',x+2*w,y+2*w,z+2*w,w); answer := (x+y+z+3*w); wrong := ARRAY[x+y+z+6*w,x+y+z+4*w,x+y+z+2*w]::numeric[]; ex_en := format('Sum the three counts and subtract 3 × %s.',w); ex_hi := format('तीनों का योग लेकर 3 × %s घटाएँ।',w);
+WHEN 'coded_shift' THEN
+word := (ARRAY['BANK','LOAN','MATH','RAIL','EXAM','CODE','TIME','RATE','WORK','CASH','FUND','DATA','BOOK','NOTE','RANK','QUIZ'])[1+a%16]; x:=2+b%5;
+ q_en := format('Shift each letter of %s forward by %s (wrap Z to A). Code?',word,x); q_hi := format('%s के प्रत्येक अक्षर को %s स्थान आगे बढ़ाएँ (Z के बाद A)। कूट?',word,x); correct_text := translate(word,alphabet,substr(alphabet,x+1)||left(alphabet,x)); raw_options := ARRAY[translate(word,alphabet,substr(alphabet,x)||left(alphabet,x-1)),translate(word,alphabet,substr(alphabet,x+2)||left(alphabet,x+1)),translate(word,alphabet,right(alphabet,x)||left(alphabet,26-x))]::text[]; ex_en := format('Shift each alphabet position by +%s modulo 26.',x); ex_hi := format('हर अक्षर को +%s स्थान, 26 के चक्र में बढ़ाएँ।',x);
+WHEN 'sm_fraction_percent' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Convert %s/8 to a percentage (%%).',x); q_hi := format('%s/8 को प्रतिशत (%%) में बदलें।',x); answer := (x*12.5); wrong := ARRAY[x*10,x*25,x*12.5+5]::numeric[]; ex_en := format('Multiply %s/8 by 100.',x); ex_hi := format('%s/8 को 100 से गुणा करें।',x);
+WHEN 'sm_25_shortcut' THEN
+x:=4*(5+a%19);
+ q_en := format('%s × 25 = ?',x); q_hi := format('%s × 25 = ?',x); answer := (x*25); wrong := ARRAY[x*20,x*50,x*25+25]::numeric[]; ex_en := format('Multiply by 100 and divide by 4: %s ÷ 4 × 100.',x); ex_hi := format('100 से गुणा और 4 से भाग: %s ÷ 4 × 100।',x);
+WHEN 'sm_square_ending5' THEN
+x:=2+a%7;
+ q_en := format('%s² = ?',10*x+5); q_hi := format('%s² = ?',10*x+5); answer := (100*x*(x+1)+25); wrong := ARRAY[100*x*x+25,100*x*(x+1)+5,100*x*(x+2)+25]::numeric[]; ex_en := format('Multiply %s by %s and append 25.',x,x+1); ex_hi := format('%s को %s से गुणा करें और अंत में 25 लगाएँ।',x,x+1);
+WHEN 'sm_gp' THEN
+x:=2+a%8;y:=2+b%2;
+ q_en := format('%s, %s, %s, %s, ? (constant ratio)',x,x*y,x*y*y,x*y*y*y); q_hi := format('%s, %s, %s, %s, ? (समान अनुपात)',x,x*y,x*y*y,x*y*y*y); answer := (x*y*y*y*y); wrong := ARRAY[x*y*y*y+y,x*y*y*y*(y+1),x*y*y*y*y+x]::numeric[]; ex_en := format('Multiply each term by %s.',y); ex_hi := format('हर पद को %s से गुणा करें।',y);
+WHEN 'sm_exact_exponent' THEN
+x:=2+a%3; y:=2+b%3; z:=2+c%3;
+ q_en := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); q_hi := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); answer := (x::numeric^(z+1)); wrong := ARRAY[x::numeric^z,x::numeric^(z+2),x::numeric^(y+z)]::numeric[]; ex_en := format('Add multiplication exponents and subtract division exponent; exponent = %s.',z+1); ex_hi := format('गुणा की घात जोड़ें, भाग की घटाएँ; घात = %s।',z+1);
+WHEN 'sm_fraction_lcm' THEN
+x:=4+a%3;y:=2+b%4;
+ q_en := format('Write %s/6 − %s/9 as n/18. Find n.',x,y); q_hi := format('%s/6 − %s/9 को n/18 में लिखें। n ज्ञात करें।',x,y); answer := (3*x-2*y); wrong := ARRAY[3*x+2*y,2*x-3*y,3*x-y]::numeric[]; ex_en := format('Use common denominator 18: %s − %s.',3*x,2*y); ex_hi := format('समान हर 18: %s − %s।',3*x,2*y);
+WHEN 'sm_approx_percent' THEN
+x:=40+4*(a%20);y:=2+b%4;
+ q_en := format('Round operands to nearest integers: 25.01%% of %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); q_hi := format('संख्याओं को निकटतम पूर्णांक तक पूर्णांकित करें: 25.01%% × %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); answer := (x/4); wrong := ARRAY[x/2,x/4+2,x/4-2]::numeric[]; ex_en := format('Round to 25%% of %s ÷ %s; 25%% = 1/4.',x*y,y); ex_hi := format('25%% × %s ÷ %s; 25%% = 1/4।',x*y,y);
+WHEN 'sm_missing_divisor' THEN
+x:=6+a%12;y:=3+b%9;z:=2+c%6;
+ q_en := format('%s ÷ ? + %s = %s',x*y,z,x+z); q_hi := format('%s ÷ ? + %s = %s',x*y,z,x+z); answer := (y); wrong := ARRAY[x,y+z,y+1]::numeric[]; ex_en := format('Subtract %s from the right; then divide %s by %s.',z,x*y,x); ex_hi := format('दाईं ओर से %s घटाएँ; फिर %s को %s से भाग दें।',z,x*y,x);
+WHEN 'sm_quad_sum' THEN
+x:=2+a%7;y:=x+1+b%6;
+ q_en := format('x² − %sx + %s = 0. Find the sum of its two roots.',x+y,x*y); q_hi := format('x² − %sx + %s = 0। दोनों मूलों का योग क्या है?',x+y,x*y); answer := (x+y); wrong := ARRAY[x*y,x+y+1,x+y-1]::numeric[]; ex_en := format('For a monic quadratic the sum is the negative of the x coefficient: %s.',x+y); ex_hi := format('द्विघात में मूलों का योग x के गुणांक का ऋणात्मक: %s।',x+y);
+WHEN 'sm_alternating' THEN
+x:=3+a%10;y:=2+b%5;z:=3+c%7;
+ q_en := format('%s, %s, %s, %s, %s, ? (alternate × and +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); q_hi := format('%s, %s, %s, %s, %s, ? (बारी-बारी × और +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); answer := (((x*y+z)*y+z)*y); wrong := ARRAY[((x*y+z)*y+z)+z,((x*y+z)*y+z)*y+z,((x*y+z)*y+z)*(y+1)]::numeric[]; ex_en := format('Alternate ×%s and +%s; next operation is multiplication.',y,z); ex_hi := format('बारी-बारी ×%s और +%s; अगली क्रिया गुणा है।',y,z);
+WHEN 'sm_root_ratio' THEN
+x:=3+a%9;y:=3+b%7;z:=2+c%5;
+ q_en := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); q_hi := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); answer := (x+y); wrong := ARRAY[x*z+y,x*y,x+y+z]::numeric[]; ex_en := format('The square-root quotient is %s; cube root is %s.',x,y); ex_hi := format('वर्गमूल का भागफल %s; घनमूल %s।',x,y);
+WHEN 'sm_reverse_percent' THEN
+x:=20+a%60; y:=(ARRAY[4,5,8,10])[1+b%4];
+ q_en := format('%s%% of a number equals %s. Find the number.',trim_scale(100.0/y),x); q_hi := format('एक संख्या का %s%% = %s। संख्या ज्ञात करें।',trim_scale(100.0/y),x); answer := (x*y); wrong := ARRAY[x*(y-1),x*(y+1),x+y]::numeric[]; ex_en := format('The percentage equals 1/%s; multiply by %s.',y,y); ex_hi := format('प्रतिशत 1/%s है; %s से गुणा करें।',y,y);
+WHEN 'qa_divisibility' THEN
+x:=2+a%6;y:=1+b%7;z:=(9-(x+y)%9)%9;
+ q_en := format('Find digit d so the 3-digit number %s d %s is divisible by 9 (d may be 0–8).',x,y); q_hi := format('तीन अंकों की संख्या %s d %s को 9 से विभाज्य बनाने वाला d (0–8) ज्ञात करें।',x,y); answer := (z); wrong := ARRAY[(z+1)%9,(z+2)%9,(z+4)%9]::numeric[]; ex_en := format('Digit sum %s + d must be a multiple of 9.',x+y); ex_hi := format('अंकों का योग %s + d, 9 का गुणज होना चाहिए।',x+y);
+WHEN 'qa_unit_digit' THEN
+x:=(ARRAY[2,3,7,8])[1+a%4];y:=12+b%60;
+ q_en := format('Find the unit digit of %s^%s.',x,y); q_hi := format('%s^%s का इकाई अंक क्या है?',x,y); answer := ((x::numeric^((y-1)%4+1))%10); wrong := ARRAY[((x::numeric^((y-1)%4+1))%10+1)%10,((x::numeric^((y-1)%4+1))%10+3)%10,((x::numeric^((y-1)%4+1))%10+5)%10]::numeric[]; ex_en := format('Unit digits repeat every four powers; reduce %s modulo 4.',y); ex_hi := format('इकाई अंक चार घातों में दोहरते हैं; %s को 4 से भाग का शेष लें।',y);
+WHEN 'qa_remainder' THEN
+x:=6+a%8;y:=2+b%10;z:=1+c%(x-1);
+ q_en := format('What is the remainder when %s is divided by %s?',x*y+z,x); q_hi := format('%s को %s से भाग देने पर शेषफल क्या है?',x*y+z,x); answer := (z); wrong := ARRAY[(z+1)%x,(z+2)%x,(z+3)%x]::numeric[]; ex_en := format('%s = %s × %s + %s.',x*y+z,x,y,z); ex_hi := format('%s = %s × %s + %s।',x*y+z,x,y,z);
+WHEN 'qa_simple_interest' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,12,15])[1+b%4];z:=2+c%4;
+ q_en := format('Simple interest on ₹%s at %s%% p.a. for %s years (₹)?',x,y,z); q_hi := format('₹%s पर %s%% वार्षिक दर से %s वर्षों का साधारण ब्याज (₹)?',x,y,z); answer := (x*y*z/100); wrong := ARRAY[x*y/100,x*y*z/100+x/10,x*y*z/100-x/10]::numeric[]; ex_en := format('SI = %s × %s × %s / 100.',x,y,z); ex_hi := format('साधारण ब्याज = %s × %s × %s / 100।',x,y,z);
+WHEN 'qa_partnership' THEN
+x:=2+a%5;y:=3+b%6;z:=100*(3+c%9);
+ q_en := format('A invests ₹%s and B ₹%s for equal time. Total profit ₹%s. A’s share (₹)?',1000*x,1000*y,(x+y)*z); q_hi := format('A ₹%s और B ₹%s समान समय के लिए लगाते हैं। कुल लाभ ₹%s। A का भाग (₹)?',1000*x,1000*y,(x+y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Profit ratio = %s:%s; one part = ₹%s.',x,y,z); ex_hi := format('लाभ अनुपात = %s:%s; एक भाग = ₹%s।',x,y,z);
+WHEN 'qa_linear' THEN
+x:=3+a%12;y:=2+b%6;z:=4+c%13;
+ q_en := format('Solve %sx + %s = %s.',y,z,y*x+z); q_hi := format('%sx + %s = %s हल करें।',y,z,y*x+z); answer := (x); wrong := ARRAY[x+1,x-1,x+z]::numeric[]; ex_en := format('Subtract %s then divide by %s.',z,y); ex_hi := format('%s घटाकर %s से भाग दें।',z,y);
+WHEN 'qa_quadratic_root' THEN
+x:=2+a%8;y:=x+1+b%5;
+ q_en := format('Find the larger root of x² − %sx + %s = 0.',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का बड़ा मूल ज्ञात करें।',x+y,x*y); answer := (y); wrong := ARRAY[x,x+y,y+1]::numeric[]; ex_en := format('Factor as (x−%s)(x−%s).',x,y); ex_hi := format('गुणनखंड (x−%s)(x−%s)।',x,y);
+WHEN 'qa_ratio_chain' THEN
+x:=2+a%5;y:=3+b%5;z:=2+c%5;w:=2+d%4;
+ q_en := format('A:B = %s:%s and B:C = %s:%s. If C = %s, find A.',x,y,y*z,w,w*5); q_hi := format('A:B = %s:%s और B:C = %s:%s। यदि C = %s, तो A ज्ञात करें।',x,y,y*z,w,w*5); answer := (x*z*5); wrong := ARRAY[x*5,y*z*5,(x*z+1)*5]::numeric[]; ex_en := format('A:B:C = %s:%s:%s; multiply first part by 5.',x*z,y*z,w); ex_hi := format('A:B:C = %s:%s:%s; पहले भाग को 5 से गुणा करें।',x*z,y*z,w);
+WHEN 'qa_average_replace' THEN
+x:=4+a%8;y:=12+b%30;z:=2+c%4;w:=10+d%18;
+ q_en := format('Mean of %s numbers is %s. Replace %s with %s. New mean?',x,y,w,w+x*z); q_hi := format('%s संख्याओं का औसत %s है। %s को %s से बदलें। नया औसत?',x,y,w,w+x*z); answer := (y+z); wrong := ARRAY[y-z,y+x*z,y+z+1]::numeric[]; ex_en := format('Total increases by %s; mean rises by %s.',x*z,z); ex_hi := format('योग %s बढ़ता है; औसत %s बढ़ता है।',x*z,z);
+WHEN 'qa_angle_ratio' THEN
+x:=(ARRAY[2,3,6])[1+a%3];
+ q_en := format('Triangle angles are in ratio 1:2:%s. Largest angle (degrees)?',x); q_hi := format('त्रिभुज के कोण 1:2:%s अनुपात में हैं। सबसे बड़ा कोण (डिग्री)?',x); answer := (round(180.0*x/(3+x),2)); wrong := ARRAY[round(180.0/(3+x),2),round(360.0/(3+x),2),round(180.0*x/(3+x),2)+5]::numeric[]; ex_en := format('Divide 180 by %s, multiply by %s; round to 2 decimals.',3+x,x); ex_hi := format('180 को %s से भाग, %s से गुणा; दो दशमलव तक।',3+x,x);
+WHEN 'qa_rectangle' THEN
+x:=5+a%20;y:=x+2+b%10;
+ q_en := format('Rectangle length %s cm, perimeter %s cm. Find width (cm).',y,2*(x+y)); q_hi := format('आयत की लंबाई %s सेमी, परिमाप %s सेमी। चौड़ाई (सेमी)?',y,2*(x+y)); answer := (x); wrong := ARRAY[y,x+y,x+1]::numeric[]; ex_en := format('Half perimeter = %s; subtract length.',x+y); ex_hi := format('अर्धपरिमाप = %s; लंबाई घटाएँ।',x+y);
+WHEN 'qa_area_scale' THEN
+x:=(ARRAY[10,20,25,30,50])[1+a%5];
+ q_en := format('Square side increases by %s%%. Area increases by what percentage?',x); q_hi := format('वर्ग की भुजा %s%% बढ़ती है। क्षेत्रफल कितने प्रतिशत बढ़ेगा?',x); answer := (2*x+x*x/100.0); wrong := ARRAY[x,2*x,3*x]::numeric[]; ex_en := format('Area scales as (1+%s/100)².',x); ex_hi := format('क्षेत्रफल (1+%s/100)² से बदलता है।',x);
+WHEN 'qa_circle_area' THEN
+x:=7*(1+a%4);
+ q_en := format('Circle radius %s cm. Area (cm²), using π=22/7?',x); q_hi := format('वृत्त की त्रिज्या %s सेमी। π=22/7 लेकर क्षेत्रफल (सेमी²)?',x); answer := (22*x*x/7); wrong := ARRAY[44*x/7,22*x/7,22*x*x/7+22]::numeric[]; ex_en := format('Area = 22/7 × %s².',x); ex_hi := format('क्षेत्रफल = 22/7 × %s²।',x);
+WHEN 'qa_trig_ratio' THEN
+x:=1+a%6;
+ q_en := format('An acute angle has opposite side %s and hypotenuse %s in a right triangle. Find adjacent side.',3*x,5*x); q_hi := format('समकोण त्रिभुज में न्यून कोण की सम्मुख भुजा %s, कर्ण %s है। आसन्न भुजा ज्ञात करें।',3*x,5*x); answer := (4*x); wrong := ARRAY[3*x,5*x,2*x]::numeric[]; ex_en := format('Use 3:4:5 triangle, scale %s.',x); ex_hi := format('3:4:5 त्रिभुज का गुणक %s।',x);
+WHEN 'qa_trig_identity' THEN
+x:=2+a%5;y:=1+b%4;
+ q_en := format('If tan²θ = %s/%s, express sec²θ as n/%s. Find n.',x,y,y); q_hi := format('यदि tan²θ = %s/%s है, तो sec²θ = n/%s में n ज्ञात करें।',x,y,y); answer := (x+y); wrong := ARRAY[x,y,x+y+1]::numeric[]; ex_en := format('sec²θ = 1 + tan²θ = (%s+%s)/%s.',x,y,y); ex_hi := format('sec²θ = 1 + tan²θ = (%s+%s)/%s।',x,y,y);
+WHEN 'qa_height_shadow' THEN
+x:=5+a%24;
+ q_en := format('A pole casts a shadow of %s m when the sun elevation is 45°. Height (m)?',x); q_hi := format('सूर्य का उन्नयन कोण 45° है, खंभे की छाया %s मीटर। ऊँचाई (मीटर)?',x); answer := (x); wrong := ARRAY[2*x,x+2,x-2]::numeric[]; ex_en := format('tan 45° = 1; height equals %s m.',x); ex_hi := format('tan 45° = 1; ऊँचाई %s मीटर।',x);
+WHEN 'qa_di_growth' THEN
+x:=20*(5+a%12);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Sales: January %s units; February %s units. Percentage growth (%%)?',x,x*(100+y)/100); q_hi := format('बिक्री: जनवरी %s इकाई; फरवरी %s इकाई। प्रतिशत वृद्धि (%%)?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[100-y,y+5,y/2.0]::numeric[]; ex_en := format('Growth = (new − old)/old × 100; difference %s.',x*y/100); ex_hi := format('वृद्धि = (नया − पुराना)/पुराना × 100; अंतर %s।',x*y/100);
+WHEN 'qa_work_remaining' THEN
+x:=2+a%6;y:=2+b%4;z:=1+c%3;
+ q_en := format('A can finish in %s days; after working alone %s days, find n if remaining fraction is n/%s.',x*y,x,y); q_hi := format('A %s दिनों में काम कर सकता है; %s दिन काम करने के बाद शेष अंश n/%s में n ज्ञात करें।',x*y,x,y); answer := (y-1); wrong := ARRAY[1,y,y+1]::numeric[]; ex_en := format('A completed 1/%s, so %s/%s remains.',y,y-1,y); ex_hi := format('A ने 1/%s किया, शेष %s/%s।',y,y-1,y);
+WHEN 'qa_mixture_dilute' THEN
+x:=4+a%8;y:=2+b%4;z:=2+c%5;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L) must be added to make the ratio 1:1?',y+x,y,(x+2*y)*z); q_hi := format('%s:%s अनुपात में दूध:पानी, कुल %s लीटर। अनुपात 1:1 के लिए कितना पानी (लीटर) मिलाएँ?',y+x,y,(x+2*y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Milk exceeds water by %s parts, each %s L.',x,z); ex_hi := format('दूध पानी से %s भाग अधिक है; एक भाग %s लीटर।',x,z);
+WHEN 'qa_ci_amount' THEN
+x:=1000*(2+a%7);y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('Amount on ₹%s at %s%% compound interest annually for 2 years (₹)?',x,y); q_hi := format('₹%s पर %s%% वार्षिक चक्रवृद्धि ब्याज से 2 वर्ष बाद राशि (₹)?',x,y); answer := (x*(100+y)*(100+y)/10000); wrong := ARRAY[x*(100+2*y)/100,x*y*y/10000,x*(100+y)/100]::numeric[]; ex_en := format('Amount = %s × (%s/100)².',x,100+y); ex_hi := format('राशि = %s × (%s/100)²।',x,100+y);
+WHEN 'qa_modular' THEN
+x:=4+a%7;y:=3+b%6;z:=1+c%(x-1);
+ q_en := format('If N leaves remainder %s when divided by %s, what remainder does %sN leave?',z,x,y); q_hi := format('N का शेष %s है, भाजक %s। %sN का शेष क्या होगा?',z,x,y); answer := ((z*y)%x); wrong := ARRAY[((z*y)%x+1)%x,((z*y)%x+2)%x,((z*y)%x+3)%x]::numeric[]; ex_en := format('Reduce %s × %s modulo %s.',z,y,x); ex_hi := format('%s × %s को %s से भाग का शेष।',z,y,x);
+WHEN 'vr_alphabet_positions' THEN
+x:=2+a%20;y:=1+b%5;
+ q_en := format('How many letters are strictly between alphabet positions %s and %s?',x,x+y); q_hi := format('वर्णमाला के स्थान %s और %s के बीच कितने अक्षर हैं?',x,x+y); answer := (y-1); wrong := ARRAY[y,y+1,y+2]::numeric[]; ex_en := format('Subtract positions and then subtract 1: %s−%s−1.',x+y,x); ex_hi := format('स्थानों का अंतर लेकर 1 घटाएँ: %s−%s−1।',x+y,x);
+WHEN 'vr_letter_series' THEN
+x:=1+a%5;y:=2+b%3;
+ q_en := format('Find alphabet position of next letter: %s, %s, %s, %s, ? (constant forward gap).',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); q_hi := format('अगले अक्षर का स्थान क्रमांक: %s, %s, %s, %s, ? (समान आगे का अंतर)।',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); answer := (x+4*y); wrong := ARRAY[x+4*y+1,x+4*y-1,x+4*y+2]::numeric[]; ex_en := format('Add %s to each alphabet position. Answer is the position number.',y); ex_hi := format('हर वर्णमाला स्थान में %s जोड़ें। उत्तर स्थान क्रमांक है।',y);
+WHEN 'vr_relation_chain' THEN
+x:=1+a%6; word:=substr(alphabet,x,4);
+ q_en := format('%s > %s ≥ %s = %s. Relation between first and last letter?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); q_hi := format('%s > %s ≥ %s = %s। पहले और अंतिम अक्षर का संबंध?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); correct_text := '>'; raw_options := ARRAY['<','=','Cannot determine / निर्धारित नहीं']::text[]; ex_en := format('Strict > followed by ≥ and = implies >.'); ex_hi := format('कठोर > के बाद ≥ और = से > निष्कर्ष।');
+WHEN 'vr_syllogism' THEN
+x:=1+a%15; word:=substr(alphabet,x,3);
+ q_en := format('All %s are %s. No %s is %s. Which conclusion about first and last groups follows?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('सभी %s, %s हैं। कोई %s, %s नहीं है। पहले और अंतिम समूह पर कौन-सा निष्कर्ष सही है?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Disjoint / असंबद्ध'; raw_options := ARRAY['All overlap / सभी समान','Some overlap / कुछ समान','Undetermined / अनिश्चित']::text[]; ex_en := format('First group is inside the middle group, which is disjoint from the last.'); ex_hi := format('पहला समूह मध्य समूह के भीतर है, जो अंतिम से असंबद्ध है।');
+WHEN 'vr_seat_linear' THEN
+x:=1+a%20; word:=substr(alphabet,x,5);
+ q_en := format('Five people %s sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of centre. Who is fourth from left?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ q_hi := format('पाँच व्यक्ति %s उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
+WHEN 'vr_blood_relation' THEN
+x:=1+a%21;word:=substr(alphabet,x,3);
+ q_en := format('%s is the mother of %s. %s is the father of %s. How is the first person related to the last?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('%s, %s की माता है। %s, %s का पिता है। पहली व्यक्ति का अंतिम से संबंध?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Grandmother / दादी'; raw_options := ARRAY['Mother / माता','Sister / बहन','Aunt / चाची']::text[]; ex_en := format('Mother of the father is paternal grandmother.'); ex_hi := format('पिता की माता दादी है।');
+WHEN 'vr_set_only' THEN
+x:=8+a%25;y:=7+b%20;z:=3+c%8;
+ q_en := format('%s study A, %s study B, %s both. How many study exactly one?',x+z,y+z,z); q_hi := format('%s A पढ़ते हैं, %s B, %s दोनों। ठीक एक पढ़ने वाले कितने?',x+z,y+z,z); answer := (x+y); wrong := ARRAY[x+y+z,x+y+2*z,x+y-z]::numeric[]; ex_en := format('Add both totals and subtract twice the intersection: %s × 2.',z); ex_hi := format('दोनों योग में से प्रतिच्छेद का दुगुना घटाएँ: %s × 2।',z);
+WHEN 'vr_order_gap' THEN
+x:=5+a%18;y:=3+b%9;z:=4+c%10;
+ q_en := format('A is %s from left. B is %s places to A’s right (position difference). There are %s people to B’s right. Total row size?',x,y,z); q_hi := format('A बाएँ से %s है। B, A से %s स्थान दाएँ है। B के दाएँ %s व्यक्ति हैं। कुल कितने?',x,y,z); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y+z-1,x+z]::numeric[]; ex_en := format('B’s left rank is %s; add %s.',x+y,z); ex_hi := format('B का बायाँ क्रम %s; %s जोड़ें।',x+y,z);
+WHEN 'vr_matrix' THEN
+x:=2+a%6;y:=3+b%6;z:=2+c%5;
+ q_en := format('Rows follow (first × second) + 1. (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); q_hi := format('पंक्ति नियम (पहला × दूसरा) + 1। (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); answer := (y*z+1); wrong := ARRAY[y*z,y+z+1,y*z-1]::numeric[]; ex_en := format('%s × %s + 1.',y,z); ex_hi := format('%s × %s + 1।',y,z);
+WHEN 'vr_clock_elapsed' THEN
+x:=1+a%11;y:=(ARRAY[5,10,15,20,25])[1+b%5];
+ q_en := format('At %s:%s, how many minutes until the next full hour?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे अगले पूरे घंटे तक कितने मिनट हैं?',x,lpad(y::text,2,'0')); answer := (60-y); wrong := ARRAY[y,60-y+5,60-y-5]::numeric[]; ex_en := format('60 − %s minutes.',y); ex_hi := format('60 − %s मिनट।',y);
+WHEN 'sm_half_double' THEN
+x:=2*(8+a%20); y:=5*(3+b%6);
+ q_en := format('%s × %s ÷ 10 = ?',x,y); q_hi := format('%s × %s ÷ 10 = ?',x,y); answer := (x*y/10); wrong := ARRAY[x*y/5,x*y/20.0,x*y/10+5]::numeric[]; ex_en := format('Divide the second factor by 5 and halve %s first.',x); ex_hi := format('पहले %s का आधा लें और दूसरे गुणक को 5 से भाग दें।',x);
+WHEN 'sm_multiply_125' THEN
+x:=8*(2+a%18);
+ q_en := format('%s × 125 = ?',x); q_hi := format('%s × 125 = ?',x); answer := (x/8*1000); wrong := ARRAY[x*100,x/4*1000,x*125+100]::numeric[]; ex_en := format('125 = 1000/8. Divide %s by 8 first.',x); ex_hi := format('125 = 1000/8। पहले %s को 8 से भाग दें।',x);
+WHEN 'sm_decimal_scale' THEN
+x:=2+a%18;y:=4*(2+b%18);
+ q_en := format('%s × %s = ?',trim_scale(x/4.0),y); q_hi := format('%s × %s = ?',trim_scale(x/4.0),y); answer := (x*y/4); wrong := ARRAY[x*y,x*y/2,x*y/4+2]::numeric[]; ex_en := format('Multiply %s by %s after cancelling the factor 4.',x,y/4); ex_hi := format('4 काटकर %s और %s का गुणा करें।',x,y/4);
+WHEN 'sm_fraction_of_difference' THEN
+x:=5+a%18;y:=3+b%10;z:=2+c%5;
+ q_en := format('3/4 of (%s − %s) + %s = ?',4*(x+y),4*y,z); q_hi := format('3/4 × (%s − %s) + %s = ?',4*(x+y),4*y,z); answer := (3*x+z); wrong := ARRAY[4*x+z,3*x-z,x+z]::numeric[]; ex_en := format('Difference is %s; multiply by 3/4, add %s.',4*x,z); ex_hi := format('अंतर %s है; 3/4 से गुणा और %s जोड़ें।',4*x,z);
+WHEN 'sm_fraction_of_fraction' THEN
+x:=3+a%15;y:=2+b%5;
+ q_en := format('2/3 of 3/5 of %s = ?',5*x*y); q_hi := format('2/3 × 3/5 × %s = ?',5*x*y); answer := (2*x*y); wrong := ARRAY[3*x*y,x*y,5*x*y]::numeric[]; ex_en := format('Cancel 3; take 2/5 of %s.',5*x*y); ex_hi := format('3 काटें; %s का 2/5 लें।',5*x*y);
+WHEN 'sm_decimal_divide' THEN
+x:=4+a%20;y:=2+b%7;
+ q_en := format('%s ÷ %s = ?',trim_scale(x*y/10.0),trim_scale(y/10.0)); q_hi := format('%s ÷ %s = ?',trim_scale(x*y/10.0),trim_scale(y/10.0)); answer := (x); wrong := ARRAY[x*10,x/10.0,x+2]::numeric[]; ex_en := format('Multiply both operands by 10; divide %s by %s.',x*y,y); ex_hi := format('दोनों संख्याओं को 10 से गुणा; %s को %s से भाग दें।',x*y,y);
+WHEN 'sm_percent_thirds' THEN
+x:=8+a%30;y:=3+b%7;
+ q_en := format('33⅓%% of %s = ?',3*x*y); q_hi := format('33⅓%% × %s = ?',3*x*y); answer := (x*y); wrong := ARRAY[2*x*y,3*x*y,x*y+3]::numeric[]; ex_en := format('33⅓%% = 1/3; divide %s by 3.',3*x*y); ex_hi := format('33⅓%% = 1/3; %s को 3 से भाग दें।',3*x*y);
+WHEN 'sm_percent_difference' THEN
+x:=5+a%25;y:=2+b%12;
+ q_en := format('75%% of %s − 12.5%% of %s = ?',4*x,8*y); q_hi := format('75%% × %s − 12.5%% × %s = ?',4*x,8*y); answer := (3*x-y); wrong := ARRAY[3*x+y,2*x-y,3*x-2*y]::numeric[]; ex_en := format('Use 3/4 and 1/8; subtract %s from %s.',y,3*x); ex_hi := format('3/4 और 1/8 लें; %s को %s से घटाएँ।',y,3*x);
+WHEN 'sm_approx_sum' THEN
+x:=10*(2+a%9);y:=5*(2+b%7);z:=10*(2+c%8);
+ q_en := format('Round each number to nearest integer: %s + %s × 2 − %s ≈ ?',trim_scale(x+0.03),trim_scale(y-0.02),trim_scale(z+0.01)); q_hi := format('हर संख्या को निकटतम पूर्णांक लें: %s + %s × 2 − %s ≈ ?',trim_scale(x+0.03),trim_scale(y-0.02),trim_scale(z+0.01)); answer := (x+2*y-z); wrong := ARRAY[(x+y)*2-z,x+y-z,x+2*y+z]::numeric[]; ex_en := format('Rounded expression is %s + %s × 2 − %s.',x,y,z); ex_hi := format('पूर्णांकित व्यंजक %s + %s × 2 − %s।',x,y,z);
+WHEN 'sm_series_squares' THEN
+x:=2+a%8;y:=2+b%8;
+ q_en := format('%s, %s, %s, %s, ? (consecutive squares plus a constant)',x*x+y,(x+1)^2+y,(x+2)^2+y,(x+3)^2+y); q_hi := format('%s, %s, %s, %s, ? (क्रमागत वर्गों में एक समान संख्या जोड़ें)',x*x+y,(x+1)^2+y,(x+2)^2+y,(x+3)^2+y); answer := ((x+4)^2+y); wrong := ARRAY[(x+4)^2+y+1,(x+3)^2+y+4,(x+5)^2+y]::numeric[]; ex_en := format('Next term = %s² + %s.',x+4,y); ex_hi := format('अगला पद = %s² + %s।',x+4,y);
+WHEN 'sm_series_halving' THEN
+x:=3+a%15;y:=2+b%5;
+ q_en := format('%s, %s, %s, %s, ? (halve then add a constant)',16*x+2*y,8*x+2*y,4*x+2*y,2*x+2*y); q_hi := format('%s, %s, %s, %s, ? (आधा कर समान संख्या जोड़ें)',16*x+2*y,8*x+2*y,4*x+2*y,2*x+2*y); answer := (x+2*y); wrong := ARRAY[x+y,2*x+y,x+3*y]::numeric[]; ex_en := format('Halve each term then add %s.',y); ex_hi := format('हर पद का आधा कर %s जोड़ें।',y);
+WHEN 'sm_power_quotient' THEN
+x:=2+a%3;y:=3+b%3;
+ q_en := format('(%s^%s)² ÷ %s^%s = ?',x,y,x,2*y-2); q_hi := format('(%s^%s)² ÷ %s^%s = ?',x,y,x,2*y-2); answer := (x*x); wrong := ARRAY[x,x*x*x,x*x+1]::numeric[]; ex_en := format('Double exponent %s and subtract %s; exponent = 2.',y,2*y-2); ex_hi := format('घात %s का दुगुना कर %s घटाएँ; घात = 2।',y,2*y-2);
+WHEN 'sm_root_product' THEN
+x:=6+a%12;y:=3+b%8;
+ q_en := format('√(%s × %s) = ?',x*x,y*y); q_hi := format('√(%s × %s) = ?',x*x,y*y); answer := (x*y); wrong := ARRAY[x+y,x*y*2,x*y+5]::numeric[]; ex_en := format('Take roots separately: %s × %s.',x,y); ex_hi := format('अलग मूल लें: %s × %s।',x,y);
+WHEN 'sm_square_sum_identity' THEN
+x:=5+a%11;y:=2+b%5;
+ q_en := format('%s² + %s² − 2 × %s × %s = ?',x+y,y,x+y,y); q_hi := format('%s² + %s² − 2 × %s × %s = ?',x+y,y,x+y,y); answer := (x*x); wrong := ARRAY[(x+2*y)^2,(x+y)^2,x*x+2*y]::numeric[]; ex_en := format('Use (a−b)²; difference = %s.',x); ex_hi := format('(a−b)² लें; अंतर = %s।',x);
+WHEN 'sm_quad_product' THEN
+x:=2+a%8;y:=x+1+b%7;
+ q_en := format('x² − %sx + %s = 0. Product of roots?',x+y,x*y); q_hi := format('x² − %sx + %s = 0। मूलों का गुणनफल?',x+y,x*y); answer := (x*y); wrong := ARRAY[x+y,x*y+1,x*y-1]::numeric[]; ex_en := format('For monic quadratics the product equals the constant term %s.',x*y); ex_hi := format('एकक द्विघात में मूलों का गुणनफल अचर पद %s है।',x*y);
+WHEN 'sm_nested_fraction' THEN
+x:=3+a%14;y:=2+b%7;
+ q_en := format('(5/6 of %s) ÷ (2/3 of %s) = ?',6*x*y,3*y); q_hi := format('(5/6 × %s) ÷ (2/3 × %s) = ?',6*x*y,3*y); answer := (2.5*x); wrong := ARRAY[5*x,x*2,x*2.5+1]::numeric[]; ex_en := format('Numerator = %s, denominator = %s; cancel.',5*x*y,2*y); ex_hi := format('अंश = %s, हर = %s; काटें।',5*x*y,2*y);
+WHEN 'sm_percent_equation' THEN
+x:=8+a%18;y:=2+b%8;
+ q_en := format('25%% of ? + 50%% of %s = %s',2*y,x+y); q_hi := format('25%% × ? + 50%% × %s = %s',2*y,x+y); answer := (4*x); wrong := ARRAY[x,2*x,4*x+4*y]::numeric[]; ex_en := format('Subtract %s; multiply the remainder by 4.',y); ex_hi := format('%s घटाएँ; शेष को 4 से गुणा करें।',y);
+WHEN 'qa_prime_factor_count' THEN
+x:=2+a%3;y:=1+b%3;
+ q_en := format('How many positive factors does 2^%s × 3^%s have?',x,y); q_hi := format('2^%s × 3^%s के कितने धनात्मक गुणनखंड हैं?',x,y); answer := ((x+1)*(y+1)); wrong := ARRAY[x*y,x+y+1,(x+1)*y]::numeric[]; ex_en := format('Add 1 to each exponent and multiply: %s × %s.',x+1,y+1); ex_hi := format('हर घात में 1 जोड़कर गुणा: %s × %s।',x+1,y+1);
+WHEN 'qa_lcm_pair' THEN
+x:=2+a%10;y:=2+b%6;
+ q_en := format('LCM of %s and %s?',x*y,x*(y+1)); q_hi := format('%s और %s का ल.स.?',x*y,x*(y+1)); answer := (x*y*(y+1)); wrong := ARRAY[x*y,x*(y+1),x*y*(y+1)*2]::numeric[]; ex_en := format('Consecutive factors %s and %s are coprime; multiply by common factor.',y,y+1); ex_hi := format('क्रमागत गुणक %s और %s सह-अभाज्य हैं; उभयनिष्ठ गुणक से गुणा करें।',y,y+1);
+WHEN 'qa_hcf_pair' THEN
+x:=3+a%12;y:=2+b%7;
+ q_en := format('HCF of %s and %s?',x*y,x*(y+1)); q_hi := format('%s और %s का म.स.?',x*y,x*(y+1)); answer := (x); wrong := ARRAY[x*y,x+1,x-1]::numeric[]; ex_en := format('Their difference is %s and divides both.',x); ex_hi := format('अंतर %s है और दोनों को विभाजित करता है।',x);
+WHEN 'qa_decimal_fraction' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Write %s as n/8. Find n.',trim_scale(x/8.0)); q_hi := format('%s को n/8 में लिखें। n ज्ञात करें।',trim_scale(x/8.0)); answer := (x); wrong := ARRAY[x+1,x+2,x-1]::numeric[]; ex_en := format('Multiply the decimal by 8.'); ex_hi := format('दशमलव को 8 से गुणा करें।');
+WHEN 'qa_fraction_comparison' THEN
+x:=3+a%7;y:=x+2+b%5;
+ q_en := format('Which is larger: %s/%s or %s/%s? Give the numerator of the larger fraction.',x,y,x+1,y+1); q_hi := format('कौन बड़ा: %s/%s या %s/%s? बड़ी भिन्न का अंश दें।',x,y,x+1,y+1); answer := (x+1); wrong := ARRAY[x,y,y+1]::numeric[]; ex_en := format('Adding 1 to numerator and denominator of a proper fraction increases it.'); ex_hi := format('उचित भिन्न के अंश और हर में 1 जोड़ने से मान बढ़ता है।');
+WHEN 'qa_population_growth' THEN
+x:=100*(8+a%25);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Population %s rises by %s%%. New population?',x,y); q_hi := format('जनसंख्या %s में %s%% वृद्धि। नई जनसंख्या?',x,y); answer := (x*(100+y)/100); wrong := ARRAY[x*y/100,x*(100-y)/100,x*(100+y)/100+50]::numeric[]; ex_en := format('Multiply by %s/100.',100+y); ex_hi := format('%s/100 से गुणा करें।',100+y);
+WHEN 'qa_expenditure_constant' THEN
+x:=(ARRAY[25,50,60,100])[1+a%4];
+ q_en := format('Price rises %s%%. By what percentage must consumption fall to keep spending unchanged? (Round to 2 decimals.)',x); q_hi := format('मूल्य %s%% बढ़ा। व्यय समान रखने के लिए खपत कितने प्रतिशत घटे? (दो दशमलव तक।)',x); answer := (round(100*x::numeric/(100+x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100+x),2)+5]::numeric[]; ex_en := format('Required decrease = %s/(100+%s) × 100.',x,x); ex_hi := format('आवश्यक कमी = %s/(100+%s) × 100।',x,x);
+WHEN 'qa_inverse_workers' THEN
+x:=3+a%10;y:=4+b%9;z:=2+c%3;
+ q_en := format('%s workers finish in %s days. How many days for %s equally efficient workers?',x,y*z,x*z); q_hi := format('%s श्रमिक %s दिनों में काम करते हैं। %s समान दक्ष श्रमिक कितने दिन लेंगे?',x,y*z,x*z); answer := (y); wrong := ARRAY[y*z,y+z,y*z*z]::numeric[]; ex_en := format('Workers × days stays fixed; workforce is multiplied by %s.',z); ex_hi := format('श्रमिक × दिन स्थिर; श्रमिकों की संख्या %s गुनी है।',z);
+WHEN 'qa_direct_ratio' THEN
+x:=3+a%8;y:=2+b%7;z:=5*(2+c%12);
+ q_en := format('%s identical items cost ₹%s. Cost of %s items (₹)?',x,x*z,x+y); q_hi := format('%s समान वस्तुओं का मूल्य ₹%s। %s वस्तुओं का मूल्य (₹)?',x,x*z,x+y); answer := ((x+y)*z); wrong := ARRAY[y*z,x*z,(x+y+1)*z]::numeric[]; ex_en := format('Unit price is ₹%s; multiply by %s.',z,x+y); ex_hi := format('प्रति वस्तु ₹%s; %s से गुणा करें।',z,x+y);
+WHEN 'qa_weighted_average' THEN
+x:=10+a%20;y:=2+b%5;z:=3+c%8;
+ q_en := format('%s students average %s marks; %s students average %s. Combined mean?',y,x,2*y,x+3*z); q_hi := format('%s छात्रों के औसत अंक %s; %s छात्रों के औसत %s। संयुक्त औसत?',y,x,2*y,x+3*z); answer := (x+2*z); wrong := ARRAY[x+z,x+3*z,x+z*1.5]::numeric[]; ex_en := format('Second group is twice as large: first mean + %s.',2*z); ex_hi := format('दूसरा समूह दुगुना है: पहले औसत में %s जोड़ें।',2*z);
+WHEN 'qa_average_removed' THEN
+x:=4+a%8;y:=15+b%20;z:=1+c%4;
+ q_en := format('Mean of %s numbers is %s. Remove %s. New mean?',x,y,y+(x-1)*z); q_hi := format('%s संख्याओं का औसत %s। %s हटाने पर नया औसत?',x,y,y+(x-1)*z); answer := (y-z); wrong := ARRAY[y+z,y,y-2*z]::numeric[]; ex_en := format('Removed value exceeds old mean by %s; divide excess by %s.',(x-1)*z,x-1); ex_hi := format('हटाया मान औसत से %s अधिक; अतिरिक्त को %s से भाग दें।',(x-1)*z,x-1);
+WHEN 'qa_discount_reverse' THEN
+x:=100*(5+a%20);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('After a %s%% discount, price is ₹%s. Marked price (₹)?',y,x*(100-y)/100); q_hi := format('%s%% छूट के बाद मूल्य ₹%s। अंकित मूल्य (₹)?',y,x*(100-y)/100); answer := (x); wrong := ARRAY[x*(100-y)/100,x*(100-y)/100+x*y/200,x+x*y/100]::numeric[]; ex_en := format('Sale price is %s%% of marked price; reverse the percentage.',100-y); ex_hi := format('विक्रय मूल्य अंकित मूल्य का %s%% है; उलटा प्रतिशत लगाएँ।',100-y);
+WHEN 'qa_successive_discounts' THEN
+x:=(ARRAY[10,20,25])[1+a%3];y:=(ARRAY[10,20,40])[1+b%3];
+ q_en := format('Two successive discounts of %s%% and %s%%. Equivalent single discount (%%)?',x,y); q_hi := format('क्रमशः %s%% और %s%% छूट। समतुल्य एकल छूट (%%)?',x,y); answer := (x+y-x*y/100.0); wrong := ARRAY[x+y,x+y+x*y/100.0,abs(x-y)]::numeric[]; ex_en := format('Use a+b−ab/100: %s + %s − product/100.',x,y); ex_hi := format('a+b−ab/100: %s + %s − गुणनफल/100।',x,y);
+WHEN 'qa_profit_percent' THEN
+x:=100*(3+a%20);y:=(ARRAY[10,15,20,25,50])[1+b%5];
+ q_en := format('Cost ₹%s, selling price ₹%s. Profit percentage?',x,x*(100+y)/100); q_hi := format('क्रय मूल्य ₹%s, विक्रय मूल्य ₹%s। लाभ प्रतिशत?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[y+5,y/2.0,100+y]::numeric[]; ex_en := format('Profit = %s; divide by cost and multiply by 100.',x*y/100); ex_hi := format('लाभ = %s; क्रय मूल्य से भाग देकर 100 से गुणा।',x*y/100);
+WHEN 'qa_si_principal' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,20])[1+b%3];z:=2+c%4;
+ q_en := format('Simple interest ₹%s in %s years at %s%% p.a. Principal (₹)?',x*y*z/100,z,y); q_hi := format('साधारण ब्याज ₹%s, %s वर्षों में %s%% वार्षिक दर पर। मूलधन (₹)?',x*y*z/100,z,y); answer := (x); wrong := ARRAY[x/2,x*2,x+x/10]::numeric[]; ex_en := format('Principal = interest × 100/(%s × %s).',z,y); ex_hi := format('मूलधन = ब्याज × 100/(%s × %s)।',z,y);
+WHEN 'qa_work_rate_reverse' THEN
+x:=2+a%9;y:=2+b%3;
+ q_en := format('A and B together take %s days. A alone takes %s days. B alone (days)?',x*y,x*(y+1)); q_hi := format('A और B साथ %s दिन, A अकेला %s दिन। B अकेला कितने दिन?',x*y,x*(y+1)); answer := (x*y*(y+1)); wrong := ARRAY[x*(y+1),x*y,x*y*(y+1)+x]::numeric[]; ex_en := format('Subtract A''s rate from joint rate; invert.'); ex_hi := format('संयुक्त दर से A की दर घटाकर व्युत्क्रम लें।');
+WHEN 'qa_pipes_two_inlets' THEN
+x:=2+a%8;y:=2+b%3;
+ q_en := format('Two pipes fill a tank in %s and %s hours. Together (hours)?',x*(y+1),x*y*(y+1)); q_hi := format('दो पाइप टंकी %s और %s घंटे में भरते हैं। साथ में कितने घंटे?',x*(y+1),x*y*(y+1)); answer := (x*y); wrong := ARRAY[x*(y+1),x*y+1,x*y-1]::numeric[]; ex_en := format('Add the two filling rates and invert.'); ex_hi := format('दोनों भरने की दरें जोड़कर व्युत्क्रम लें।');
+WHEN 'qa_relative_train' THEN
+x:=5*(2+a%5);y:=5*(2+b%5);z:=4+c%7;
+ q_en := format('Two trains of combined length %s m move oppositely at %s and %s km/h. Crossing time (s)?',(x+y)*z,x*18/5,y*18/5); q_hi := format('दो रेलगाड़ियों की कुल लंबाई %s मीटर; विपरीत दिशा में गति %s और %s किमी/घंटा। पार करने का समय (सेकंड)?',(x+y)*z,x*18/5,y*18/5); answer := (z); wrong := ARRAY[z+2,z*2,z-2]::numeric[]; ex_en := format('Add speeds; relative speed is %s m/s.',x+y); ex_hi := format('गतियाँ जोड़ें; सापेक्ष गति %s मी/से।',x+y);
+WHEN 'qa_train_platform' THEN
+x:=5*(2+a%6);y:=4+b%8;z:=3+c%7;
+ q_en := format('A %s m train crosses a %s m platform at %s km/h. Time (s)?',x*y,x*z,x*18/5); q_hi := format('%s मीटर रेलगाड़ी %s मीटर प्लेटफॉर्म को %s किमी/घंटा पर पार करती है। समय (सेकंड)?',x*y,x*z,x*18/5); answer := (y+z); wrong := ARRAY[y,z,y+z+2]::numeric[]; ex_en := format('Total distance is %s m; divide by %s m/s.',x*(y+z),x); ex_hi := format('कुल दूरी %s मीटर; %s मी/से से भाग।',x*(y+z),x);
+WHEN 'qa_boat_stream' THEN
+x:=9+a%15;y:=2+b%6;
+ q_en := format('Downstream %s km/h, upstream %s km/h. Stream speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह %s किमी/घंटा, प्रतिप्रवाह %s किमी/घंटा। धारा की गति?',x+y,x-y); answer := (y); wrong := ARRAY[2*y,x,y+1]::numeric[]; ex_en := format('Half the difference: (%s−%s)/2.',x+y,x-y); ex_hi := format('अंतर का आधा: (%s−%s)/2।',x+y,x-y);
+WHEN 'qa_alligation' THEN
+x:=10*(2+a%6);y:=5*(1+b%5);z:=2+c%4;w:=3+d%10;
+ q_en := format('Mix ₹%s/kg and ₹%s/kg goods to get ₹%s/kg. If cheaper quantity is %s kg, dearer quantity (kg)?',x,x+(z+1)*y,x+y,z*w); q_hi := format('₹%s/किग्रा और ₹%s/किग्रा की वस्तुएँ मिलाकर ₹%s/किग्रा बनानी हैं। सस्ती वस्तु %s किग्रा है; महँगी कितनी (किग्रा)?',x,x+(z+1)*y,x+y,z*w); answer := w; wrong := ARRAY[z*w,(z+1)*w,2*w]::numeric[]; ex_en := format('Alligation ratio cheaper:dearer = %s:1.',z); ex_hi := format('मिश्रण अनुपात सस्ती:महँगी = %s:1।',z);
+WHEN 'qa_partnership_time' THEN
+x:=1000*(2+a%7);y:=2+b%3;z:=100*(3+c%7);
+ q_en := format('A invests ₹%s for %s months; B invests ₹%s for %s months. Profit ₹%s. A''s share (₹)?',x,2*y,2*x,3*y,4*z); q_hi := format('A ₹%s को %s महीने; B ₹%s को %s महीने लगाता है। लाभ ₹%s। A का हिस्सा (₹)?',x,2*y,2*x,3*y,4*z); answer := (z); wrong := ARRAY[2*z,3*z,4*z]::numeric[]; ex_en := format('Capital × months gives 1:3; A gets one quarter.'); ex_hi := format('पूँजी × महीने का अनुपात 1:3; A को चौथाई।');
+WHEN 'qa_age_future' THEN
+x:=2+a%4;y:=x+2+b%4;z:=4+c%5;w:=2+d%6;
+ q_en := format('Present ages A:B = %s:%s. B is %s years older. A''s age after %s years?',x,y,(y-x)*z,w); q_hi := format('वर्तमान आयु A:B = %s:%s। B %s वर्ष बड़ा। %s वर्ष बाद A की आयु?',x,y,(y-x)*z,w); answer := (x*z+w); wrong := ARRAY[x*z,y*z+w,x*z-w]::numeric[]; ex_en := format('One ratio part = %s years; then add %s.',z,w); ex_hi := format('एक अनुपात भाग = %s वर्ष; फिर %s जोड़ें।',z,w);
+WHEN 'qa_simultaneous_sum' THEN
+x:=5+a%14;y:=2+b%4;
+ q_en := format('If x+y = %s and x−y = %s, find x.',x+y,x-y); q_hi := format('यदि x+y = %s और x−y = %s, तो x ज्ञात करें।',x+y,x-y); answer := (x); wrong := ARRAY[y,2*x,x+y]::numeric[]; ex_en := format('Add the equations and divide by 2.'); ex_hi := format('समीकरण जोड़कर 2 से भाग दें।');
+WHEN 'qa_algebra_cubic' THEN
+x:=3+a%5;
+ q_en := format('If x+1/x = %s, find x³+1/x³.',x); q_hi := format('यदि x+1/x = %s, तो x³+1/x³ ज्ञात करें।',x); answer := (x*x*x-3*x); wrong := ARRAY[x*x*x,x*x*x+3*x,x*x-2]::numeric[]; ex_en := format('Use t³−3t with t=%s.',x); ex_hi := format('t=%s रखकर t³−3t लें।',x);
+WHEN 'qa_quadratic_discriminant' THEN
+x:=2+a%6;y:=x+1+b%5;
+ q_en := format('Discriminant of x² − %sx + %s = 0?',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का विविक्तकर?',x+y,x*y); answer := ((y-x)^2); wrong := ARRAY[(x+y)^2,x*y,y-x]::numeric[]; ex_en := format('D = b²−4ac = (%s−%s)².',y,x); ex_hi := format('D = b²−4ac = (%s−%s)²।',y,x);
+WHEN 'qa_polygon_angles' THEN
+x:=4+a%9;
+ q_en := format('Sum of interior angles of a %s-sided polygon (degrees)?',x); q_hi := format('%s भुजाओं वाले बहुभुज के अंतःकोणों का योग (डिग्री)?',x); answer := ((x-2)*180); wrong := ARRAY[x*180,(x-1)*180,(x-2)*90]::numeric[]; ex_en := format('Use (n−2) × 180 with n=%s.',x); ex_hi := format('n=%s रखकर (n−2) × 180 लें।',x);
+WHEN 'qa_rhombus_area' THEN
+x:=2*(4+a%12);y:=2*(3+b%9);
+ q_en := format('Rhombus diagonals %s cm and %s cm. Area (cm²)?',x,y); q_hi := format('समचतुर्भुज के विकर्ण %s और %s सेमी। क्षेत्रफल (सेमी²)?',x,y); answer := (x*y/2); wrong := ARRAY[x*y,x+y,2*x*y]::numeric[]; ex_en := format('Area = half the product of diagonals.'); ex_hi := format('क्षेत्रफल = विकर्णों के गुणनफल का आधा।');
+WHEN 'qa_cylinder_volume' THEN
+x:=7*(1+a%2);y:=2+b%8;
+ q_en := format('Cylinder radius %s cm, height %s cm. Volume (cm³), using π=22/7?',x,y); q_hi := format('बेलन की त्रिज्या %s सेमी, ऊँचाई %s सेमी। π=22/7 लेकर आयतन (सेमी³)?',x,y); answer := (22*x*x*y/7); wrong := ARRAY[22*x*y/7,22*x*x/7,44*x*x*y/7]::numeric[]; ex_en := format('Volume = πr²h; cancel 7 first.'); ex_hi := format('आयतन = πr²h; पहले 7 काटें।');
+WHEN 'qa_di_share' THEN
+x:=10*(4+a%15);y:=(ARRAY[1,3,4,7])[1+b%4];
+ q_en := format('Sales: A %s units, B %s units. A''s share of total (%%)?',x,x*(y-1)+x); q_hi := format('बिक्री: A %s इकाई, B %s इकाई। कुल में A का प्रतिशत हिस्सा?',x,x*(y-1)+x); answer := (round(100.0/(1+y),2)); wrong := ARRAY[round(100.0*y/(1+y),2),100/y::numeric,round(100.0/(1+y),2)+5]::numeric[]; ex_en := format('Total is %s times A; divide 100 by %s (round to 2 decimals).',1+y,1+y); ex_hi := format('कुल A का %s गुना; 100 को %s से भाग (दो दशमलव)।',1+y,1+y);
+WHEN 'vr_reverse_rank' THEN
+x:=6+a%24;y:=4+b%15;
+ q_en := format('In a row of %s people, A ranks %s from left. Rank from right?',x+y,x); q_hi := format('%s व्यक्तियों की पंक्ति में A बाएँ से %s है। दाएँ से क्रम?',x+y,x); answer := (y+1); wrong := ARRAY[y,x,x+y]::numeric[]; ex_en := format('Right rank = total − left rank + 1.'); ex_hi := format('दायाँ क्रम = कुल − बायाँ क्रम + 1।');
+WHEN 'vr_mirror_position' THEN
+x:=2+a%22;
+ q_en := format('A letter is at alphabet position %s from A. Position from Z?',x); q_hi := format('अक्षर A से %sवें स्थान पर है। Z से स्थान?',x); answer := (27-x); wrong := ARRAY[26-x,28-x,x]::numeric[]; ex_en := format('Positions from opposite ends sum to 27.'); ex_hi := format('विपरीत सिरों से स्थानों का योग 27 है।');
+WHEN 'vr_number_analogy_cube' THEN
+x:=2+a%6;y:=x+1+b%3;
+ q_en := format('Rule: cube the number and subtract 1. %s : %s :: %s : ?',x,x*x*x-1,y); q_hi := format('नियम: घन लेकर 1 घटाएँ। %s : %s :: %s : ?',x,x*x*x-1,y); answer := (y*y*y-1); wrong := ARRAY[y*y*y,y*y+1,y*y*y+1]::numeric[]; ex_en := format('Apply %s³−1.',y); ex_hi := format('%s³−1 लें।',y);
+WHEN 'vr_classification_square' THEN
+x:=4+a%8;y:=1+b%3;
+ answer := (x+2)^2+y; wrong := ARRAY[x*x,(x+1)^2,(x+3)^2]::numeric[];
+ SELECT array_agg(v ORDER BY md5(p_seed||':stem:'||v::text),v) INTO wrong
+ FROM unnest(wrong||ARRAY[answer]) v;
+ q_en:=format('Which is not a perfect square: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ q_hi:=format('कौन पूर्ण वर्ग नहीं है: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ ex_en:='The non-square lies between consecutive squares; the others are squares.';
+ ex_hi:='अपूर्ण वर्ग दो क्रमागत वर्गों के बीच है; अन्य पूर्ण वर्ग हैं।';
+WHEN 'vr_coded_sum' THEN
+x:=1+a%10;y:=2+b%9;z:=3+c%8;
+ q_en := format('A=1, B=2, … Z=26. Sum of positions of letters %s%s%s?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); q_hi := format('A=1, B=2, … Z=26। अक्षर %s%s%s के स्थानों का योग?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y,x+y+z-1]::numeric[]; ex_en := format('Add positions %s + %s + %s.',x,y,z); ex_hi := format('स्थान जोड़ें %s + %s + %s।',x,y,z);
+WHEN 'vr_direction_return' THEN
+x:=3+a%18;y:=2+b%12;
+ q_en := format('Walk %s m east, %s m north, then %s m west. Distance from start (m)?',x,y,x); q_hi := format('%s मीटर पूर्व, %s मीटर उत्तर, फिर %s मीटर पश्चिम। प्रारंभ से दूरी (मीटर)?',x,y,x); answer := (y); wrong := ARRAY[x+y,2*x+y,y+1]::numeric[]; ex_en := format('East and west cancel, leaving %s m north.',y); ex_hi := format('पूर्व और पश्चिम कटते हैं; %s मीटर उत्तर शेष।',y);
+WHEN 'vr_calendar_back' THEN
+x:=1+a%7;y:=10+b%60;
+ q_en := format('Today is weekday %s (Mon=1, Sun=7). Weekday number %s days ago?',x,y); q_hi := format('आज वार क्रमांक %s है (सोम=1, रवि=7)। %s दिन पहले वार क्रमांक?',x,y); answer := (((x-1-y)%7+7)%7+1); wrong := ARRAY[((x-y)%7+7)%7+1,((x-2-y)%7+7)%7+1,((x+1-y)%7+7)%7+1]::numeric[]; ex_en := format('Subtract %s days modulo 7.',y); ex_hi := format('%s दिन घटाकर 7 के चक्र में लें।',y);
+WHEN 'vr_clock_duration' THEN
+x:=1+a%7;y:=(ARRAY[5,10,15,20,25])[1+b%5];z:=1+c%3;
+ q_en := format('From %s:%s AM to %s:%s AM, elapsed minutes?',x,lpad(y::text,2,'0'),x+z,lpad((y+15)::text,2,'0')); q_hi := format('सुबह %s:%s से %s:%s तक कितने मिनट?',x,lpad(y::text,2,'0'),x+z,lpad((y+15)::text,2,'0')); answer := (60*z+15); wrong := ARRAY[60*z,60*z-15,60*z+30]::numeric[]; ex_en := format('Whole hours contribute %s min; add 15.',60*z); ex_hi := format('पूरे घंटों के %s मिनट; 15 जोड़ें।',60*z);
+WHEN 'vr_set_union' THEN
+x:=8+a%20;y:=8+b%20;z:=2+c%9;
+ q_en := format('Group A has %s members, B has %s, and %s belong to both. Number in at least one group?',x+z,y+z,z); q_hi := format('समूह A में %s सदस्य, B में %s, दोनों में %s। कम से कम एक समूह में कितने?',x+z,y+z,z); answer := (x+y+z); wrong := ARRAY[x+y,x+y+2*z,x+y+3*z]::numeric[]; ex_en := format('Union = A+B−intersection.'); ex_hi := format('संघ = A+B−प्रतिच्छेद।');
+WHEN 'vr_rank_change' THEN
+x:=10+a%20;y:=2+b%6;z:=3+c%10;
+ q_en := format('A is %s from left in a row of %s. Moves %s places toward left. New rank from right?',x,x+z,y); q_hi := format('A बाएँ से %sवें स्थान पर है; कुल %s व्यक्ति। %s स्थान बाएँ चलता है। नया दायाँ क्रम?',x,x+z,y); answer := (z+y+1); wrong := ARRAY[z+1,z+y,z+y+2]::numeric[]; ex_en := format('New left rank = %s; right rank is total minus that plus 1.',x-y); ex_hi := format('नया बायाँ क्रम = %s; कुल में से घटाकर 1 जोड़ें।',x-y);
+WHEN 'vr_operator_reverse' THEN
+x:=4+a%11;y:=2+b%6;z:=2+c%5;
+ q_en := format('If + means ÷ and × means +, evaluate %s + %s × %s using usual precedence after substitution.',x*y,y,z); q_hi := format('यदि + का अर्थ ÷ और × का अर्थ + है, तो चिह्न बदलकर सामान्य क्रम से %s + %s × %s हल करें।',x*y,y,z); answer := (x+z); wrong := ARRAY[x*z,x+z+1,x+z-1]::numeric[]; ex_en := format('Replace signs: %s ÷ %s + %s.',x*y,y,z); ex_hi := format('चिह्न बदलें: %s ÷ %s + %s।',x*y,y,z);
+WHEN 'vr_linear_positions' THEN
+x:=7+a%14;y:=2+b%5;z:=2+c%5;
+ q_en := format('A is at position %s from left. B is %s positions right of A. C is %s positions left of B. C''s left position?',x,y,z); q_hi := format('A बाएँ से %sवें स्थान पर। B, A से %s स्थान दाएँ। C, B से %s स्थान बाएँ। C का बायाँ क्रम?',x,y,z); answer := (x+y-z); wrong := ARRAY[x+y+z,x-y+z,x+y-z+1]::numeric[]; ex_en := format('Move right then left: %s + %s − %s.',x,y,z); ex_hi := format('दाएँ फिर बाएँ: %s + %s − %s।',x,y,z);
+ ELSE RAISE EXCEPTION 'Unknown Knockout template';
+ END CASE;
+ IF correct_text IS NULL THEN
+   IF answer IS NULL THEN RAISE EXCEPTION 'Missing numeric answer'; END IF;
+   correct_text := trim_scale(answer)::text;
+   SELECT array_agg(trim_scale(s.n)::text ORDER BY s.rank) INTO raw_options
+   FROM (
+     SELECT n,min(ord) AS rank FROM unnest(COALESCE(wrong,ARRAY[]::numeric[]) ||
+         ARRAY[answer+1,answer-1,answer+2,answer-2,answer+3,answer+5,answer+10]) WITH ORDINALITY AS u(n,ord)
+     WHERE n IS NOT NULL AND n<>answer
+       AND (answer<0 OR n>=0 OR p_template IN ('net_percent','discount_profit','root_bodmas','polynomial_remainder'))
+       AND (p_template <> 'clock_angle' OR n BETWEEN 0 AND 180)
+       AND (p_template NOT IN ('qa_divisibility','qa_unit_digit') OR n BETWEEN 0 AND 9)
+     GROUP BY n ORDER BY min(ord) LIMIT 3
+   ) s;
+ END IF;
+ raw_options := array_append(raw_options,correct_text);
+ IF raw_options IS NULL OR cardinality(raw_options)<>4 OR (SELECT count(DISTINCT v) FROM unnest(raw_options) v)<>4
+    OR NULLIF(trim(q_en),'') IS NULL OR NULLIF(trim(q_hi),'') IS NULL OR NULLIF(trim(ex_en),'') IS NULL OR NULLIF(trim(ex_hi),'') IS NULL THEN
+   RAISE EXCEPTION 'Invalid question for %',p_template;
+ END IF;
+ SELECT jsonb_agg(jsonb_build_object('letter',o.letter,'text_en',split_part(o.v,' / ',1),'text_hi',CASE WHEN strpos(o.v,' / ')>0 THEN split_part(o.v,' / ',2) ELSE o.v END) ORDER BY o.letter),
+        max(o.letter) FILTER(WHERE o.v=correct_text)
+ INTO opts,correct_letter FROM (
+   SELECT v,substr('ABCD',row_number() OVER(ORDER BY md5(p_seed||':option:'||v),v)::integer,1) AS letter
+   FROM unnest(raw_options) AS u(v)
+ ) o;
+ RETURN jsonb_build_object('template',p_template,'subject',v_meta.subject_code,'topic',v_meta.topic_code,
+    'category',v_meta.subject_code||' · '||v_meta.topic_code||' · '||replace(p_template,'_',' '),
+    'difficulty',v_meta.difficulty,'estimated_seconds',v_meta.estimated_seconds,
+    'statement_en',q_en,'statement_hi',q_hi,'options_json',opts,'correct_option',correct_letter,
+    'explanation_en',ex_en,'explanation_hi',ex_hi,'fingerprint',md5(p_template||':'||q_en));
+END;
+$$;
+REVOKE ALL ON FUNCTION public._knockout_v2_templates() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public._knockout_v2_question(text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._knockout_v2_templates(),public._knockout_v2_question(text,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_assign()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE
+ v_seed text; v_rating integer; v_p1 integer; v_p2 integer;
+ v_recent text[]; v_questions jsonb; v_ids jsonb;
+BEGIN
+ IF NEW.bank_id IS DISTINCT FROM 'knockout_1v1' OR NEW.status IS DISTINCT FROM 'in_progress'
+    OR NOT COALESCE((SELECT enabled FROM public.knockout_v2_config WHERE singleton),false) THEN RETURN NEW; END IF;
+ SELECT rating INTO v_p1 FROM public.league_profiles WHERE user_id=NEW.participant_one_id;
+ IF NEW.is_virtual_opponent THEN
+   SELECT rating INTO v_p2 FROM public.virtual_opponents WHERE id=NEW.virtual_opponent_id;
+ ELSE
+   SELECT rating INTO v_p2 FROM public.league_profiles WHERE user_id=NEW.participant_two_id;
+ END IF;
+ v_rating:=(COALESCE(v_p1,400)+COALESCE(v_p2,v_p1,400))/2;
+ SELECT COALESCE(array_agg(DISTINCT q->>'fingerprint'),ARRAY[]::text[]) INTO v_recent
+ FROM (
+   (SELECT m.id FROM public.league_matches m WHERE m.participant_one_id=NEW.participant_one_id OR m.participant_two_id=NEW.participant_one_id ORDER BY m.created_at DESC LIMIT 20)
+   UNION
+   (SELECT m.id FROM public.league_matches m WHERE NEW.participant_two_id IS NOT NULL AND (m.participant_one_id=NEW.participant_two_id OR m.participant_two_id=NEW.participant_two_id) ORDER BY m.created_at DESC LIMIT 20)
+ ) recent JOIN public.knockout_v2_match_sets s ON s.match_id=recent.id
+ CROSS JOIN LATERAL jsonb_array_elements(s.questions) q;
+ v_seed:=gen_random_uuid()::text||gen_random_uuid()::text;
+ v_questions:=public._knockout_v2_build_set(v_seed,v_rating,v_recent);
+ SELECT jsonb_agg('kv2_'||NEW.id::text||'_'||(ord-1)::text ORDER BY ord)
+ INTO v_ids FROM jsonb_array_elements(v_questions) WITH ORDINALITY a(q,ord);
+ NEW.question_ids:=v_ids;
+ INSERT INTO public.knockout_v2_match_sets(match_id,generator_version,seed,questions,shared_rating)
+ VALUES(NEW.id,2,v_seed,v_questions,v_rating);
+ -- Give the full countdown AFTER generating the question set.
+ NEW.countdown_ends_at:=clock_timestamp()+interval '3 seconds';
+ NEW.started_at:=NEW.countdown_ends_at;
+ NEW.ends_at:=NEW.started_at+interval '120 seconds';
+ RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._knockout_v2_assign() FROM PUBLIC,anon,authenticated;
+COMMIT;
+-- Admin-only dynamic engine controls, subject-aware deterministic virtual opponent.
+-- No changes to previous migrations, existing snapshots, ratings or permanent banks.
+BEGIN;
+ALTER TABLE public.knockout_v2_config
+ ADD COLUMN disabled_templates text[] NOT NULL DEFAULT ARRAY[]::text[],
+ ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE public.knockout_v2_match_sets ADD COLUMN bot_profile jsonb;
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_build_set(p_seed text,p_rating integer,p_excluded text[] DEFAULT ARRAY[]::text[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ easy_target integer;
+ hard_target integer;
+ subjects text[] := ARRAY['SM','QA','VR'];
+ quotas integer[] := ARRAY[5,6,4];
+ selected text[] := ARRAY[]::text[];
+ seen text[] := COALESCE(p_excluded,ARRAY[]::text[]);
+ items jsonb := '[]'::jsonb;
+ output jsonb;
+ tpl record; q jsonb; s integer; j integer; k integer;
+ requested text; diff_order text[];
+ seed_i text;
+BEGIN
+ easy_target := CASE WHEN p_rating<=200 THEN 7 WHEN p_rating<400 THEN 6 WHEN p_rating<600 THEN 4
+ WHEN p_rating<800 THEN 3 WHEN p_rating<1250 THEN 2 WHEN p_rating<1800 THEN 1 ELSE 0 END;
+ hard_target := CASE WHEN p_rating<=200 THEN 1 WHEN p_rating<400 THEN 2 WHEN p_rating<600 THEN 3
+ WHEN p_rating<1000 THEN 4 WHEN p_rating<1500 THEN 5 WHEN p_rating<2100 THEN 6 ELSE 7 END;
+ -- Seeded difficulty slots distribute exact difficulty quotas across categories.
+ SELECT array_agg(d ORDER BY md5(p_seed||':difficulty:'||i::text)) INTO diff_order
+ FROM (SELECT i,CASE WHEN i<=easy_target THEN 'easy' WHEN i>15-hard_target THEN 'hard' ELSE 'medium' END AS d FROM generate_series(1,15) i) v;
+ -- Each subject has enough distinct templates per difficulty to meet the standard allocation.
+ -- Fail closed if a registry change ever violates this invariant.
+ k:=0;
+ FOR s IN 1..3 LOOP
+  FOR j IN 1..quotas[s] LOOP
+   k:=k+1; requested:=diff_order[k];
+   SELECT * INTO tpl FROM public._knockout_v2_templates() t
+     WHERE t.subject_code=subjects[s] AND t.difficulty=requested AND NOT(t.template_id=ANY(selected))
+       AND NOT (t.template_id=ANY(COALESCE((SELECT disabled_templates FROM public.knockout_v2_config WHERE singleton),ARRAY[]::text[])))
+     ORDER BY CASE WHEN t.difficulty=requested THEN 0 WHEN t.difficulty='medium' THEN 1 ELSE 2 END,
+       md5(p_seed||':template:'||k||':'||t.template_id)
+     LIMIT 1;
+   IF NOT FOUND OR tpl.difficulty<>requested THEN RAISE EXCEPTION 'Insufficient distinct templates for %/%',subjects[s],requested; END IF;
+   selected:=array_append(selected,tpl.template_id);
+   q:=NULL;
+   FOR attempt IN 1..24 LOOP
+     seed_i:=p_seed||':'||k||':'||attempt;
+     q:=public._knockout_v2_question(tpl.template_id,seed_i);
+     IF NOT ((q->>'fingerprint')=ANY(seen)) THEN EXIT; END IF;
+     q:=NULL;
+   END LOOP;
+   IF q IS NULL THEN
+     -- Small finite template spaces can be exhausted by recent history.
+     -- Never duplicate a question within this match; templates already unique.
+     q:=public._knockout_v2_question(tpl.template_id,p_seed||':relaxed:'||k);
+   END IF;
+   seen:=array_append(seen,q->>'fingerprint');
+   items:=items||jsonb_build_array(q);
+  END LOOP;
+ END LOOP;
+ IF (SELECT sum((v->>'estimated_seconds')::integer) FROM jsonb_array_elements(items) v)>120 THEN
+   RAISE EXCEPTION 'Generated match exceeds reference time budget';
+ END IF;
+ SELECT jsonb_agg(v ORDER BY md5(p_seed||':order:'||(v->>'template'))) INTO output FROM jsonb_array_elements(items) v;
+ RETURN output;
+END;
+$$;
+
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_assign()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE
+ v_seed text; v_rating integer; v_p1 integer; v_p2 integer;
+ v_recent text[]; v_questions jsonb; v_ids jsonb; v_bot_profile jsonb;
+BEGIN
+ IF NEW.bank_id IS DISTINCT FROM 'knockout_1v1' OR NEW.status IS DISTINCT FROM 'in_progress'
+    OR NOT COALESCE((SELECT enabled FROM public.knockout_v2_config WHERE singleton),false) THEN RETURN NEW; END IF;
+ SELECT rating INTO v_p1 FROM public.league_profiles WHERE user_id=NEW.participant_one_id;
+ IF NEW.is_virtual_opponent THEN
+   SELECT rating,skill_profile INTO v_p2,v_bot_profile FROM public.virtual_opponents WHERE id=NEW.virtual_opponent_id;
+ ELSE
+   SELECT rating INTO v_p2 FROM public.league_profiles WHERE user_id=NEW.participant_two_id;
+ END IF;
+ v_rating:=(COALESCE(v_p1,400)+COALESCE(v_p2,v_p1,400))/2;
+ SELECT COALESCE(array_agg(DISTINCT q->>'fingerprint'),ARRAY[]::text[]) INTO v_recent
+ FROM (
+   (SELECT m.id FROM public.league_matches m WHERE m.participant_one_id=NEW.participant_one_id OR m.participant_two_id=NEW.participant_one_id ORDER BY m.created_at DESC LIMIT 20)
+   UNION
+   (SELECT m.id FROM public.league_matches m WHERE NEW.participant_two_id IS NOT NULL AND (m.participant_one_id=NEW.participant_two_id OR m.participant_two_id=NEW.participant_two_id) ORDER BY m.created_at DESC LIMIT 20)
+ ) recent JOIN public.knockout_v2_match_sets s ON s.match_id=recent.id
+ CROSS JOIN LATERAL jsonb_array_elements(s.questions) q;
+ v_seed:=gen_random_uuid()::text||gen_random_uuid()::text;
+ v_questions:=public._knockout_v2_build_set(v_seed,v_rating,v_recent);
+ SELECT jsonb_agg('kv2_'||NEW.id::text||'_'||(ord-1)::text ORDER BY ord)
+ INTO v_ids FROM jsonb_array_elements(v_questions) WITH ORDINALITY a(q,ord);
+ NEW.question_ids:=v_ids;
+ INSERT INTO public.knockout_v2_match_sets(match_id,generator_version,seed,questions,shared_rating,bot_profile)
+ VALUES(NEW.id,2,v_seed,v_questions,v_rating,v_bot_profile);
+ -- Give the full countdown AFTER generating the question set.
+ NEW.countdown_ends_at:=clock_timestamp()+interval '3 seconds';
+ NEW.started_at:=NEW.countdown_ends_at;
+ NEW.ends_at:=NEW.started_at+interval '120 seconds';
+ RETURN NEW;
+END;
+$$;
+
+
+CREATE OR REPLACE FUNCTION public._advance_virtual_knockout_answers(p_match_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $virtual_scoring$
+DECLARE
+  v_match public.league_matches%ROWTYPE;
+  v_profile JSONB;
+  v_frozen JSONB;
+  v_private_seed TEXT;
+  v_questions JSONB;
+  v_subject TEXT;
+  v_specialty INTEGER;
+  v_subject_speed NUMERIC;
+  v_subject_accuracy NUMERIC;
+  v_bot_key TEXT;
+  v_idx INTEGER;
+  v_qid TEXT;
+  v_correct TEXT;
+  v_difficulty TEXT;
+  v_elapsed INTEGER := 0;
+  v_duration INTEGER;
+  v_min INTEGER;
+  v_max INTEGER;
+  v_accuracy NUMERIC;
+  v_skip NUMERIC;
+  v_stall NUMERIC;
+  v_multiplier NUMERIC;
+  v_skip_multiplier NUMERIC;
+  v_stall_multiplier NUMERIC;
+  v_base_accuracy NUMERIC;
+  v_easy_bonus NUMERIC;
+  v_hard_penalty NUMERIC;
+  v_seed TEXT;
+  v_a INTEGER;
+  v_b INTEGER;
+  v_c INTEGER;
+  v_d INTEGER;
+  v_e INTEGER;
+  v_choice TEXT;
+  v_is_correct BOOLEAN;
+  v_points INTEGER;
+  v_bonus INTEGER;
+  v_count INTEGER := 0;
+BEGIN
+  SELECT * INTO v_match
+  FROM public.league_matches
+  WHERE id = p_match_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN 0;
+  END IF;
+  IF v_match.status <> 'in_progress' OR NOT v_match.is_virtual_opponent THEN
+    RETURN 0;
+  END IF;
+  IF clock_timestamp() < v_match.started_at THEN
+    RETURN 0;
+  END IF;
+
+  SELECT s.bot_profile,s.seed,s.questions INTO v_frozen,v_private_seed,v_questions
+  FROM public.knockout_v2_match_sets s WHERE s.match_id=p_match_id;
+  SELECT vo.skill_profile INTO v_profile
+  FROM public.virtual_opponents AS vo
+  WHERE vo.id = v_match.virtual_opponent_id;
+  v_profile:=COALESCE(v_frozen,v_profile);
+  IF v_profile IS NULL THEN
+    RAISE EXCEPTION 'Virtual opponent is missing a server skill profile';
+  END IF;
+
+  v_min := GREATEST(1800, COALESCE((v_profile->>'minResponseTimeMs')::INTEGER, 8500));
+  v_max := GREATEST(v_min + 800, COALESCE((v_profile->>'maxResponseTimeMs')::INTEGER, 16200));
+  v_base_accuracy := COALESCE((v_profile->>'baseAccuracy')::NUMERIC, 0.52);
+  v_easy_bonus := COALESCE((v_profile->>'easyAccuracyBonus')::NUMERIC, 0.1);
+  v_hard_penalty := COALESCE((v_profile->>'hardAccuracyPenalty')::NUMERIC, 0.14);
+  v_skip := COALESCE((v_profile->>'skipProbability')::NUMERIC, 0.14);
+  v_stall := COALESCE((v_profile->>'stallProbability')::NUMERIC, 0.16);
+  v_bot_key := v_match.virtual_opponent_id;
+  v_specialty:=get_byte(decode(md5(v_bot_key),'hex'),0)%4;
+
+  FOR v_idx IN 0..(jsonb_array_length(v_match.question_ids) - 1) LOOP
+    v_qid := v_match.question_ids->>v_idx;
+
+    SELECT q.correct_option,q.difficulty INTO v_correct,v_difficulty
+    FROM public._knockout_v2_scoring_question(p_match_id,v_qid) q;
+    IF v_correct IS NULL THEN
+      RAISE EXCEPTION 'Virtual match references an unscorable question';
+    END IF;
+
+    -- Old and already active matches keep their previous deterministic schedule.
+    v_seed := md5(CASE WHEN v_frozen IS NOT NULL THEN v_private_seed ELSE p_match_id::text END || ':' || v_bot_key || ':' || v_idx::text);
+    v_subject_speed:=1; v_subject_accuracy:=0;
+    IF v_frozen IS NOT NULL THEN
+      v_subject:=v_questions->v_idx->>'subject';
+      IF v_specialty<>0 THEN
+        IF v_subject=(ARRAY['SM','QA','VR'])[v_specialty] THEN
+          v_subject_speed:=0.91; v_subject_accuracy:=0.035;
+        ELSE
+          v_subject_speed:=1.045; v_subject_accuracy:=-0.0175;
+        END IF;
+      END IF;
+    END IF;
+    v_a := get_byte(decode(substr(v_seed, 1, 2), 'hex'), 0);
+    v_b := get_byte(decode(substr(v_seed, 3, 2), 'hex'), 0);
+    v_c := get_byte(decode(substr(v_seed, 5, 2), 'hex'), 0);
+    v_d := get_byte(decode(substr(v_seed, 7, 2), 'hex'), 0);
+    v_e := get_byte(decode(substr(v_seed, 9, 2), 'hex'), 0);
+
+    v_multiplier := 1.08;
+    v_stall_multiplier := 1;
+    v_skip_multiplier := 1;
+    IF v_difficulty = 'easy' THEN
+      v_multiplier := 0.92;
+      v_stall_multiplier := 0.6;
+      v_skip_multiplier := 0.65;
+    ELSIF v_difficulty = 'hard' THEN
+      v_multiplier := 1.38;
+      v_stall_multiplier := 1.5;
+      v_skip_multiplier := 1.55;
+    END IF;
+
+    v_duration := ROUND(
+      (v_min + ((v_a + v_b)::NUMERIC / 510) * (v_max - v_min)) * v_multiplier * v_subject_speed
+    )::INTEGER;
+    IF (v_c::NUMERIC / 256) < (v_stall * v_stall_multiplier) THEN
+      v_duration := v_duration + 2400 + v_e * 12;
+    END IF;
+    v_duration := GREATEST(1800, v_duration);
+
+    IF v_elapsed + v_duration > 120000 THEN
+      EXIT;
+    END IF;
+    v_elapsed := v_elapsed + v_duration;
+    IF v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+       > LEAST(clock_timestamp(), v_match.ends_at) THEN
+      EXIT;
+    END IF;
+
+    v_choice := NULL;
+    v_is_correct := FALSE;
+    IF (v_d::NUMERIC / 256) >= LEAST(0.55, v_skip * v_skip_multiplier) THEN
+      v_accuracy := v_base_accuracy + v_subject_accuracy;
+      IF v_difficulty = 'easy' THEN
+        v_accuracy := v_accuracy + v_easy_bonus;
+      ELSIF v_difficulty = 'hard' THEN
+        v_accuracy := v_accuracy - v_hard_penalty;
+      END IF;
+      v_accuracy := LEAST(0.95, GREATEST(0.20, v_accuracy));
+      v_is_correct :=
+        (get_byte(decode(substr(v_seed, 11, 2), 'hex'), 0)::NUMERIC / 256)
+          < v_accuracy;
+      IF v_is_correct THEN
+        v_choice := v_correct;
+      ELSE
+        v_choice := substr(
+          'ABCD',
+          ((strpos('ABCD', v_correct) +
+             get_byte(decode(substr(v_seed, 13, 2), 'hex'), 0) % 3) % 4) + 1,
+          1
+        );
+      END IF;
+    END IF;
+
+    v_bonus := 0;
+    v_points := 0;
+    IF v_choice IS NOT NULL THEN
+      IF v_is_correct THEN
+        v_points := 100;
+        IF v_duration <= 3000 THEN
+          v_bonus := 15;
+        ELSIF v_duration <= 6000 THEN
+          v_bonus := 10;
+        END IF;
+      ELSE
+        v_points := -25;
+      END IF;
+    END IF;
+
+    INSERT INTO public.league_match_answers(
+      match_id, participant_id, is_virtual, question_id, question_index,
+      selected_option_id, is_correct, response_time_ms,
+      base_points, speed_bonus, points_awarded, submitted_at
+    ) VALUES (
+      p_match_id, v_bot_key, TRUE, v_qid, v_idx,
+      v_choice, v_is_correct, v_duration,
+      v_points, v_bonus, v_points + v_bonus,
+      v_match.started_at + v_elapsed * INTERVAL '1 millisecond'
+    )
+    ON CONFLICT (match_id, participant_id, question_id) DO NOTHING;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$virtual_scoring$;
+
+
+-- Admin reads only aggregate diagnostics, template metadata, never active answer keys.
+CREATE OR REPLACE FUNCTION public.admin_get_knockout_v2_config()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $admin$
+DECLARE c public.knockout_v2_config%ROWTYPE; result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT COALESCE(public.is_admin(),false) THEN
+   RAISE EXCEPTION 'Admin permission required' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO STRICT c FROM public.knockout_v2_config WHERE singleton;
+ SELECT jsonb_build_object('enabled',c.enabled,'disabled_templates',to_jsonb(c.disabled_templates),
+ 'updated_at',c.updated_at,'templates',COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.subject_code,t.template_id),'[]'::jsonb))
+ INTO result FROM public._knockout_v2_templates() t;
+ RETURN result;
+END;
+$admin$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_knockout_v2_config(p_enabled boolean,p_disabled text[],p_expected_updated_at timestamptz)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $admin$
+DECLARE c public.knockout_v2_config%ROWTYPE; clean text[]; email text;
+BEGIN
+ IF auth.uid() IS NULL OR NOT COALESCE(public.is_admin(),false) THEN
+   RAISE EXCEPTION 'Admin permission required' USING ERRCODE='42501';
+ END IF;
+ IF p_enabled IS NULL OR p_disabled IS NULL OR cardinality(p_disabled)>150 OR array_position(p_disabled,NULL) IS NOT NULL THEN
+   RAISE EXCEPTION 'Invalid configuration';
+ END IF;
+ SELECT * INTO STRICT c FROM public.knockout_v2_config WHERE singleton FOR UPDATE;
+ IF c.updated_at IS DISTINCT FROM p_expected_updated_at THEN RAISE EXCEPTION 'Configuration changed; reload before saving'; END IF;
+ SELECT COALESCE(array_agg(DISTINCT d ORDER BY d),ARRAY[]::text[]) INTO clean FROM unnest(p_disabled) d;
+ IF EXISTS(SELECT 1 FROM unnest(clean) d WHERE NOT EXISTS(SELECT 1 FROM public._knockout_v2_templates() t WHERE t.template_id=d)) THEN
+   RAISE EXCEPTION 'Unknown template';
+ END IF;
+ -- Every difficulty bucket must retain at least its subject quota. This ensures every possible randomized difficulty layout works.
+ IF EXISTS(SELECT 1 FROM public._knockout_v2_templates() t GROUP BY t.subject_code,t.difficulty
+ HAVING count(*) FILTER(WHERE NOT(t.template_id=ANY(clean))) < CASE t.subject_code WHEN 'SM' THEN 5 WHEN 'QA' THEN 6 ELSE 4 END) THEN
+   RAISE EXCEPTION 'Too few active templates in a subject/difficulty group';
+ END IF;
+ UPDATE public.knockout_v2_config SET enabled=p_enabled,disabled_templates=clean,updated_at=clock_timestamp() WHERE singleton;
+ SELECT u.email INTO STRICT email FROM auth.users u WHERE u.id=auth.uid();
+ INSERT INTO public.admin_audit_logs(admin_id,admin_email,action_type,target_type,target_id,details)
+ VALUES(auth.uid(),email,'virtual_opponent_config','system','dynamic_knockout_v2',
+ jsonb_build_object('before_enabled',c.enabled,'after_enabled',p_enabled,'before_disabled',c.disabled_templates,'after_disabled',clean));
+ RETURN public.admin_get_knockout_v2_config();
+END;
+$admin$;
+
+-- Admin preview uses an independent random seed, never actual match data.
+CREATE OR REPLACE FUNCTION public.admin_preview_knockout_v2(p_template text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $admin$
+BEGIN
+ IF auth.uid() IS NULL OR NOT COALESCE(public.is_admin(),false) THEN
+   RAISE EXCEPTION 'Admin permission required' USING ERRCODE='42501';
+ END IF;
+ RETURN public._knockout_v2_question(p_template,gen_random_uuid()::text||gen_random_uuid()::text);
+END;
+$admin$;
+REVOKE ALL ON FUNCTION public.admin_get_knockout_v2_config(),public.admin_set_knockout_v2_config(boolean,text[],timestamptz),public.admin_preview_knockout_v2(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_knockout_v2_config(),public.admin_set_knockout_v2_config(boolean,text[],timestamptz),public.admin_preview_knockout_v2(text) TO authenticated;
+REVOKE ALL ON FUNCTION public._knockout_v2_build_set(text,integer,text[]),public._knockout_v2_assign(),public._advance_virtual_knockout_answers(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._knockout_v2_build_set(text,integer,text[]),public._advance_virtual_knockout_answers(uuid) TO service_role;
+COMMIT;
+-- Immutable v3 replay format. No old matches rewritten. No automatic archive job.
+BEGIN;
+ALTER TABLE public.knockout_v2_match_sets
+ ADD COLUMN question_manifest jsonb,
+ ADD COLUMN question_fingerprints text[],
+ ADD COLUMN snapshot_digest text,
+ ADD COLUMN archived_at timestamptz;
+ALTER TABLE public.knockout_v2_match_sets
+ DROP CONSTRAINT knockout_v2_match_sets_generator_version_check,
+ DROP CONSTRAINT knockout_v2_match_sets_questions_check,
+ ADD CONSTRAINT knockout_v2_match_sets_generator_version_check CHECK(generator_version IN (1,2,3)),
+ ADD CONSTRAINT knockout_v2_match_sets_snapshot_shape_check CHECK(
+   (generator_version IN (1,2) AND archived_at IS NULL AND question_manifest IS NULL
+     AND jsonb_typeof(questions)='array' AND jsonb_array_length(questions)=15)
+   OR
+   (generator_version=3 AND question_manifest IS NOT NULL AND jsonb_typeof(question_manifest)='array'
+     AND jsonb_array_length(question_manifest)=15 AND question_fingerprints IS NOT NULL
+     AND cardinality(question_fingerprints)=15 AND snapshot_digest IS NOT NULL
+     AND snapshot_digest ~ '^[0-9a-f]{64}$'
+     AND jsonb_typeof(questions)='array'
+     AND ((archived_at IS NULL AND jsonb_array_length(questions)=15)
+       OR (archived_at IS NOT NULL AND questions='[]'::jsonb)))
+ );
+CREATE INDEX knockout_v3_archive_candidates_idx ON public.knockout_v2_match_sets(created_at,match_id)
+ WHERE generator_version=3 AND archived_at IS NULL;
+
+-- Frozen generator code. Never replace these version-specific definitions in future upgrades.
+CREATE OR REPLACE FUNCTION public._knockout_archive_v3_templates()
+RETURNS TABLE(template_id text, subject_code text, difficulty text, topic_code text, estimated_seconds integer)
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ VALUES
+('cancel_product','SM','easy','SM-CAL-001',4),
+('percent_eighth','SM','easy','SM-CAL-002',4),
+('square_root_sum','SM','easy','SM-ROOT-001',4),
+('difference_squares','SM','easy','SM-ROOT-001',4),
+('operator_chain','SM','easy','SM-CAL-001',4),
+('fraction_cancel','SM','medium','SM-CAL-002',7),
+('fraction_difference','SM','medium','SM-CAL-002',7),
+('approximation','SM','medium','SM-CAL-001',7),
+('series_diff','SM','medium','SM-SER-001',7),
+('missing_factor','SM','medium','SM-CAL-001',7),
+('combined_percents','SM','hard','SM-CAL-002',9),
+('identity_fraction','SM','hard','SM-ROOT-001',9),
+('series_double','SM','hard','SM-SER-001',9),
+('root_bodmas','SM','hard','SM-ROOT-001',9),
+('reverse_fraction','SM','hard','SM-CAL-002',9),
+('cost_price','QA','easy','QA-ARI-008',4),
+('ratio_share','QA','easy','QA-ARI-006',4),
+('average_missing','QA','easy','QA-ARI-007',4),
+('si_double','QA','easy','QA-ARI-009',4),
+('train_pole','QA','easy','QA-ARI-012',4),
+('age_ratio','QA','easy','QA-ARI-016',4),
+('hcf_lcm','QA','medium','QA-ARI-003',7),
+('net_percent','QA','medium','QA-ARI-005',7),
+('time_work','QA','medium','QA-ARI-010',7),
+('pipes','QA','medium','QA-ARI-011',7),
+('algebra_identity','QA','medium','QA-ALG-001',7),
+('triangles','QA','medium','QA-GEO-002',7),
+('mixture','QA','medium','QA-ARI-014',7),
+('boats','QA','medium','QA-ARI-013',7),
+('reverse_percent','QA','hard','QA-ARI-005',9),
+('efficiency','QA','hard','QA-ARI-010',9),
+('ci_difference','QA','hard','QA-ARI-009',9),
+('discount_profit','QA','hard','QA-ARI-008',9),
+('polynomial_remainder','QA','hard','QA-ALG-004',9),
+('volume_scaling','QA','hard','QA-GEO-006',9),
+('speed_equal_distance','QA','hard','QA-ARI-012',9),
+('direction_triple','VR','easy','VR-LOG-001',4),
+('ranking_total','VR','easy','VR-VER-004',4),
+('calendar_offset','VR','easy','VR-VER-003',4),
+('number_analogy','VR','easy','VR-VER-001',4),
+('set_count','VR','medium','VR-VER-005',7),
+('rank_swap','VR','medium','VR-VER-004',7),
+('operator_substitute','VR','medium','VR-LOG-003',7),
+('clock_angle','VR','medium','VR-LOG-001',7),
+('direction_three','VR','hard','VR-LOG-001',9),
+('rank_between','VR','hard','VR-VER-004',9),
+('three_sets','VR','hard','VR-VER-005',9),
+('coded_shift','VR','hard','VR-VER-002',9),
+('sm_fraction_percent','SM','easy','SM-CAL-002',4),
+('sm_25_shortcut','SM','easy','SM-CAL-001',4),
+('sm_square_ending5','SM','easy','SM-ROOT-001',4),
+('sm_gp','SM','easy','SM-SER-001',4),
+('sm_exact_exponent','SM','medium','SM-ROOT-001',7),
+('sm_fraction_lcm','SM','medium','SM-CAL-002',7),
+('sm_approx_percent','SM','medium','SM-CAL-001',7),
+('sm_missing_divisor','SM','medium','SM-CAL-001',7),
+('sm_quad_sum','SM','hard','SM-SER-001',9),
+('sm_alternating','SM','hard','SM-SER-001',9),
+('sm_root_ratio','SM','hard','SM-ROOT-001',9),
+('sm_reverse_percent','SM','hard','SM-CAL-002',9),
+('qa_divisibility','QA','easy','QA-ARI-001-S01',4),
+('qa_unit_digit','QA','medium','QA-ARI-001',7),
+('qa_remainder','QA','easy','QA-ARI-001',4),
+('qa_simple_interest','QA','easy','QA-ARI-009',4),
+('qa_partnership','QA','medium','QA-ARI-015',7),
+('qa_linear','QA','easy','QA-ALG-002',4),
+('qa_quadratic_root','QA','medium','QA-ALG-003',7),
+('qa_ratio_chain','QA','medium','QA-ARI-006',7),
+('qa_average_replace','QA','medium','QA-ARI-007',7),
+('qa_angle_ratio','QA','easy','QA-GEO-002',4),
+('qa_rectangle','QA','easy','QA-GEO-004',4),
+('qa_area_scale','QA','medium','QA-GEO-005',7),
+('qa_circle_area','QA','medium','QA-GEO-003',7),
+('qa_trig_ratio','QA','medium','QA-TRI-001',7),
+('qa_trig_identity','QA','hard','QA-TRI-002',9),
+('qa_height_shadow','QA','medium','QA-TRI-003',7),
+('qa_di_growth','QA','medium','QA-DI-001',7),
+('qa_work_remaining','QA','hard','QA-ARI-010',9),
+('qa_mixture_dilute','QA','hard','QA-ARI-014',9),
+('qa_ci_amount','QA','hard','QA-ARI-009',9),
+('qa_modular','QA','hard','QA-ARI-001',9),
+('vr_alphabet_positions','VR','easy','VR-VER-003',4),
+('vr_letter_series','VR','medium','VR-VER-003',7),
+('vr_relation_chain','VR','medium','VR-LOG-003',7),
+('vr_syllogism','VR','medium','VR-LOG-002',7),
+('vr_seat_linear','VR','hard','VR-PUZ-001',9),
+('vr_blood_relation','VR','medium','VR-LOG-001',7),
+('vr_set_only','VR','medium','VR-VER-005',7),
+('vr_order_gap','VR','hard','VR-VER-004',9),
+('vr_matrix','VR','hard','VR-VER-001',9),
+('vr_clock_elapsed','VR','easy','VR-LOG-001',4),
+('sm_half_double','SM','easy','SM-CAL-001',4),
+('sm_multiply_125','SM','easy','SM-CAL-001',4),
+('sm_decimal_scale','SM','easy','SM-CAL-001',4),
+('sm_fraction_of_difference','SM','medium','SM-CAL-002',7),
+('sm_fraction_of_fraction','SM','medium','SM-CAL-002',7),
+('sm_decimal_divide','SM','easy','SM-CAL-001',4),
+('sm_percent_thirds','SM','easy','SM-CAL-002',4),
+('sm_percent_difference','SM','medium','SM-CAL-002',7),
+('sm_approx_sum','SM','medium','SM-CAL-001',7),
+('sm_series_squares','SM','medium','SM-SER-001',7),
+('sm_series_halving','SM','medium','SM-SER-001',7),
+('sm_power_quotient','SM','medium','SM-ROOT-001',7),
+('sm_root_product','SM','medium','SM-ROOT-001',7),
+('sm_square_sum_identity','SM','hard','SM-ROOT-001',9),
+('sm_quad_product','SM','hard','SM-SER-001',9),
+('sm_nested_fraction','SM','hard','SM-CAL-002',9),
+('sm_percent_equation','SM','hard','SM-CAL-002',9),
+('qa_prime_factor_count','QA','medium','QA-ARI-001',7),
+('qa_lcm_pair','QA','easy','QA-ARI-003',4),
+('qa_hcf_pair','QA','easy','QA-ARI-003',4),
+('qa_decimal_fraction','QA','easy','QA-ARI-004',4),
+('qa_fraction_comparison','QA','medium','QA-ARI-004',7),
+('qa_population_growth','QA','easy','QA-ARI-005',4),
+('qa_expenditure_constant','QA','hard','QA-ARI-005',9),
+('qa_inverse_workers','QA','medium','QA-ARI-010',7),
+('qa_direct_ratio','QA','easy','QA-ARI-006',4),
+('qa_weighted_average','QA','medium','QA-ARI-007',7),
+('qa_average_removed','QA','medium','QA-ARI-007',7),
+('qa_discount_reverse','QA','medium','QA-ARI-008',7),
+('qa_successive_discounts','QA','hard','QA-ARI-008',9),
+('qa_profit_percent','QA','easy','QA-ARI-008',4),
+('qa_si_principal','QA','medium','QA-ARI-009',7),
+('qa_work_rate_reverse','QA','hard','QA-ARI-010',9),
+('qa_pipes_two_inlets','QA','medium','QA-ARI-011',7),
+('qa_relative_train','QA','medium','QA-ARI-012',7),
+('qa_train_platform','QA','medium','QA-ARI-012',7),
+('qa_boat_stream','QA','easy','QA-ARI-013',4),
+('qa_alligation','QA','hard','QA-ARI-014',9),
+('qa_partnership_time','QA','hard','QA-ARI-015',9),
+('qa_age_future','QA','medium','QA-ARI-016',7),
+('qa_simultaneous_sum','QA','medium','QA-ALG-002',7),
+('qa_algebra_cubic','QA','hard','QA-ALG-001',9),
+('qa_quadratic_discriminant','QA','medium','QA-ALG-003',7),
+('qa_polygon_angles','QA','medium','QA-GEO-001',7),
+('qa_rhombus_area','QA','easy','QA-GEO-004',4),
+('qa_cylinder_volume','QA','medium','QA-GEO-006',7),
+('qa_di_share','QA','medium','QA-DI-001',7),
+('vr_reverse_rank','VR','easy','VR-VER-004',4),
+('vr_mirror_position','VR','easy','VR-VER-003',4),
+('vr_number_analogy_cube','VR','medium','VR-VER-001',7),
+('vr_classification_square','VR','medium','VR-VER-001',7),
+('vr_coded_sum','VR','medium','VR-VER-002',7),
+('vr_direction_return','VR','easy','VR-LOG-001',4),
+('vr_calendar_back','VR','medium','VR-VER-003',7),
+('vr_clock_duration','VR','medium','VR-LOG-001',7),
+('vr_set_union','VR','medium','VR-VER-005',7),
+('vr_rank_change','VR','hard','VR-VER-004',9),
+('vr_operator_reverse','VR','hard','VR-LOG-003',9),
+('vr_linear_positions','VR','hard','VR-PUZ-001',9)
+$$;
+
+CREATE OR REPLACE FUNCTION public._knockout_archive_v3_question(p_template text,p_seed text)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ h bytea := decode(md5(p_seed||':'||p_template),'hex');
+ a integer := get_byte(h,0)*256+get_byte(h,1);
+ b integer := get_byte(h,2)*256+get_byte(h,3);
+ c integer := get_byte(h,4)*256+get_byte(h,5);
+ d integer := get_byte(h,6)*256+get_byte(h,7);
+ x integer; y integer; z integer; w integer;
+ answer numeric; wrong numeric[]; correct_text text; raw_options text[];
+ q_en text; q_hi text; ex_en text; ex_hi text;
+ word text; alphabet constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+ opts jsonb; correct_letter text; v_meta record;
+BEGIN
+ SELECT * INTO STRICT v_meta FROM public._knockout_archive_v3_templates() t WHERE t.template_id=p_template;
+ CASE p_template
+WHEN 'cancel_product' THEN
+x:=6+a%15; y:=3+b%7; z:=2+c%5;
+ q_en := format('%s × %s ÷ %s = ?',x*z,y,z); q_hi := format('%s × %s ÷ %s = ?',x*z,y,z); answer := (x*y); wrong := ARRAY[x*y+z,x*y-y,x*y+y]::numeric[]; ex_en := format('Cancel %s first; %s × %s.',z,x,y); ex_hi := format('पहले %s से काटें; %s × %s।',z,x,y);
+WHEN 'percent_eighth' THEN
+x:= (ARRAY[1,3,5,7])[1+a%4]; y:= 10+b%81;
+ q_en := format('%s%% of %s = ?',trim_scale(x*12.5),8*y); q_hi := format('%s%% का मान, संख्या %s में = ?',trim_scale(x*12.5),8*y); answer := (x*y); wrong := ARRAY[(x+1)*y,(x-1)*y,x*y+10]::numeric[]; ex_en := format('Use %s/8: %s × %s.',x,x,y); ex_hi := format('%s/8 का उपयोग करें: %s × %s।',x,x,y);
+WHEN 'square_root_sum' THEN
+x:=12+a%25; y:=3+b%12;
+ q_en := format('√%s + ∛%s = ?',x*x,y*y*y); q_hi := format('√%s + ∛%s = ?',x*x,y*y*y); answer := (x+y); wrong := ARRAY[x-y,x+y+2,x+y-2]::numeric[]; ex_en := format('Roots are %s and %s; add.',x,y); ex_hi := format('मूल %s और %s हैं; जोड़ें।',x,y);
+WHEN 'difference_squares' THEN
+x:=5*(5+a%6); y:=2+b%5;
+ q_en := format('%s² − %s² = ?',x+y,x-y); q_hi := format('%s² − %s² = ?',x+y,x-y); answer := (4*x*y); wrong := ARRAY[2*x*y,4*x*y+2*y,4*x*y-2*y]::numeric[]; ex_en := format('Use (a+b)(a−b) = %s × %s.',2*x,2*y); ex_hi := format('(a+b)(a−b) = %s × %s।',2*x,2*y);
+WHEN 'operator_chain' THEN
+x:=5+a%14; y:=3+b%9; z:=2+c%6; w:=2+d%12;
+ q_en := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); q_hi := format('%s ÷ %s × %s + %s = ?',x*z,z,y,w); answer := (x*y+w); wrong := ARRAY[x*(y+w),x*y-w,x*y+w+z]::numeric[]; ex_en := format('Divide first: %s × %s + %s.',x,y,w); ex_hi := format('पहले भाग दें: %s × %s + %s।',x,y,w);
+WHEN 'fraction_cancel' THEN
+x:=2+a%6; y:=3+b%10; z:=5+c%16; w:=4+d%15;
+ q_en := format('%s/%s of %s + 3/8 of %s = ?',x,x+2,(x+2)*y,8*w); q_hi := format('%s/%s × %s + 3/8 × %s = ?',x,x+2,(x+2)*y,8*w); answer := (x*y+3*w); wrong := ARRAY[x*y+w,x*y+8*w,x*y-3*w]::numeric[]; ex_en := format('Cancel denominators: %s + %s.',x*y,3*w); ex_hi := format('हर काटें: %s + %s।',x*y,3*w);
+WHEN 'fraction_difference' THEN
+x:=3+a%10; y:=2+b%9;
+ q_en := format('Write %s/12 + %s/18 − 1/9 as n/36. Find n.',x,y); q_hi := format('%s/12 + %s/18 − 1/9 को 36 हर में लिखने पर अंश क्या है?',x,y); answer := (3*x+2*y-4); wrong := ARRAY[3*x+2*y+4,2*x+3*y-4,3*x+2*y-2]::numeric[]; ex_en := format('With denominator 36: %s + %s − 4.',3*x,2*y); ex_hi := format('36 हर पर: %s + %s − 4।',3*x,2*y);
+WHEN 'approximation' THEN
+x:=10*(3+a%8); y:=2+b%6; z:=10*(2+c%6); x:=z*(2+a%6);
+ q_en := format('Round each number to nearest integer: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); q_hi := format('प्रत्येक संख्या को निकटतम पूर्णांक तक पूर्णांकित करें: %s × %s ÷ %s ≈ ?',trim_scale(x-0.02),trim_scale(y+0.01),trim_scale(z-0.01)); answer := (round(x*y::numeric/z,2)); wrong := ARRAY[round(x*y::numeric/z,2)+1,round(x*y::numeric/z,2)+2,round(x*y::numeric/z,2)+3]::numeric[]; ex_en := format('Round to %s × %s ÷ %s; answer to two decimal places.',x,y,z); ex_hi := format('%s × %s ÷ %s; उत्तर दो दशमलव स्थान तक।',x,y,z);
+WHEN 'series_diff' THEN
+x:=3+a%15; y:=3+b%9; z:=1+c%5;
+ q_en := format('%s, %s, %s, %s, %s, ? (differences grow by a constant)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); q_hi := format('%s, %s, %s, %s, %s, ? (अंतर समान दर से बढ़ते हैं)',x,x+y,x+2*y+z,x+3*y+3*z,x+4*y+6*z); answer := (x+5*y+10*z); wrong := ARRAY[x+5*y+6*z,x+5*y+9*z,x+5*y+11*z]::numeric[]; ex_en := format('Differences start at %s and increase by %s.',y,z); ex_hi := format('अंतर %s से शुरू होकर %s बढ़ते हैं।',y,z);
+WHEN 'missing_factor' THEN
+x:=4+a%13; y:=4+b%14; z:=2+c%5;
+ q_en := format('? × %s = %s%% of %s',y,25,4*x*y); q_hi := format('? × %s = %s%% × %s',y,25,4*x*y); answer := (x); wrong := ARRAY[x+y,4*x,x+z]::numeric[]; ex_en := format('25%% = 1/4; divide by %s.',y); ex_hi := format('25%% = 1/4; %s से भाग दें।',y);
+WHEN 'combined_percents' THEN
+x:=10+a%40; y:=8+b%30; z:=2+c%6;
+ q_en := format('(37.5%% of %s + 25%% of %s) ÷ %s = ?',8*x*z,4*y*z,z); q_hi := format('(37.5%% × %s + 25%% × %s) ÷ %s = ?',8*x*z,4*y*z,z); answer := (3*x+y); wrong := ARRAY[3*x+2*y,5*x+y,3*x+y+z]::numeric[]; ex_en := format('37.5%% = 3/8, 25%% = 1/4; cancel %s. Then %s + %s.',z,3*x,y); ex_hi := format('37.5%% = 3/8, 25%% = 1/4; %s काटें। फिर %s + %s।',z,3*x,y);
+WHEN 'identity_fraction' THEN
+x:=5*(6+a%7); y:=2+b%4; z:=2+c%4;
+ q_en := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); q_hi := format('(%s² − %s²) ÷ %s = ?',x+y*z,x-y*z,2*z); answer := (2*x*y); wrong := ARRAY[x*y,2*x*y+y,2*x*y-y]::numeric[]; ex_en := format('Difference of squares: %s × %s ÷ %s.',2*x,2*y*z,2*z); ex_hi := format('वर्गों का अंतर: %s × %s ÷ %s।',2*x,2*y*z,2*z);
+WHEN 'series_double' THEN
+x:=3+a%15; y:=1+b%9;
+ q_en := format('%s, %s, %s, %s, %s, ? (same operation at each step)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); q_hi := format('%s, %s, %s, %s, %s, ? (हर चरण में समान क्रिया)',x,2*x+y,4*x+3*y,8*x+7*y,16*x+15*y); answer := (32*x+31*y); wrong := ARRAY[32*x+30*y,32*x+32*y,16*x+31*y]::numeric[]; ex_en := format('Multiply by 2, then add %s.',y); ex_hi := format('2 से गुणा, फिर %s जोड़ें।',y);
+WHEN 'root_bodmas' THEN
+x:=15+a%24; y:=3+b%8; z:=2+c%6; w:=4+d%9;
+ q_en := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); q_hi := format('(√%s + ∛%s) × %s − %s² = ?',x*x,y*y*y,z,w); answer := ((x+y)*z-w*w); wrong := ARRAY[x+y*z-w*w,(x+y)*z-w,(x+y)*z+w*w]::numeric[]; ex_en := format('Evaluate roots: (%s + %s) × %s − %s².',x,y,z,w); ex_hi := format('मूल निकालें: (%s + %s) × %s − %s²।',x,y,z,w);
+WHEN 'reverse_fraction' THEN
+x:=8+a%30; y:=3+b%8;
+ q_en := format('5/8 of a number plus 1/4 of that number equals %s. Find the number.',7*x*y); q_hi := format('एक संख्या का 5/8 और 1/4 मिलकर %s है। संख्या क्या है?',7*x*y); answer := (8*x*y); wrong := ARRAY[7*x*y,6*x*y,9*x*y]::numeric[]; ex_en := format('5/8 + 1/4 = 7/8; multiply %s by 8/7.',7*x*y); ex_hi := format('5/8 + 1/4 = 7/8; %s को 8/7 से गुणा करें।',7*x*y);
+WHEN 'cost_price' THEN
+x:=100*(2+a%35); y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('An article sells for ₹%s at %s%% profit. Find cost price (₹).',x*(100+y)/100,y); q_hi := format('एक वस्तु ₹%s में %s%% लाभ पर बिकी। क्रय मूल्य (₹) ज्ञात करें।',x*(100+y)/100,y); answer := (x); wrong := ARRAY[x*(100+y)/100,x-x*y/100,x+x*y/100]::numeric[]; ex_en := format('Selling price = cost price × %s/100.',100+y); ex_hi := format('विक्रय मूल्य = क्रय मूल्य × %s/100।',100+y);
+WHEN 'ratio_share' THEN
+x:=2+a%5; y:=3+b%6; z:=5*(4+c%20);
+ q_en := format('Divide ₹%s in ratio %s:%s. Find first share (₹).',(x+y)*z,x,y); q_hi := format('₹%s को %s:%s में बाँटें। पहला भाग (₹) क्या है?',(x+y)*z,x,y); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('One part is %s; multiply by %s.',z,x); ex_hi := format('एक भाग %s है; %s से गुणा करें।',z,x);
+WHEN 'average_missing' THEN
+x:=4+a%8; y:=15+b%30; z:=2+c%8;
+ q_en := format('The mean of %s numbers is %s. The sum of the other numbers is %s. Find the missing number.',x,y,x*y-(y+z)); q_hi := format('%s संख्याओं का औसत %s है। शेष संख्याओं का योग %s है। लुप्त संख्या ज्ञात करें।',x,y,x*y-(y+z)); answer := (y+z); wrong := ARRAY[y,y-z,y+2*z]::numeric[]; ex_en := format('Total %s; subtract %s.',x*y,x*y-(y+z)); ex_hi := format('कुल %s; %s घटाएँ।',x*y,x*y-(y+z));
+WHEN 'si_double' THEN
+x:=(ARRAY[4,5,8,10,20])[1+a%5];
+ q_en := format('A sum doubles in %s years at simple interest. Find annual rate (%%).',x); q_hi := format('साधारण ब्याज पर राशि %s वर्षों में दोगुनी होती है। वार्षिक दर (%%) क्या है?',x); answer := (100::numeric/x); wrong := ARRAY[200::numeric/x,50::numeric/x,100::numeric/x+5]::numeric[]; ex_en := format('100%% interest in %s years.',x); ex_hi := format('%s वर्षों में 100%% ब्याज।',x);
+WHEN 'train_pole' THEN
+x:=5*(3+a%8); y:=4+b%14;
+ q_en := format('A %s m train travels at %s km/h. Time to cross a pole (s)?',x*y,x*18/5); q_hi := format('%s मीटर लंबी रेलगाड़ी %s किमी/घंटा से चलती है। खंभा पार करने का समय (सेकंड)?',x*y,x*18/5); answer := (y); wrong := ARRAY[y+2,y-2,y*2]::numeric[]; ex_en := format('Speed = %s m/s; divide length by speed.',x); ex_hi := format('गति = %s मी/से; लंबाई को गति से भाग दें।',x);
+WHEN 'age_ratio' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%6;
+ q_en := format('Ages A:B = %s:%s; difference %s years. Find A’s age.',x,y,(y-x)*z); q_hi := format('आयु A:B = %s:%s; अंतर %s वर्ष। A की आयु ज्ञात करें।',x,y,(y-x)*z); answer := (x*z); wrong := ARRAY[y*z,(y-x)*z,(x+1)*z]::numeric[]; ex_en := format('One part = %s years; A has %s parts.',z,x); ex_hi := format('एक भाग = %s वर्ष; A के %s भाग हैं।',z,x);
+WHEN 'hcf_lcm' THEN
+x:=2+a%12; y:=2+b%9; z:=y+1;
+ q_en := format('HCF = %s, LCM = %s, one number = %s. Find the other.',x,x*y*z,x*y); q_hi := format('म.स. = %s, ल.स. = %s, एक संख्या = %s। दूसरी संख्या ज्ञात करें।',x,x*y*z,x*y); answer := (x*z); wrong := ARRAY[x*y,x*y*z,x*(z+1)]::numeric[]; ex_en := format('Product = HCF × LCM; divide by %s.',x*y); ex_hi := format('गुणनफल = म.स. × ल.स.; %s से भाग दें।',x*y);
+WHEN 'net_percent' THEN
+x:=(ARRAY[10,20,25,40,50])[1+a%5]; y:=(ARRAY[5,10,15,20])[1+b%4];
+ q_en := format('Price rises %s%%, then falls %s%%. Net signed change (%%; negative = decrease)?',x,y); q_hi := format('मूल्य %s%% बढ़ा, फिर %s%% घटा। शुद्ध परिवर्तन (%%; ऋणात्मक = कमी)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Net = %s − %s − (%s × %s)/100.',x,y,x,y); ex_hi := format('शुद्ध = %s − %s − (%s × %s)/100।',x,y,x,y);
+WHEN 'time_work' THEN
+x:=3+a%16; y:=(ARRAY[2,3,4])[1+b%3];
+ q_en := format('A finishes in %s days, B in %s days. Together (days)?',x*(y+1),x*(y+1)*y); q_hi := format('A %s दिन में, B %s दिन में काम करता है। साथ में कितने दिन?',x*(y+1),x*(y+1)*y); answer := (x*y); wrong := ARRAY[x*(y+1),x*y+1,x*y-1]::numeric[]; ex_en := format('Combined rate = 1/%s + 1/%s; invert.',x*(y+1),x*(y+1)*y); ex_hi := format('संयुक्त दर = 1/%s + 1/%s; व्युत्क्रम लें।',x*(y+1),x*(y+1)*y);
+WHEN 'pipes' THEN
+x:=3+a%10; y:=2+b%3;
+ q_en := format('A pipe fills in %s h; a drain empties in %s h. Net fill time (h)?',x*(y-1),x*y); q_hi := format('एक पाइप %s घंटे में भरता है; निकास %s घंटे में खाली करता है। भरने का समय (घंटे)?',x*(y-1),x*y); answer := (x*y*(y-1)); wrong := ARRAY[x*y,x*(y-1),x*y*(y-1)+x]::numeric[]; ex_en := format('Net rate = 1/%s − 1/%s; invert.',x*(y-1),x*y); ex_hi := format('शुद्ध दर = 1/%s − 1/%s; व्युत्क्रम लें।',x*(y-1),x*y);
+WHEN 'algebra_identity' THEN
+x:=3+a%13;
+ q_en := format('If x + 1/x = %s, find x² + 1/x².',x); q_hi := format('यदि x + 1/x = %s, तो x² + 1/x² ज्ञात करें।',x); answer := (x*x-2); wrong := ARRAY[x*x,x*x+2,x*x-1]::numeric[]; ex_en := format('Square the given value and subtract 2: %s² − 2.',x); ex_hi := format('दिए मान का वर्ग लेकर 2 घटाएँ: %s² − 2।',x);
+WHEN 'triangles' THEN
+x:=2+a%5; y:=x+1+b%4; z:=3+c%10;
+ q_en := format('Similar triangles have area ratio %s:%s. Smaller perimeter %s cm. Larger perimeter (cm)?',x*x,y*y,x*z); q_hi := format('समरूप त्रिभुजों के क्षेत्रफल का अनुपात %s:%s है। छोटा परिमाप %s सेमी। बड़ा परिमाप (सेमी)?',x*x,y*y,x*z); answer := (y*z); wrong := ARRAY[x*z,y*z+z,y*z-z]::numeric[]; ex_en := format('Perimeters are in ratio %s:%s.',x,y); ex_hi := format('परिमापों का अनुपात %s:%s है।',x,y);
+WHEN 'mixture' THEN
+x:=2+a%6; y:=3+b%7; z:=2+c%10;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L)?',x,y,(x+y)*z); q_hi := format('%s:%s के अनुपात में दूध:पानी, कुल %s लीटर। पानी (लीटर)?',x,y,(x+y)*z); answer := (y*z); wrong := ARRAY[x*z,(x+y)*z,(y+1)*z]::numeric[]; ex_en := format('One part = %s L; water has %s parts.',z,y); ex_hi := format('एक भाग = %s लीटर; पानी के %s भाग।',z,y);
+WHEN 'boats' THEN
+x:=8+a%20; y:=2+b%6;
+ q_en := format('Downstream speed %s km/h; upstream %s km/h. Still-water speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह गति %s किमी/घंटा; प्रतिप्रवाह %s किमी/घंटा। शांत जल में गति?',x+y,x-y); answer := (x); wrong := ARRAY[y,x+y,x-y]::numeric[]; ex_en := format('Average the two speeds: (%s + %s)/2.',x+y,x-y); ex_hi := format('दोनों गतियों का औसत: (%s + %s)/2।',x+y,x-y);
+WHEN 'reverse_percent' THEN
+x:=(ARRAY[20,50,60,75])[1+a%4];
+ q_en := format('A price falls %s%%. What percentage increase on the reduced price restores it?',x); q_hi := format('मूल्य %s%% घटता है। घटे मूल्य में कितने प्रतिशत वृद्धि से मूल मूल्य लौटेगा?',x); answer := (round(100*x::numeric/(100-x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100-x),2)+5]::numeric[]; ex_en := format('Use %s/(100−%s) × 100, rounded to two decimals.',x,x); ex_hi := format('%s/(100−%s) × 100, दो दशमलव तक।',x,x);
+WHEN 'efficiency' THEN
+x:=(ARRAY[25,50,100])[1+a%3]; y:=4*(2+b%7);
+ q_en := format('A is %s%% more efficient than B. Together they finish in %s days. B alone (days)?',x,y); q_hi := format('A, B से %s%% अधिक दक्ष है। दोनों %s दिन में काम करते हैं। B अकेला कितने दिन?',x,y); answer := (y*(200+x)/100); wrong := ARRAY[y*(100+x)/100,2*y,y*(200+x)/100+y]::numeric[]; ex_en := format('Total efficiency in B units = %s/100; multiply %s.',200+x,y); ex_hi := format('B की इकाई में कुल दक्षता = %s/100; %s से गुणा करें।',200+x,y);
+WHEN 'ci_difference' THEN
+x:=1000*(2+a%12); y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('On ₹%s at %s%% p.a., find CI minus SI for two years (₹), annual compounding.',x,y); q_hi := format('₹%s पर %s%% वार्षिक दर से दो वर्षों के चक्रवृद्धि और साधारण ब्याज का अंतर (₹) ज्ञात करें।',x,y); answer := (x*y*y/10000); wrong := ARRAY[x*y/100,2*x*y*y/10000,x*y*y/10000+10]::numeric[]; ex_en := format('Difference = P(r/100)² = %s × (%s/100)².',x,y); ex_hi := format('अंतर = P(r/100)² = %s × (%s/100)²।',x,y);
+WHEN 'discount_profit' THEN
+x:=(ARRAY[20,25,40,50])[1+a%4]; y:=(ARRAY[10,20,25])[1+b%3];
+ q_en := format('Marked price is %s%% above cost. Discount %s%%. Net signed profit %% (negative = loss)?',x,y); q_hi := format('अंकित मूल्य लागत से %s%% अधिक है। छूट %s%%। शुद्ध लाभ %% (ऋणात्मक = हानि)?',x,y); answer := (x-y-x*y/100.0); wrong := ARRAY[x-y,x-y+x*y/100.0,x+y]::numeric[]; ex_en := format('Multiplier = (1+%s/100)(1−%s/100).',x,y); ex_hi := format('गुणक = (1+%s/100)(1−%s/100)।',x,y);
+WHEN 'polynomial_remainder' THEN
+x:=2+a%7; y:=2+b%8; z:=2+c%10;
+ q_en := format('Find the remainder when x² + %sx − %s is divided by x − %s.',y,z,x); q_hi := format('x² + %sx − %s को x − %s से भाग देने पर शेषफल क्या होगा?',y,z,x); answer := (x*x+y*x-z); wrong := ARRAY[x*x+y*x+z,x*x-y*x-z,y*x-z]::numeric[]; ex_en := format('Remainder theorem: substitute x=%s.',x); ex_hi := format('शेषफल प्रमेय: x=%s रखें।',x);
+WHEN 'volume_scaling' THEN
+x:=(ARRAY[10,20,25,50])[1+a%4];
+ q_en := format('A cube’s edge increases by %s%%. Find volume increase (%%), rounded to 2 decimals.',x); q_hi := format('घन की भुजा %s%% बढ़ती है। आयतन वृद्धि (%%), दो दशमलव तक ज्ञात करें।',x); answer := (round(100*((1+x/100.0)^3-1),2)); wrong := ARRAY[3*x,2*x+x*x/100.0,x*x/100.0]::numeric[]; ex_en := format('Volume scales as (1+%s/100)³.',x); ex_hi := format('आयतन (1+%s/100)³ के अनुपात में बदलता है।',x);
+WHEN 'speed_equal_distance' THEN
+x:=5*(1+a%4); y:=(ARRAY[2,3])[1+b%2];
+ q_en := format('Equal distances are covered at %s and %s km/h. Average speed (km/h)?',x*(y+1),x*(y+1)*y); q_hi := format('समान दूरियाँ %s और %s किमी/घंटा से तय की गईं। औसत गति (किमी/घंटा)?',x*(y+1),x*(y+1)*y); answer := (2*x*y); wrong := ARRAY[x*(y+1),x*(y+1)*(y+1)/2.0,x*y]::numeric[]; ex_en := format('For equal distances use 2ab/(a+b): a=%s, b=%s.',x*(y+1),x*(y+1)*y); ex_hi := format('समान दूरी के लिए 2ab/(a+b): a=%s, b=%s।',x*(y+1),x*(y+1)*y);
+WHEN 'direction_triple' THEN
+x:=2+a%12;
+ q_en := format('Walk %s m north, then %s m east. Shortest distance from start (m)?',3*x,4*x); q_hi := format('%s मीटर उत्तर, फिर %s मीटर पूर्व चले। प्रारंभ से न्यूनतम दूरी (मीटर)?',3*x,4*x); answer := (5*x); wrong := ARRAY[7*x,4*x,6*x]::numeric[]; ex_en := format('Use the 3:4:5 right triangle, scaled by %s.',x); ex_hi := format('3:4:5 समकोण त्रिभुज, गुणक %s।',x);
+WHEN 'ranking_total' THEN
+x:=6+a%25; y:=7+b%25;
+ q_en := format('A is at position %s from the left and %s from the right. Total people?',x,y); q_hi := format('A बाएँ से %sवें और दाएँ से %sवें स्थान पर है। कुल व्यक्ति?',x,y); answer := (x+y-1); wrong := ARRAY[x+y,x+y-2,x+y+1]::numeric[]; ex_en := format('Total = %s + %s − 1.',x,y); ex_hi := format('कुल = %s + %s − 1।',x,y);
+WHEN 'calendar_offset' THEN
+x:=1+a%7; y:=15+b%80;
+ q_en := format('If today has weekday number %s (Monday=1, Sunday=7), what number is the day after %s days?',x,y); q_hi := format('यदि आज का वार क्रमांक %s है (सोमवार=1, रविवार=7), %s दिन बाद वार क्रमांक क्या होगा?',x,y); answer := ((x-1+y)%7+1); wrong := ARRAY[(x+y)%7+1,(x-2+y)%7+1,(x+1+y)%7+1]::numeric[]; ex_en := format('Add %s modulo 7 to weekday %s.',y,x); ex_hi := format('%s को 7 के शेष के अनुसार वार %s में जोड़ें।',y,x);
+WHEN 'number_analogy' THEN
+x:=3+a%12; y:=x+1+b%6;
+ q_en := format('Using n²+1 as the rule: %s : %s :: %s : ?',x,x*x+1,y); q_hi := format('नियम n²+1 है: %s : %s :: %s : ?',x,x*x+1,y); answer := (y*y+1); wrong := ARRAY[y*y,y*y-1,y*y+y]::numeric[]; ex_en := format('Apply %s² + 1.',y); ex_hi := format('%s² + 1 लागू करें।',y);
+WHEN 'set_count' THEN
+x:=10+a%30; y:=8+b%20; z:=4+c%10; w:=3+d%15;
+ q_en := format('Of %s students, %s study A, %s study B, %s both. How many study neither?',x+y+z+w,x+z,y+z,z); q_hi := format('%s छात्रों में %s A पढ़ते हैं, %s B, %s दोनों। कोई भी नहीं पढ़ने वाले कितने?',x+y+z+w,x+z,y+z,z); answer := (w); wrong := ARRAY[w+z,w+2*z,w+1]::numeric[]; ex_en := format('Neither = total − A − B + both = %s.',w); ex_hi := format('कोई नहीं = कुल − A − B + दोनों = %s।',w);
+WHEN 'rank_swap' THEN
+x:=5+a%20; y:=x+2+b%14; z:=y+4+c%18;
+ q_en := format('In a row of %s people, A is %s from left and B is %s from left. After they exchange places, A’s rank from right?',z,x,y); q_hi := format('%s व्यक्तियों की पंक्ति में A बाएँ से %s और B बाएँ से %s है। स्थान बदलने पर A दाएँ से कौन से क्रम पर?',z,x,y); answer := (z-y+1); wrong := ARRAY[z-x+1,z-y,z-y+2]::numeric[]; ex_en := format('After swap A occupies B’s rank: %s − %s + 1.',z,y); ex_hi := format('बदलने पर A का स्थान B का है: %s − %s + 1।',z,y);
+WHEN 'operator_substitute' THEN
+x:=3+a%9; y:=2+b%8; z:=4+c%12;
+ q_en := format('If + means × and − means +, evaluate %s + %s − %s using standard precedence after substitution.',x,y,z); q_hi := format('यदि + का अर्थ × और − का अर्थ + है, तो चिह्न बदलकर मानक क्रम से %s + %s − %s हल करें।',x,y,z); answer := (x*y+z); wrong := ARRAY[(x+y)*z,x*y-z,x+y+z]::numeric[]; ex_en := format('Replace operators: %s × %s + %s.',x,y,z); ex_hi := format('चिह्न बदलें: %s × %s + %s।',x,y,z);
+WHEN 'clock_angle' THEN
+x:=1+a%11; y:=(ARRAY[0,10,20,30,40,50])[1+b%6];
+ q_en := format('Smaller angle between clock hands at %s:%s (degrees)?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे घड़ी की सुइयों के बीच छोटा कोण (डिग्री)?',x,lpad(y::text,2,'0')); answer := (least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))); wrong := ARRAY[least(abs(30*x-6*y),360-abs(30*x-6*y)),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-5),abs(least(abs(30*x-5.5*y),360-abs(30*x-5.5*y))-10)]::numeric[]; ex_en := format('Compute |30×%s − 5.5×%s|; take smaller arc.',x,y); ex_hi := format('|30×%s − 5.5×%s| निकालें; छोटा कोण लें।',x,y);
+WHEN 'direction_three' THEN
+x:=2+a%10; y:=3+b%10;
+ q_en := format('Walk %s m north, %s m east, then %s m south. Shortest distance (m)?',3*x+y,4*x,y); q_hi := format('%s मीटर उत्तर, %s मीटर पूर्व, फिर %s मीटर दक्षिण। न्यूनतम दूरी (मीटर)?',3*x+y,4*x,y); answer := (5*x); wrong := ARRAY[7*x,4*x,5*x+y]::numeric[]; ex_en := format('Net north %s m, east %s m; use Pythagoras.',3*x,4*x); ex_hi := format('शुद्ध उत्तर %s मीटर, पूर्व %s मीटर; पाइथागोरस लगाएँ।',3*x,4*x);
+WHEN 'rank_between' THEN
+x:=5+a%20; y:=4+b%16; z:=x+y+5+c%15;
+ q_en := format('In a row of %s, A is %s from left and B is %s from right. How many stand between them?',z,x,y); q_hi := format('%s की पंक्ति में A बाएँ से %s और B दाएँ से %s है। दोनों के बीच कितने?',z,x,y); answer := (z-x-y); wrong := ARRAY[z-x-y+1,z-x-y-1,z-x-y+2]::numeric[]; ex_en := format('B’s left rank = %s − %s + 1; subtract A’s rank and 1.',z,y); ex_hi := format('B का बायाँ क्रम = %s − %s + 1; A का क्रम और 1 घटाएँ।',z,y);
+WHEN 'three_sets' THEN
+x:=10+a%20; y:=8+b%20; z:=7+c%20; w:=3+d%7;
+ q_en := format('%s study A, %s B, %s C. Each pair overlaps in %s students, and no one studies all three. How many study at least one?',x+2*w,y+2*w,z+2*w,w); q_hi := format('%s A, %s B, %s C पढ़ते हैं। हर दो समूहों में %s समान छात्र हैं, तीनों में कोई नहीं। कम से कम एक पढ़ने वाले कितने?',x+2*w,y+2*w,z+2*w,w); answer := (x+y+z+3*w); wrong := ARRAY[x+y+z+6*w,x+y+z+4*w,x+y+z+2*w]::numeric[]; ex_en := format('Sum the three counts and subtract 3 × %s.',w); ex_hi := format('तीनों का योग लेकर 3 × %s घटाएँ।',w);
+WHEN 'coded_shift' THEN
+word := (ARRAY['BANK','LOAN','MATH','RAIL','EXAM','CODE','TIME','RATE','WORK','CASH','FUND','DATA','BOOK','NOTE','RANK','QUIZ'])[1+a%16]; x:=2+b%5;
+ q_en := format('Shift each letter of %s forward by %s (wrap Z to A). Code?',word,x); q_hi := format('%s के प्रत्येक अक्षर को %s स्थान आगे बढ़ाएँ (Z के बाद A)। कूट?',word,x); correct_text := translate(word,alphabet,substr(alphabet,x+1)||left(alphabet,x)); raw_options := ARRAY[translate(word,alphabet,substr(alphabet,x)||left(alphabet,x-1)),translate(word,alphabet,substr(alphabet,x+2)||left(alphabet,x+1)),translate(word,alphabet,right(alphabet,x)||left(alphabet,26-x))]::text[]; ex_en := format('Shift each alphabet position by +%s modulo 26.',x); ex_hi := format('हर अक्षर को +%s स्थान, 26 के चक्र में बढ़ाएँ।',x);
+WHEN 'sm_fraction_percent' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Convert %s/8 to a percentage (%%).',x); q_hi := format('%s/8 को प्रतिशत (%%) में बदलें।',x); answer := (x*12.5); wrong := ARRAY[x*10,x*25,x*12.5+5]::numeric[]; ex_en := format('Multiply %s/8 by 100.',x); ex_hi := format('%s/8 को 100 से गुणा करें।',x);
+WHEN 'sm_25_shortcut' THEN
+x:=4*(5+a%19);
+ q_en := format('%s × 25 = ?',x); q_hi := format('%s × 25 = ?',x); answer := (x*25); wrong := ARRAY[x*20,x*50,x*25+25]::numeric[]; ex_en := format('Multiply by 100 and divide by 4: %s ÷ 4 × 100.',x); ex_hi := format('100 से गुणा और 4 से भाग: %s ÷ 4 × 100।',x);
+WHEN 'sm_square_ending5' THEN
+x:=2+a%7;
+ q_en := format('%s² = ?',10*x+5); q_hi := format('%s² = ?',10*x+5); answer := (100*x*(x+1)+25); wrong := ARRAY[100*x*x+25,100*x*(x+1)+5,100*x*(x+2)+25]::numeric[]; ex_en := format('Multiply %s by %s and append 25.',x,x+1); ex_hi := format('%s को %s से गुणा करें और अंत में 25 लगाएँ।',x,x+1);
+WHEN 'sm_gp' THEN
+x:=2+a%8;y:=2+b%2;
+ q_en := format('%s, %s, %s, %s, ? (constant ratio)',x,x*y,x*y*y,x*y*y*y); q_hi := format('%s, %s, %s, %s, ? (समान अनुपात)',x,x*y,x*y*y,x*y*y*y); answer := (x*y*y*y*y); wrong := ARRAY[x*y*y*y+y,x*y*y*y*(y+1),x*y*y*y*y+x]::numeric[]; ex_en := format('Multiply each term by %s.',y); ex_hi := format('हर पद को %s से गुणा करें।',y);
+WHEN 'sm_exact_exponent' THEN
+x:=2+a%3; y:=2+b%3; z:=2+c%3;
+ q_en := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); q_hi := format('%s^%s × %s^%s ÷ %s^%s = ?',x,y+1,x,z,x,y); answer := (x::numeric^(z+1)); wrong := ARRAY[x::numeric^z,x::numeric^(z+2),x::numeric^(y+z)]::numeric[]; ex_en := format('Add multiplication exponents and subtract division exponent; exponent = %s.',z+1); ex_hi := format('गुणा की घात जोड़ें, भाग की घटाएँ; घात = %s।',z+1);
+WHEN 'sm_fraction_lcm' THEN
+x:=4+a%3;y:=2+b%4;
+ q_en := format('Write %s/6 − %s/9 as n/18. Find n.',x,y); q_hi := format('%s/6 − %s/9 को n/18 में लिखें। n ज्ञात करें।',x,y); answer := (3*x-2*y); wrong := ARRAY[3*x+2*y,2*x-3*y,3*x-y]::numeric[]; ex_en := format('Use common denominator 18: %s − %s.',3*x,2*y); ex_hi := format('समान हर 18: %s − %s।',3*x,2*y);
+WHEN 'sm_approx_percent' THEN
+x:=40+4*(a%20);y:=2+b%4;
+ q_en := format('Round operands to nearest integers: 25.01%% of %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); q_hi := format('संख्याओं को निकटतम पूर्णांक तक पूर्णांकित करें: 25.01%% × %s ÷ %s ≈ ?',trim_scale(x*y-0.02),trim_scale(y+0.01)); answer := (x/4); wrong := ARRAY[x/2,x/4+2,x/4-2]::numeric[]; ex_en := format('Round to 25%% of %s ÷ %s; 25%% = 1/4.',x*y,y); ex_hi := format('25%% × %s ÷ %s; 25%% = 1/4।',x*y,y);
+WHEN 'sm_missing_divisor' THEN
+x:=6+a%12;y:=3+b%9;z:=2+c%6;
+ q_en := format('%s ÷ ? + %s = %s',x*y,z,x+z); q_hi := format('%s ÷ ? + %s = %s',x*y,z,x+z); answer := (y); wrong := ARRAY[x,y+z,y+1]::numeric[]; ex_en := format('Subtract %s from the right; then divide %s by %s.',z,x*y,x); ex_hi := format('दाईं ओर से %s घटाएँ; फिर %s को %s से भाग दें।',z,x*y,x);
+WHEN 'sm_quad_sum' THEN
+x:=2+a%7;y:=x+1+b%6;
+ q_en := format('x² − %sx + %s = 0. Find the sum of its two roots.',x+y,x*y); q_hi := format('x² − %sx + %s = 0। दोनों मूलों का योग क्या है?',x+y,x*y); answer := (x+y); wrong := ARRAY[x*y,x+y+1,x+y-1]::numeric[]; ex_en := format('For a monic quadratic the sum is the negative of the x coefficient: %s.',x+y); ex_hi := format('द्विघात में मूलों का योग x के गुणांक का ऋणात्मक: %s।',x+y);
+WHEN 'sm_alternating' THEN
+x:=3+a%10;y:=2+b%5;z:=3+c%7;
+ q_en := format('%s, %s, %s, %s, %s, ? (alternate × and +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); q_hi := format('%s, %s, %s, %s, %s, ? (बारी-बारी × और +)',x,x*y,x*y+z,(x*y+z)*y,(x*y+z)*y+z); answer := (((x*y+z)*y+z)*y); wrong := ARRAY[((x*y+z)*y+z)+z,((x*y+z)*y+z)*y+z,((x*y+z)*y+z)*(y+1)]::numeric[]; ex_en := format('Alternate ×%s and +%s; next operation is multiplication.',y,z); ex_hi := format('बारी-बारी ×%s और +%s; अगली क्रिया गुणा है।',y,z);
+WHEN 'sm_root_ratio' THEN
+x:=3+a%9;y:=3+b%7;z:=2+c%5;
+ q_en := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); q_hi := format('√(%s/%s) + ∛%s = ?',(x*z)*(x*z),z*z,y*y*y); answer := (x+y); wrong := ARRAY[x*z+y,x*y,x+y+z]::numeric[]; ex_en := format('The square-root quotient is %s; cube root is %s.',x,y); ex_hi := format('वर्गमूल का भागफल %s; घनमूल %s।',x,y);
+WHEN 'sm_reverse_percent' THEN
+x:=20+a%60; y:=(ARRAY[4,5,8,10])[1+b%4];
+ q_en := format('%s%% of a number equals %s. Find the number.',trim_scale(100.0/y),x); q_hi := format('एक संख्या का %s%% = %s। संख्या ज्ञात करें।',trim_scale(100.0/y),x); answer := (x*y); wrong := ARRAY[x*(y-1),x*(y+1),x+y]::numeric[]; ex_en := format('The percentage equals 1/%s; multiply by %s.',y,y); ex_hi := format('प्रतिशत 1/%s है; %s से गुणा करें।',y,y);
+WHEN 'qa_divisibility' THEN
+x:=2+a%6;y:=1+b%7;z:=(9-(x+y)%9)%9;
+ q_en := format('Find digit d so the 3-digit number %s d %s is divisible by 9 (d may be 0–8).',x,y); q_hi := format('तीन अंकों की संख्या %s d %s को 9 से विभाज्य बनाने वाला d (0–8) ज्ञात करें।',x,y); answer := (z); wrong := ARRAY[(z+1)%9,(z+2)%9,(z+4)%9]::numeric[]; ex_en := format('Digit sum %s + d must be a multiple of 9.',x+y); ex_hi := format('अंकों का योग %s + d, 9 का गुणज होना चाहिए।',x+y);
+WHEN 'qa_unit_digit' THEN
+x:=(ARRAY[2,3,7,8])[1+a%4];y:=12+b%60;
+ q_en := format('Find the unit digit of %s^%s.',x,y); q_hi := format('%s^%s का इकाई अंक क्या है?',x,y); answer := ((x::numeric^((y-1)%4+1))%10); wrong := ARRAY[((x::numeric^((y-1)%4+1))%10+1)%10,((x::numeric^((y-1)%4+1))%10+3)%10,((x::numeric^((y-1)%4+1))%10+5)%10]::numeric[]; ex_en := format('Unit digits repeat every four powers; reduce %s modulo 4.',y); ex_hi := format('इकाई अंक चार घातों में दोहरते हैं; %s को 4 से भाग का शेष लें।',y);
+WHEN 'qa_remainder' THEN
+x:=6+a%8;y:=2+b%10;z:=1+c%(x-1);
+ q_en := format('What is the remainder when %s is divided by %s?',x*y+z,x); q_hi := format('%s को %s से भाग देने पर शेषफल क्या है?',x*y+z,x); answer := (z); wrong := ARRAY[(z+1)%x,(z+2)%x,(z+3)%x]::numeric[]; ex_en := format('%s = %s × %s + %s.',x*y+z,x,y,z); ex_hi := format('%s = %s × %s + %s।',x*y+z,x,y,z);
+WHEN 'qa_simple_interest' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,12,15])[1+b%4];z:=2+c%4;
+ q_en := format('Simple interest on ₹%s at %s%% p.a. for %s years (₹)?',x,y,z); q_hi := format('₹%s पर %s%% वार्षिक दर से %s वर्षों का साधारण ब्याज (₹)?',x,y,z); answer := (x*y*z/100); wrong := ARRAY[x*y/100,x*y*z/100+x/10,x*y*z/100-x/10]::numeric[]; ex_en := format('SI = %s × %s × %s / 100.',x,y,z); ex_hi := format('साधारण ब्याज = %s × %s × %s / 100।',x,y,z);
+WHEN 'qa_partnership' THEN
+x:=2+a%5;y:=3+b%6;z:=100*(3+c%9);
+ q_en := format('A invests ₹%s and B ₹%s for equal time. Total profit ₹%s. A’s share (₹)?',1000*x,1000*y,(x+y)*z); q_hi := format('A ₹%s और B ₹%s समान समय के लिए लगाते हैं। कुल लाभ ₹%s। A का भाग (₹)?',1000*x,1000*y,(x+y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Profit ratio = %s:%s; one part = ₹%s.',x,y,z); ex_hi := format('लाभ अनुपात = %s:%s; एक भाग = ₹%s।',x,y,z);
+WHEN 'qa_linear' THEN
+x:=3+a%12;y:=2+b%6;z:=4+c%13;
+ q_en := format('Solve %sx + %s = %s.',y,z,y*x+z); q_hi := format('%sx + %s = %s हल करें।',y,z,y*x+z); answer := (x); wrong := ARRAY[x+1,x-1,x+z]::numeric[]; ex_en := format('Subtract %s then divide by %s.',z,y); ex_hi := format('%s घटाकर %s से भाग दें।',z,y);
+WHEN 'qa_quadratic_root' THEN
+x:=2+a%8;y:=x+1+b%5;
+ q_en := format('Find the larger root of x² − %sx + %s = 0.',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का बड़ा मूल ज्ञात करें।',x+y,x*y); answer := (y); wrong := ARRAY[x,x+y,y+1]::numeric[]; ex_en := format('Factor as (x−%s)(x−%s).',x,y); ex_hi := format('गुणनखंड (x−%s)(x−%s)।',x,y);
+WHEN 'qa_ratio_chain' THEN
+x:=2+a%5;y:=3+b%5;z:=2+c%5;w:=2+d%4;
+ q_en := format('A:B = %s:%s and B:C = %s:%s. If C = %s, find A.',x,y,y*z,w,w*5); q_hi := format('A:B = %s:%s और B:C = %s:%s। यदि C = %s, तो A ज्ञात करें।',x,y,y*z,w,w*5); answer := (x*z*5); wrong := ARRAY[x*5,y*z*5,(x*z+1)*5]::numeric[]; ex_en := format('A:B:C = %s:%s:%s; multiply first part by 5.',x*z,y*z,w); ex_hi := format('A:B:C = %s:%s:%s; पहले भाग को 5 से गुणा करें।',x*z,y*z,w);
+WHEN 'qa_average_replace' THEN
+x:=4+a%8;y:=12+b%30;z:=2+c%4;w:=10+d%18;
+ q_en := format('Mean of %s numbers is %s. Replace %s with %s. New mean?',x,y,w,w+x*z); q_hi := format('%s संख्याओं का औसत %s है। %s को %s से बदलें। नया औसत?',x,y,w,w+x*z); answer := (y+z); wrong := ARRAY[y-z,y+x*z,y+z+1]::numeric[]; ex_en := format('Total increases by %s; mean rises by %s.',x*z,z); ex_hi := format('योग %s बढ़ता है; औसत %s बढ़ता है।',x*z,z);
+WHEN 'qa_angle_ratio' THEN
+x:=(ARRAY[2,3,6])[1+a%3];
+ q_en := format('Triangle angles are in ratio 1:2:%s. Largest angle (degrees)?',x); q_hi := format('त्रिभुज के कोण 1:2:%s अनुपात में हैं। सबसे बड़ा कोण (डिग्री)?',x); answer := (round(180.0*x/(3+x),2)); wrong := ARRAY[round(180.0/(3+x),2),round(360.0/(3+x),2),round(180.0*x/(3+x),2)+5]::numeric[]; ex_en := format('Divide 180 by %s, multiply by %s; round to 2 decimals.',3+x,x); ex_hi := format('180 को %s से भाग, %s से गुणा; दो दशमलव तक।',3+x,x);
+WHEN 'qa_rectangle' THEN
+x:=5+a%20;y:=x+2+b%10;
+ q_en := format('Rectangle length %s cm, perimeter %s cm. Find width (cm).',y,2*(x+y)); q_hi := format('आयत की लंबाई %s सेमी, परिमाप %s सेमी। चौड़ाई (सेमी)?',y,2*(x+y)); answer := (x); wrong := ARRAY[y,x+y,x+1]::numeric[]; ex_en := format('Half perimeter = %s; subtract length.',x+y); ex_hi := format('अर्धपरिमाप = %s; लंबाई घटाएँ।',x+y);
+WHEN 'qa_area_scale' THEN
+x:=(ARRAY[10,20,25,30,50])[1+a%5];
+ q_en := format('Square side increases by %s%%. Area increases by what percentage?',x); q_hi := format('वर्ग की भुजा %s%% बढ़ती है। क्षेत्रफल कितने प्रतिशत बढ़ेगा?',x); answer := (2*x+x*x/100.0); wrong := ARRAY[x,2*x,3*x]::numeric[]; ex_en := format('Area scales as (1+%s/100)².',x); ex_hi := format('क्षेत्रफल (1+%s/100)² से बदलता है।',x);
+WHEN 'qa_circle_area' THEN
+x:=7*(1+a%4);
+ q_en := format('Circle radius %s cm. Area (cm²), using π=22/7?',x); q_hi := format('वृत्त की त्रिज्या %s सेमी। π=22/7 लेकर क्षेत्रफल (सेमी²)?',x); answer := (22*x*x/7); wrong := ARRAY[44*x/7,22*x/7,22*x*x/7+22]::numeric[]; ex_en := format('Area = 22/7 × %s².',x); ex_hi := format('क्षेत्रफल = 22/7 × %s²।',x);
+WHEN 'qa_trig_ratio' THEN
+x:=1+a%6;
+ q_en := format('An acute angle has opposite side %s and hypotenuse %s in a right triangle. Find adjacent side.',3*x,5*x); q_hi := format('समकोण त्रिभुज में न्यून कोण की सम्मुख भुजा %s, कर्ण %s है। आसन्न भुजा ज्ञात करें।',3*x,5*x); answer := (4*x); wrong := ARRAY[3*x,5*x,2*x]::numeric[]; ex_en := format('Use 3:4:5 triangle, scale %s.',x); ex_hi := format('3:4:5 त्रिभुज का गुणक %s।',x);
+WHEN 'qa_trig_identity' THEN
+x:=2+a%5;y:=1+b%4;
+ q_en := format('If tan²θ = %s/%s, express sec²θ as n/%s. Find n.',x,y,y); q_hi := format('यदि tan²θ = %s/%s है, तो sec²θ = n/%s में n ज्ञात करें।',x,y,y); answer := (x+y); wrong := ARRAY[x,y,x+y+1]::numeric[]; ex_en := format('sec²θ = 1 + tan²θ = (%s+%s)/%s.',x,y,y); ex_hi := format('sec²θ = 1 + tan²θ = (%s+%s)/%s।',x,y,y);
+WHEN 'qa_height_shadow' THEN
+x:=5+a%24;
+ q_en := format('A pole casts a shadow of %s m when the sun elevation is 45°. Height (m)?',x); q_hi := format('सूर्य का उन्नयन कोण 45° है, खंभे की छाया %s मीटर। ऊँचाई (मीटर)?',x); answer := (x); wrong := ARRAY[2*x,x+2,x-2]::numeric[]; ex_en := format('tan 45° = 1; height equals %s m.',x); ex_hi := format('tan 45° = 1; ऊँचाई %s मीटर।',x);
+WHEN 'qa_di_growth' THEN
+x:=20*(5+a%12);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Sales: January %s units; February %s units. Percentage growth (%%)?',x,x*(100+y)/100); q_hi := format('बिक्री: जनवरी %s इकाई; फरवरी %s इकाई। प्रतिशत वृद्धि (%%)?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[100-y,y+5,y/2.0]::numeric[]; ex_en := format('Growth = (new − old)/old × 100; difference %s.',x*y/100); ex_hi := format('वृद्धि = (नया − पुराना)/पुराना × 100; अंतर %s।',x*y/100);
+WHEN 'qa_work_remaining' THEN
+x:=2+a%6;y:=2+b%4;z:=1+c%3;
+ q_en := format('A can finish in %s days; after working alone %s days, find n if remaining fraction is n/%s.',x*y,x,y); q_hi := format('A %s दिनों में काम कर सकता है; %s दिन काम करने के बाद शेष अंश n/%s में n ज्ञात करें।',x*y,x,y); answer := (y-1); wrong := ARRAY[1,y,y+1]::numeric[]; ex_en := format('A completed 1/%s, so %s/%s remains.',y,y-1,y); ex_hi := format('A ने 1/%s किया, शेष %s/%s।',y,y-1,y);
+WHEN 'qa_mixture_dilute' THEN
+x:=4+a%8;y:=2+b%4;z:=2+c%5;
+ q_en := format('Milk:water = %s:%s in %s L. How much water (L) must be added to make the ratio 1:1?',y+x,y,(x+2*y)*z); q_hi := format('%s:%s अनुपात में दूध:पानी, कुल %s लीटर। अनुपात 1:1 के लिए कितना पानी (लीटर) मिलाएँ?',y+x,y,(x+2*y)*z); answer := (x*z); wrong := ARRAY[y*z,(x+y)*z,(x+1)*z]::numeric[]; ex_en := format('Milk exceeds water by %s parts, each %s L.',x,z); ex_hi := format('दूध पानी से %s भाग अधिक है; एक भाग %s लीटर।',x,z);
+WHEN 'qa_ci_amount' THEN
+x:=1000*(2+a%7);y:=(ARRAY[10,20,30])[1+b%3];
+ q_en := format('Amount on ₹%s at %s%% compound interest annually for 2 years (₹)?',x,y); q_hi := format('₹%s पर %s%% वार्षिक चक्रवृद्धि ब्याज से 2 वर्ष बाद राशि (₹)?',x,y); answer := (x*(100+y)*(100+y)/10000); wrong := ARRAY[x*(100+2*y)/100,x*y*y/10000,x*(100+y)/100]::numeric[]; ex_en := format('Amount = %s × (%s/100)².',x,100+y); ex_hi := format('राशि = %s × (%s/100)²।',x,100+y);
+WHEN 'qa_modular' THEN
+x:=4+a%7;y:=3+b%6;z:=1+c%(x-1);
+ q_en := format('If N leaves remainder %s when divided by %s, what remainder does %sN leave?',z,x,y); q_hi := format('N का शेष %s है, भाजक %s। %sN का शेष क्या होगा?',z,x,y); answer := ((z*y)%x); wrong := ARRAY[((z*y)%x+1)%x,((z*y)%x+2)%x,((z*y)%x+3)%x]::numeric[]; ex_en := format('Reduce %s × %s modulo %s.',z,y,x); ex_hi := format('%s × %s को %s से भाग का शेष।',z,y,x);
+WHEN 'vr_alphabet_positions' THEN
+x:=2+a%20;y:=1+b%5;
+ q_en := format('How many letters are strictly between alphabet positions %s and %s?',x,x+y); q_hi := format('वर्णमाला के स्थान %s और %s के बीच कितने अक्षर हैं?',x,x+y); answer := (y-1); wrong := ARRAY[y,y+1,y+2]::numeric[]; ex_en := format('Subtract positions and then subtract 1: %s−%s−1.',x+y,x); ex_hi := format('स्थानों का अंतर लेकर 1 घटाएँ: %s−%s−1।',x+y,x);
+WHEN 'vr_letter_series' THEN
+x:=1+a%5;y:=2+b%3;
+ q_en := format('Find alphabet position of next letter: %s, %s, %s, %s, ? (constant forward gap).',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); q_hi := format('अगले अक्षर का स्थान क्रमांक: %s, %s, %s, %s, ? (समान आगे का अंतर)।',substr(alphabet,x,1),substr(alphabet,x+y,1),substr(alphabet,x+2*y,1),substr(alphabet,x+3*y,1)); answer := (x+4*y); wrong := ARRAY[x+4*y+1,x+4*y-1,x+4*y+2]::numeric[]; ex_en := format('Add %s to each alphabet position. Answer is the position number.',y); ex_hi := format('हर वर्णमाला स्थान में %s जोड़ें। उत्तर स्थान क्रमांक है।',y);
+WHEN 'vr_relation_chain' THEN
+x:=1+a%6; word:=substr(alphabet,x,4);
+ q_en := format('%s > %s ≥ %s = %s. Relation between first and last letter?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); q_hi := format('%s > %s ≥ %s = %s। पहले और अंतिम अक्षर का संबंध?',substr(word,1,1),substr(word,2,1),substr(word,3,1),substr(word,4,1)); correct_text := '>'; raw_options := ARRAY['<','=','Cannot determine / निर्धारित नहीं']::text[]; ex_en := format('Strict > followed by ≥ and = implies >.'); ex_hi := format('कठोर > के बाद ≥ और = से > निष्कर्ष।');
+WHEN 'vr_syllogism' THEN
+x:=1+a%15; word:=substr(alphabet,x,3);
+ q_en := format('All %s are %s. No %s is %s. Which conclusion about first and last groups follows?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('सभी %s, %s हैं। कोई %s, %s नहीं है। पहले और अंतिम समूह पर कौन-सा निष्कर्ष सही है?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Disjoint / असंबद्ध'; raw_options := ARRAY['All overlap / सभी समान','Some overlap / कुछ समान','Undetermined / अनिश्चित']::text[]; ex_en := format('First group is inside the middle group, which is disjoint from the last.'); ex_hi := format('पहला समूह मध्य समूह के भीतर है, जो अंतिम से असंबद्ध है।');
+WHEN 'vr_seat_linear' THEN
+x:=1+a%20; word:=substr(alphabet,x,5);
+ q_en := format('Five people %s sit facing north. %s is leftmost; %s is rightmost; %s is central; %s is immediately left of centre. Who is fourth from left?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ q_hi := format('पाँच व्यक्ति %s उत्तर की ओर बैठे हैं। %s सबसे बाएँ; %s सबसे दाएँ; %s मध्य में; %s मध्य के ठीक बाएँ। बाएँ से चौथा कौन?',concat_ws(',',substr(word,3,1),substr(word,1,1),substr(word,5,1),substr(word,4,1),substr(word,2,1)),substr(word,1,1),substr(word,5,1),substr(word,3,1),substr(word,2,1));
+ correct_text := substr(word,4,1); raw_options := ARRAY[substr(word,2,1),substr(word,3,1),substr(word,5,1)]; ex_en := format('The known seats fix the remaining fourth seat: %s.',substr(word,4,1)); ex_hi := format('ज्ञात स्थानों से शेष चौथा स्थान %s है।',substr(word,4,1));
+WHEN 'vr_blood_relation' THEN
+x:=1+a%21;word:=substr(alphabet,x,3);
+ q_en := format('%s is the mother of %s. %s is the father of %s. How is the first person related to the last?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); q_hi := format('%s, %s की माता है। %s, %s का पिता है। पहली व्यक्ति का अंतिम से संबंध?',substr(word,1,1),substr(word,2,1),substr(word,2,1),substr(word,3,1)); correct_text := 'Grandmother / दादी'; raw_options := ARRAY['Mother / माता','Sister / बहन','Aunt / चाची']::text[]; ex_en := format('Mother of the father is paternal grandmother.'); ex_hi := format('पिता की माता दादी है।');
+WHEN 'vr_set_only' THEN
+x:=8+a%25;y:=7+b%20;z:=3+c%8;
+ q_en := format('%s study A, %s study B, %s both. How many study exactly one?',x+z,y+z,z); q_hi := format('%s A पढ़ते हैं, %s B, %s दोनों। ठीक एक पढ़ने वाले कितने?',x+z,y+z,z); answer := (x+y); wrong := ARRAY[x+y+z,x+y+2*z,x+y-z]::numeric[]; ex_en := format('Add both totals and subtract twice the intersection: %s × 2.',z); ex_hi := format('दोनों योग में से प्रतिच्छेद का दुगुना घटाएँ: %s × 2।',z);
+WHEN 'vr_order_gap' THEN
+x:=5+a%18;y:=3+b%9;z:=4+c%10;
+ q_en := format('A is %s from left. B is %s places to A’s right (position difference). There are %s people to B’s right. Total row size?',x,y,z); q_hi := format('A बाएँ से %s है। B, A से %s स्थान दाएँ है। B के दाएँ %s व्यक्ति हैं। कुल कितने?',x,y,z); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y+z-1,x+z]::numeric[]; ex_en := format('B’s left rank is %s; add %s.',x+y,z); ex_hi := format('B का बायाँ क्रम %s; %s जोड़ें।',x+y,z);
+WHEN 'vr_matrix' THEN
+x:=2+a%6;y:=3+b%6;z:=2+c%5;
+ q_en := format('Rows follow (first × second) + 1. (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); q_hi := format('पंक्ति नियम (पहला × दूसरा) + 1। (%s,%s,%s), (%s,%s,?)',x,y,x*y+1,y,z); answer := (y*z+1); wrong := ARRAY[y*z,y+z+1,y*z-1]::numeric[]; ex_en := format('%s × %s + 1.',y,z); ex_hi := format('%s × %s + 1।',y,z);
+WHEN 'vr_clock_elapsed' THEN
+x:=1+a%11;y:=(ARRAY[5,10,15,20,25])[1+b%5];
+ q_en := format('At %s:%s, how many minutes until the next full hour?',x,lpad(y::text,2,'0')); q_hi := format('%s:%s बजे अगले पूरे घंटे तक कितने मिनट हैं?',x,lpad(y::text,2,'0')); answer := (60-y); wrong := ARRAY[y,60-y+5,60-y-5]::numeric[]; ex_en := format('60 − %s minutes.',y); ex_hi := format('60 − %s मिनट।',y);
+WHEN 'sm_half_double' THEN
+x:=2*(8+a%20); y:=5*(3+b%6);
+ q_en := format('%s × %s ÷ 10 = ?',x,y); q_hi := format('%s × %s ÷ 10 = ?',x,y); answer := (x*y/10); wrong := ARRAY[x*y/5,x*y/20.0,x*y/10+5]::numeric[]; ex_en := format('Divide the second factor by 5 and halve %s first.',x); ex_hi := format('पहले %s का आधा लें और दूसरे गुणक को 5 से भाग दें।',x);
+WHEN 'sm_multiply_125' THEN
+x:=8*(2+a%18);
+ q_en := format('%s × 125 = ?',x); q_hi := format('%s × 125 = ?',x); answer := (x/8*1000); wrong := ARRAY[x*100,x/4*1000,x*125+100]::numeric[]; ex_en := format('125 = 1000/8. Divide %s by 8 first.',x); ex_hi := format('125 = 1000/8। पहले %s को 8 से भाग दें।',x);
+WHEN 'sm_decimal_scale' THEN
+x:=2+a%18;y:=4*(2+b%18);
+ q_en := format('%s × %s = ?',trim_scale(x/4.0),y); q_hi := format('%s × %s = ?',trim_scale(x/4.0),y); answer := (x*y/4); wrong := ARRAY[x*y,x*y/2,x*y/4+2]::numeric[]; ex_en := format('Multiply %s by %s after cancelling the factor 4.',x,y/4); ex_hi := format('4 काटकर %s और %s का गुणा करें।',x,y/4);
+WHEN 'sm_fraction_of_difference' THEN
+x:=5+a%18;y:=3+b%10;z:=2+c%5;
+ q_en := format('3/4 of (%s − %s) + %s = ?',4*(x+y),4*y,z); q_hi := format('3/4 × (%s − %s) + %s = ?',4*(x+y),4*y,z); answer := (3*x+z); wrong := ARRAY[4*x+z,3*x-z,x+z]::numeric[]; ex_en := format('Difference is %s; multiply by 3/4, add %s.',4*x,z); ex_hi := format('अंतर %s है; 3/4 से गुणा और %s जोड़ें।',4*x,z);
+WHEN 'sm_fraction_of_fraction' THEN
+x:=3+a%15;y:=2+b%5;
+ q_en := format('2/3 of 3/5 of %s = ?',5*x*y); q_hi := format('2/3 × 3/5 × %s = ?',5*x*y); answer := (2*x*y); wrong := ARRAY[3*x*y,x*y,5*x*y]::numeric[]; ex_en := format('Cancel 3; take 2/5 of %s.',5*x*y); ex_hi := format('3 काटें; %s का 2/5 लें।',5*x*y);
+WHEN 'sm_decimal_divide' THEN
+x:=4+a%20;y:=2+b%7;
+ q_en := format('%s ÷ %s = ?',trim_scale(x*y/10.0),trim_scale(y/10.0)); q_hi := format('%s ÷ %s = ?',trim_scale(x*y/10.0),trim_scale(y/10.0)); answer := (x); wrong := ARRAY[x*10,x/10.0,x+2]::numeric[]; ex_en := format('Multiply both operands by 10; divide %s by %s.',x*y,y); ex_hi := format('दोनों संख्याओं को 10 से गुणा; %s को %s से भाग दें।',x*y,y);
+WHEN 'sm_percent_thirds' THEN
+x:=8+a%30;y:=3+b%7;
+ q_en := format('33⅓%% of %s = ?',3*x*y); q_hi := format('33⅓%% × %s = ?',3*x*y); answer := (x*y); wrong := ARRAY[2*x*y,3*x*y,x*y+3]::numeric[]; ex_en := format('33⅓%% = 1/3; divide %s by 3.',3*x*y); ex_hi := format('33⅓%% = 1/3; %s को 3 से भाग दें।',3*x*y);
+WHEN 'sm_percent_difference' THEN
+x:=5+a%25;y:=2+b%12;
+ q_en := format('75%% of %s − 12.5%% of %s = ?',4*x,8*y); q_hi := format('75%% × %s − 12.5%% × %s = ?',4*x,8*y); answer := (3*x-y); wrong := ARRAY[3*x+y,2*x-y,3*x-2*y]::numeric[]; ex_en := format('Use 3/4 and 1/8; subtract %s from %s.',y,3*x); ex_hi := format('3/4 और 1/8 लें; %s को %s से घटाएँ।',y,3*x);
+WHEN 'sm_approx_sum' THEN
+x:=10*(2+a%9);y:=5*(2+b%7);z:=10*(2+c%8);
+ q_en := format('Round each number to nearest integer: %s + %s × 2 − %s ≈ ?',trim_scale(x+0.03),trim_scale(y-0.02),trim_scale(z+0.01)); q_hi := format('हर संख्या को निकटतम पूर्णांक लें: %s + %s × 2 − %s ≈ ?',trim_scale(x+0.03),trim_scale(y-0.02),trim_scale(z+0.01)); answer := (x+2*y-z); wrong := ARRAY[(x+y)*2-z,x+y-z,x+2*y+z]::numeric[]; ex_en := format('Rounded expression is %s + %s × 2 − %s.',x,y,z); ex_hi := format('पूर्णांकित व्यंजक %s + %s × 2 − %s।',x,y,z);
+WHEN 'sm_series_squares' THEN
+x:=2+a%8;y:=2+b%8;
+ q_en := format('%s, %s, %s, %s, ? (consecutive squares plus a constant)',x*x+y,(x+1)^2+y,(x+2)^2+y,(x+3)^2+y); q_hi := format('%s, %s, %s, %s, ? (क्रमागत वर्गों में एक समान संख्या जोड़ें)',x*x+y,(x+1)^2+y,(x+2)^2+y,(x+3)^2+y); answer := ((x+4)^2+y); wrong := ARRAY[(x+4)^2+y+1,(x+3)^2+y+4,(x+5)^2+y]::numeric[]; ex_en := format('Next term = %s² + %s.',x+4,y); ex_hi := format('अगला पद = %s² + %s।',x+4,y);
+WHEN 'sm_series_halving' THEN
+x:=3+a%15;y:=2+b%5;
+ q_en := format('%s, %s, %s, %s, ? (halve then add a constant)',16*x+2*y,8*x+2*y,4*x+2*y,2*x+2*y); q_hi := format('%s, %s, %s, %s, ? (आधा कर समान संख्या जोड़ें)',16*x+2*y,8*x+2*y,4*x+2*y,2*x+2*y); answer := (x+2*y); wrong := ARRAY[x+y,2*x+y,x+3*y]::numeric[]; ex_en := format('Halve each term then add %s.',y); ex_hi := format('हर पद का आधा कर %s जोड़ें।',y);
+WHEN 'sm_power_quotient' THEN
+x:=2+a%3;y:=3+b%3;
+ q_en := format('(%s^%s)² ÷ %s^%s = ?',x,y,x,2*y-2); q_hi := format('(%s^%s)² ÷ %s^%s = ?',x,y,x,2*y-2); answer := (x*x); wrong := ARRAY[x,x*x*x,x*x+1]::numeric[]; ex_en := format('Double exponent %s and subtract %s; exponent = 2.',y,2*y-2); ex_hi := format('घात %s का दुगुना कर %s घटाएँ; घात = 2।',y,2*y-2);
+WHEN 'sm_root_product' THEN
+x:=6+a%12;y:=3+b%8;
+ q_en := format('√(%s × %s) = ?',x*x,y*y); q_hi := format('√(%s × %s) = ?',x*x,y*y); answer := (x*y); wrong := ARRAY[x+y,x*y*2,x*y+5]::numeric[]; ex_en := format('Take roots separately: %s × %s.',x,y); ex_hi := format('अलग मूल लें: %s × %s।',x,y);
+WHEN 'sm_square_sum_identity' THEN
+x:=5+a%11;y:=2+b%5;
+ q_en := format('%s² + %s² − 2 × %s × %s = ?',x+y,y,x+y,y); q_hi := format('%s² + %s² − 2 × %s × %s = ?',x+y,y,x+y,y); answer := (x*x); wrong := ARRAY[(x+2*y)^2,(x+y)^2,x*x+2*y]::numeric[]; ex_en := format('Use (a−b)²; difference = %s.',x); ex_hi := format('(a−b)² लें; अंतर = %s।',x);
+WHEN 'sm_quad_product' THEN
+x:=2+a%8;y:=x+1+b%7;
+ q_en := format('x² − %sx + %s = 0. Product of roots?',x+y,x*y); q_hi := format('x² − %sx + %s = 0। मूलों का गुणनफल?',x+y,x*y); answer := (x*y); wrong := ARRAY[x+y,x*y+1,x*y-1]::numeric[]; ex_en := format('For monic quadratics the product equals the constant term %s.',x*y); ex_hi := format('एकक द्विघात में मूलों का गुणनफल अचर पद %s है।',x*y);
+WHEN 'sm_nested_fraction' THEN
+x:=3+a%14;y:=2+b%7;
+ q_en := format('(5/6 of %s) ÷ (2/3 of %s) = ?',6*x*y,3*y); q_hi := format('(5/6 × %s) ÷ (2/3 × %s) = ?',6*x*y,3*y); answer := (2.5*x); wrong := ARRAY[5*x,x*2,x*2.5+1]::numeric[]; ex_en := format('Numerator = %s, denominator = %s; cancel.',5*x*y,2*y); ex_hi := format('अंश = %s, हर = %s; काटें।',5*x*y,2*y);
+WHEN 'sm_percent_equation' THEN
+x:=8+a%18;y:=2+b%8;
+ q_en := format('25%% of ? + 50%% of %s = %s',2*y,x+y); q_hi := format('25%% × ? + 50%% × %s = %s',2*y,x+y); answer := (4*x); wrong := ARRAY[x,2*x,4*x+4*y]::numeric[]; ex_en := format('Subtract %s; multiply the remainder by 4.',y); ex_hi := format('%s घटाएँ; शेष को 4 से गुणा करें।',y);
+WHEN 'qa_prime_factor_count' THEN
+x:=2+a%3;y:=1+b%3;
+ q_en := format('How many positive factors does 2^%s × 3^%s have?',x,y); q_hi := format('2^%s × 3^%s के कितने धनात्मक गुणनखंड हैं?',x,y); answer := ((x+1)*(y+1)); wrong := ARRAY[x*y,x+y+1,(x+1)*y]::numeric[]; ex_en := format('Add 1 to each exponent and multiply: %s × %s.',x+1,y+1); ex_hi := format('हर घात में 1 जोड़कर गुणा: %s × %s।',x+1,y+1);
+WHEN 'qa_lcm_pair' THEN
+x:=2+a%10;y:=2+b%6;
+ q_en := format('LCM of %s and %s?',x*y,x*(y+1)); q_hi := format('%s और %s का ल.स.?',x*y,x*(y+1)); answer := (x*y*(y+1)); wrong := ARRAY[x*y,x*(y+1),x*y*(y+1)*2]::numeric[]; ex_en := format('Consecutive factors %s and %s are coprime; multiply by common factor.',y,y+1); ex_hi := format('क्रमागत गुणक %s और %s सह-अभाज्य हैं; उभयनिष्ठ गुणक से गुणा करें।',y,y+1);
+WHEN 'qa_hcf_pair' THEN
+x:=3+a%12;y:=2+b%7;
+ q_en := format('HCF of %s and %s?',x*y,x*(y+1)); q_hi := format('%s और %s का म.स.?',x*y,x*(y+1)); answer := (x); wrong := ARRAY[x*y,x+1,x-1]::numeric[]; ex_en := format('Their difference is %s and divides both.',x); ex_hi := format('अंतर %s है और दोनों को विभाजित करता है।',x);
+WHEN 'qa_decimal_fraction' THEN
+x:=(ARRAY[1,3,5,7])[1+a%4];
+ q_en := format('Write %s as n/8. Find n.',trim_scale(x/8.0)); q_hi := format('%s को n/8 में लिखें। n ज्ञात करें।',trim_scale(x/8.0)); answer := (x); wrong := ARRAY[x+1,x+2,x-1]::numeric[]; ex_en := format('Multiply the decimal by 8.'); ex_hi := format('दशमलव को 8 से गुणा करें।');
+WHEN 'qa_fraction_comparison' THEN
+x:=3+a%7;y:=x+2+b%5;
+ q_en := format('Which is larger: %s/%s or %s/%s? Give the numerator of the larger fraction.',x,y,x+1,y+1); q_hi := format('कौन बड़ा: %s/%s या %s/%s? बड़ी भिन्न का अंश दें।',x,y,x+1,y+1); answer := (x+1); wrong := ARRAY[x,y,y+1]::numeric[]; ex_en := format('Adding 1 to numerator and denominator of a proper fraction increases it.'); ex_hi := format('उचित भिन्न के अंश और हर में 1 जोड़ने से मान बढ़ता है।');
+WHEN 'qa_population_growth' THEN
+x:=100*(8+a%25);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('Population %s rises by %s%%. New population?',x,y); q_hi := format('जनसंख्या %s में %s%% वृद्धि। नई जनसंख्या?',x,y); answer := (x*(100+y)/100); wrong := ARRAY[x*y/100,x*(100-y)/100,x*(100+y)/100+50]::numeric[]; ex_en := format('Multiply by %s/100.',100+y); ex_hi := format('%s/100 से गुणा करें।',100+y);
+WHEN 'qa_expenditure_constant' THEN
+x:=(ARRAY[25,50,60,100])[1+a%4];
+ q_en := format('Price rises %s%%. By what percentage must consumption fall to keep spending unchanged? (Round to 2 decimals.)',x); q_hi := format('मूल्य %s%% बढ़ा। व्यय समान रखने के लिए खपत कितने प्रतिशत घटे? (दो दशमलव तक।)',x); answer := (round(100*x::numeric/(100+x),2)); wrong := ARRAY[x,100-x,round(100*x::numeric/(100+x),2)+5]::numeric[]; ex_en := format('Required decrease = %s/(100+%s) × 100.',x,x); ex_hi := format('आवश्यक कमी = %s/(100+%s) × 100।',x,x);
+WHEN 'qa_inverse_workers' THEN
+x:=3+a%10;y:=4+b%9;z:=2+c%3;
+ q_en := format('%s workers finish in %s days. How many days for %s equally efficient workers?',x,y*z,x*z); q_hi := format('%s श्रमिक %s दिनों में काम करते हैं। %s समान दक्ष श्रमिक कितने दिन लेंगे?',x,y*z,x*z); answer := (y); wrong := ARRAY[y*z,y+z,y*z*z]::numeric[]; ex_en := format('Workers × days stays fixed; workforce is multiplied by %s.',z); ex_hi := format('श्रमिक × दिन स्थिर; श्रमिकों की संख्या %s गुनी है।',z);
+WHEN 'qa_direct_ratio' THEN
+x:=3+a%8;y:=2+b%7;z:=5*(2+c%12);
+ q_en := format('%s identical items cost ₹%s. Cost of %s items (₹)?',x,x*z,x+y); q_hi := format('%s समान वस्तुओं का मूल्य ₹%s। %s वस्तुओं का मूल्य (₹)?',x,x*z,x+y); answer := ((x+y)*z); wrong := ARRAY[y*z,x*z,(x+y+1)*z]::numeric[]; ex_en := format('Unit price is ₹%s; multiply by %s.',z,x+y); ex_hi := format('प्रति वस्तु ₹%s; %s से गुणा करें।',z,x+y);
+WHEN 'qa_weighted_average' THEN
+x:=10+a%20;y:=2+b%5;z:=3+c%8;
+ q_en := format('%s students average %s marks; %s students average %s. Combined mean?',y,x,2*y,x+3*z); q_hi := format('%s छात्रों के औसत अंक %s; %s छात्रों के औसत %s। संयुक्त औसत?',y,x,2*y,x+3*z); answer := (x+2*z); wrong := ARRAY[x+z,x+3*z,x+z*1.5]::numeric[]; ex_en := format('Second group is twice as large: first mean + %s.',2*z); ex_hi := format('दूसरा समूह दुगुना है: पहले औसत में %s जोड़ें।',2*z);
+WHEN 'qa_average_removed' THEN
+x:=4+a%8;y:=15+b%20;z:=1+c%4;
+ q_en := format('Mean of %s numbers is %s. Remove %s. New mean?',x,y,y+(x-1)*z); q_hi := format('%s संख्याओं का औसत %s। %s हटाने पर नया औसत?',x,y,y+(x-1)*z); answer := (y-z); wrong := ARRAY[y+z,y,y-2*z]::numeric[]; ex_en := format('Removed value exceeds old mean by %s; divide excess by %s.',(x-1)*z,x-1); ex_hi := format('हटाया मान औसत से %s अधिक; अतिरिक्त को %s से भाग दें।',(x-1)*z,x-1);
+WHEN 'qa_discount_reverse' THEN
+x:=100*(5+a%20);y:=(ARRAY[10,20,25,50])[1+b%4];
+ q_en := format('After a %s%% discount, price is ₹%s. Marked price (₹)?',y,x*(100-y)/100); q_hi := format('%s%% छूट के बाद मूल्य ₹%s। अंकित मूल्य (₹)?',y,x*(100-y)/100); answer := (x); wrong := ARRAY[x*(100-y)/100,x*(100-y)/100+x*y/200,x+x*y/100]::numeric[]; ex_en := format('Sale price is %s%% of marked price; reverse the percentage.',100-y); ex_hi := format('विक्रय मूल्य अंकित मूल्य का %s%% है; उलटा प्रतिशत लगाएँ।',100-y);
+WHEN 'qa_successive_discounts' THEN
+x:=(ARRAY[10,20,25])[1+a%3];y:=(ARRAY[10,20,40])[1+b%3];
+ q_en := format('Two successive discounts of %s%% and %s%%. Equivalent single discount (%%)?',x,y); q_hi := format('क्रमशः %s%% और %s%% छूट। समतुल्य एकल छूट (%%)?',x,y); answer := (x+y-x*y/100.0); wrong := ARRAY[x+y,x+y+x*y/100.0,abs(x-y)]::numeric[]; ex_en := format('Use a+b−ab/100: %s + %s − product/100.',x,y); ex_hi := format('a+b−ab/100: %s + %s − गुणनफल/100।',x,y);
+WHEN 'qa_profit_percent' THEN
+x:=100*(3+a%20);y:=(ARRAY[10,15,20,25,50])[1+b%5];
+ q_en := format('Cost ₹%s, selling price ₹%s. Profit percentage?',x,x*(100+y)/100); q_hi := format('क्रय मूल्य ₹%s, विक्रय मूल्य ₹%s। लाभ प्रतिशत?',x,x*(100+y)/100); answer := (y); wrong := ARRAY[y+5,y/2.0,100+y]::numeric[]; ex_en := format('Profit = %s; divide by cost and multiply by 100.',x*y/100); ex_hi := format('लाभ = %s; क्रय मूल्य से भाग देकर 100 से गुणा।',x*y/100);
+WHEN 'qa_si_principal' THEN
+x:=1000*(2+a%8);y:=(ARRAY[5,10,20])[1+b%3];z:=2+c%4;
+ q_en := format('Simple interest ₹%s in %s years at %s%% p.a. Principal (₹)?',x*y*z/100,z,y); q_hi := format('साधारण ब्याज ₹%s, %s वर्षों में %s%% वार्षिक दर पर। मूलधन (₹)?',x*y*z/100,z,y); answer := (x); wrong := ARRAY[x/2,x*2,x+x/10]::numeric[]; ex_en := format('Principal = interest × 100/(%s × %s).',z,y); ex_hi := format('मूलधन = ब्याज × 100/(%s × %s)।',z,y);
+WHEN 'qa_work_rate_reverse' THEN
+x:=2+a%9;y:=2+b%3;
+ q_en := format('A and B together take %s days. A alone takes %s days. B alone (days)?',x*y,x*(y+1)); q_hi := format('A और B साथ %s दिन, A अकेला %s दिन। B अकेला कितने दिन?',x*y,x*(y+1)); answer := (x*y*(y+1)); wrong := ARRAY[x*(y+1),x*y,x*y*(y+1)+x]::numeric[]; ex_en := format('Subtract A''s rate from joint rate; invert.'); ex_hi := format('संयुक्त दर से A की दर घटाकर व्युत्क्रम लें।');
+WHEN 'qa_pipes_two_inlets' THEN
+x:=2+a%8;y:=2+b%3;
+ q_en := format('Two pipes fill a tank in %s and %s hours. Together (hours)?',x*(y+1),x*y*(y+1)); q_hi := format('दो पाइप टंकी %s और %s घंटे में भरते हैं। साथ में कितने घंटे?',x*(y+1),x*y*(y+1)); answer := (x*y); wrong := ARRAY[x*(y+1),x*y+1,x*y-1]::numeric[]; ex_en := format('Add the two filling rates and invert.'); ex_hi := format('दोनों भरने की दरें जोड़कर व्युत्क्रम लें।');
+WHEN 'qa_relative_train' THEN
+x:=5*(2+a%5);y:=5*(2+b%5);z:=4+c%7;
+ q_en := format('Two trains of combined length %s m move oppositely at %s and %s km/h. Crossing time (s)?',(x+y)*z,x*18/5,y*18/5); q_hi := format('दो रेलगाड़ियों की कुल लंबाई %s मीटर; विपरीत दिशा में गति %s और %s किमी/घंटा। पार करने का समय (सेकंड)?',(x+y)*z,x*18/5,y*18/5); answer := (z); wrong := ARRAY[z+2,z*2,z-2]::numeric[]; ex_en := format('Add speeds; relative speed is %s m/s.',x+y); ex_hi := format('गतियाँ जोड़ें; सापेक्ष गति %s मी/से।',x+y);
+WHEN 'qa_train_platform' THEN
+x:=5*(2+a%6);y:=4+b%8;z:=3+c%7;
+ q_en := format('A %s m train crosses a %s m platform at %s km/h. Time (s)?',x*y,x*z,x*18/5); q_hi := format('%s मीटर रेलगाड़ी %s मीटर प्लेटफॉर्म को %s किमी/घंटा पर पार करती है। समय (सेकंड)?',x*y,x*z,x*18/5); answer := (y+z); wrong := ARRAY[y,z,y+z+2]::numeric[]; ex_en := format('Total distance is %s m; divide by %s m/s.',x*(y+z),x); ex_hi := format('कुल दूरी %s मीटर; %s मी/से से भाग।',x*(y+z),x);
+WHEN 'qa_boat_stream' THEN
+x:=9+a%15;y:=2+b%6;
+ q_en := format('Downstream %s km/h, upstream %s km/h. Stream speed (km/h)?',x+y,x-y); q_hi := format('अनुप्रवाह %s किमी/घंटा, प्रतिप्रवाह %s किमी/घंटा। धारा की गति?',x+y,x-y); answer := (y); wrong := ARRAY[2*y,x,y+1]::numeric[]; ex_en := format('Half the difference: (%s−%s)/2.',x+y,x-y); ex_hi := format('अंतर का आधा: (%s−%s)/2।',x+y,x-y);
+WHEN 'qa_alligation' THEN
+x:=10*(2+a%6);y:=5*(1+b%5);z:=2+c%4;w:=3+d%10;
+ q_en := format('Mix ₹%s/kg and ₹%s/kg goods to get ₹%s/kg. If cheaper quantity is %s kg, dearer quantity (kg)?',x,x+(z+1)*y,x+y,z*w); q_hi := format('₹%s/किग्रा और ₹%s/किग्रा की वस्तुएँ मिलाकर ₹%s/किग्रा बनानी हैं। सस्ती वस्तु %s किग्रा है; महँगी कितनी (किग्रा)?',x,x+(z+1)*y,x+y,z*w); answer := w; wrong := ARRAY[z*w,(z+1)*w,2*w]::numeric[]; ex_en := format('Alligation ratio cheaper:dearer = %s:1.',z); ex_hi := format('मिश्रण अनुपात सस्ती:महँगी = %s:1।',z);
+WHEN 'qa_partnership_time' THEN
+x:=1000*(2+a%7);y:=2+b%3;z:=100*(3+c%7);
+ q_en := format('A invests ₹%s for %s months; B invests ₹%s for %s months. Profit ₹%s. A''s share (₹)?',x,2*y,2*x,3*y,4*z); q_hi := format('A ₹%s को %s महीने; B ₹%s को %s महीने लगाता है। लाभ ₹%s। A का हिस्सा (₹)?',x,2*y,2*x,3*y,4*z); answer := (z); wrong := ARRAY[2*z,3*z,4*z]::numeric[]; ex_en := format('Capital × months gives 1:3; A gets one quarter.'); ex_hi := format('पूँजी × महीने का अनुपात 1:3; A को चौथाई।');
+WHEN 'qa_age_future' THEN
+x:=2+a%4;y:=x+2+b%4;z:=4+c%5;w:=2+d%6;
+ q_en := format('Present ages A:B = %s:%s. B is %s years older. A''s age after %s years?',x,y,(y-x)*z,w); q_hi := format('वर्तमान आयु A:B = %s:%s। B %s वर्ष बड़ा। %s वर्ष बाद A की आयु?',x,y,(y-x)*z,w); answer := (x*z+w); wrong := ARRAY[x*z,y*z+w,x*z-w]::numeric[]; ex_en := format('One ratio part = %s years; then add %s.',z,w); ex_hi := format('एक अनुपात भाग = %s वर्ष; फिर %s जोड़ें।',z,w);
+WHEN 'qa_simultaneous_sum' THEN
+x:=5+a%14;y:=2+b%4;
+ q_en := format('If x+y = %s and x−y = %s, find x.',x+y,x-y); q_hi := format('यदि x+y = %s और x−y = %s, तो x ज्ञात करें।',x+y,x-y); answer := (x); wrong := ARRAY[y,2*x,x+y]::numeric[]; ex_en := format('Add the equations and divide by 2.'); ex_hi := format('समीकरण जोड़कर 2 से भाग दें।');
+WHEN 'qa_algebra_cubic' THEN
+x:=3+a%5;
+ q_en := format('If x+1/x = %s, find x³+1/x³.',x); q_hi := format('यदि x+1/x = %s, तो x³+1/x³ ज्ञात करें।',x); answer := (x*x*x-3*x); wrong := ARRAY[x*x*x,x*x*x+3*x,x*x-2]::numeric[]; ex_en := format('Use t³−3t with t=%s.',x); ex_hi := format('t=%s रखकर t³−3t लें।',x);
+WHEN 'qa_quadratic_discriminant' THEN
+x:=2+a%6;y:=x+1+b%5;
+ q_en := format('Discriminant of x² − %sx + %s = 0?',x+y,x*y); q_hi := format('x² − %sx + %s = 0 का विविक्तकर?',x+y,x*y); answer := ((y-x)^2); wrong := ARRAY[(x+y)^2,x*y,y-x]::numeric[]; ex_en := format('D = b²−4ac = (%s−%s)².',y,x); ex_hi := format('D = b²−4ac = (%s−%s)²।',y,x);
+WHEN 'qa_polygon_angles' THEN
+x:=4+a%9;
+ q_en := format('Sum of interior angles of a %s-sided polygon (degrees)?',x); q_hi := format('%s भुजाओं वाले बहुभुज के अंतःकोणों का योग (डिग्री)?',x); answer := ((x-2)*180); wrong := ARRAY[x*180,(x-1)*180,(x-2)*90]::numeric[]; ex_en := format('Use (n−2) × 180 with n=%s.',x); ex_hi := format('n=%s रखकर (n−2) × 180 लें।',x);
+WHEN 'qa_rhombus_area' THEN
+x:=2*(4+a%12);y:=2*(3+b%9);
+ q_en := format('Rhombus diagonals %s cm and %s cm. Area (cm²)?',x,y); q_hi := format('समचतुर्भुज के विकर्ण %s और %s सेमी। क्षेत्रफल (सेमी²)?',x,y); answer := (x*y/2); wrong := ARRAY[x*y,x+y,2*x*y]::numeric[]; ex_en := format('Area = half the product of diagonals.'); ex_hi := format('क्षेत्रफल = विकर्णों के गुणनफल का आधा।');
+WHEN 'qa_cylinder_volume' THEN
+x:=7*(1+a%2);y:=2+b%8;
+ q_en := format('Cylinder radius %s cm, height %s cm. Volume (cm³), using π=22/7?',x,y); q_hi := format('बेलन की त्रिज्या %s सेमी, ऊँचाई %s सेमी। π=22/7 लेकर आयतन (सेमी³)?',x,y); answer := (22*x*x*y/7); wrong := ARRAY[22*x*y/7,22*x*x/7,44*x*x*y/7]::numeric[]; ex_en := format('Volume = πr²h; cancel 7 first.'); ex_hi := format('आयतन = πr²h; पहले 7 काटें।');
+WHEN 'qa_di_share' THEN
+x:=10*(4+a%15);y:=(ARRAY[1,3,4,7])[1+b%4];
+ q_en := format('Sales: A %s units, B %s units. A''s share of total (%%)?',x,x*(y-1)+x); q_hi := format('बिक्री: A %s इकाई, B %s इकाई। कुल में A का प्रतिशत हिस्सा?',x,x*(y-1)+x); answer := (round(100.0/(1+y),2)); wrong := ARRAY[round(100.0*y/(1+y),2),100/y::numeric,round(100.0/(1+y),2)+5]::numeric[]; ex_en := format('Total is %s times A; divide 100 by %s (round to 2 decimals).',1+y,1+y); ex_hi := format('कुल A का %s गुना; 100 को %s से भाग (दो दशमलव)।',1+y,1+y);
+WHEN 'vr_reverse_rank' THEN
+x:=6+a%24;y:=4+b%15;
+ q_en := format('In a row of %s people, A ranks %s from left. Rank from right?',x+y,x); q_hi := format('%s व्यक्तियों की पंक्ति में A बाएँ से %s है। दाएँ से क्रम?',x+y,x); answer := (y+1); wrong := ARRAY[y,x,x+y]::numeric[]; ex_en := format('Right rank = total − left rank + 1.'); ex_hi := format('दायाँ क्रम = कुल − बायाँ क्रम + 1।');
+WHEN 'vr_mirror_position' THEN
+x:=2+a%22;
+ q_en := format('A letter is at alphabet position %s from A. Position from Z?',x); q_hi := format('अक्षर A से %sवें स्थान पर है। Z से स्थान?',x); answer := (27-x); wrong := ARRAY[26-x,28-x,x]::numeric[]; ex_en := format('Positions from opposite ends sum to 27.'); ex_hi := format('विपरीत सिरों से स्थानों का योग 27 है।');
+WHEN 'vr_number_analogy_cube' THEN
+x:=2+a%6;y:=x+1+b%3;
+ q_en := format('Rule: cube the number and subtract 1. %s : %s :: %s : ?',x,x*x*x-1,y); q_hi := format('नियम: घन लेकर 1 घटाएँ। %s : %s :: %s : ?',x,x*x*x-1,y); answer := (y*y*y-1); wrong := ARRAY[y*y*y,y*y+1,y*y*y+1]::numeric[]; ex_en := format('Apply %s³−1.',y); ex_hi := format('%s³−1 लें।',y);
+WHEN 'vr_classification_square' THEN
+x:=4+a%8;y:=1+b%3;
+ answer := (x+2)^2+y; wrong := ARRAY[x*x,(x+1)^2,(x+3)^2]::numeric[];
+ SELECT array_agg(v ORDER BY md5(p_seed||':stem:'||v::text),v) INTO wrong
+ FROM unnest(wrong||ARRAY[answer]) v;
+ q_en:=format('Which is not a perfect square: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ q_hi:=format('कौन पूर्ण वर्ग नहीं है: %s, %s, %s, %s?',wrong[1],wrong[2],wrong[3],wrong[4]);
+ ex_en:='The non-square lies between consecutive squares; the others are squares.';
+ ex_hi:='अपूर्ण वर्ग दो क्रमागत वर्गों के बीच है; अन्य पूर्ण वर्ग हैं।';
+WHEN 'vr_coded_sum' THEN
+x:=1+a%10;y:=2+b%9;z:=3+c%8;
+ q_en := format('A=1, B=2, … Z=26. Sum of positions of letters %s%s%s?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); q_hi := format('A=1, B=2, … Z=26। अक्षर %s%s%s के स्थानों का योग?',substr(alphabet,x,1),substr(alphabet,y,1),substr(alphabet,z,1)); answer := (x+y+z); wrong := ARRAY[x+y+z+1,x+y,x+y+z-1]::numeric[]; ex_en := format('Add positions %s + %s + %s.',x,y,z); ex_hi := format('स्थान जोड़ें %s + %s + %s।',x,y,z);
+WHEN 'vr_direction_return' THEN
+x:=3+a%18;y:=2+b%12;
+ q_en := format('Walk %s m east, %s m north, then %s m west. Distance from start (m)?',x,y,x); q_hi := format('%s मीटर पूर्व, %s मीटर उत्तर, फिर %s मीटर पश्चिम। प्रारंभ से दूरी (मीटर)?',x,y,x); answer := (y); wrong := ARRAY[x+y,2*x+y,y+1]::numeric[]; ex_en := format('East and west cancel, leaving %s m north.',y); ex_hi := format('पूर्व और पश्चिम कटते हैं; %s मीटर उत्तर शेष।',y);
+WHEN 'vr_calendar_back' THEN
+x:=1+a%7;y:=10+b%60;
+ q_en := format('Today is weekday %s (Mon=1, Sun=7). Weekday number %s days ago?',x,y); q_hi := format('आज वार क्रमांक %s है (सोम=1, रवि=7)। %s दिन पहले वार क्रमांक?',x,y); answer := (((x-1-y)%7+7)%7+1); wrong := ARRAY[((x-y)%7+7)%7+1,((x-2-y)%7+7)%7+1,((x+1-y)%7+7)%7+1]::numeric[]; ex_en := format('Subtract %s days modulo 7.',y); ex_hi := format('%s दिन घटाकर 7 के चक्र में लें।',y);
+WHEN 'vr_clock_duration' THEN
+x:=1+a%7;y:=(ARRAY[5,10,15,20,25])[1+b%5];z:=1+c%3;
+ q_en := format('From %s:%s AM to %s:%s AM, elapsed minutes?',x,lpad(y::text,2,'0'),x+z,lpad((y+15)::text,2,'0')); q_hi := format('सुबह %s:%s से %s:%s तक कितने मिनट?',x,lpad(y::text,2,'0'),x+z,lpad((y+15)::text,2,'0')); answer := (60*z+15); wrong := ARRAY[60*z,60*z-15,60*z+30]::numeric[]; ex_en := format('Whole hours contribute %s min; add 15.',60*z); ex_hi := format('पूरे घंटों के %s मिनट; 15 जोड़ें।',60*z);
+WHEN 'vr_set_union' THEN
+x:=8+a%20;y:=8+b%20;z:=2+c%9;
+ q_en := format('Group A has %s members, B has %s, and %s belong to both. Number in at least one group?',x+z,y+z,z); q_hi := format('समूह A में %s सदस्य, B में %s, दोनों में %s। कम से कम एक समूह में कितने?',x+z,y+z,z); answer := (x+y+z); wrong := ARRAY[x+y,x+y+2*z,x+y+3*z]::numeric[]; ex_en := format('Union = A+B−intersection.'); ex_hi := format('संघ = A+B−प्रतिच्छेद।');
+WHEN 'vr_rank_change' THEN
+x:=10+a%20;y:=2+b%6;z:=3+c%10;
+ q_en := format('A is %s from left in a row of %s. Moves %s places toward left. New rank from right?',x,x+z,y); q_hi := format('A बाएँ से %sवें स्थान पर है; कुल %s व्यक्ति। %s स्थान बाएँ चलता है। नया दायाँ क्रम?',x,x+z,y); answer := (z+y+1); wrong := ARRAY[z+1,z+y,z+y+2]::numeric[]; ex_en := format('New left rank = %s; right rank is total minus that plus 1.',x-y); ex_hi := format('नया बायाँ क्रम = %s; कुल में से घटाकर 1 जोड़ें।',x-y);
+WHEN 'vr_operator_reverse' THEN
+x:=4+a%11;y:=2+b%6;z:=2+c%5;
+ q_en := format('If + means ÷ and × means +, evaluate %s + %s × %s using usual precedence after substitution.',x*y,y,z); q_hi := format('यदि + का अर्थ ÷ और × का अर्थ + है, तो चिह्न बदलकर सामान्य क्रम से %s + %s × %s हल करें।',x*y,y,z); answer := (x+z); wrong := ARRAY[x*z,x+z+1,x+z-1]::numeric[]; ex_en := format('Replace signs: %s ÷ %s + %s.',x*y,y,z); ex_hi := format('चिह्न बदलें: %s ÷ %s + %s।',x*y,y,z);
+WHEN 'vr_linear_positions' THEN
+x:=7+a%14;y:=2+b%5;z:=2+c%5;
+ q_en := format('A is at position %s from left. B is %s positions right of A. C is %s positions left of B. C''s left position?',x,y,z); q_hi := format('A बाएँ से %sवें स्थान पर। B, A से %s स्थान दाएँ। C, B से %s स्थान बाएँ। C का बायाँ क्रम?',x,y,z); answer := (x+y-z); wrong := ARRAY[x+y+z,x-y+z,x+y-z+1]::numeric[]; ex_en := format('Move right then left: %s + %s − %s.',x,y,z); ex_hi := format('दाएँ फिर बाएँ: %s + %s − %s।',x,y,z);
+ ELSE RAISE EXCEPTION 'Unknown Knockout template';
+ END CASE;
+ IF correct_text IS NULL THEN
+   IF answer IS NULL THEN RAISE EXCEPTION 'Missing numeric answer'; END IF;
+   correct_text := trim_scale(answer)::text;
+   SELECT array_agg(trim_scale(s.n)::text ORDER BY s.rank) INTO raw_options
+   FROM (
+     SELECT n,min(ord) AS rank FROM unnest(COALESCE(wrong,ARRAY[]::numeric[]) ||
+         ARRAY[answer+1,answer-1,answer+2,answer-2,answer+3,answer+5,answer+10]) WITH ORDINALITY AS u(n,ord)
+     WHERE n IS NOT NULL AND n<>answer
+       AND (answer<0 OR n>=0 OR p_template IN ('net_percent','discount_profit','root_bodmas','polynomial_remainder'))
+       AND (p_template <> 'clock_angle' OR n BETWEEN 0 AND 180)
+       AND (p_template NOT IN ('qa_divisibility','qa_unit_digit') OR n BETWEEN 0 AND 9)
+     GROUP BY n ORDER BY min(ord) LIMIT 3
+   ) s;
+ END IF;
+ raw_options := array_append(raw_options,correct_text);
+ IF raw_options IS NULL OR cardinality(raw_options)<>4 OR (SELECT count(DISTINCT v) FROM unnest(raw_options) v)<>4
+    OR NULLIF(trim(q_en),'') IS NULL OR NULLIF(trim(q_hi),'') IS NULL OR NULLIF(trim(ex_en),'') IS NULL OR NULLIF(trim(ex_hi),'') IS NULL THEN
+   RAISE EXCEPTION 'Invalid question for %',p_template;
+ END IF;
+ SELECT jsonb_agg(jsonb_build_object('letter',o.letter,'text_en',split_part(o.v,' / ',1),'text_hi',CASE WHEN strpos(o.v,' / ')>0 THEN split_part(o.v,' / ',2) ELSE o.v END) ORDER BY o.letter),
+        max(o.letter) FILTER(WHERE o.v=correct_text)
+ INTO opts,correct_letter FROM (
+   SELECT v,substr('ABCD',row_number() OVER(ORDER BY md5(p_seed||':option:'||v),v)::integer,1) AS letter
+   FROM unnest(raw_options) AS u(v)
+ ) o;
+ RETURN jsonb_build_object('template',p_template,'subject',v_meta.subject_code,'topic',v_meta.topic_code,
+    'category',v_meta.subject_code||' · '||v_meta.topic_code||' · '||replace(p_template,'_',' '),
+    'difficulty',v_meta.difficulty,'estimated_seconds',v_meta.estimated_seconds,
+    'statement_en',q_en,'statement_hi',q_hi,'options_json',opts,'correct_option',correct_letter,
+    'explanation_en',ex_en,'explanation_hi',ex_hi,'fingerprint',md5(p_template||':'||q_en));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._knockout_archive_v3_templates(),public._knockout_archive_v3_question(text,text) FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION public._knockout_snapshot_digest(p_questions jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $digest$
+ SELECT encode(sha256(convert_to(p_questions::text,'UTF8')),'hex')
+$digest$;
+
+CREATE OR REPLACE FUNCTION public._knockout_v3_restore(p_seed text,p_manifest jsonb,p_digest text)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path=public,pg_catalog AS $restore$
+DECLARE v_questions jsonb;
+BEGIN
+ IF p_seed IS NULL OR p_manifest IS NULL OR jsonb_typeof(p_manifest)<>'array'
+    OR jsonb_array_length(p_manifest)<>15 OR p_digest IS NULL THEN
+   RAISE EXCEPTION 'Invalid Knockout archive manifest';
+ END IF;
+ SELECT jsonb_agg(public._knockout_archive_v3_question(q->>0,p_seed||(q->>1)) ORDER BY ord)
+ INTO v_questions FROM jsonb_array_elements(p_manifest) WITH ORDINALITY a(q,ord);
+ IF public._knockout_snapshot_digest(v_questions) IS DISTINCT FROM p_digest THEN
+   RAISE EXCEPTION 'Knockout archive integrity mismatch';
+ END IF;
+ RETURN v_questions;
+END;
+$restore$;
+
+CREATE OR REPLACE FUNCTION public._knockout_v3_build_seeded_set(p_seed text,p_rating integer,p_excluded text[] DEFAULT ARRAY[]::text[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,pg_catalog AS $$
+DECLARE
+ easy_target integer;
+ hard_target integer;
+ subjects text[] := ARRAY['SM','QA','VR'];
+ quotas integer[] := ARRAY[5,6,4];
+ selected text[] := ARRAY[]::text[];
+ seen text[] := COALESCE(p_excluded,ARRAY[]::text[]);
+ items jsonb := '[]'::jsonb;
+ output jsonb;
+ tpl record; q jsonb; s integer; j integer; k integer;
+ requested text; diff_order text[];
+ seed_i text;
+BEGIN
+ easy_target := CASE WHEN p_rating<=200 THEN 7 WHEN p_rating<400 THEN 6 WHEN p_rating<600 THEN 4
+ WHEN p_rating<800 THEN 3 WHEN p_rating<1250 THEN 2 WHEN p_rating<1800 THEN 1 ELSE 0 END;
+ hard_target := CASE WHEN p_rating<=200 THEN 1 WHEN p_rating<400 THEN 2 WHEN p_rating<600 THEN 3
+ WHEN p_rating<1000 THEN 4 WHEN p_rating<1500 THEN 5 WHEN p_rating<2100 THEN 6 ELSE 7 END;
+ -- Seeded difficulty slots distribute exact difficulty quotas across categories.
+ SELECT array_agg(d ORDER BY md5(p_seed||':difficulty:'||i::text)) INTO diff_order
+ FROM (SELECT i,CASE WHEN i<=easy_target THEN 'easy' WHEN i>15-hard_target THEN 'hard' ELSE 'medium' END AS d FROM generate_series(1,15) i) v;
+ -- Each subject has enough distinct templates per difficulty to meet the standard allocation.
+ -- Fail closed if a registry change ever violates this invariant.
+ k:=0;
+ FOR s IN 1..3 LOOP
+  FOR j IN 1..quotas[s] LOOP
+   k:=k+1; requested:=diff_order[k];
+   SELECT * INTO tpl FROM public._knockout_archive_v3_templates() t
+     WHERE t.subject_code=subjects[s] AND t.difficulty=requested AND NOT(t.template_id=ANY(selected))
+       AND NOT (t.template_id=ANY(COALESCE((SELECT disabled_templates FROM public.knockout_v2_config WHERE singleton),ARRAY[]::text[])))
+     ORDER BY CASE WHEN t.difficulty=requested THEN 0 WHEN t.difficulty='medium' THEN 1 ELSE 2 END,
+       md5(p_seed||':template:'||k||':'||t.template_id)
+     LIMIT 1;
+   IF NOT FOUND OR tpl.difficulty<>requested THEN RAISE EXCEPTION 'Insufficient distinct templates for %/%',subjects[s],requested; END IF;
+   selected:=array_append(selected,tpl.template_id);
+   q:=NULL;
+   FOR attempt IN 1..24 LOOP
+     seed_i:=p_seed||':'||k||':'||attempt;
+     q:=public._knockout_archive_v3_question(tpl.template_id,seed_i);
+     IF NOT ((q->>'fingerprint')=ANY(seen)) THEN EXIT; END IF;
+     q:=NULL;
+   END LOOP;
+   IF q IS NULL THEN
+     -- Small finite template spaces can be exhausted by recent history.
+     -- Never duplicate a question within this match; templates already unique.
+     seed_i:=p_seed||':relaxed:'||k;
+     q:=public._knockout_archive_v3_question(tpl.template_id,seed_i);
+   END IF;
+   seen:=array_append(seen,q->>'fingerprint');
+   items:=items||jsonb_build_array(q||jsonb_build_object('_seed_suffix',substr(seed_i,length(p_seed)+1)));
+  END LOOP;
+ END LOOP;
+ IF (SELECT sum((v->>'estimated_seconds')::integer) FROM jsonb_array_elements(items) v)>120 THEN
+   RAISE EXCEPTION 'Generated match exceeds reference time budget';
+ END IF;
+ SELECT jsonb_agg(v ORDER BY md5(p_seed||':order:'||(v->>'template'))) INTO output FROM jsonb_array_elements(items) v;
+ RETURN output;
+END;
+$$;
+
+
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_assign()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE
+ v_seed text; v_rating integer; v_p1 integer; v_p2 integer;
+ v_recent text[]; v_questions jsonb; v_ids jsonb; v_bot_profile jsonb; v_seeded jsonb; v_manifest jsonb; v_fingerprints text[];
+BEGIN
+ IF NEW.bank_id IS DISTINCT FROM 'knockout_1v1' OR NEW.status IS DISTINCT FROM 'in_progress'
+    OR NOT COALESCE((SELECT enabled FROM public.knockout_v2_config WHERE singleton),false) THEN RETURN NEW; END IF;
+ SELECT rating INTO v_p1 FROM public.league_profiles WHERE user_id=NEW.participant_one_id;
+ IF NEW.is_virtual_opponent THEN
+   SELECT rating,skill_profile INTO v_p2,v_bot_profile FROM public.virtual_opponents WHERE id=NEW.virtual_opponent_id;
+ ELSE
+   SELECT rating INTO v_p2 FROM public.league_profiles WHERE user_id=NEW.participant_two_id;
+ END IF;
+ v_rating:=(COALESCE(v_p1,400)+COALESCE(v_p2,v_p1,400))/2;
+ SELECT COALESCE(array_agg(DISTINCT f.fingerprint),ARRAY[]::text[]) INTO v_recent
+ FROM (
+   (SELECT m.id FROM public.league_matches m WHERE m.participant_one_id=NEW.participant_one_id OR m.participant_two_id=NEW.participant_one_id ORDER BY m.created_at DESC LIMIT 20)
+   UNION
+   (SELECT m.id FROM public.league_matches m WHERE NEW.participant_two_id IS NOT NULL AND (m.participant_one_id=NEW.participant_two_id OR m.participant_two_id=NEW.participant_two_id) ORDER BY m.created_at DESC LIMIT 20)
+ ) recent JOIN public.knockout_v2_match_sets s ON s.match_id=recent.id
+ CROSS JOIN LATERAL unnest(COALESCE(s.question_fingerprints,ARRAY(SELECT q->>'fingerprint' FROM jsonb_array_elements(s.questions) q))) f(fingerprint);
+ v_seed:=gen_random_uuid()::text||gen_random_uuid()::text;
+ v_seeded:=public._knockout_v3_build_seeded_set(v_seed,v_rating,v_recent);
+ SELECT jsonb_agg(q-'_seed_suffix' ORDER BY ord),
+        jsonb_agg(jsonb_build_array(q->>'template',q->>'_seed_suffix') ORDER BY ord),
+        array_agg(q->>'fingerprint' ORDER BY ord)
+ INTO v_questions,v_manifest,v_fingerprints
+ FROM jsonb_array_elements(v_seeded) WITH ORDINALITY a(q,ord);
+ SELECT jsonb_agg('kv2_'||NEW.id::text||'_'||(ord-1)::text ORDER BY ord)
+ INTO v_ids FROM jsonb_array_elements(v_questions) WITH ORDINALITY a(q,ord);
+ NEW.question_ids:=v_ids;
+ INSERT INTO public.knockout_v2_match_sets(match_id,generator_version,seed,questions,shared_rating,bot_profile,question_manifest,question_fingerprints,snapshot_digest)
+ VALUES(NEW.id,3,v_seed,v_questions,v_rating,v_bot_profile,v_manifest,v_fingerprints,public._knockout_snapshot_digest(v_questions));
+ -- Give the full countdown AFTER generating the question set.
+ NEW.countdown_ends_at:=clock_timestamp()+interval '3 seconds';
+ NEW.started_at:=NEW.countdown_ends_at;
+ NEW.ends_at:=NEW.started_at+interval '120 seconds';
+ RETURN NEW;
+END;
+$$;
+
+
+
+CREATE OR REPLACE FUNCTION public._knockout_v2_scoring_question(p_match_id uuid,p_question_id text)
+RETURNS TABLE(correct_option text,difficulty text)
+LANGUAGE sql STABLE SET search_path=public,pg_catalog AS $$
+ SELECT q->>'correct_option',q->>'difficulty'
+ FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN s.archived_at IS NULL THEN s.questions ELSE public._knockout_v3_restore(s.seed,s.question_manifest,s.snapshot_digest) END) WITH ORDINALITY a(q,ord)
+ WHERE s.match_id=p_match_id AND p_question_id='kv2_'||p_match_id::text||'_'||(ord-1)::text
+ UNION ALL
+ SELECT lq.correct_option,lq.difficulty FROM public.league_questions lq
+ WHERE lq.id=p_question_id AND lq.bank_id='knockout_1v1'
+ AND NOT EXISTS(SELECT 1 FROM public.knockout_v2_match_sets s WHERE s.match_id=p_match_id)
+$$;
+
+-- Use the same RPC signature for old clients; include no answer key until completed.
+CREATE OR REPLACE FUNCTION public.get_knockout_match_questions_safe(p_match_id UUID)
+RETURNS TABLE (
+  question_index INTEGER,
+  question_id TEXT,
+  category TEXT,
+  difficulty TEXT,
+  statement_en TEXT,
+  statement_hi TEXT,
+  options_json JSONB,
+  correct_option TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_match public.league_matches%ROWTYPE;
+BEGIN
+  SELECT * INTO v_match FROM public.league_matches WHERE id = p_match_id;
+  IF v_match.id IS NULL THEN
+    RAISE EXCEPTION 'Match not found.';
+  END IF;
+  IF v_user_id IS NULL OR (
+    v_match.participant_one_id IS DISTINCT FROM v_user_id
+    AND v_match.participant_two_id IS DISTINCT FROM v_user_id
+    AND NOT public.is_admin()
+  ) THEN
+    RAISE EXCEPTION 'Unauthorized match access.';
+  END IF;
+  -- Do not reveal questions during pre-match countdown
+  IF v_match.status = 'in_progress' AND clock_timestamp() < COALESCE(v_match.countdown_ends_at, v_match.started_at) THEN
+    RETURN;
+  END IF;
+
+  IF EXISTS(SELECT 1 FROM public.knockout_v2_match_sets s WHERE s.match_id=p_match_id) THEN
+    RETURN QUERY SELECT (a.ord-1)::integer,
+      'kv2_'||p_match_id::text||'_'||(a.ord-1)::text,
+      a.q->>'category',a.q->>'difficulty',a.q->>'statement_en',a.q->>'statement_hi',
+      a.q->'options_json',CASE WHEN v_match.status='completed' THEN a.q->>'correct_option' ELSE NULL END
+    FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN s.archived_at IS NULL THEN s.questions ELSE public._knockout_v3_restore(s.seed,s.question_manifest,s.snapshot_digest) END) WITH ORDINALITY a(q,ord)
+    WHERE s.match_id=p_match_id ORDER BY a.ord;
+    RETURN;
+  END IF;
+  RETURN QUERY
+  SELECT
+    (ord.ordinality - 1)::INTEGER AS question_index,
+    lq.id AS question_id,
+    lq.category,
+    lq.difficulty,
+    tr_en.statement AS statement_en,
+    tr_hi.statement AS statement_hi,
+    (
+      SELECT jsonb_agg(jsonb_build_object(
+        'letter', o.option_letter,
+        'text_en', o.text_en,
+        'text_hi', o.text_hi
+      ) ORDER BY o.option_letter)
+      FROM public.league_question_options o
+      WHERE o.question_id = lq.id
+    ) AS options_json,
+    CASE WHEN v_match.status = 'completed' THEN lq.correct_option ELSE NULL END AS correct_option
+  FROM jsonb_array_elements_text(v_match.question_ids) WITH ORDINALITY AS ord(qid, ordinality)
+  JOIN public.league_questions lq ON lq.id = ord.qid
+  LEFT JOIN public.league_question_translations tr_en ON tr_en.question_id = lq.id AND tr_en.lang = 'en'
+  LEFT JOIN public.league_question_translations tr_hi ON tr_hi.question_id = lq.id AND tr_hi.lang = 'hi'
+  ORDER BY ord.ordinality ASC;
+END;
+$$;
+
+-- A separate result-only endpoint avoids changing the old reader's return type.
+CREATE OR REPLACE FUNCTION public.get_knockout_v2_review(p_match_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE v_match public.league_matches%ROWTYPE; v_result jsonb;
+BEGIN
+ SELECT * INTO v_match FROM public.league_matches WHERE id=p_match_id;
+ IF NOT FOUND OR auth.uid() IS NULL OR
+   (auth.uid() IS DISTINCT FROM v_match.participant_one_id AND auth.uid() IS DISTINCT FROM v_match.participant_two_id)
+ THEN RAISE EXCEPTION 'Unauthorized match review' USING ERRCODE='42501'; END IF;
+ IF v_match.status<>'completed' THEN RETURN '[]'::jsonb; END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('question_id','kv2_'||p_match_id::text||'_'||(ord-1)::text,
+ 'correct_option',q->>'correct_option','explanation_en',q->>'explanation_en','explanation_hi',q->>'explanation_hi',
+ 'subject',q->>'subject','topic',q->>'topic','statement_en',q->>'statement_en','statement_hi',q->>'statement_hi','options_json',q->'options_json') ORDER BY ord),'[]'::jsonb)
+ INTO v_result FROM public.knockout_v2_match_sets s CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN s.archived_at IS NULL THEN s.questions ELSE public._knockout_v3_restore(s.seed,s.question_manifest,s.snapshot_digest) END) WITH ORDINALITY a(q,ord)
+ WHERE s.match_id=p_match_id;
+ RETURN v_result;
+END;
+$$;
+
+
+-- Deliberately manual, service-role-only, bounded and retention-gated.
+-- Archive only after an exact replay comparison, preserving scores, IDs and all answers.
+CREATE OR REPLACE FUNCTION public.archive_knockout_v3_completed(p_limit integer DEFAULT 50)
+RETURNS TABLE(archived_matches integer,logical_snapshot_bytes_saved bigint)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $archive$
+DECLARE r record; restored jsonb; v_count integer:=0; v_bytes bigint:=0;
+BEGIN
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Archive limit must be 1 to 100'; END IF;
+ FOR r IN SELECT s.match_id,s.seed,s.question_manifest,s.questions,s.snapshot_digest
+   FROM public.knockout_v2_match_sets s JOIN public.league_matches m ON m.id=s.match_id
+   WHERE s.generator_version=3 AND s.archived_at IS NULL AND m.status='completed'
+     AND m.ended_at < clock_timestamp()-interval '30 days'
+     AND s.created_at < clock_timestamp()-interval '30 days'
+   ORDER BY s.created_at,s.match_id LIMIT p_limit FOR UPDATE OF s,m SKIP LOCKED
+ LOOP
+   restored:=public._knockout_v3_restore(r.seed,r.question_manifest,r.snapshot_digest);
+   IF restored IS DISTINCT FROM r.questions THEN RAISE EXCEPTION 'Archive exact replay failed for %',r.match_id; END IF;
+   UPDATE public.knockout_v2_match_sets SET questions='[]'::jsonb,archived_at=clock_timestamp() WHERE match_id=r.match_id;
+   v_count:=v_count+1;
+   v_bytes:=v_bytes+pg_column_size(r.questions)-pg_column_size('[]'::jsonb);
+ END LOOP;
+ RETURN QUERY SELECT v_count,v_bytes;
+END;
+$archive$;
+REVOKE ALL ON FUNCTION public._knockout_snapshot_digest(jsonb),public._knockout_v3_restore(text,jsonb,text),public._knockout_v3_build_seeded_set(text,integer,text[]),public.archive_knockout_v3_completed(integer),public._knockout_v2_assign(),public._knockout_v2_scoring_question(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._knockout_snapshot_digest(jsonb),public._knockout_v3_restore(text,jsonb,text),public._knockout_v3_build_seeded_set(text,integer,text[]),public._knockout_archive_v3_question(text,text),public._knockout_archive_v3_templates(),public.archive_knockout_v3_completed(integer),public._knockout_v2_scoring_question(uuid,text) TO service_role;
+COMMIT;
