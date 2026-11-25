@@ -47,7 +47,7 @@ export function HeroSection() {
         className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
       />
 
-      <div className="mx-auto grid max-w-[1360px] items-center grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-8 pt-14 sm:px-6 sm:pt-16 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] xl:gap-7 xl:pb-5 xl:pt-16">
+      <div className="mx-auto grid max-w-[1360px] items-center grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-8 pt-14 sm:px-6 sm:pt-[68px] xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] xl:gap-7 xl:pb-5 xl:pt-[68px]">
         {/* Left Column: Focused Editorial Statement & Actions */}
         <MotionReveal className="min-w-0 space-y-4 xl:space-y-5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
