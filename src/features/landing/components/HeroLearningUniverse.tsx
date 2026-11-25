@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type CSSProperties } from 'react';
+import { useState, useId, type ReactNode, type CSSProperties } from 'react';
 import { Activity, BookOpen, CalendarDays, Check, Crown, Medal, Pause, Play, Swords, Timer, Zap } from 'lucide-react';
 import { OFFICIAL_ZUSTUDY_LOGO_SRC } from '@/components/layout/BrandLogo';
 import './heroJourney.css';
@@ -31,19 +31,34 @@ export function HeroLearningUniverse() {
   const [answer, setAnswer] = useState<number | null>(null);
   const block = copy.studyBlocks.find((item) => item.id === selected) ?? copy.studyBlocks[1];
   const iconClass = 'size-4 shrink-0 text-indigo-500 dark:text-indigo-300';
+  const ribbonId = useId();
+  const ribbons = [
+    { path: 'M400 350 C345 310 165 320 105 232 S80 116 185 98 S370 40 505 86 S650 100 720 90', colors: ['#50dffc','#6559ef','#c08aff'] },
+    { path: 'M400 350 C465 300 505 260 565 250 S770 269 752 207 S660 159 610 188 S510 216 470 195', colors: ['#67e8f9','#8170f8','#f0a5fa'] },
+    { path: 'M400 350 C310 345 125 362 83 417 S180 493 325 474 S510 424 585 458 S716 463 738 370', colors: ['#35e7d8','#46baf7','#a58aff'] },
+  ];
   const muted = 'text-[11px] leading-snug text-slate-500 dark:text-slate-400';
   return (
     <div role="region" aria-label={t('landing.hero.universeAria')} data-testid="hero-learning-universe" className="journey-universe relative mx-auto w-full max-w-[850px]">
       <div className="pointer-events-none absolute inset-0 rounded-[40%] bg-gradient-to-tr from-cyan-300/20 via-indigo-200/40 to-violet-300/30 blur-3xl dark:from-cyan-900/20 dark:via-indigo-900/30 dark:to-violet-900/30" aria-hidden="true" />
       <div className="journey-scene relative grid grid-cols-1 gap-3 sm:grid-cols-2 lg:block">
         <svg viewBox="0 0 800 520" preserveAspectRatio="none" aria-hidden="true" className="journey-track pointer-events-none absolute inset-0 hidden h-full w-full lg:block">
-          <defs><linearGradient id="journey-track" x1="0%" y1="100%" x2="100%" y2="0%"><stop stopColor="#22d3ee"/><stop offset=".48" stopColor="#6366f1"/><stop offset="1" stopColor="#c084fc"/></linearGradient></defs>
-          <path d="M160 423 C-40 483 160 530 450 477 S770 375 702 325 S595 270 659 226 S790 130 665 91 S311 38 133 120 S119 233 210 240 S385 205 405 160" fill="none" stroke="white" strokeOpacity=".85" strokeWidth="24" strokeLinecap="round"/>
-          <path d="M160 423 C-40 483 160 530 450 477 S770 375 702 325 S595 270 659 226 S790 130 665 91 S311 38 133 120 S119 233 210 240 S385 205 405 160" fill="none" stroke="url(#journey-track)" strokeWidth="17" strokeLinecap="round"/>
-          <path d="M160 423 C-40 483 160 530 450 477 S770 375 702 325 S595 270 659 226 S790 130 665 91 S311 38 133 120 S119 233 210 240 S385 205 405 160" fill="none" stroke="#ffffff" strokeOpacity=".32" strokeWidth="7" strokeLinecap="round" transform="translate(0,-3)"/><path className="journey-flow" d="M160 423 C-40 483 160 530 450 477 S770 375 702 325 S595 270 659 226 S790 130 665 91 S311 38 133 120 S119 233 210 240 S385 205 405 160" fill="none" stroke="white" strokeWidth="2" strokeDasharray="4 23" strokeLinecap="round"/>
+          <defs>
+            {ribbons.map((ribbon, index) => <linearGradient key={index} id={ribbonId + '-ribbon-' + index} x1="0%" y1="100%" x2="100%" y2="0%">{ribbon.colors.map((color, i) => <stop key={color} offset={i / 2} stopColor={color}/>)}</linearGradient>)}
+          </defs>
+          {ribbons.map((ribbon, index) => (
+            <g key={index} className="journey-ribbon">
+              <path d={ribbon.path} fill="none" stroke={ribbon.colors[1]} strokeWidth="35" strokeOpacity=".19" strokeLinecap="round" className="journey-ribbon-glow"/>
+              <path d={ribbon.path} fill="none" stroke="#fff" strokeWidth="25" strokeOpacity=".93" strokeLinecap="round"/>
+              <path d={ribbon.path} fill="none" stroke={'url(#' + ribbonId + '-ribbon-' + index + ')'} strokeWidth="19" strokeLinecap="round"/>
+              <path d={ribbon.path} fill="none" stroke="#fff" strokeOpacity=".43" strokeWidth="5" strokeLinecap="round" transform="translate(0,-4)"/>
+              <path d={ribbon.path} fill="none" stroke="#fff" strokeWidth="2.5" strokeDasharray="3 22" strokeLinecap="round" className={'journey-flow journey-flow-' + index}/>
+              <path d={ribbon.path} fill="none" stroke="#fff" strokeWidth="5" strokeDasharray="1 130" strokeLinecap="round" className={'journey-flow journey-flow-spark-' + index}/>
+            </g>
+          ))}
         </svg>
         <div className="journey-hub" aria-hidden="true">
-          <div className="journey-hub-halo"/><div className="journey-rays"/><div className="journey-orbit journey-orbit-a"/><div className="journey-orbit journey-orbit-b"/>
+          <div className="journey-hub-halo"/><div className="journey-rays"/><div className="journey-orbit journey-orbit-a"/><div className="journey-orbit journey-orbit-b"/><div className="journey-orbit journey-orbit-c"/>
           <div className="journey-platform"/>
           <img src={OFFICIAL_ZUSTUDY_LOGO_SRC} alt="" className="journey-emblem"/>
           <span className="journey-platform-label">ZUSTUDY</span>
