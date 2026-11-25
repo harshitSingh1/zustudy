@@ -93,3 +93,30 @@
 }
 @media(max-width:1023px) {.journey-crown {display:none}}
 @media(prefers-reduced-motion:reduce) {.journey-card button {transition:none}.journey-card button:hover,.journey-card button:active{transform:none}}
+
+/* Leave room for the descenders in the gradient text's painted background. */
+.hero-gradient-heading {
+  line-height: 1.19;
+  padding-block: .035em .14em;
+  margin-bottom: -.14em;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Reserve a clear central pocket for the brand artwork without changing scene height. */
+@media (min-width:1200px) {
+  .journey-sprint { top:32%; left:35%; width:28%; }
+  .journey-hub { top:54%; left:35%; width:29%; height:22%; }
+  .journey-emblem { bottom:34%; left:19%; width:62%; height:70%; }
+  .journey-platform { bottom:9%; height:36%; }
+  .journey-platform-label { bottom:-4%; }
+  .journey-timetable { left:38%; bottom:0; width:31%; }
+  .journey-focus { right:0; top:65%; width:28%; }
+}
+@media (min-width:1200px) and (max-height:750px) {
+  .journey-hub { top:55%; height:20%; }
+  .journey-emblem { height:66%; }
+  .journey-platform { height:33%; }
+  .journey-platform-label { font-size:9px; }
+}
