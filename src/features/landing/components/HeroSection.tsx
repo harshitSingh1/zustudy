@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, CalendarDays, Timer, BookOpen, Zap, Activity, Trophy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
 import { MotionReveal } from '@/components/motion/MotionPrimitives';
@@ -10,7 +10,9 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
 export function HeroSection() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const journeyLabels = language === 'hi' ? ['योजना', 'फोकस', 'अभ्यास', 'प्रतियोगिता', 'प्रगति', 'उपलब्धि'] : language === 'hinglish' ? ['Plan', 'Focus', 'Practise', 'Compete', 'Progress', 'Achieve'] : ['Plan', 'Focus', 'Practise', 'Compete', 'Progress', 'Achieve'];
+  const journeyDescription = language === 'hi' ? 'विषय, समय सारणी, फोकस, प्रश्न अभ्यास, स्पीड मैथ स्प्रिंट और लीग — आपकी पूरी पढ़ाई एक साथ।' : language === 'hinglish' ? 'Subjects, timetable, focus, question practice, Speed Math Sprint aur leagues — aapki poori study journey ek saath.' : 'Your entire study journey, connected. Plan your timetable, master subjects, sharpen your speed, compete in leagues and unlock achievements.';
   const isAuthenticated = useAuthStore(
     (state) => state.status === 'authenticated' && Boolean(state.user),
   );
@@ -45,7 +47,7 @@ export function HeroSection() {
         className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
       />
 
-      <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-16 pt-10 sm:px-6 md:pb-24 md:pt-16 lg:grid-cols-[0.88fr_1.12fr] lg:gap-12">
+      <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-4 pb-12 pt-10 sm:px-6 md:pb-16 md:pt-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-8">
         {/* Left Column: Focused Editorial Statement & Actions */}
         <MotionReveal className="space-y-6">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
@@ -60,7 +62,7 @@ export function HeroSection() {
           </h1>
 
           <p className="max-w-xl text-base leading-relaxed text-foreground-soft sm:text-lg">
-            {t('landing.hero.body')}
+            {journeyDescription}
           </p>
 
           <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
@@ -80,19 +82,15 @@ export function HeroSection() {
             </a>
           </div>
 
-          <div
-            aria-label={t('landing.hero.eyebrow')}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/60 pt-5 text-xs font-medium text-foreground-soft sm:text-sm"
-          >
-            <span>{t('landing.hero.benefit1')}</span>
-            <span aria-hidden="true" className="text-border-strong">
-              ·
-            </span>
-            <span>{t('landing.hero.benefit2')}</span>
-            <span aria-hidden="true" className="text-border-strong">
-              ·
-            </span>
-            <span>{t('landing.hero.benefit3')}</span>
+          <div className="grid max-w-lg grid-cols-3 gap-3 border-t border-border/40 pt-5 sm:grid-cols-6">
+            {[CalendarDays, Timer, BookOpen, Zap, Activity, Trophy].map((Icon, index) => (
+              <div key={index} className="flex flex-col items-center gap-2 text-center text-xs font-semibold text-foreground-soft">
+                <span className={'grid size-11 place-items-center rounded-xl ' + ['bg-sky-500/10 text-sky-500','bg-violet-500/10 text-violet-500','bg-indigo-500/10 text-indigo-500','bg-orange-500/10 text-orange-500','bg-teal-500/10 text-teal-500','bg-amber-500/10 text-amber-500'][index]}>
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                {journeyLabels[index]}
+              </div>
+            ))}
           </div>
         </MotionReveal>
 
