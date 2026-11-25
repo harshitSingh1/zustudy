@@ -13,6 +13,9 @@ export interface AdminAuditLogRecord {
     | 'question_archive'
     | 'bulk_import'
     | 'taxonomy_edit'
+    | 'student_account_ban'
+    | 'student_account_unban'
+    | 'student_account_delete'
     | 'student_profile_update'
     | 'admin_support_note'
     | 'notification_broadcast'
@@ -60,6 +63,9 @@ const adminAuditLogRecordSchema = z.object({
     'question_archive',
     'bulk_import',
     'taxonomy_edit',
+    'student_account_ban',
+    'student_account_unban',
+    'student_account_delete',
     'student_profile_update',
     'admin_support_note',
     'notification_broadcast',

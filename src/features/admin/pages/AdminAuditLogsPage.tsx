@@ -49,6 +49,9 @@ export function AdminAuditLogsPage() {
             <option value="question_archive">Question Archive</option>
             <option value="bulk_import">Bulk Import</option>
             <option value="taxonomy_edit">Taxonomy Edit</option>
+            <option value="student_account_ban">Account Ban</option>
+            <option value="student_account_unban">Account Unban</option>
+            <option value="student_account_delete">Account Delete</option>
             <option value="student_profile_update">Student Profile Update</option>
           </select>
         </div>

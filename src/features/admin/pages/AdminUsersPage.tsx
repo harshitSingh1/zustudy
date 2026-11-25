@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AdminHeaderNav } from '@/features/admin/components/AdminHeaderNav';
+import { AdminAccountModeration } from '@/features/admin/components/AdminAccountModeration';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTranslation } from '@/i18n';
@@ -24,6 +26,7 @@ export function AdminUsersPage() {
   const error = useAdminStore((s) => s.error);
   const loadStudents = useAdminStore((s) => s.loadStudents);
 
+  const [moderationTarget, setModerationTarget] = useState<{ id: string; name: string } | null>(null);
   const [search, setSearch] = useState('');
   const [examFilter, setExamFilter] = useState('all');
   const [completionFilter, setCompletionFilter] = useState<'all' | 'completed' | 'in_progress'>('all');
@@ -242,6 +245,7 @@ export function AdminUsersPage() {
                         <UserCheck className="size-3" />
                         View Detail
                       </Link>
+                      {!student.isAdmin && <Button variant="outline" size="sm" className="ml-1" onClick={() => setModerationTarget({ id: student.id, name: student.name })}>Manage account</Button>}
                     </td>
                   </tr>
                 ))
@@ -278,6 +282,12 @@ export function AdminUsersPage() {
           </div>
         </div>
       </div>
+      <Dialog open={moderationTarget !== null} onOpenChange={open => { if (!open) setModerationTarget(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Manage {moderationTarget?.name}</DialogTitle></DialogHeader>
+          {moderationTarget && <AdminAccountModeration key={moderationTarget.id} userId={moderationTarget.id} name={moderationTarget.name} onChanged={deleted => { if (deleted) setModerationTarget(null); handlePageChange(deleted && students.length === 1 ? Math.max(1, page - 1) : page); }}/>}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
