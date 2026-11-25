@@ -16411,3 +16411,282 @@ $archive$;
 REVOKE ALL ON FUNCTION public._knockout_snapshot_digest(jsonb),public._knockout_v3_restore(text,jsonb,text),public._knockout_v3_build_seeded_set(text,integer,text[]),public.archive_knockout_v3_completed(integer),public._knockout_v2_assign(),public._knockout_v2_scoring_question(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public._knockout_snapshot_digest(jsonb),public._knockout_v3_restore(text,jsonb,text),public._knockout_v3_build_seeded_set(text,integer,text[]),public._knockout_archive_v3_question(text,text),public._knockout_archive_v3_templates(),public.archive_knockout_v3_completed(integer),public._knockout_v2_scoring_question(uuid,text) TO service_role;
 COMMIT;
+-- ZUSTUDY staging release blocker: enforce Study Room entitlement at the write boundary.
+-- Keep the existing migrations immutable; install as a new additive migration.
+-- Free: one active/scheduled public room, no new private room.
+-- Pro: five active/scheduled rooms. Existing rooms are not deleted or changed.
+
+CREATE OR REPLACE FUNCTION public.check_user_study_room_creation_quota(
+  p_requested_privacy text DEFAULT 'public'
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $quota$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_membership jsonb;
+  v_is_pro boolean;
+  v_active_count integer;
+  v_privacy text := lower(coalesce(p_requested_privacy, 'public'));
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('allowed', false, 'reason', 'auth_required');
+  END IF;
+  IF v_privacy NOT IN ('public', 'private') THEN
+    RETURN jsonb_build_object('allowed', false, 'reason', 'invalid_privacy');
+  END IF;
+
+  v_membership := public.get_current_user_membership();
+  v_is_pro := coalesce((v_membership ->> 'isPro')::boolean, false);
+  SELECT count(*)::integer INTO v_active_count
+  FROM public.study_rooms
+  WHERE host_id = v_user_id AND status IN ('active', 'scheduled');
+
+  IF NOT v_is_pro AND v_privacy = 'private' THEN
+    RETURN jsonb_build_object('allowed', false,
+      'reason', 'private_room_requires_pro', 'tier', 'free',
+      'maxAllowed', 1, 'activeCount', v_active_count);
+  END IF;
+  IF NOT v_is_pro AND v_active_count >= 1 THEN
+    RETURN jsonb_build_object('allowed', false,
+      'reason', 'free_room_limit_reached', 'tier', 'free',
+      'maxAllowed', 1, 'activeCount', v_active_count);
+  END IF;
+  IF v_is_pro AND v_active_count >= 5 THEN
+    RETURN jsonb_build_object('allowed', false,
+      'reason', 'pro_room_limit_reached', 'tier', 'pro',
+      'maxAllowed', 5, 'activeCount', v_active_count);
+  END IF;
+  RETURN jsonb_build_object('allowed', true, 'reason', null,
+    'tier', CASE WHEN v_is_pro THEN 'pro' ELSE 'free' END,
+    'maxAllowed', CASE WHEN v_is_pro THEN 5 ELSE 1 END,
+    'activeCount', v_active_count);
+END;
+$quota$;
+
+REVOKE ALL ON FUNCTION public.check_user_study_room_creation_quota(text)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.check_user_study_room_creation_quota(text)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.enforce_study_room_membership_on_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $guard$
+DECLARE
+  v_member jsonb;
+  v_pro boolean;
+  v_other_active integer;
+  v_limit integer;
+BEGIN
+  -- Keep edits to existing rooms working, including historical/grandfathered rooms.
+  -- Check every creation of an active/scheduled room and relevant entitlement transitions.
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.status NOT IN ('active', 'scheduled') THEN RETURN NEW; END IF;
+    IF OLD.status IN ('active', 'scheduled')
+       AND OLD.host_id IS NOT DISTINCT FROM NEW.host_id
+       AND OLD.room_type IS NOT DISTINCT FROM NEW.room_type
+       AND OLD.access_policy IS NOT DISTINCT FROM NEW.access_policy
+    THEN
+      RETURN NEW;
+    END IF;
+  ELSIF NEW.status NOT IN ('active', 'scheduled') THEN
+    RETURN NEW;
+  END IF;
+
+  -- Admin-managed rooms retain their existing exemption. Normal clients
+  -- cannot self-assign admin via a frontend flag.
+  IF auth.uid() IS NOT NULL AND public.is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  -- Serialize every concurrent creation/reactivation for the same host.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('zustudy:study_rooms:' || NEW.host_id::text, 0)
+  );
+
+  SELECT public.get_current_user_membership() INTO v_member;
+  v_pro := coalesce((v_member ->> 'isPro')::boolean, false);
+  v_limit := CASE WHEN v_pro THEN 5 ELSE 1 END;
+
+  IF NOT v_pro AND (NEW.room_type = 'private'
+      OR NEW.access_policy = 'invite_only') THEN
+    RAISE EXCEPTION 'Private Study Rooms require Pro membership'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT count(*)::integer INTO v_other_active
+  FROM public.study_rooms
+  WHERE host_id = NEW.host_id
+    AND status IN ('active', 'scheduled')
+    AND (TG_OP = 'INSERT' OR id <> NEW.id);
+
+  IF v_other_active >= v_limit THEN
+    RAISE EXCEPTION 'Study Room membership quota exceeded'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$guard$;
+
+REVOKE ALL ON FUNCTION public.enforce_study_room_membership_on_write()
+  FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_enforce_study_room_membership_on_write
+  ON public.study_rooms;
+CREATE TRIGGER trg_enforce_study_room_membership_on_write
+BEFORE INSERT OR UPDATE OF status, room_type, access_policy, host_id
+ON public.study_rooms
+FOR EACH ROW
+EXECUTE FUNCTION public.enforce_study_room_membership_on_write();
+
+COMMENT ON FUNCTION public.enforce_study_room_membership_on_write() IS
+  'Enforces server-authoritative study room Free/Pro quotas with a per-host transaction lock; existing rooms remain intact.';
+-- Secure weekly/biweekly League exam sessions. Additive migration.
+-- The browser can report violations, but cannot extend or restart the server deadline.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.league_secure_exam_sessions (
+  season_id text NOT NULL REFERENCES public.league_seasons(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  deadline_at timestamptz NOT NULL,
+  last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','submitted','forfeited')),
+  incident_count integer NOT NULL DEFAULT 0,
+  last_incident text,
+  ended_at timestamptz,
+  PRIMARY KEY (season_id,user_id),
+  CONSTRAINT league_secure_exam_time_order CHECK (deadline_at > started_at)
+);
+CREATE INDEX league_secure_exam_sessions_expiring
+ ON public.league_secure_exam_sessions(deadline_at) WHERE state='active';
+ALTER TABLE public.league_secure_exam_sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.league_secure_exam_sessions FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.league_secure_exam_sessions TO authenticated;
+DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
+CREATE POLICY secure_exam_read_own ON public.league_secure_exam_sessions
+ FOR SELECT TO authenticated USING (user_id=auth.uid());
+
+CREATE OR REPLACE FUNCTION public.start_secure_league_exam(p_season_id text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog AS $$
+DECLARE v_uid uuid:=auth.uid(); v_season public.league_seasons%ROWTYPE;
+ v_exam public.league_secure_exam_sessions%ROWTYPE; v_now timestamptz:=clock_timestamp();
+BEGIN
+ IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_season FROM public.league_seasons WHERE id=p_season_id;
+ IF NOT FOUND OR v_season.type NOT IN ('weekly','biweekly')
+   OR v_season.status <> 'active' OR v_now NOT BETWEEN v_season.start_at AND v_season.end_at
+   OR jsonb_typeof(v_season.question_ids) IS DISTINCT FROM 'array'
+   OR jsonb_array_length(v_season.question_ids) <> 40 THEN
+   RAISE EXCEPTION 'This League season is not open' USING ERRCODE='42501';
+ END IF;
+ -- Existing (including abandoned) attempts are single-use; no second entry.
+ IF EXISTS (SELECT 1 FROM public.league_participations
+   WHERE season_id=p_season_id AND user_id=v_uid) THEN
+   RAISE EXCEPTION 'This League attempt has already started and cannot be reopened'
+     USING ERRCODE='42501';
+ END IF;
+ INSERT INTO public.league_secure_exam_sessions
+   (season_id,user_id,started_at,deadline_at,last_seen_at)
+ VALUES (p_season_id,v_uid,v_now,LEAST(v_now+interval '30 minutes',v_season.end_at),v_now)
+ ON CONFLICT (season_id,user_id) DO NOTHING;
+ SELECT * INTO v_exam FROM public.league_secure_exam_sessions
+ WHERE season_id=p_season_id AND user_id=v_uid;
+ IF v_exam.started_at IS DISTINCT FROM v_now THEN
+   RAISE EXCEPTION 'A League exam cannot be entered more than once'
+     USING ERRCODE='42501';
+ END IF;
+ RETURN jsonb_build_object('startedAt',v_exam.started_at,
+   'deadlineAt',v_exam.deadline_at,'state',v_exam.state);
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.secure_league_exam_event(
+ p_season_id text,p_event text
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog AS $$
+DECLARE v_uid uuid:=auth.uid(); v_exam public.league_secure_exam_sessions%ROWTYPE;
+ v_now timestamptz:=clock_timestamp(); v_critical boolean;
+BEGIN
+ IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
+ IF p_event NOT IN ('heartbeat','hidden','fullscreen_exit','page_exit',
+ 'copy','paste','cut','contextmenu','restricted_shortcut') THEN
+   RAISE EXCEPTION 'Invalid exam event' USING ERRCODE='22023';
+ END IF;
+ SELECT * INTO v_exam FROM public.league_secure_exam_sessions
+ WHERE season_id=p_season_id AND user_id=v_uid FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'No active secure exam' USING ERRCODE='42501'; END IF;
+ IF v_exam.state <> 'active' THEN
+   RETURN jsonb_build_object('state',v_exam.state,'deadlineAt',v_exam.deadline_at);
+ END IF;
+ IF v_now >= v_exam.deadline_at OR v_now-v_exam.last_seen_at > interval '45 seconds' THEN
+   UPDATE public.league_secure_exam_sessions SET state='forfeited',
+     ended_at=v_now,last_incident='timeout_or_connection_loss'
+   WHERE season_id=p_season_id AND user_id=v_uid;
+ ELSE
+   v_critical:=p_event IN ('hidden','fullscreen_exit','page_exit');
+   UPDATE public.league_secure_exam_sessions
+   SET last_seen_at=CASE WHEN p_event='heartbeat' THEN v_now ELSE last_seen_at END,
+     incident_count=incident_count+CASE WHEN p_event='heartbeat' THEN 0 ELSE 1 END,
+     last_incident=CASE WHEN p_event='heartbeat' THEN last_incident ELSE p_event END,
+     state=CASE WHEN v_critical OR (p_event<>'heartbeat' AND incident_count>=2)
+       THEN 'forfeited' ELSE 'active' END,
+     ended_at=CASE WHEN v_critical OR (p_event<>'heartbeat' AND incident_count>=2)
+       THEN v_now ELSE ended_at END
+   WHERE season_id=p_season_id AND user_id=v_uid;
+ END IF;
+ SELECT * INTO v_exam FROM public.league_secure_exam_sessions
+ WHERE season_id=p_season_id AND user_id=v_uid;
+ RETURN jsonb_build_object('state',v_exam.state,'incidents',v_exam.incident_count,
+ 'deadlineAt',v_exam.deadline_at);
+END; $$;
+
+-- Explicit forfeiture on unload is best-effort; server refusal to start again
+-- remains authoritative even if the browser is terminated abruptly.
+CREATE OR REPLACE FUNCTION public.enforce_secure_league_submission()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=public,pg_catalog AS $$
+DECLARE v_exam public.league_secure_exam_sessions%ROWTYPE; v_now timestamptz:=clock_timestamp();
+BEGIN
+ IF auth.role()='service_role' THEN RETURN NEW; END IF;
+ -- Historic attempts created before this migration are grandfathered.
+ -- New records must originate from a securely started session.
+ SELECT * INTO v_exam FROM public.league_secure_exam_sessions
+ WHERE season_id=NEW.season_id AND user_id=NEW.user_id FOR UPDATE;
+ IF NOT FOUND THEN
+   IF TG_OP='INSERT' THEN
+     RAISE EXCEPTION 'Begin the secure League exam before submitting answers'
+       USING ERRCODE='42501';
+   END IF;
+   RETURN NEW;
+ END IF;
+ IF v_exam.state <> 'active' OR v_now>v_exam.deadline_at
+   OR v_now-v_exam.last_seen_at>interval '45 seconds' THEN
+   RAISE EXCEPTION 'League exam forfeited or timed out; re-entry is prohibited'
+     USING ERRCODE='42501';
+ END IF;
+ IF NEW.attempt_status='submitted' THEN
+   UPDATE public.league_secure_exam_sessions
+     SET state='submitted',ended_at=v_now
+   WHERE season_id=NEW.season_id AND user_id=NEW.user_id;
+ END IF;
+ RETURN NEW;
+END; $$;
+
+DROP TRIGGER IF EXISTS trg_league_secure_exam_enforcement ON public.league_participations;
+CREATE TRIGGER trg_league_secure_exam_enforcement BEFORE INSERT OR UPDATE
+ON public.league_participations FOR EACH ROW
+EXECUTE FUNCTION public.enforce_secure_league_submission();
+
+REVOKE ALL ON FUNCTION public.start_secure_league_exam(text),
+ public.secure_league_exam_event(text,text),
+ public.enforce_secure_league_submission() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.start_secure_league_exam(text),
+ public.secure_league_exam_event(text,text) TO authenticated;
+COMMIT;

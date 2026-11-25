@@ -683,7 +683,9 @@ export function ZustudyLeagueView() {
               data-testid={`league-start-btn-${type}`}
             >
               <Sparkles className="h-4 w-4" />
-              {isInProgress
+              {isInProgress && secureLeagueRequired
+                ? 'Attempt locked — no re-entry'
+                : isInProgress
                 ? `Resume ${isWeekly ? 'Weekly' : 'Biweekly'} League (${
                     Object.values(participation?.responses ?? {}).filter(
                       (r) => r.selectedOptionId !== null,

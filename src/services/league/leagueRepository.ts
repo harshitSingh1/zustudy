@@ -1874,7 +1874,10 @@ export const leagueRepository = {
           p.userId === normalized.userId
         ) && p.id !== normalized.id,
     );
-    leagueParticipationsStore.write([normalized, ...filtered]);
+    // Ranked League results remain invisible locally until their remote
+    // server-verified write succeeds; never display a forged local score.
+    const secureWrite = isSecureLeagueAvailable(normalized.userId) && import.meta.env.MODE !== 'test';
+    if (!secureWrite) leagueParticipationsStore.write([normalized, ...filtered]);
 
     if (isSupabaseConfigured() && isLeagueUuid(normalized.userId)) {
       const supabase = getSupabaseClient();
@@ -1947,6 +1950,7 @@ export const leagueRepository = {
                 ]);
                 return updatedNormalized;
               }
+              if (secureWrite) leagueParticipationsStore.write([normalized, ...filtered]);
               return normalized;
             }
             if (isSecureLeagueAvailable(normalized.userId) && import.meta.env.MODE !== 'test') {

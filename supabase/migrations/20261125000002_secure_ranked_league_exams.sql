@@ -2,7 +2,7 @@
 -- The browser can report violations, but cannot extend or restart the server deadline.
 BEGIN;
 
-CREATE TABLE public.league_secure_exam_sessions (
+CREATE TABLE IF NOT EXISTS public.league_secure_exam_sessions (
   season_id text NOT NULL REFERENCES public.league_seasons(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -20,6 +20,7 @@ CREATE INDEX league_secure_exam_sessions_expiring
 ALTER TABLE public.league_secure_exam_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.league_secure_exam_sessions FROM PUBLIC,anon,authenticated;
 GRANT SELECT ON public.league_secure_exam_sessions TO authenticated;
+DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
 CREATE POLICY secure_exam_read_own ON public.league_secure_exam_sessions
  FOR SELECT TO authenticated USING (user_id=auth.uid());
 

@@ -420,7 +420,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 58 chronological Supabase migrations, 93 public tables, and dependency order', async () => {
+    it('verifies all 60 chronological Supabase migrations, 94 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -490,6 +490,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261124000013_expand_dynamic_knockout_to_150.sql',
         '20261124000014_dynamic_knockout_admin_and_bot_calibration.sql',
         '20261124000015_dynamic_knockout_versioned_archive.sql',
+        '20261125000001_enforce_study_room_membership_at_write_boundary.sql',
+        '20261125000002_secure_ranked_league_exams.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -509,8 +511,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 93 public tables across all 58 chronological migrations.
-      expect(createdTables.size).toBe(93);
+      // Exact 94 public tables across all 60 chronological migrations.
+      expect(createdTables.size).toBe(94);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -551,6 +553,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'league_season_questions',
         'league_season_reward_snapshots',
         'league_seasons',
+        'league_secure_exam_sessions',
         'league_upload_batches',
         'matchmaking_queue',
         'membership_payment_records',
