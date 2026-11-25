@@ -104,47 +104,78 @@
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-/* Reserve a clear central pocket for the brand artwork without changing scene height. */
-@media (min-width:1200px) {
-  .journey-sprint { top:32%; left:35%; width:28%; }
-  .journey-hub { top:54%; left:35%; width:29%; height:22%; }
-  .journey-emblem { bottom:34%; left:19%; width:62%; height:70%; }
-  .journey-platform { bottom:9%; height:36%; }
-  .journey-platform-label { bottom:-4%; }
-  .journey-timetable { left:38%; bottom:0; width:31%; }
-  .journey-focus { right:0; top:65%; width:28%; }
-}
-@media (min-width:1200px) and (max-height:750px) {
-  .journey-hub { top:55%; height:20%; }
-  .journey-emblem { height:66%; }
-  .journey-platform { height:33%; }
-  .journey-platform-label { font-size:9px; }
-}
 
-/* Three luminous ribbons radiate from a larger, unobstructed brand hub. */
-.journey-ribbon-glow { filter: blur(6px); }
-.journey-flow-0 { animation-duration: 5.5s; }
-.journey-flow-1 { animation-duration: 6.5s; }
-.journey-flow-2 { animation-duration: 7.5s; }
+/* The desktop composition is a three-column grid. Natural row heights prevent
+   translated questions, feedback and the centerpiece from overlapping cards. */
+.journey-scene {
+  grid-template-columns: minmax(0,1fr);
+}
+.journey-track { pointer-events:none; }
+.journey-ribbon-glow { filter:blur(7px); animation:journey-aura-breathe 4.8s ease-in-out infinite; }
+.journey-ribbon:nth-of-type(2) .journey-ribbon-glow { animation-delay:-1.6s; }
+.journey-ribbon:nth-of-type(3) .journey-ribbon-glow { animation-delay:-3.2s; }
+.journey-flow-0,.journey-flow-1,.journey-flow-2 { animation:journey-aura-flow 4s linear infinite; }
+.journey-flow-1 { animation-duration:5s; }
+.journey-flow-2 { animation-duration:6s; }
 .journey-flow-spark-0,.journey-flow-spark-1,.journey-flow-spark-2 {
-  filter: drop-shadow(0 0 3px white);
-  animation-duration: 8s;
+  filter:drop-shadow(0 0 4px white);
+  animation:journey-aura-travel 3.6s linear infinite;
+}
+.journey-flow-spark-1 { animation-delay:-1.2s; }
+.journey-flow-spark-2 { animation-delay:-2.4s; }
+@keyframes journey-aura-breathe { 0%,100% { opacity:.38 } 50% { opacity:1 } }
+@keyframes journey-aura-flow { to { stroke-dashoffset:-24 } }
+@keyframes journey-aura-travel { from {stroke-dashoffset:0} to {stroke-dashoffset:-100} }
+
+@media (min-width:640px) and (max-width:1199px) {
+ .journey-scene { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));height:auto; }
 }
 @media (min-width:1200px) {
-  .journey-sprint { top: 29%; left: 35%; width: 28%; }
-  .journey-hub { top: 49%; left: 34%; width: 33%; height: 28%; }
-  .journey-emblem { bottom: 30%; left: 14%; width: 72%; height: 86%; }
-  .journey-platform { bottom: 8%; height: 37%; }
-  .journey-platform-label { bottom: -3%; }
-  .journey-timetable { bottom: 0; left: 38%; width: 31%; }
-  .journey-orbit-c { inset: 58% -22% -10%; transform: rotate(-3deg); opacity: .55; }
-  .journey-hub-halo { inset: -55% -35% -15%; }
+ .journey-scene {
+   display:grid;
+   height:auto;
+   min-height:clamp(440px,calc(100svh - 166px),535px);
+   grid-template-columns:repeat(3,minmax(0,1fr));
+   grid-template-rows:auto minmax(95px,1fr) auto auto;
+   grid-template-areas:
+     "practice timetable focus"
+     "practice hub focus"
+     "progress sprint knockout"
+     "subjects league achievements";
+   gap:16px 18px;
+   align-items:center;
+   padding:12px 5px 8px;
+ }
+ .journey-card {position:relative;inset:auto;width:auto;min-width:0;}
+ .journey-practice {grid-area:practice;}
+ .journey-progress {grid-area:progress;}
+ .journey-subjects {grid-area:subjects;}
+ .journey-timetable {grid-area:timetable;}
+ .journey-hub {grid-area:hub;position:relative;inset:auto;width:100%;height:100%;min-height:110px;align-self:stretch;}
+ .journey-sprint {grid-area:sprint;}
+ .journey-league {grid-area:league;}
+ .journey-focus {grid-area:focus;}
+ .journey-knockout {grid-area:knockout;}
+ .journey-achievements {grid-area:achievements;}
+ .journey-emblem {bottom:30%;left:14%;width:72%;height:82%;}
+ .journey-platform {bottom:12%;height:31%;}
+ .journey-platform-label {bottom:1%;}
+ .journey-orbit-c {inset:58% -15% -5%;transform:rotate(-3deg);opacity:.55;}
+ .journey-hub-halo {inset:-25% -25% -10%;}
+ /* Keep decorative trophy and crown within the allocated card footprint. */
+ .journey-trophy {top:-24px;right:4px;width:39px;height:39px;}
+ .journey-achievements {padding-top:14px;}
+ .journey-podium {position:relative;bottom:auto;left:auto;width:auto;margin-top:4px;}
+ .journey-crown {width:20px;height:20px;top:-10px;}
+ .journey-league .journey-podium {position:absolute;left:auto;right:8px;bottom:10px;width:68px;gap:2px;}
+ .journey-podium>span {width:20px;}
+ .journey-league>div:nth-child(2) {padding-right:68px;}
+ .journey-league>div:nth-child(2) .journey-artwork {width:32px;height:32px;}
 }
 @media (min-width:1200px) and (max-height:760px) {
-  .journey-hub { top: 50%; height: 26%; }
-  .journey-emblem { height: 83%; }
-  .journey-platform { height: 35%; }
+ .journey-scene {gap:12px 15px;grid-template-rows:auto minmax(100px,1fr) auto auto;}
+ .journey-hub {min-height:100px;}
 }
 @media (prefers-reduced-motion:reduce) {
-  .journey-flow { animation:none; }
+ .journey-flow,.journey-ribbon-glow {animation:none;}
 }
