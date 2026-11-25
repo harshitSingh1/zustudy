@@ -148,8 +148,7 @@ GRANT EXECUTE ON FUNCTION public.start_secure_league_exam(text),
 -- Leaderboards must never expose other students' answer JSON via direct SELECT.
 -- The existing SECURITY DEFINER get_shared_league_standings() is the public
 -- scores-only interface and intentionally omits the private responses column.
-DROP POLICY IF EXISTS league_participations_select_submitted_or_own
- ON public.league_participations;
+DROP POLICY IF EXISTS league_participations_select_submitted_or_own ON public.league_participations;
 CREATE POLICY league_participations_select_submitted_or_own
  ON public.league_participations FOR SELECT TO authenticated
  USING (user_id=auth.uid() OR public.is_admin());
