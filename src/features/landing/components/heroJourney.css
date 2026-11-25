@@ -45,3 +45,51 @@
  .journey-flow,.journey-emblem,.journey-sparkle {animation:none}
  .journey-card:hover,.journey-card:focus-within {transform:rotate(var(--tilt,0deg))}
 }
+
+/* Pearlescent surfaces, sculpted details and directional studio lighting. */
+.journey-card {
+ background: radial-gradient(ellipse at 16% 0%,#fff 0%,transparent 62%),linear-gradient(155deg,#fff 10%,#f3f1ff 66%,#e6edff 100%);
+ border:1.5px solid #ffffff;
+ box-shadow:0 2px 0 #d4d1f1,0 5px 0 -1px #c5c6e94d,0 12px 18px -7px #534bbd66,0 20px 30px -15px #4b5bba66,inset 0 2px 3px #fff,inset 0 -3px 7px #b9baf033;
+}
+.dark .journey-card {background:radial-gradient(ellipse at 10% 0%,#343b59,transparent 75%),linear-gradient(145deg,#272e49,#151b31);border-color:#626887;box-shadow:0 3px 0 #11182d,0 13px 24px #06091f99,inset 0 1px 2px #ffffff26}
+.journey-card>div:first-child {text-shadow:0 1px 0 #ffffff80}
+.dark .journey-card>div:first-child {text-shadow:none}
+.journey-card button {transition:background-color .2s,box-shadow .2s,transform .2s;box-shadow:inset 0 1px 1px #ffffff9c,0 2px 4px #6575ab12}
+.journey-card button:hover {box-shadow:inset 0 1px 1px #ffffffb0,0 3px 7px #6575ab40;transform:translateY(-1px)}
+.journey-card button:active {transform:translateY(1px)}
+.journey-artwork {overflow:visible;filter:drop-shadow(0 3px 2px #4b3aa333);flex-shrink:0}
+.journey-avatar {border:2px solid white;box-shadow:0 0 0 2px #a5b4fc66,0 4px 8px #5b68c64d}
+.journey-medallion {border:1px solid white;box-shadow:inset 0 1px 4px #fff,0 3px 6px #6550bb33;background-image:linear-gradient(150deg,#ffffffb0,transparent 70%)}
+.journey-bar {background:linear-gradient(90deg,#0ba4dd,#41e5dd 35%,#14b8d8 80%);box-shadow:inset 2px 1px 2px #ffffff60,inset -2px -1px 2px #006dba40,0 2px 4px #0ea5e933}
+.journey-podium>span {box-shadow:inset 2px 2px 2px #ffffff88,inset -3px 0 2px #432bb74d,0 3px 5px #6247d94d}
+.journey-crown {position:absolute;width:30px;height:30px;top:-23px;left:50%;transform:translateX(-50%);filter:drop-shadow(0 0 5px #ffce50)}
+.journey-podium {position:relative}
+.journey-track {filter:drop-shadow(0 2px 1px #fff) drop-shadow(0 5px 6px #8b5cf655)}
+@media(min-width:1200px) {
+ .journey-league {top:10%}
+ .journey-achievements {top:13%}
+ .journey-progress {top:15%}
+ .journey-trophy {top:-44px;width:59px;height:59px;filter:drop-shadow(0 0 12px #ffdc6580) drop-shadow(0 5px 3px #c78d2340)}
+ .journey-podium {position:absolute;bottom:100%}
+ .journey-sprint {top:34%}
+ .journey-practice {top:38%;width:32%}
+ .journey-knockout {top:39%}
+ .journey-hub {top:52%;height:27%;left:35%;width:30%}
+ .journey-timetable {bottom:0;left:38%;width:32%}
+ .journey-focus {top:65%;width:29%}
+ .journey-platform {bottom:10%;height:42%;background:radial-gradient(ellipse at 48% 30%,#fff 0%,#f4d7ff 22%,#c4a1fa 43%,#8b73ed 65%,#483ed7 96%);box-shadow:0 5px 0 #c2a1ff,0 9px 0 #7754e9,0 15px 0 #4f4ed3,0 18px 0 #2585d3,0 21px 24px #545bdb77,0 0 23px #67e8f988,inset 0 0 0 5px #f6eaffc9,inset 0 0 0 9px #cda8fc}
+ .journey-platform-label {bottom:-3%;text-shadow:0 1px 3px #29258b}
+ .journey-emblem {bottom:33%;width:58%;left:21%;height:87%;filter:drop-shadow(0 0 7px #fff9) drop-shadow(0 8px 7px #5655da80)}
+ .journey-rays {position:absolute;inset:-65% -30% 8%;background:repeating-conic-gradient(from -80deg at 50% 88%,transparent 0deg 11deg,#fff8 14deg 16deg,transparent 19deg 28deg);mask-image:radial-gradient(ellipse at 50% 80%,#000 0%,transparent 69%);opacity:.8}
+ .journey-orbit {position:absolute;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 10px #fff,0 0 20px #22d3ee66;pointer-events:none}
+ .journey-orbit-a {inset:53% -10% -4%;transform:rotate(-8deg)}
+ .journey-orbit-b {inset:48% -17% -8%;transform:rotate(6deg);opacity:.55}
+ .journey-hub-halo {background:radial-gradient(ellipse,#fff 0%,#f5d0fe99 26%,#a78bfa55 47%,#67e8f940 60%,transparent 75%)}
+}
+@media(min-width:1024px) and (max-width:1199px) {
+ .journey-crown {display:none}
+ .journey-card {min-height:0}
+}
+@media(max-width:1023px) {.journey-crown {display:none}}
+@media(prefers-reduced-motion:reduce) {.journey-card button {transition:none}.journey-card button:hover,.journey-card button:active{transform:none}}
