@@ -47,25 +47,25 @@ export function HeroSection() {
         className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
       />
 
-      <div className="mx-auto grid max-w-[1440px] items-center gap-8 px-4 pb-12 pt-10 sm:px-6 md:pb-16 md:pt-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-8">
+      <div className="mx-auto grid max-w-[1360px] items-center gap-6 px-4 py-8 sm:px-6 xl:grid-cols-[0.8fr_1.2fr] xl:gap-7 xl:py-5">
         {/* Left Column: Focused Editorial Statement & Actions */}
-        <MotionReveal className="space-y-6">
+        <MotionReveal className="space-y-4 xl:space-y-5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.hero.eyebrow')}
           </p>
 
-          <h1 className="text-4xl font-extrabold leading-[1.06] tracking-tight text-foreground sm:text-5xl lg:text-[3.5rem]">
+          <h1 className="text-4xl font-extrabold leading-[1.06] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
             <span className="block">{t('landing.hero.titleStart')}</span>{' '}
             <span className="mt-1 block bg-gradient-focus bg-clip-text text-transparent">
               {t('landing.hero.titleHighlight')}
             </span>
           </h1>
 
-          <p className="max-w-xl text-base leading-relaxed text-foreground-soft sm:text-lg">
+          <p className="max-w-xl text-base leading-relaxed text-foreground-soft sm:text-base xl:text-lg">
             {journeyDescription}
           </p>
 
-          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
             <Link
               to={primaryDestination}
               className={buttonVariants({ size: 'lg' })}
@@ -82,10 +82,10 @@ export function HeroSection() {
             </a>
           </div>
 
-          <div className="grid max-w-lg grid-cols-3 gap-3 border-t border-border/40 pt-5 sm:grid-cols-6">
+          <div className="grid max-w-lg grid-cols-3 gap-3 border-t border-border/40 pt-3 sm:grid-cols-6">
             {[CalendarDays, Timer, BookOpen, Zap, Activity, Trophy].map((Icon, index) => (
               <div key={index} className="flex flex-col items-center gap-2 text-center text-xs font-semibold text-foreground-soft">
-                <span className={'grid size-11 place-items-center rounded-xl ' + ['bg-sky-500/10 text-sky-500','bg-violet-500/10 text-violet-500','bg-indigo-500/10 text-indigo-500','bg-orange-500/10 text-orange-500','bg-teal-500/10 text-teal-500','bg-amber-500/10 text-amber-500'][index]}>
+                <span className={'grid size-9 place-items-center rounded-xl ' + ['bg-sky-500/10 text-sky-500','bg-violet-500/10 text-violet-500','bg-indigo-500/10 text-indigo-500','bg-orange-500/10 text-orange-500','bg-teal-500/10 text-teal-500','bg-amber-500/10 text-amber-500'][index]}>
                   <Icon className="size-5" aria-hidden="true" />
                 </span>
                 {journeyLabels[index]}
