@@ -54,9 +54,9 @@ export function HeroSection() {
             {t('landing.hero.eyebrow')}
           </p>
 
-          <h1 className="text-4xl font-extrabold leading-[1.06] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
+          <h1 className="text-4xl font-extrabold leading-[1.16] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
             <span className="block">{t('landing.hero.titleStart')}</span>{' '}
-            <span className="mt-1 block bg-gradient-focus bg-clip-text text-transparent">
+            <span className="hero-gradient-heading mt-0.5 block bg-gradient-focus bg-clip-text text-transparent">
               {t('landing.hero.titleHighlight')}
             </span>
           </h1>
