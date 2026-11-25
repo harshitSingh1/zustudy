@@ -22,6 +22,7 @@ import {
   leagueRepository,
 } from '@/services/league/leagueRepository';
 import { getSupabaseClient } from '@/lib/supabase/client';
+import { beginSecureLeagueAttempt, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import {
   selectCalibratedVirtualOpponent,
   TIER_SKILL_PROFILES,
@@ -1414,6 +1415,11 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     const existingParticipations =
       await leagueRepository.getAllParticipations();
 
+    // Lock the single-use server exam before exposing the first question.
+    const secureSession = isSecureLeagueAvailable(profile.userId) && import.meta.env.MODE !== 'test'
+      ? await beginSecureLeagueAttempt(seasonId)
+      : null;
+
     const { participation, seasonUpdated } = startOrResumeLeagueParticipation({
       season,
       profile,
@@ -1428,7 +1434,10 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     }
 
     await leagueRepository.saveSeason(seasonUpdated);
-    await leagueRepository.saveParticipation(participation);
+    const secureParticipation = secureSession
+      ? { ...participation, startedAt: secureSession.startedAt }
+      : participation;
+    await leagueRepository.saveParticipation(secureParticipation);
 
     const [updatedSeasons, updatedParticipations, seasonAvailability] =
       await Promise.all([
@@ -1442,11 +1451,11 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       seasonAvailability,
       participations: updatedParticipations,
       activeLeagueSeason: seasonUpdated,
-      activeLeagueParticipation: participation,
+      activeLeagueParticipation: secureParticipation,
       selectedLeaderboardSeasonId: seasonUpdated.id,
     });
 
-    return participation;
+    return secureParticipation;
   },
 
   saveSeasonQuestionResponse: async ({

@@ -12,11 +12,13 @@ export function LeagueExamGuard({
   seasonId,
   deadlineAt,
   onForfeit,
+  onDeadline,
   children,
 }: {
   seasonId: string;
   deadlineAt: string;
   onForfeit: () => void;
+  onDeadline: () => void;
   children: ReactNode;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -26,6 +28,9 @@ export function LeagueExamGuard({
   const mounted = useRef(true);
   const forfeitRef = useRef(onForfeit);
   forfeitRef.current = onForfeit;
+  const deadlineRef = useRef(onDeadline);
+  deadlineRef.current = onDeadline;
+  const deadlineSent = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -36,8 +41,9 @@ export function LeagueExamGuard({
       forfeitRef.current();
     };
     const send = async (event: LeagueSecurityEvent) => {
-      if (forfeited.current || inFlight.current) return;
-      inFlight.current = true;
+      const critical = event === 'hidden' || event === 'fullscreen_exit' || event === 'page_exit';
+      if (forfeited.current || (!critical && inFlight.current)) return;
+      if (!critical) inFlight.current = true;
       try {
         const result = await reportSecureLeagueEvent(seasonId, event);
         if (!mounted.current) return;
@@ -52,7 +58,7 @@ export function LeagueExamGuard({
           setNotice('Connection problem: reconnect immediately. The server timer continues.');
         }
       } finally {
-        inFlight.current = false;
+        if (!critical) inFlight.current = false;
       }
     };
 
@@ -89,18 +95,21 @@ export function LeagueExamGuard({
     window.addEventListener('pagehide', pagehide);
 
     const interval = window.setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() >= Date.parse(deadlineAt)) {
-        void send('heartbeat');
-      } else {
-        void send('heartbeat');
+      const current = Date.now();
+      setNow(current);
+      if (!deadlineSent.current && current >= Date.parse(deadlineAt) - 3_000) {
+        deadlineSent.current = true;
+        deadlineRef.current();
       }
-    }, 10_000);
-    void send('heartbeat');
+    }, 1_000);
+    const heartbeat = window.setInterval(() => void send('heartbeat'), 10_000);
+    if (!document.fullscreenElement) void send('fullscreen_exit');
+    else void send('heartbeat');
 
     return () => {
       mounted.current = false;
       window.clearInterval(interval);
+      window.clearInterval(heartbeat);
       for (const event of ['contextmenu', 'copy', 'cut', 'paste']) {
         document.removeEventListener(event, restricted, true);
       }
@@ -108,6 +117,9 @@ export function LeagueExamGuard({
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('fullscreenchange', fullscreen);
       window.removeEventListener('pagehide', pagehide);
+      // Covers SPA navigation away as well as browser navigation; the endpoint
+      // ignores this event for an exam already successfully submitted.
+      void reportSecureLeagueEvent(seasonId, 'page_exit').catch(() => undefined);
       if (document.fullscreenElement && document.exitFullscreen) {
         void document.exitFullscreen().catch(() => undefined);
       }

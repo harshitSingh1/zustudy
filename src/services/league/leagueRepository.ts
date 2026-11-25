@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
 import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
@@ -1948,6 +1949,9 @@ export const leagueRepository = {
               }
               return normalized;
             }
+            if (isSecureLeagueAvailable(normalized.userId) && import.meta.env.MODE !== 'test') {
+              throw new Error('Ranked exam progress rejected by the server: ' + error.message);
+            }
             console.warn(
               '[league] record_league_participation RPC failed; attempting fallback upsert:',
               error,
@@ -1995,6 +1999,7 @@ export const leagueRepository = {
             '[league] Unexpected error persisting league participation:',
             err,
           );
+          if (isSecureLeagueAvailable(normalized.userId) && import.meta.env.MODE !== 'test') throw err;
         }
       }
     }

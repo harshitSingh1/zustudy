@@ -32,7 +32,9 @@ BEGIN
  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
  SELECT * INTO v_season FROM public.league_seasons WHERE id=p_season_id;
  IF NOT FOUND OR v_season.type NOT IN ('weekly','biweekly')
-   OR v_season.status <> 'active' OR v_now NOT BETWEEN v_season.start_at AND v_season.end_at THEN
+   OR v_season.status <> 'active' OR v_now NOT BETWEEN v_season.start_at AND v_season.end_at
+   OR jsonb_typeof(v_season.question_ids) IS DISTINCT FROM 'array'
+   OR jsonb_array_length(v_season.question_ids) <> 40 THEN
    RAISE EXCEPTION 'This League season is not open' USING ERRCODE='42501';
  END IF;
  -- Existing (including abandoned) attempts are single-use; no second entry.
@@ -103,6 +105,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=public,pg_catalog AS $$
 DECLARE v_exam public.league_secure_exam_sessions%ROWTYPE; v_now timestamptz:=clock_timestamp();
 BEGIN
+ IF auth.role()='service_role' THEN RETURN NEW; END IF;
  -- Historic attempts created before this migration are grandfathered.
  -- New records must originate from a securely started session.
  SELECT * INTO v_exam FROM public.league_secure_exam_sessions

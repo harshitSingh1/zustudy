@@ -20,6 +20,8 @@ import { Card } from '@/components/ui/card';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
+import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
+import { LeagueExamGuard } from './LeagueExamGuard';
 import type { ZustudyLeagueSeasonRecord, ZustudyLeagueType } from '@/types/league';
 import { LeagueChampionshipTrophy3D, LeagueTierCrest3D } from './LeagueArtwork3D';
 
@@ -125,6 +127,33 @@ export function ZustudyLeagueView() {
     ZustudyLeagueType | 'knockout'
   >('weekly');
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [examError, setExamError] = useState('');
+  const [isStartingExam, setIsStartingExam] = useState(false);
+  const secureLeagueRequired = isSecureLeagueAvailable(profile?.userId ?? '') && import.meta.env.MODE !== 'test';
+
+  const startRankedExam = async (seasonId: string) => {
+    if (isStartingExam) return;
+    setExamError('');
+    setIsStartingExam(true);
+    let enteredFullscreen = false;
+    try {
+      if (secureLeagueRequired) {
+        if (!document.documentElement.requestFullscreen) {
+          throw new Error('This browser does not support fullscreen ranked exams.');
+        }
+        await document.documentElement.requestFullscreen();
+        enteredFullscreen = true;
+      }
+      await startOrResumeSeasonAttempt(seasonId);
+    } catch (err) {
+      setExamError(err instanceof Error ? err.message : 'Unable to start ranked exam');
+      if (enteredFullscreen && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen().catch(() => undefined);
+      }
+    } finally {
+      setIsStartingExam(false);
+    }
+  };
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -209,7 +238,7 @@ export function ZustudyLeagueView() {
         ? currentQ.statementHi
         : currentQ.statement;
 
-    return (
+    const quizContent = (
       <Card
         className="overflow-hidden border-2 border-primary/40 bg-surface shadow-2xl"
         data-testid="zustudy-league-active-quiz"
@@ -217,16 +246,22 @@ export function ZustudyLeagueView() {
         {/* Top Competition Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/50 px-5 py-4">
           <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={closeActiveLeagueExam}
-              className="gap-1.5"
-              data-testid="league-quiz-save-exit-btn"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Save & Exit
-            </Button>
+            {secureLeagueRequired ? (
+              <span className="rounded-lg border border-amber-500/50 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
+                Exit forfeits your entry
+              </span>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={closeActiveLeagueExam}
+                className="gap-1.5"
+                data-testid="league-quiz-save-exit-btn"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Save & Exit
+              </Button>
+            )}
             <div>
               <div className="flex items-center gap-2">
                 <Badge variant="primary" className="uppercase">
@@ -453,6 +488,24 @@ export function ZustudyLeagueView() {
         )}
       </Card>
     );
+    if (!secureLeagueRequired) return quizContent;
+    const deadlineAt = new Date(Math.min(
+      Date.parse(activeLeagueParticipation.startedAt) + 30 * 60_000,
+      Date.parse(activeLeagueSeason.endAt),
+    )).toISOString();
+    return (
+      <LeagueExamGuard
+        seasonId={activeLeagueSeason.id}
+        deadlineAt={deadlineAt}
+        onForfeit={() => {
+          closeActiveLeagueExam();
+          setExamError('Ranked attempt forfeited: leaving fullscreen, switching apps or repeated restricted actions ends the exam permanently.');
+        }}
+        onDeadline={() => { void submitSeasonAttempt(activeLeagueSeason.id); }}
+      >
+        {quizContent}
+      </LeagueExamGuard>
+    );
   }
 
   const renderCompetitionCard = (
@@ -622,10 +675,10 @@ export function ZustudyLeagueView() {
           ) : (
             <Button
               className="w-full gap-2 font-black tracking-wide"
-              disabled={season.status !== 'active'}
+              disabled={season.status !== 'active' || isStartingExam || (secureLeagueRequired && isInProgress)}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
-                void startOrResumeSeasonAttempt(season.id);
+                void startRankedExam(season.id);
               }}
               data-testid={`league-start-btn-${type}`}
             >
@@ -680,6 +733,8 @@ export function ZustudyLeagueView() {
 
   return (
     <div className="space-y-6" data-testid="zustudy-league-view">
+      {examError && <div role="alert" data-testid="league-exam-error" className="rounded-xl border border-red-500/50 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{examError}</div>}
+      {secureLeagueRequired && <p className="text-sm text-amber-700 dark:text-amber-300">Ranked leagues: 30 minutes, fullscreen only, one attempt. Leaving fullscreen, changing tabs or closing the exam forfeits your entry. Clipboard/right-click attempts are recorded; three warnings end the exam. No re-entry.</p>}
       {/* Two Competition Cards: Weekly League & Biweekly League */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {renderCompetitionCard(weeklySeason, 'weekly', weeklyParticipation)}

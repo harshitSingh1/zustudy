@@ -137,6 +137,32 @@ export function KnockoutArenaView() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [showTierScale, setShowTierScale] = useState(false);
   const questionDisplayedAtRef = useRef<number>(Date.now());
+  const [antiCheatNotice, setAntiCheatNotice] = useState('');
+
+  // Lightweight protection only: 1v1 matches do not force fullscreen.
+  useEffect(() => {
+    if (!activeMatch || activeMatch.status !== 'in_progress') return;
+    const prevent = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setAntiCheatNotice('Right-click, copying and pasting are disabled during 1v1 matches.');
+    };
+    const shortcuts = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'p', 's', 'u'].includes(e.key.toLowerCase())) {
+        prevent(e);
+      }
+    };
+    for (const name of ['contextmenu', 'copy', 'cut', 'paste', 'dragstart']) {
+      document.addEventListener(name, prevent, true);
+    }
+    document.addEventListener('keydown', shortcuts, true);
+    return () => {
+      for (const name of ['contextmenu', 'copy', 'cut', 'paste', 'dragstart']) {
+        document.removeEventListener(name, prevent, true);
+      }
+      document.removeEventListener('keydown', shortcuts, true);
+    };
+  }, [activeMatch?.id, activeMatch?.status]);
 
   const currentQuestionIndex = activeMatch
     ? activeMatch.participantOneAnswers.length
@@ -589,6 +615,11 @@ export function KnockoutArenaView() {
         className="overflow-hidden border-2 border-indigo-500/40 bg-surface shadow-2xl"
         data-testid="knockout-live-match-screen"
       >
+        {antiCheatNotice && (
+          <div role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            {antiCheatNotice}
+          </div>
+        )}
         {/* Top Live Scoreboard */}
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-4 py-4 sm:px-6 text-white">
           <div className="grid grid-cols-3 items-center gap-2 sm:gap-4">
