@@ -24,7 +24,7 @@ export function PageContainer({
   return (
     <div
       className={cn(
-        'mx-auto w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-8',
+        'mx-auto w-full min-w-0 px-3 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8',
         maxWidthClass[maxWidth],
         className,
       )}

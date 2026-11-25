@@ -86,7 +86,7 @@ export function MobileMoreMenu() {
         id="mobile-more-drawer"
         side="right"
         aria-describedby={undefined}
-        className="w-72 max-w-[82vw] gap-3 overflow-y-auto rounded-l-2xl p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:w-80 sm:p-5"
+        className="w-72 max-w-[88vw] gap-3 overflow-y-auto overscroll-contain rounded-l-2xl p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:w-80 sm:p-5"
       >
         <div className="flex flex-col gap-1 pr-8">
           <DrawerTitle className="px-1 text-xs font-extrabold uppercase tracking-wider text-foreground-subtle">
@@ -173,7 +173,7 @@ export function MobileMoreMenu() {
 
           {renderNavList(footerNavItems)}
         </nav>
-        <PWAInstallButton variant="outline" className="mt-auto w-full justify-center sm:hidden" />
+        <PWAInstallButton variant="outline" className="mt-auto min-h-11 w-full justify-center lg:hidden" />
       </DrawerContent>
     </Drawer>
   );

@@ -11,7 +11,7 @@ export function Table({ regionLabel, className, children, ...rest }: TableProps)
       role="region"
       aria-label={regionLabel}
       tabIndex={0}
-      className="w-full overflow-x-auto rounded-lg border border-border bg-surface shadow-card"
+      className="w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border bg-surface shadow-card"
     >
       <table className={cn('w-full border-collapse text-left text-sm text-foreground', className)} {...rest}>
         {children}

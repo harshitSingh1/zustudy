@@ -120,7 +120,7 @@ export function AppLayout() {
   }, [authUser?.id]);
 
   return (
-    <div className="flex min-h-dvh bg-background">
+    <div className="mobile-app-shell flex min-h-dvh min-w-0 bg-background">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
@@ -134,7 +134,7 @@ export function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] focus:outline-none lg:pb-0"
+          className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] focus:outline-none lg:pb-0"
         >
           <Outlet />
         </main>

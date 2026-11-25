@@ -5,9 +5,9 @@ import { useDocumentHeadSeo } from '@/hooks/useDocumentHeadSeo';
 export function PublicLayout() {
   useDocumentHeadSeo();
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh min-w-0 flex-col">
       <BrandHeader />
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="min-w-0 flex-1">
         <Outlet />
       </main>
     </div>

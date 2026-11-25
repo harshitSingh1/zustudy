@@ -106,9 +106,9 @@ export function LandingHeader() {
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-md"
+      className="mobile-safe-header sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-md"
     >
-      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:h-[72px] sm:px-6">
         {/* Left: ZUSTUDY Brand Mark */}
         <BrandMark />
 
@@ -192,7 +192,7 @@ export function LandingHeader() {
           role="region"
           aria-label={t('landing.nav.menuTitle')}
           data-testid="landing-mobile-menu-panel"
-          className="border-b border-border bg-surface-elevated/98 px-4 pb-5 pt-3 shadow-raised backdrop-blur-md lg:hidden"
+          className="max-h-[calc(100dvh-4rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain border-b border-border bg-surface-elevated/98 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-raised backdrop-blur-md lg:hidden"
         >
           <div className="mx-auto flex max-w-7xl flex-col gap-4">
             <nav

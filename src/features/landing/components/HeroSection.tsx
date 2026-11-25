@@ -47,14 +47,14 @@ export function HeroSection() {
         className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
       />
 
-      <div className="mx-auto grid max-w-[1360px] items-center gap-6 px-4 pb-8 pt-12 sm:px-6 sm:pt-14 xl:grid-cols-[0.8fr_1.2fr] xl:gap-7 xl:pb-5 xl:pt-12">
+      <div className="mx-auto grid max-w-[1360px] items-center grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-8 pt-14 sm:px-6 sm:pt-16 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] xl:gap-7 xl:pb-5 xl:pt-16">
         {/* Left Column: Focused Editorial Statement & Actions */}
-        <MotionReveal className="space-y-4 xl:space-y-5">
+        <MotionReveal className="min-w-0 space-y-4 xl:space-y-5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.hero.eyebrow')}
           </p>
 
-          <h1 className="text-4xl font-extrabold leading-[1.16] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
+          <h1 className="text-[clamp(2rem,9vw,2.5rem)] font-extrabold leading-[1.16] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
             <span className="block">{t('landing.hero.titleStart')}</span>{' '}
             <span className="hero-gradient-heading mt-0.5 block bg-gradient-focus bg-clip-text text-transparent">
               {t('landing.hero.titleHighlight')}
@@ -68,7 +68,7 @@ export function HeroSection() {
           <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
             <Link
               to={primaryDestination}
-              className={buttonVariants({ size: 'lg' })}
+              className={buttonVariants({ size: 'lg' }) + ' max-sm:w-full max-sm:whitespace-normal text-center'}
             >
               {t('landing.hero.primaryCta')}
               <ArrowRight aria-hidden="true" className="size-4" />
@@ -76,7 +76,7 @@ export function HeroSection() {
             <a
               href="#how-it-works"
               onClick={handleExploreHowItWorks}
-              className={buttonVariants({ variant: 'outline', size: 'lg' })}
+              className={buttonVariants({ variant: 'outline', size: 'lg' }) + ' max-sm:w-full max-sm:whitespace-normal text-center'}
             >
               {t('landing.hero.secondaryCta')}
             </a>
@@ -95,7 +95,7 @@ export function HeroSection() {
         </MotionReveal>
 
         {/* Right Column (Desktop) & Below Copy (Mobile): Interactive Connected Study Workspace */}
-        <MotionReveal preset="scaleIn" className="w-full">
+        <MotionReveal preset="scaleIn" className="min-w-0 w-full">
           <HeroLearningUniverse />
         </MotionReveal>
       </div>

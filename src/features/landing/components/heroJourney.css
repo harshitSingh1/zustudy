@@ -120,3 +120,26 @@
  .journey-card,.journey-card button {transition:none;}
  .journey-card:hover,.journey-card:focus-within,.journey-card button:hover,.journey-card button:active {transform:none;}
 }
+
+/* Touch-first gallery: feature cards remain real, readable controls on phones. */
+@media (max-width:639px) {
+ .journey-scene {padding:12px;gap:12px;border-radius:24px;}
+ .journey-card {padding:14px;min-width:0;}
+ .journey-card-heading {font-size:14px;margin-bottom:10px;}
+ .journey-card button {min-height:44px;white-space:normal;}
+ .journey-card button span {max-width:100%;}
+ .journey-practice>div:nth-child(2) p:nth-child(2) {font-size:14px;line-height:1.45;}
+ .journey-practice button {font-size:13px;}
+ .journey-timetable button {font-size:12px;}
+ .journey-card .text-\\[11px\\] {font-size:12px;}
+ .journey-card .text-\\[10px\\] {font-size:12px;}
+ .journey-knockout .journey-avatar {width:52px;height:52px;}
+ .journey-achievements .journey-trophy {width:64px;height:64px;}
+ .journey-achievements>div:last-child {gap:8px;}
+ .journey-light {animation:none;filter:blur(24px);}
+}
+@media (min-width:390px) and (max-width:639px) {
+ .journey-scene {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .journey-practice,.journey-timetable,.journey-subjects,.journey-league,.journey-knockout {grid-column:span 2;}
+ .journey-focus>div:nth-child(2) {flex-wrap:wrap;}
+}

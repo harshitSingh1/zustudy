@@ -39,7 +39,7 @@ export function DialogContent({ className, children, size = 'md', hideClose = fa
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] w-full flex-col gap-5 overflow-y-auto rounded-t-xl border border-border-strong bg-surface-elevated p-6 text-foreground shadow-raised outline-none',
+          'fixed inset-x-0 bottom-0 z-50 flex max-h-[min(90dvh,calc(100dvh-env(safe-area-inset-top,0px)-1rem))] w-full min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain rounded-t-xl border border-border-strong bg-surface-elevated p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-foreground shadow-raised outline-none',
           'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
           'sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[calc(100%-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-8',
           sizeClass[size],
