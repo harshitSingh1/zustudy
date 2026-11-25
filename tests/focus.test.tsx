@@ -296,23 +296,42 @@ describe('Prompt 12 — Focus Mode, Precision Study Timer & Session Management',
     const updatedBlock = blocksAfter.find((b) => b.id === createdBlock.id);
     expect(updatedBlock?.status).toBe('completed');
 
-    // Subject metrics and Dashboard snapshot reflect 45 timer minutes and 0 manual minutes
+    // The session is 45 minutes overall, but a run shortly after midnight
+    // legitimately splits its daily study credit between yesterday and today.
+    // Check both days, so the test is valid at any local time of day.
     const subjectsWithMetrics =
       await subjectRepository.getSubjectsWithMetrics(DEMO_USER_ID);
     const physicsMetrics = subjectsWithMetrics.find(
       (s) => s.subject.id === 'subj-physics',
     );
-    expect(physicsMetrics?.timerMinutesToday).toBe(45);
+    expect(physicsMetrics?.totalTimerMinutes).toBe(45);
     expect(physicsMetrics?.manualMinutesToday).toBe(0);
 
     await useDashboardStore.getState().loadDashboard();
-    const dashSnap = await dashboardRepository.getDashboardSnapshot(
-      DEMO_USER_ID,
-      createSeededProfile(),
-      new Date(),
+    const referenceDate = new Date(saved1!.endedAt);
+    const previousDate = new Date(referenceDate);
+    previousDate.setDate(previousDate.getDate() - 1);
+    const [todaySnapshot, previousSnapshot] = await Promise.all([
+      dashboardRepository.getDashboardSnapshot(
+        DEMO_USER_ID,
+        createSeededProfile(),
+        referenceDate,
+      ),
+      dashboardRepository.getDashboardSnapshot(
+        DEMO_USER_ID,
+        createSeededProfile(),
+        previousDate,
+      ),
+    ]);
+    expect(physicsMetrics?.timerMinutesToday).toBe(
+      todaySnapshot.overview.timerStudyMinutes,
     );
-    expect(dashSnap.overview.timerStudyMinutes).toBe(45);
-    expect(dashSnap.overview.manualStudyMinutes).toBe(0);
+    expect(
+      todaySnapshot.overview.timerStudyMinutes +
+      previousSnapshot.overview.timerStudyMinutes,
+    ).toBe(45);
+    expect(todaySnapshot.overview.manualStudyMinutes).toBe(0);
+    expect(previousSnapshot.overview.manualStudyMinutes).toBe(0);
   });
 
   it('5. renders FocusPage (/app/focus), pre-populates from URL query parameters, supports mode switching, custom duration validation, sound popover, and 3-state start/pause/resume/finish flow', async () => {
