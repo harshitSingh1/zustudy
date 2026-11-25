@@ -1,181 +1,122 @@
-.journey-scene { isolation:isolate; }
-.journey-card { z-index:2; background:linear-gradient(145deg,#fff 0%,#f5f5ff 100%); border:1px solid white; box-shadow:0 12px 22px -8px #625bd45c, inset 0 1px 0 white,0 0 12px #ffffff8c; transition:transform .25s ease,box-shadow .25s ease; }
-.dark .journey-card { background:linear-gradient(145deg,#202941,#151c32); border-color:#414b6b; box-shadow:0 10px 25px #0005; }
-.journey-card:hover,.journey-card:focus-within { z-index:5; box-shadow:0 15px 30px -7px #625bd488,0 0 14px #b1a4ff66; }
-.journey-hub { display:none; }
-.journey-track { filter:drop-shadow(0 3px 7px #8b5cf655); }
-.journey-flow { animation:journey-flow 5s linear infinite; }
-@keyframes journey-flow { to { stroke-dashoffset:-108; } }
-@keyframes journey-float { 50% { transform:translateY(-5px); } }
-@keyframes journey-glint { 50% { opacity:.35; } }
-@media(min-width:1024px) {
- .journey-scene { height:clamp(440px,calc(100svh - 166px),535px); }
- .journey-card { position:absolute; transform:rotate(var(--tilt,0deg)); }
- .journey-card:hover,.journey-card:focus-within { transform:translateY(-4px) rotate(0); }
- .journey-progress { top:12%;left:2%;width:29%; }
- .journey-league { top:3%;left:35%;width:29%; }
- .journey-achievements { top:11%;right:1%;width:30%; }
- .journey-sprint { top:32%;left:35%;width:29%; }
- .journey-knockout { top:37%;right:0;width:30%; }
- .journey-practice { top:36%;left:0;width:32%; }
- .journey-focus { top:64%;right:0;width:32%; }
- .journey-subjects { bottom:5%;left:3%;width:32%; }
- .journey-timetable { bottom:1%;left:38%;width:35%; }
- .journey-hub { display:block;position:absolute;left:36%;top:51%;width:29%;height:28%;z-index:1;pointer-events:none; }
- .journey-hub-halo { position:absolute;inset:-40% -30% -10%;background:radial-gradient(ellipse,#fff 0%,#c4b5fd80 35%,#67e8f940 55%,transparent 72%); }
- .journey-platform { position:absolute;bottom:5%;left:0;width:100%;height:42%;border-radius:50%;background:linear-gradient(165deg,#fff 8%,#e9d5ff 30%,#a78bfa 60%,#2563eb);border:2px solid #fff;box-shadow:0 7px 0 #7260da,0 12px 0 #4d54c9,0 18px 22px #545bdb66,inset 0 0 0 6px #ffffff99,0 0 24px #22d3ee88; }
- .journey-emblem { position:absolute;bottom:25%;left:20%;width:60%;height:90%;object-fit:contain;filter:drop-shadow(0 8px 8px #5655da80);animation:journey-float 4s ease-in-out infinite; }
- .journey-platform-label { position:absolute;bottom:1%;left:0;width:100%;text-align:center;color:white;font-size:10px;font-weight:800;letter-spacing:.09em; }
- .journey-sparkle { position:absolute;color:#a855f7;font-size:20px;animation:journey-glint 3s ease-in-out infinite; }
- .journey-sparkle-one { top:5%;right:5%; }
- .journey-sparkle-two { top:28%;left:0;color:#06b6d4;animation-delay:1s; }
- .journey-trophy { filter:drop-shadow(0 0 10px #fbbf2488); }
- .journey-podium { position:absolute;bottom:100%;left:30%;width:40%;margin:0;filter:drop-shadow(0 3px 4px #8b5cf655); }
+/* The hero is an illuminated product gallery, not a diagram. Each tile is a
+   real preview; the atmosphere is decorative and never intercepts input. */
+.hero-gradient-heading {
+  line-height:1.19;
+  padding-block:.035em .14em;
+  margin-bottom:-.14em;
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-box-decoration-break:clone;
+  box-decoration-break:clone;
 }
-/* At narrow desktop widths use a readable stacked layout instead of shrinking tiny controls. */
-@media(min-width:1024px) and (max-width:1199px) {
- .journey-scene { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));height:auto; }
- .journey-card { position:relative;inset:auto;width:auto;transform:none; }
- .journey-card:hover,.journey-card:focus-within {transform:none}
- .journey-track,.journey-hub,.journey-trophy {display:none}
- .journey-podium {position:static;width:auto;margin-top:4px}
+.journey-scene {
+  --spot-x:50%; --spot-y:35%;
+  position:relative;
+  isolation:isolate;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+  padding:16px;
+  border-radius:30px;
+  border:1px solid #ffffffd9;
+  background:linear-gradient(145deg,#f4f8ff 5%,#e4e6ff 45%,#f5e9fc 100%);
+  box-shadow:0 1px 1px #ffffff,inset 0 0 0 3px #ffffff65,0 24px 55px -34px #5053ab99,0 8px 22px -15px #494f9b66;
+}
+.journey-atmosphere {
+  position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:hidden;pointer-events:none;
+  background:radial-gradient(ellipse at var(--spot-x) var(--spot-y),#ffffffeb,transparent 62%);
+}
+.journey-light {position:absolute;display:block;border-radius:50%;filter:blur(34px);opacity:.7;animation:journey-light-drift 12s ease-in-out infinite alternate;}
+.journey-light-cyan {width:60%;height:65%;top:-12%;left:-16%;background:#76dcff;}
+.journey-light-violet {width:65%;height:75%;right:-18%;bottom:-20%;background:#b39bfa;animation-delay:-4s;}
+.journey-light-peach {width:45%;height:48%;top:-20%;right:-12%;background:#ffd0b2;animation-delay:-8s;}
+.journey-grain {position:absolute;inset:0;background-image:radial-gradient(#fff 1px,transparent 1px);background-size:19px 19px;opacity:.24;mask-image:radial-gradient(ellipse at center,transparent 25%,#000 100%);}
+@keyframes journey-light-drift {to{transform:translate(9%,12%) scale(1.14)}}
+.journey-card {
+  position:relative;z-index:1;min-width:0;
+  padding:12px;
+  background:radial-gradient(ellipse at 12% 0%,#fff 0%,transparent 65%),linear-gradient(155deg,#fff 15%,#f5f5ff 70%,#e9edff);
+  border:1px solid #fff;
+  box-shadow:0 2px 0 #d8d7ee,0 5px 0 -1px #c5c6e955,0 13px 20px -12px #534bbd77,inset 0 1px 1px #fff;
+  transition:transform .25s ease,box-shadow .25s ease;
+}
+.journey-card:hover,.journey-card:focus-within {z-index:3;box-shadow:0 3px 0 #d0c9f0,0 17px 27px -12px #5547bf88,inset 0 1px 1px #fff;}
+.journey-card-heading {min-height:18px;}
+.journey-card button {transition:background-color .2s,box-shadow .2s,transform .2s;box-shadow:inset 0 1px 1px #ffffff9c,0 2px 4px #6575ab12;}
+.journey-card button:hover {box-shadow:inset 0 1px 1px #ffffffb0,0 3px 7px #6575ab40;transform:translateY(-1px);}
+.journey-card button:active {transform:translateY(1px);}
+.journey-artwork {overflow:visible;filter:drop-shadow(0 3px 2px #4b3aa333);flex-shrink:0;}
+.journey-avatar {border:2px solid white;box-shadow:0 0 0 2px #a5b4fc66,0 4px 8px #5b68c64d;}
+.journey-medallion {border:1px solid white;box-shadow:inset 0 1px 4px #fff,0 3px 6px #6550bb33;background-image:linear-gradient(150deg,#ffffffb0,transparent 70%);}
+.journey-bar {background:linear-gradient(90deg,#0ba4dd,#41e5dd 35%,#14b8d8 80%);box-shadow:inset 2px 1px 2px #ffffff60,inset -2px -1px 2px #006dba40,0 2px 4px #0ea5e933;}
+.journey-podium {position:relative;}
+.journey-podium>span {box-shadow:inset 2px 2px 2px #ffffff88,inset -3px 0 2px #432bb74d,0 3px 5px #6247d94d;}
+.journey-crown {position:absolute;width:25px;height:25px;top:-20px;left:50%;transform:translateX(-50%);filter:drop-shadow(0 0 5px #ffce50);}
+.journey-trophy {display:block;width:57px;height:57px;margin:0 auto 4px;filter:drop-shadow(0 4px 4px #b9782444);}
+.journey-practice {background:radial-gradient(ellipse at 100% 0%,#ddd7ff,transparent 66%),linear-gradient(145deg,#fff,#f3f0ff);border-color:#fff;}
+.journey-focus {background:radial-gradient(ellipse at 95% 0%,#d8eaff,transparent 70%),linear-gradient(145deg,#fff,#edf1ff);}
+.journey-achievements {background:radial-gradient(ellipse at 50% 30%,#fff0cd,transparent 72%),linear-gradient(145deg,#fff,#fff7ed);}
+.journey-achievements>div:last-child {gap:3px;flex-wrap:wrap;justify-content:center;}
+.journey-progress {background:radial-gradient(ellipse at 100% 100%,#c7f5ef,transparent 70%),linear-gradient(145deg,#fff,#f1fcff);}
+.journey-sprint {background:radial-gradient(ellipse at 95% 50%,#e1d6ff,transparent 70%),linear-gradient(145deg,#fff,#f6f1ff);}
+.journey-knockout {background:radial-gradient(ellipse at 0% 100%,#d5f2ff,transparent 60%),radial-gradient(ellipse at 100% 100%,#f7dafa,transparent 60%),#fff;}
+.journey-focus-ring {box-shadow:0 5px 12px #6e6ae447,inset 0 1px 2px #fff;}
+.journey-practice-art,.journey-speed-art {filter:drop-shadow(0 5px 5px #7164cf40);}
+.dark .journey-scene {border-color:#53618a;background:linear-gradient(145deg,#17233d,#272046 58%,#16223b);box-shadow:inset 0 0 0 3px #ffffff09,0 24px 55px -26px #0009;}
+.dark .journey-atmosphere {background:radial-gradient(ellipse at var(--spot-x) var(--spot-y),#b9c5ff30,transparent 65%);}
+.dark .journey-light {opacity:.24;}
+.dark .journey-card {background:radial-gradient(ellipse at 10% 0%,#343b59,transparent 75%),linear-gradient(145deg,#272e49,#151b31);border-color:#626887;box-shadow:0 3px 0 #11182d,0 13px 24px -9px #06091f99,inset 0 1px 2px #ffffff26;}
+.dark .journey-practice {background:radial-gradient(ellipse at 100% 0%,#503c82,transparent 75%),linear-gradient(145deg,#272e49,#151b31);}
+.dark .journey-focus {background:radial-gradient(ellipse at 100% 0%,#334c82,transparent 75%),linear-gradient(145deg,#272e49,#151b31);}
+.dark .journey-achievements {background:radial-gradient(ellipse at 50% 20%,#664b36,transparent 70%),linear-gradient(145deg,#272e49,#151b31);}
+.dark .journey-progress {background:radial-gradient(ellipse at 100% 100%,#1b565e,transparent 75%),linear-gradient(145deg,#272e49,#151b31);}
+@media(min-width:640px) {
+ .journey-scene {grid-template-columns:repeat(2,minmax(0,1fr));padding:18px;}
+ .journey-practice {grid-column:span 2;}
+}
+@media(min-width:1200px) {
+ .journey-scene {grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding:18px 16px;align-items:stretch;}
+ .journey-card {display:flex;flex-direction:column;justify-content:center;}
+ .journey-card-heading {margin-bottom:8px;}
+ .journey-practice {grid-column:span 5;min-height:156px;}
+ .journey-focus {grid-column:span 4;}
+ .journey-achievements {grid-column:span 3;}
+ .journey-timetable {grid-column:span 4;}
+ .journey-progress {grid-column:span 4;}
+ .journey-sprint {grid-column:span 4;}
+ .journey-subjects {grid-column:span 4;}
+ .journey-knockout {grid-column:span 4;}
+ .journey-league {grid-column:span 4;}
+ .journey-practice .journey-practice-art {width:46px;height:46px;}
+ .journey-practice>div:nth-child(2) p:nth-child(2) {font-size:13px;}
+ .journey-practice button {padding-block:5px;font-size:11px;}
+ .journey-focus-ring {width:64px;height:64px;}
+ .journey-achievements {padding:10px 7px;}
+ .journey-achievements .journey-card-heading {font-size:11px;justify-content:center;}
+ .journey-achievements .journey-medallion,.journey-achievements>div:last-child>span {width:26px;height:26px;}
+ .journey-achievements .journey-medallion .journey-artwork {width:23px;height:23px;}
+ .journey-trophy {width:56px;height:56px;}
+ .journey-speed-art {width:65px;height:65px;}
+ .journey-league>div:nth-child(2) {padding-right:70px;}
+ .journey-league>div:nth-child(2) .journey-artwork {width:38px;height:38px;}
+ .journey-league .journey-podium {position:absolute;right:10px;bottom:12px;width:68px;gap:3px;}
+ .journey-league .journey-podium>span {width:20px;}
+ .journey-crown {width:22px;height:22px;top:-16px;}
+ .journey-subjects,.journey-knockout,.journey-league {min-height:96px;}
+}
+@media(min-width:1200px) and (max-height:750px) {
+ .journey-scene {padding:14px;gap:10px;}
+ .journey-card {padding:10px;}
+ .journey-practice {min-height:144px;}
+ .journey-card-heading {margin-bottom:5px;}
+}
+@media(hover:hover) and (pointer:fine) {
+ .journey-card:hover,.journey-card:focus-within {transform:translateY(-4px);}
 }
 @media(prefers-reduced-motion:reduce) {
- .journey-card {transition:none}
- .journey-flow,.journey-emblem,.journey-sparkle {animation:none}
- .journey-card:hover,.journey-card:focus-within {transform:rotate(var(--tilt,0deg))}
-}
-
-/* Pearlescent surfaces, sculpted details and directional studio lighting. */
-.journey-card {
- background: radial-gradient(ellipse at 16% 0%,#fff 0%,transparent 62%),linear-gradient(155deg,#fff 10%,#f3f1ff 66%,#e6edff 100%);
- border:1.5px solid #ffffff;
- box-shadow:0 2px 0 #d4d1f1,0 5px 0 -1px #c5c6e94d,0 12px 18px -7px #534bbd66,0 20px 30px -15px #4b5bba66,inset 0 2px 3px #fff,inset 0 -3px 7px #b9baf033;
-}
-.dark .journey-card {background:radial-gradient(ellipse at 10% 0%,#343b59,transparent 75%),linear-gradient(145deg,#272e49,#151b31);border-color:#626887;box-shadow:0 3px 0 #11182d,0 13px 24px #06091f99,inset 0 1px 2px #ffffff26}
-.journey-card>div:first-child {text-shadow:0 1px 0 #ffffff80}
-.dark .journey-card>div:first-child {text-shadow:none}
-.journey-card button {transition:background-color .2s,box-shadow .2s,transform .2s;box-shadow:inset 0 1px 1px #ffffff9c,0 2px 4px #6575ab12}
-.journey-card button:hover {box-shadow:inset 0 1px 1px #ffffffb0,0 3px 7px #6575ab40;transform:translateY(-1px)}
-.journey-card button:active {transform:translateY(1px)}
-.journey-artwork {overflow:visible;filter:drop-shadow(0 3px 2px #4b3aa333);flex-shrink:0}
-.journey-avatar {border:2px solid white;box-shadow:0 0 0 2px #a5b4fc66,0 4px 8px #5b68c64d}
-.journey-medallion {border:1px solid white;box-shadow:inset 0 1px 4px #fff,0 3px 6px #6550bb33;background-image:linear-gradient(150deg,#ffffffb0,transparent 70%)}
-.journey-bar {background:linear-gradient(90deg,#0ba4dd,#41e5dd 35%,#14b8d8 80%);box-shadow:inset 2px 1px 2px #ffffff60,inset -2px -1px 2px #006dba40,0 2px 4px #0ea5e933}
-.journey-podium>span {box-shadow:inset 2px 2px 2px #ffffff88,inset -3px 0 2px #432bb74d,0 3px 5px #6247d94d}
-.journey-crown {position:absolute;width:30px;height:30px;top:-23px;left:50%;transform:translateX(-50%);filter:drop-shadow(0 0 5px #ffce50)}
-.journey-podium {position:relative}
-.journey-track {filter:drop-shadow(0 2px 1px #fff) drop-shadow(0 5px 6px #8b5cf655)}
-@media(min-width:1200px) {
- .journey-league {top:10%}
- .journey-achievements {top:13%}
- .journey-progress {top:15%}
- .journey-trophy {top:-44px;width:59px;height:59px;filter:drop-shadow(0 0 12px #ffdc6580) drop-shadow(0 5px 3px #c78d2340)}
- .journey-podium {position:absolute;bottom:100%}
- .journey-sprint {top:34%}
- .journey-practice {top:38%;width:32%}
- .journey-knockout {top:39%}
- .journey-hub {top:52%;height:27%;left:35%;width:30%}
- .journey-timetable {bottom:0;left:38%;width:32%}
- .journey-focus {top:65%;width:29%}
- .journey-platform {bottom:10%;height:42%;background:radial-gradient(ellipse at 48% 30%,#fff 0%,#f4d7ff 22%,#c4a1fa 43%,#8b73ed 65%,#483ed7 96%);box-shadow:0 5px 0 #c2a1ff,0 9px 0 #7754e9,0 15px 0 #4f4ed3,0 18px 0 #2585d3,0 21px 24px #545bdb77,0 0 23px #67e8f988,inset 0 0 0 5px #f6eaffc9,inset 0 0 0 9px #cda8fc}
- .journey-platform-label {bottom:-3%;text-shadow:0 1px 3px #29258b}
- .journey-emblem {bottom:33%;width:58%;left:21%;height:87%;filter:drop-shadow(0 0 7px #fff9) drop-shadow(0 8px 7px #5655da80)}
- .journey-rays {position:absolute;inset:-65% -30% 8%;background:repeating-conic-gradient(from -80deg at 50% 88%,transparent 0deg 11deg,#fff8 14deg 16deg,transparent 19deg 28deg);mask-image:radial-gradient(ellipse at 50% 80%,#000 0%,transparent 69%);opacity:.8}
- .journey-orbit {position:absolute;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 10px #fff,0 0 20px #22d3ee66;pointer-events:none}
- .journey-orbit-a {inset:53% -10% -4%;transform:rotate(-8deg)}
- .journey-orbit-b {inset:48% -17% -8%;transform:rotate(6deg);opacity:.55}
- .journey-hub-halo {background:radial-gradient(ellipse,#fff 0%,#f5d0fe99 26%,#a78bfa55 47%,#67e8f940 60%,transparent 75%)}
-}
-@media(min-width:1024px) and (max-width:1199px) {
- .journey-crown {display:none}
- .journey-card {min-height:0}
-}
-@media(max-width:1023px) {.journey-crown {display:none}}
-@media(prefers-reduced-motion:reduce) {.journey-card button {transition:none}.journey-card button:hover,.journey-card button:active{transform:none}}
-
-/* Leave room for the descenders in the gradient text's painted background. */
-.hero-gradient-heading {
-  line-height: 1.19;
-  padding-block: .035em .14em;
-  margin-bottom: -.14em;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-
-/* The desktop composition is a three-column grid. Natural row heights prevent
-   translated questions, feedback and the centerpiece from overlapping cards. */
-.journey-scene {
-  grid-template-columns: minmax(0,1fr);
-}
-.journey-track { pointer-events:none; }
-.journey-ribbon-glow { filter:blur(7px); animation:journey-aura-breathe 4.8s ease-in-out infinite; }
-.journey-ribbon:nth-of-type(2) .journey-ribbon-glow { animation-delay:-1.6s; }
-.journey-ribbon:nth-of-type(3) .journey-ribbon-glow { animation-delay:-3.2s; }
-.journey-flow-0,.journey-flow-1,.journey-flow-2 { animation:journey-aura-flow 4s linear infinite; }
-.journey-flow-1 { animation-duration:5s; }
-.journey-flow-2 { animation-duration:6s; }
-.journey-flow-spark-0,.journey-flow-spark-1,.journey-flow-spark-2 {
-  filter:drop-shadow(0 0 4px white);
-  animation:journey-aura-travel 3.6s linear infinite;
-}
-.journey-flow-spark-1 { animation-delay:-1.2s; }
-.journey-flow-spark-2 { animation-delay:-2.4s; }
-@keyframes journey-aura-breathe { 0%,100% { opacity:.38 } 50% { opacity:1 } }
-@keyframes journey-aura-flow { to { stroke-dashoffset:-24 } }
-@keyframes journey-aura-travel { from {stroke-dashoffset:0} to {stroke-dashoffset:-100} }
-
-@media (min-width:640px) and (max-width:1199px) {
- .journey-scene { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));height:auto; }
-}
-@media (min-width:1200px) {
- .journey-scene {
-   display:grid;
-   height:auto;
-   min-height:clamp(440px,calc(100svh - 166px),535px);
-   grid-template-columns:repeat(3,minmax(0,1fr));
-   grid-template-rows:auto minmax(95px,1fr) auto auto;
-   grid-template-areas:
-     "practice timetable focus"
-     "practice hub focus"
-     "progress sprint knockout"
-     "subjects league achievements";
-   gap:16px 18px;
-   align-items:center;
-   padding:12px 5px 8px;
- }
- .journey-card {position:relative;inset:auto;width:auto;min-width:0;}
- .journey-practice {grid-area:practice;}
- .journey-progress {grid-area:progress;}
- .journey-subjects {grid-area:subjects;}
- .journey-timetable {grid-area:timetable;}
- .journey-hub {grid-area:hub;position:relative;inset:auto;width:100%;height:100%;min-height:110px;align-self:stretch;}
- .journey-sprint {grid-area:sprint;}
- .journey-league {grid-area:league;}
- .journey-focus {grid-area:focus;}
- .journey-knockout {grid-area:knockout;}
- .journey-achievements {grid-area:achievements;}
- .journey-emblem {bottom:30%;left:14%;width:72%;height:82%;}
- .journey-platform {bottom:12%;height:31%;}
- .journey-platform-label {bottom:1%;}
- .journey-orbit-c {inset:58% -15% -5%;transform:rotate(-3deg);opacity:.55;}
- .journey-hub-halo {inset:-25% -25% -10%;}
- /* Keep decorative trophy and crown within the allocated card footprint. */
- .journey-trophy {top:-24px;right:4px;width:39px;height:39px;}
- .journey-achievements {padding-top:14px;}
- .journey-podium {position:relative;bottom:auto;left:auto;width:auto;margin-top:4px;}
- .journey-crown {width:20px;height:20px;top:-10px;}
- .journey-league .journey-podium {position:absolute;left:auto;right:8px;bottom:10px;width:68px;gap:2px;}
- .journey-podium>span {width:20px;}
- .journey-league>div:nth-child(2) {padding-right:68px;}
- .journey-league>div:nth-child(2) .journey-artwork {width:32px;height:32px;}
-}
-@media (min-width:1200px) and (max-height:760px) {
- .journey-scene {gap:12px 15px;grid-template-rows:auto minmax(100px,1fr) auto auto;}
- .journey-hub {min-height:100px;}
-}
-@media (prefers-reduced-motion:reduce) {
- .journey-flow,.journey-ribbon-glow {animation:none;}
+ .journey-light {animation:none;}
+ .journey-atmosphere {background:radial-gradient(ellipse at 50% 35%,#ffffff90,transparent 62%);}
+ .dark .journey-atmosphere {background:radial-gradient(ellipse at 50% 35%,#b9c5ff30,transparent 65%);}
+ .journey-card,.journey-card button {transition:none;}
+ .journey-card:hover,.journey-card:focus-within,.journey-card button:hover,.journey-card button:active {transform:none;}
 }
