@@ -41,9 +41,8 @@ export function LeagueExamGuard({
       forfeitRef.current();
     };
     const send = async (event: LeagueSecurityEvent) => {
-      const critical = event === 'hidden' || event === 'fullscreen_exit' || event === 'page_exit';
-      if (forfeited.current || (!critical && inFlight.current)) return;
-      if (!critical) inFlight.current = true;
+      if (forfeited.current || (event === 'heartbeat' && inFlight.current)) return;
+      if (event === 'heartbeat') inFlight.current = true;
       try {
         const result = await reportSecureLeagueEvent(seasonId, event);
         if (!mounted.current) return;
@@ -58,7 +57,7 @@ export function LeagueExamGuard({
           setNotice('Connection problem: reconnect immediately. The server timer continues.');
         }
       } finally {
-        if (!critical) inFlight.current = false;
+        if (event === 'heartbeat') inFlight.current = false;
       }
     };
 

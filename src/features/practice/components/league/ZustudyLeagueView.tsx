@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { useLeagueStore } from '@/store/useLeagueStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { LeagueExamGuard } from './LeagueExamGuard';
@@ -94,6 +95,7 @@ export function ZustudyLeagueView() {
   const ui = getLeagueStrings(interfaceLanguage);
 
   const profile = useLeagueStore((s) => s.profile);
+  const authenticatedUser = useAuthStore((s) => s.user);
   const leaderboardProfiles = useLeagueStore((s) => s.leaderboardProfiles);
   const seasons = useLeagueStore((s) => s.seasons);
   const seasonAvailability = useLeagueStore((s) => s.seasonAvailability);
@@ -129,7 +131,7 @@ export function ZustudyLeagueView() {
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [examError, setExamError] = useState('');
   const [isStartingExam, setIsStartingExam] = useState(false);
-  const secureLeagueRequired = isSecureLeagueAvailable(profile?.userId ?? '') && import.meta.env.MODE !== 'test';
+  const secureLeagueRequired = isSecureLeagueAvailable(authenticatedUser?.id ?? profile?.userId ?? '') && import.meta.env.MODE !== 'test';
 
   const startRankedExam = async (seasonId: string) => {
     if (isStartingExam) return;
