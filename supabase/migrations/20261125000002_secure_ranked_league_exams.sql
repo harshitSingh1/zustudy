@@ -21,6 +21,7 @@ ALTER TABLE public.league_secure_exam_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.league_secure_exam_sessions FROM PUBLIC,anon,authenticated;
 GRANT SELECT ON public.league_secure_exam_sessions TO authenticated;
 DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
+DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
 CREATE POLICY secure_exam_read_own ON public.league_secure_exam_sessions
  FOR SELECT TO authenticated USING (user_id=auth.uid());
 
@@ -77,7 +78,7 @@ BEGIN
  IF v_exam.state <> 'active' THEN
    RETURN jsonb_build_object('state',v_exam.state,'deadlineAt',v_exam.deadline_at);
  END IF;
- IF v_now >= v_exam.deadline_at OR v_now-v_exam.last_seen_at > interval '45 seconds' THEN
+ IF v_now > v_exam.deadline_at + interval '10 seconds' OR v_now-v_exam.last_seen_at > interval '45 seconds' THEN
    UPDATE public.league_secure_exam_sessions SET state='forfeited',
      ended_at=v_now,last_incident='timeout_or_connection_loss'
    WHERE season_id=p_season_id AND user_id=v_uid;
@@ -118,7 +119,9 @@ BEGIN
    END IF;
    RETURN NEW;
  END IF;
- IF v_exam.state <> 'active' OR v_now>v_exam.deadline_at
+ IF v_exam.state <> 'active'
+   OR (v_now>v_exam.deadline_at AND
+      (NEW.attempt_status<>'submitted' OR v_now>v_exam.deadline_at+interval '10 seconds'))
    OR v_now-v_exam.last_seen_at>interval '45 seconds' THEN
    RAISE EXCEPTION 'League exam forfeited or timed out; re-entry is prohibited'
      USING ERRCODE='42501';
@@ -141,4 +144,14 @@ REVOKE ALL ON FUNCTION public.start_secure_league_exam(text),
  public.enforce_secure_league_submission() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.start_secure_league_exam(text),
  public.secure_league_exam_event(text,text) TO authenticated;
+
+-- Leaderboards must never expose other students' answer JSON via direct SELECT.
+-- The existing SECURITY DEFINER get_shared_league_standings() is the public
+-- scores-only interface and intentionally omits the private responses column.
+DROP POLICY IF EXISTS league_participations_select_submitted_or_own
+ ON public.league_participations;
+CREATE POLICY league_participations_select_submitted_or_own
+ ON public.league_participations FOR SELECT TO authenticated
+ USING (user_id=auth.uid() OR public.is_admin());
+
 COMMIT;

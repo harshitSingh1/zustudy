@@ -97,7 +97,7 @@ export function LeagueExamGuard({
     const interval = window.setInterval(() => {
       const current = Date.now();
       setNow(current);
-      if (!deadlineSent.current && current >= Date.parse(deadlineAt) - 3_000) {
+      if (!deadlineSent.current && current >= Date.parse(deadlineAt)) {
         deadlineSent.current = true;
         deadlineRef.current();
       }
