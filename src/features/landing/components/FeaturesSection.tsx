@@ -433,8 +433,10 @@ export function FeaturesSection() {
                       <span className="font-mono text-2xl font-extrabold tabular-nums text-foreground">
                         {copy.sections.focusMode.timerReadout[focusMode]}
                       </span>
-                      <span className="mt-0.5 text-[11px] font-medium text-primary">
-                        {copy.sections.focusMode.activeTopic}
+                      <span className="mt-0.5 flex max-w-[92px] flex-col items-center text-[10px] font-medium leading-[1.2] text-primary">
+                        {copy.sections.focusMode.activeTopic.split(' · ').map((line) => (
+                          <span key={line}>{line}</span>
+                        ))}
                       </span>
                     </div>
                   </div>

@@ -25,8 +25,8 @@ export const hinglishLanding: Record<keyof typeof enLanding, string> = {
   'landing.hero.titleHighlight': 'meaningful banayein.',
   'landing.hero.body':
     'Apne subjects, study sessions aur daily progress ko ek aisi rhythm mein layein jo sach mein kaam kare.',
-  'landing.hero.primaryCta': 'Build My Study Plan',
-  'landing.hero.secondaryCta': 'Explore the Experience',
+  'landing.hero.primaryCta': 'Practice Questions',
+  'landing.hero.secondaryCta': 'Build Study Plan',
   'landing.hero.benefit1': 'Structured daily plan',
   'landing.hero.benefit2': 'Distraction-free focus',
   'landing.hero.benefit3': 'Connected practice & revision',

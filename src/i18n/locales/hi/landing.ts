@@ -25,8 +25,8 @@ export const hiLanding: Record<keyof typeof enLanding, string> = {
   'landing.hero.titleHighlight': 'सार्थक बनाएँ।',
   'landing.hero.body':
     'अपने विषयों, अध्ययन सत्रों और दैनिक प्रगति को एक ऐसी लय में जोड़ें जो वास्तव में काम करे।',
-  'landing.hero.primaryCta': 'मेरा स्टडी प्लान बनाएँ',
-  'landing.hero.secondaryCta': 'अनुभव देखें',
+  'landing.hero.primaryCta': 'प्रश्न अभ्यास करें',
+  'landing.hero.secondaryCta': 'स्टडी प्लान बनाएँ',
   'landing.hero.benefit1': 'व्यवस्थित दैनिक योजना',
   'landing.hero.benefit2': 'भटकाव-मुक्त फ़ोकस',
   'landing.hero.benefit3': 'जुड़ा हुआ अभ्यास और रिवीजन',

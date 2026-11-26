@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { ArrowRight, CalendarDays, Timer, BookOpen, Zap, Activity, Trophy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
@@ -9,10 +9,40 @@ import { ROUTES } from '@/lib/constants/routes';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
+function splitIntoGraphemes(word: string): string[] {
+  const IntlWithSegmenter = Intl as typeof Intl & {
+    Segmenter?: new (
+      locales?: string | string[],
+      options?: { granularity?: 'grapheme' | 'word' | 'sentence' },
+    ) => { segment(input: string): Iterable<{ segment: string }> };
+  };
+
+  const segments = IntlWithSegmenter.Segmenter
+    ? Array.from(
+        new IntlWithSegmenter.Segmenter(undefined, { granularity: 'grapheme' }).segment(word),
+        (item) => item.segment,
+      )
+    : Array.from(word);
+
+  const merged: string[] = [];
+  for (const segment of segments) {
+    if (merged.length > 0 && merged[merged.length - 1].endsWith('\u094D')) {
+      merged[merged.length - 1] += segment;
+    } else {
+      merged.push(segment);
+    }
+  }
+  return merged;
+}
+
 export function HeroSection() {
   const { t, language } = useTranslation();
   const journeyLabels = language === 'hi' ? ['योजना', 'फोकस', 'अभ्यास', 'प्रतियोगिता', 'प्रगति', 'उपलब्धि'] : language === 'hinglish' ? ['Plan', 'Focus', 'Practise', 'Compete', 'Progress', 'Achieve'] : ['Plan', 'Focus', 'Practise', 'Compete', 'Progress', 'Achieve'];
-  const journeyDescription = language === 'hi' ? 'विषय, समय सारणी, फोकस, प्रश्न अभ्यास, स्पीड मैथ स्प्रिंट और लीग — आपकी पूरी पढ़ाई एक साथ।' : language === 'hinglish' ? 'Subjects, timetable, focus, question practice, Speed Math Sprint aur leagues — aapki poori study journey ek saath.' : 'A connected study ecosystem for your entire learning journey — plan, study, practise, compete, and grow with subjects, focus, challenges, leagues, progress, and achievements.';
+  const journeyDescription = language === 'hi' ? 'विषय, समय सारणी, फोकस, प्रश्न अभ्यास, स्पीड मैथ स्प्रिंट और लीग — आपकी पूरी पढ़ाई एक साथ।' : language === 'hinglish' ? 'Subjects, timetable, focus, question practice, Speed Math Sprint aur leagues — aapki poori study journey ek saath.' : 'A connected study ecosystem for your entire learning journey, plan, study, practise, compete, and grow with subjects, focus, challenges, leagues, progress, and achievements.';
+  const titleHighlight = t('landing.hero.titleHighlight');
+  const highlightWords = titleHighlight.split(' ');
+  let runningCharIndex = 0;
+
   const isAuthenticated = useAuthStore(
     (state) => state.status === 'authenticated' && Boolean(state.user),
   );
@@ -46,8 +76,32 @@ export function HeroSection() {
 
           <h1 className="hero-journey-title font-extrabold leading-[1.14] tracking-tight text-foreground">
             <span className="block">{t('landing.hero.titleStart')}</span>{' '}
-            <span className="hero-gradient-heading mt-0.5 block bg-gradient-focus bg-clip-text text-transparent">
-              {t('landing.hero.titleHighlight')}
+            <span className="hero-gradient-heading hero-wave-heading mt-0.5 block">
+              <span className="sr-only">{titleHighlight}</span>
+              <span aria-hidden="true">
+                {highlightWords.map((word, wordIndex) => {
+                  const graphemes = splitIntoGraphemes(word);
+                  const wordStartIndex = runningCharIndex;
+                  runningCharIndex += graphemes.length + 1;
+
+                  return (
+                    <span key={`${word}-${wordIndex}`}>
+                      {wordIndex > 0 ? ' ' : null}
+                      <span className="hero-wave-word">
+                        {graphemes.map((char, charOffset) => (
+                          <span
+                            key={`${wordIndex}-${charOffset}`}
+                            className="hero-wave-letter"
+                            style={{ '--char-index': wordStartIndex + charOffset } as CSSProperties}
+                          >
+                            {char}
+                          </span>
+                        ))}
+                      </span>
+                    </span>
+                  );
+                })}
+              </span>
             </span>
           </h1>
 

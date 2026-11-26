@@ -23,8 +23,8 @@ export const enLanding = {
   'landing.hero.titleHighlight': 'study hour count.',
   'landing.hero.body':
     'Bring your subjects, study sessions and daily progress into a rhythm that actually works.',
-  'landing.hero.primaryCta': 'Build My Study Plan',
-  'landing.hero.secondaryCta': 'Explore the Experience',
+  'landing.hero.primaryCta': 'Practice Questions',
+  'landing.hero.secondaryCta': 'Build Study Plan',
   'landing.hero.benefit1': 'Structured daily plan',
   'landing.hero.benefit2': 'Distraction-free focus',
   'landing.hero.benefit3': 'Connected practice & revision',
