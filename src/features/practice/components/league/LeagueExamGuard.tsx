@@ -18,7 +18,7 @@ export function LeagueExamGuard({
   seasonId: string;
   deadlineAt: string;
   onForfeit: () => void;
-  onDeadline: () => void;
+  onDeadline: () => void | Promise<void>;
   children: ReactNode;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -47,7 +47,7 @@ export function LeagueExamGuard({
         const result = await reportSecureLeagueEvent(seasonId, event);
         if (!mounted.current) return;
         if (result.state !== 'active') {
-          forfeit('Exam rule violated or time expired');
+          forfeit('Exam session ended');
         } else if (event !== 'heartbeat') {
           setNotice('Warning ' + (result.incidents ?? 1) +
             ': exam rules reminder. Your timer continues.');
@@ -82,7 +82,7 @@ export function LeagueExamGuard({
     };
     const pagehide = () => {
       void reportSecureLeaguePageExit(seasonId);
-      // Even if reporting fails, a second start is denied by the database.
+      // Even if reporting fails, the server deadline remains unchanged.
     };
 
     for (const event of ['contextmenu', 'copy', 'cut', 'paste']) {
@@ -98,7 +98,7 @@ export function LeagueExamGuard({
       setNow(current);
       if (!deadlineSent.current && current >= Date.parse(deadlineAt)) {
         deadlineSent.current = true;
-        deadlineRef.current();
+        Promise.resolve(deadlineRef.current()).catch(()=>{ deadlineSent.current=false; });
       }
     }, 1_000);
     const heartbeat = window.setInterval(() => void send('heartbeat'), 10_000);

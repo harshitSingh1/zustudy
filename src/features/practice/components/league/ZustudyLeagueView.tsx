@@ -139,17 +139,17 @@ export function ZustudyLeagueView() {
     if (!secureLeagueRequired) return;
     let alive = true;
     const refresh = () => {
-      void fetchLeagueExamStates().then(states => { if (alive) { setExamStates(states); setStateError(''); } })
+      void fetchLeagueExamStates().then(states => { if (alive) { setExamStates(states); setStateError(''); if(Object.entries(states).some(([id,state])=>state==='submitted'&&!participations.some(p=>p.seasonId===id&&p.userId===profile?.userId&&p.attemptStatus==='submitted'))) void refreshSharedLeaderboards(); } })
         .catch(() => { if (alive) { setExamStates(null); setStateError('Unable to verify your entry status. Refresh to retry.'); } });
       void fetchLeagueDisplayNames().then(names=>{if(alive)setDisplayNames(names);}).catch(()=>undefined);
     };
     refresh();
     const timer = window.setInterval(refresh, 10000);
     return () => { alive=false; window.clearInterval(timer); };
-  }, [secureLeagueRequired, authenticatedUser?.id, participations]);
+  }, [secureLeagueRequired, authenticatedUser?.id, participations, profile?.userId, refreshSharedLeaderboards]);
   const submitSafely = async (seasonId: string) => {
     try { await submitSeasonAttempt(seasonId); if(document.fullscreenElement) await document.exitFullscreen().catch(()=>undefined); }
-    catch (err) { setExamError(err instanceof Error ? err.message : 'Submission failed.'); }
+    catch (err) { setExamError(err instanceof Error ? err.message : 'Submission failed.'); throw err; }
   };
   const startRankedExam = async (seasonId: string) => {
     if (isStartingExam) return;
@@ -250,7 +250,7 @@ export function ZustudyLeagueView() {
         setConfirmSubmitOpen(true);
       } else {
         setConfirmSubmitOpen(false);
-        void submitSafely(activeLeagueSeason.id);
+        void submitSafely(activeLeagueSeason.id).catch(()=>undefined);
       }
     };
 
@@ -398,7 +398,7 @@ export function ZustudyLeagueView() {
                 </Button>
               ) : (
                 <Button
-                  onClick={handleRequestSubmit}
+                  disabled={secureLeagueRequired} onClick={handleRequestSubmit}
                   className="gap-2 font-bold"
                   data-testid="league-quiz-final-submit-btn"
                 >
@@ -451,7 +451,7 @@ export function ZustudyLeagueView() {
             <div className="border-t border-border pt-4">
               <Button
                 className="w-full gap-2 font-bold"
-                onClick={handleRequestSubmit}
+                disabled={secureLeagueRequired} onClick={handleRequestSubmit}
                 data-testid="league-palette-submit-btn"
               >
                 <Send className="h-4 w-4" />
@@ -493,7 +493,7 @@ export function ZustudyLeagueView() {
                 <Button
                   onClick={() => {
                     setConfirmSubmitOpen(false);
-                    void submitSafely(activeLeagueSeason.id);
+                    void submitSafely(activeLeagueSeason.id).catch(()=>undefined);
                   }}
                   data-testid="league-submit-confirm-btn"
                 >
@@ -519,8 +519,9 @@ export function ZustudyLeagueView() {
           void refreshSharedLeaderboards();
           setExamError('Attempt ended or was reset. Refresh standings for the latest result.');
         }}
-        onDeadline={() => { void submitSafely(activeLeagueSeason.id); }}
+        onDeadline={() => submitSafely(activeLeagueSeason.id)}
       >
+        {examError && <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">{examError}</p>}
         {quizContent}
       </LeagueExamGuard>
     );
@@ -576,6 +577,7 @@ export function ZustudyLeagueView() {
     const isForfeited = secureLeagueRequired && serverState === 'forfeited';
     const isStarted = secureLeagueRequired && serverState === 'active';
     const statusPending = secureLeagueRequired && examStates === null;
+    const tooLateToStart = secureLeagueRequired && !isStarted && Date.parse(season.endAt)-nowMs < 30*60_000;
     const questionCount = season.questionSnapshots.length || 40;
 
     return (
@@ -699,7 +701,7 @@ export function ZustudyLeagueView() {
           ) : (
             <Button
               className="w-full gap-2 font-black tracking-wide"
-              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited}
+              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited || tooLateToStart}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
                 void startRankedExam(season.id);
@@ -707,7 +709,7 @@ export function ZustudyLeagueView() {
               data-testid={`league-start-btn-${type}`}
             >
               <Sparkles className="h-4 w-4" />
-              {statusPending ? 'Checking entry status…' : isForfeited ? 'Attempt forfeited — not ranked' : isStarted
+              {statusPending ? 'Checking entry status…' : tooLateToStart && !isForfeited ? 'Less than 30 minutes remain' : isForfeited ? 'Attempt forfeited — not ranked' : isStarted
                 ? 'Resume timed attempt'
                 : isInProgress && !secureLeagueRequired
                 ? `Resume ${isWeekly ? 'Weekly' : 'Biweekly'} League (${

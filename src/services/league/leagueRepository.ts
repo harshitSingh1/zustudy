@@ -1675,7 +1675,7 @@ export const leagueRepository = {
             const snapshots: ZustudyLeagueSeasonRecord['questionSnapshots'] = [];
             const inWindow = Date.parse(row.start_at) <= nowMs && nowMs < Date.parse(row.end_at);
             const status = row.status === 'archived' ? 'archived' : nowMs >= Date.parse(row.end_at) ? 'completed'
-              : row.status === 'active' && inWindow && ids.length === 40 && new Set(ids).size === 40 && Date.parse(row.end_at)-nowMs >= 30*60_000 ? 'active' : 'upcoming';
+              : row.status === 'active' && inWindow && ids.length === 40 && new Set(ids).size === 40 ? 'active' : 'upcoming';
             canonical.push({ ...old, id:row.id,type,seasonNumber:row.season_number,title:row.title,startAt:row.start_at,endAt:row.end_at,
               timezone:row.timezone || 'Asia/Kolkata',status,bankId,questionIds:ids,questionSnapshots:snapshots,
               difficultyDistribution: old?.difficultyDistribution ?? {easy:12,medium:20,hard:8},
