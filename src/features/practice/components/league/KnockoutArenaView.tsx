@@ -274,49 +274,49 @@ export function KnockoutArenaView() {
       {key:'opponent',label:resultCopy.opponent,id:completedMatchForResult.participantTwoStudentId,tier:completedMatchForResult.participantTwoTier,summary:p2Summary,winner:!isWin&&!isDraw,own:false}
     ];
     return (
-      <Card className="ko-lobby overflow-hidden border border-border bg-surface p-3 shadow-lg sm:p-5 lg:p-6" data-testid="knockout-match-results">
-        <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
-          <section className="ko-result-hero ko-stage rounded-[24px] border border-white/10 p-5 text-center sm:p-8" data-outcome={outcome}>
+      <Card className="ko-lobby ko-result-compact overflow-hidden border border-border bg-surface p-2.5 shadow-lg sm:p-3" data-testid="knockout-match-results">
+        <div className="mx-auto max-w-6xl space-y-2.5">
+          <section className="ko-result-hero ko-stage rounded-2xl border border-white/10 px-3 py-3 sm:px-5" data-outcome={outcome}>
             <div className="ko-result-orbits" aria-hidden="true"/>
-            <div className="relative z-10 mx-auto max-w-2xl">
-              <div className="ko-result-medallion mx-auto mb-4" aria-hidden="true">{isWin?<Trophy className="size-12"/>:isDraw?<Swords className="size-12"/>:<Zap className="size-12"/>}</div>
-              <div className="ko-result-status inline-flex items-center gap-2 rounded-full border border-current px-4 py-1 text-xs font-black uppercase tracking-[.2em]" data-testid="knockout-result-outcome-badge">{isWin?ui.victory:isDraw?ui.draw:ui.defeat}</div>
-              <h2 className="mt-3 text-3xl font-black tracking-tight text-white sm:text-4xl lg:text-5xl">{isWin?resultCopy.win:isDraw?resultCopy.draw:resultCopy.loss}</h2>
-              <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-indigo-100/85">{early?resultCopy.earlyDesc:resultCopy.done}</p>
-              {early&&<div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-200" data-testid="knockout-early-victory-badge"><Zap className="size-4"/>{resultCopy.early}</div>}
+            <div className="relative z-10 flex items-center gap-3 sm:gap-4">
+              <div className="ko-result-medallion shrink-0" aria-hidden="true">{isWin?<Trophy className="size-7"/>:isDraw?<Swords className="size-7"/>:<Zap className="size-7"/>}</div>
+              <div className="min-w-0 flex-1"><div className="ko-result-status inline-flex items-center gap-2 rounded-full border border-current px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider" data-testid="knockout-result-outcome-badge">{isWin?ui.victory:isDraw?ui.draw:ui.defeat}</div>
+              <h2 className="mt-1 text-xl font-black leading-tight tracking-tight text-white sm:text-2xl lg:text-3xl">{isWin?resultCopy.win:isDraw?resultCopy.draw:resultCopy.loss}</h2>
+              <p className="mt-1 text-xs leading-snug text-indigo-100/85">{early?resultCopy.earlyDesc:resultCopy.done}</p>
+              {early&&<div className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-200" data-testid="knockout-early-victory-badge"><Zap className="size-4"/>{resultCopy.early}</div>}</div>
             </div>
           </section>
-          <div className="relative grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5">
-            {resultPlayers.map(player=><section key={player.key} className={`ko-result-player min-w-0 rounded-[22px] border p-4 sm:p-5 ${player.own?'border-primary/30 bg-primary/5':'border-border bg-surface-elevated'} ${player.winner?'ko-result-winner':''}`} data-testid={`knockout-result-${player.key}-card`}>
+          <div className="relative grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4">
+            {resultPlayers.map(player=><section key={player.key} className={`ko-result-player min-w-0 rounded-2xl border p-3 ${player.own?'border-primary/30 bg-primary/5':'border-border bg-surface-elevated'} ${player.winner?'ko-result-winner':''}`} data-testid={`knockout-result-${player.key}-card`}>
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-widest text-text-secondary">{player.label}</p><p className="break-all font-mono text-sm font-bold text-text-primary" data-testid={`knockout-result-${player.key}-id`}>{player.id}</p>{!player.own&&completedMatchForResult.isVirtualOpponent&&<p className="text-[10px] text-text-secondary">{resultCopy.practice}</p>}</div>
-                <span className="ko-tier-medal !size-14 !rounded-2xl"><LeagueTierCrest3D tier={player.tier} size={44}/></span>
+                <span className="ko-tier-medal !size-10 !rounded-xl"><LeagueTierCrest3D tier={player.tier} size={32}/></span>
               </div>
-              <div className="my-4 flex items-end justify-between gap-2 border-y border-border/70 py-4"><span className="text-xs font-semibold uppercase tracking-wide text-text-secondary">{resultCopy.score}</span><span className={`text-4xl font-black leading-none tabular-nums tracking-tight sm:text-5xl ${player.own?'text-primary':'text-text-primary'}`} data-testid={`knockout-result-${player.key}-score`}>{player.summary.score}</span></div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="my-2 flex items-baseline justify-between gap-2 border-y border-border/70 py-2"><span className="text-xs font-semibold uppercase tracking-wide text-text-secondary">{resultCopy.score}</span><span className={`text-3xl font-black leading-none tabular-nums tracking-tight ${player.own?'text-primary':'text-text-primary'}`} data-testid={`knockout-result-${player.key}-score`}>{player.summary.score}</span></div>
+              <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
                 {[
                   {label:resultCopy.correct,value:player.summary.correctCount,color:'text-emerald-600 dark:text-emerald-400',bg:'bg-emerald-500/5 border-emerald-500/15'},
                   {label:resultCopy.incorrect,value:player.summary.incorrectCount,color:'text-rose-600 dark:text-rose-400',bg:'bg-rose-500/5 border-rose-500/15'},
                   {label:resultCopy.bonus,value:'+'+player.summary.speedBonusTotal,color:'text-amber-600 dark:text-amber-400',bg:'bg-amber-500/5 border-amber-500/15'},
                   {label:player.own?resultCopy.time:resultCopy.tier,value:player.own?Math.round(player.summary.totalTimeTakenMs/1000)+'s':player.tier,color:'text-text-primary',bg:'bg-background border-border'}
-                ].map(stat=><div key={stat.label} className={`min-w-0 rounded-xl border px-3 py-2 ${stat.bg}`}><p className="text-[11px] font-medium text-text-secondary">{stat.label}</p><p className={`break-words text-base font-black tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
+                ].map(stat=><div key={stat.label} className={`min-w-0 rounded-lg border px-2 py-1.5 ${stat.bg}`}><p className="text-[11px] font-medium text-text-secondary">{stat.label}</p><p className={`break-words text-sm font-black tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
               </div>
             </section>)}
             <span aria-hidden="true" className="ko-result-vs absolute left-1/2 top-1/2 z-10 hidden -translate-x-1/2 -translate-y-1/2 sm:grid">VS</span>
           </div>
-          {completedMatchForResult.questionIds.some(id=>id.startsWith('kv2_'))&&<DynamicKnockoutReview match={completedMatchForResult} hindi={isHindiContent}/>}
-          <section className="flex flex-col gap-4 rounded-[22px] border border-primary/20 bg-gradient-to-br from-primary/5 to-surface-elevated p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between" data-testid="knockout-result-rating-summary">
+          <section className="flex flex-col gap-2.5 rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/5 to-surface-elevated p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="knockout-result-rating-summary">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="ko-tier-medal !size-14 !rounded-2xl"><LeagueTierCrest3D tier={resultTierAfter} size={44}/></span>
+              <span className="ko-tier-medal !size-14 !rounded-2xl"><LeagueTierCrest3D tier={resultTierAfter} size={32}/></span>
               <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-text-secondary">{completedMatchForResult.isFriendly?resultCopy.friendly:ui.updatedStanding}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-xl font-black tabular-nums text-text-primary" data-testid="knockout-result-rating-after">{resultRatingAfter} {resultCopy.rating}</span><span className={`rounded-lg px-2 py-1 text-xs font-black ${ratingDelta===0?'bg-surface-muted text-text-secondary':ratingDelta>0?'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400':'bg-rose-500/15 text-rose-600 dark:text-rose-400'}`} data-testid="knockout-result-rating-delta">{ratingDelta>=0?'+':''}{ratingDelta}</span><Badge variant="primary" data-testid="knockout-result-tier-after">{resultTierAfter}</Badge></div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:flex">
-              <Button variant="outline" className="min-h-12 rounded-xl font-bold" onClick={dismissMatchResult} disabled={isStartingMatchmaking} data-testid="knockout-dismiss-result-btn">{ui.backToArena}</Button>
-              <Button className="ko-primary min-h-12 gap-2 rounded-xl border-0 font-black" onClick={()=>void playAgain()} disabled={isStartingMatchmaking} data-testid="knockout-play-again-btn">{isStartingMatchmaking?<Loader2 className="size-4 animate-spin"/>:<Swords className="size-4"/>}{isStartingMatchmaking?ui.starting:ui.playAgain}</Button>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+              <Button variant="outline" className="min-h-10 rounded-xl font-bold" onClick={dismissMatchResult} disabled={isStartingMatchmaking} data-testid="knockout-dismiss-result-btn">{ui.backToArena}</Button>
+              <Button className="ko-primary min-h-10 gap-2 rounded-xl border-0 font-black" onClick={()=>void playAgain()} disabled={isStartingMatchmaking} data-testid="knockout-play-again-btn">{isStartingMatchmaking?<Loader2 className="size-4 animate-spin"/>:<Swords className="size-4"/>}{isStartingMatchmaking?ui.starting:ui.playAgain}</Button>
             </div>
           </section>
+          {completedMatchForResult.questionIds.some(id=>id.startsWith('kv2_'))&&<DynamicKnockoutReview match={completedMatchForResult} hindi={isHindiContent}/>}
         </div>
       </Card>
     );
