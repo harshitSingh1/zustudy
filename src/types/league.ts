@@ -149,6 +149,7 @@ export interface KnockoutParticipantSummary {
 
 export interface KnockoutMatchRecord {
   id: Id;
+  isFriendly?: boolean;
   participantOneId: Id;
   participantOneStudentId: string;
   participantOneRating: number;

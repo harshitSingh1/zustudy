@@ -743,6 +743,7 @@ export const leagueRepository = {
         virtual_opponent_id?: string | null;
         participant_two_student_id: string;
         is_virtual_opponent: boolean;
+        is_friendly?: boolean;
         question_ids?: string[];
         status: KnockoutMatchRecord['status'];
         started_at: string;
@@ -810,6 +811,7 @@ export const leagueRepository = {
               (selfIsP2 ? ratingChanges.playerOneTierBefore : ratingChanges.playerTwoTierBefore) ??
               getLeagueTierName(selfIsP2 ? p1RatingBefore : p2RatingBefore),
             isVirtualOpponent: row.is_virtual_opponent,
+            isFriendly: Boolean(row.is_friendly),
             questionIds: Array.isArray(row.question_ids) ? row.question_ids : [],
             questionSnapshots: [],
             participantOneAnswers: [],
@@ -836,7 +838,7 @@ export const leagueRepository = {
             finalSummary: !selfIsP2 && finalScores.playerOne && finalScores.playerTwo
                 ? (finalScores as KnockoutMatchRecord['finalSummary'])
                 : null,
-            ratingApplied: row.status === 'completed',
+            ratingApplied: row.status === 'completed' && !row.is_friendly,
           };
           byId.set(row.id, localCopy
             ? { ...localCopy, ...mappedMatch,
@@ -1407,7 +1409,7 @@ export const leagueRepository = {
     const ownBefore = Number(changes[actorIsP1 ? 'playerOneRatingBefore' : 'playerTwoRatingBefore'] ?? match.participantOneRating);
     const oppBefore = Number(changes[actorIsP1 ? 'playerTwoRatingBefore' : 'playerOneRatingBefore'] ?? match.participantTwoRating);
     const next: KnockoutMatchRecord = {
-      ...match, questionIds: serverQuestionIds, questionSnapshots,
+      ...match, isFriendly: Boolean(row.is_friendly), questionIds: serverQuestionIds, questionSnapshots,
       participantOneRating: ownBefore,
       participantTwoRating: row.is_virtual_opponent
         ? Number(state.participant_two_rating ?? oppBefore) : oppBefore,
@@ -1439,7 +1441,7 @@ export const leagueRepository = {
         playerTwo: { ...localResult.finalSummary.playerTwo, ratingBefore: oppBefore, ratingAfter: oppAfter, ratingDelta: oppAfter - oppBefore },
       } : null;
       next.outcomeForPlayerOne = outcome;
-      next.ratingApplied = true;
+      next.ratingApplied = !next.isFriendly;
       next.lifecycleState = 'result_displayed';
     }
     await this.saveKnockoutMatch(next);

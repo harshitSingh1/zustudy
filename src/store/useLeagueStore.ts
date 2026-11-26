@@ -492,7 +492,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       // Rebuild recent completed-match results from canonical server answers
       // rather than displaying empty or stale local history after refresh.
       const userMatches = await Promise.all(
-        allMatches.filter((m) => m.participantOneId === userId).map(async (m) => {
+        allMatches.filter((m) => m.participantOneId === userId && !m.isFriendly).map(async (m) => {
           if (!isServerMatch(m) || m.status !== 'completed' || m.finalSummary) return m;
           try {
             return await leagueRepository.syncRemoteKnockoutMatch(m);

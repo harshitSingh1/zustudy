@@ -24,6 +24,7 @@ import {
   LEAGUE_TIER_DEFINITIONS,
 } from '@/services/league/leagueRatingEngine';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
+import { FriendKnockoutInvite } from './FriendKnockoutInvite';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { DynamicKnockoutReview } from './DynamicKnockoutReview';
@@ -136,6 +137,7 @@ export function KnockoutArenaView() {
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [showTierScale, setShowTierScale] = useState(false);
+  const [friendWaiting,setFriendWaiting]=useState(false);
   const questionDisplayedAtRef = useRef<number>(Date.now());
   const [antiCheatNotice, setAntiCheatNotice] = useState('');
 
@@ -448,7 +450,7 @@ export function KnockoutArenaView() {
               <LeagueTierCrest3D tier={resultTierAfter} size={44} />
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
-                  {ui.updatedStanding}
+                  {completedMatchForResult.isFriendly?'Friendly match · rating unchanged':ui.updatedStanding}
                 </p>
                 <div className="flex items-center gap-2">
                   <span
@@ -1112,7 +1114,7 @@ export function KnockoutArenaView() {
 
             <Button
               size="lg"
-              disabled={isStartingMatchmaking}
+              disabled={isStartingMatchmaking||friendWaiting}
               onClick={() => void startMatchmaking()}
               className="gap-2.5 px-7 font-black tracking-wide shadow-lg"
               data-testid="knockout-find-opponent-btn"
@@ -1125,6 +1127,7 @@ export function KnockoutArenaView() {
               {isStartingMatchmaking ? ui.starting : ui.findOpponent}
             </Button>
           </div>
+          <FriendKnockoutInvite disabled={isStartingMatchmaking} onWaitingChange={setFriendWaiting}/>
         </div>
       </div>
     </Card>
