@@ -56,3 +56,19 @@ export async function reportSecureLeaguePageExit(seasonId: string): Promise<void
     // Browser navigation can discard keepalive; server single-entry rule survives.
   }
 }
+
+export type LeagueExamState = 'active' | 'submitted' | 'forfeited';
+export async function fetchLeagueExamStates(): Promise<Record<string, LeagueExamState>> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Secure exam connection unavailable');
+  const { data, error } = await client.rpc('get_my_league_exam_states' as never);
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((data as unknown as {season_id:string;state:LeagueExamState}[] ?? []).map(row=>[row.season_id,row.state]));
+}
+export async function fetchLeagueDisplayNames(): Promise<Record<string,string>> {
+  const client = getSupabaseClient();
+  if (!client) return {};
+  const { data, error } = await client.rpc('get_league_display_names' as never);
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((data as unknown as {user_id:string;display_name:string}[] ?? []).map(row=>[row.user_id,row.display_name]));
+}

@@ -5,13 +5,11 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Crown,
   Medal,
   RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
-  Swords,
   Trophy,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -21,10 +19,11 @@ import { resolveEducationalContentLanguage } from '@/services/questionBank/appro
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
-import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
+import { buildLeaguePracticeCompetitors } from '@/services/league/leaguePracticeCompetitors';
+import { fetchLeagueExamStates, fetchLeagueDisplayNames, type LeagueExamState, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { LeagueExamGuard } from './LeagueExamGuard';
 import type { ZustudyLeagueSeasonRecord, ZustudyLeagueType } from '@/types/league';
-import { LeagueChampionshipTrophy3D, LeagueTierCrest3D } from './LeagueArtwork3D';
+import { LeagueChampionshipTrophy3D } from './LeagueArtwork3D';
 
 function formatSeasonDateRange(startsAt: string, endsAt: string): string {
   const s = new Date(startsAt);
@@ -96,7 +95,6 @@ export function ZustudyLeagueView() {
 
   const profile = useLeagueStore((s) => s.profile);
   const authenticatedUser = useAuthStore((s) => s.user);
-  const leaderboardProfiles = useLeagueStore((s) => s.leaderboardProfiles);
   const seasons = useLeagueStore((s) => s.seasons);
   const seasonAvailability = useLeagueStore((s) => s.seasonAvailability);
   const participations = useLeagueStore((s) => s.participations);
@@ -126,13 +124,34 @@ export function ZustudyLeagueView() {
   );
 
   const [selectedLeaderboardTab, setSelectedLeaderboardTab] = useState<
-    ZustudyLeagueType | 'knockout'
+    ZustudyLeagueType
   >('weekly');
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [examError, setExamError] = useState('');
   const [isStartingExam, setIsStartingExam] = useState(false);
   const secureLeagueRequired = isSecureLeagueAvailable(authenticatedUser?.id ?? profile?.userId ?? '') && import.meta.env.MODE !== 'test';
 
+  const [examStates, setExamStates] = useState<Record<string, LeagueExamState> | null>(null);
+  const [displayNames, setDisplayNames] = useState<Record<string,string>>({});
+  const [stateError, setStateError] = useState('');
+  const [showPractice, setShowPractice] = useState(false);
+  useEffect(() => {
+    setExamStates(null); setDisplayNames({}); setStateError('');
+    if (!secureLeagueRequired) return;
+    let alive = true;
+    const refresh = () => {
+      void fetchLeagueExamStates().then(states => { if (alive) { setExamStates(states); setStateError(''); } })
+        .catch(() => { if (alive) { setExamStates(null); setStateError('Unable to verify your entry status. Refresh to retry.'); } });
+      void fetchLeagueDisplayNames().then(names=>{if(alive)setDisplayNames(names);}).catch(()=>undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 10000);
+    return () => { alive=false; window.clearInterval(timer); };
+  }, [secureLeagueRequired, authenticatedUser?.id, participations]);
+  const submitSafely = async (seasonId: string) => {
+    try { await submitSeasonAttempt(seasonId); }
+    catch (err) { setExamError(err instanceof Error ? err.message : 'Submission failed.'); }
+  };
   const startRankedExam = async (seasonId: string) => {
     if (isStartingExam) return;
     setExamError('');
@@ -231,7 +250,7 @@ export function ZustudyLeagueView() {
         setConfirmSubmitOpen(true);
       } else {
         setConfirmSubmitOpen(false);
-        void submitSeasonAttempt(activeLeagueSeason.id);
+        void submitSafely(activeLeagueSeason.id);
       }
     };
 
@@ -478,7 +497,7 @@ export function ZustudyLeagueView() {
                 <Button
                   onClick={() => {
                     setConfirmSubmitOpen(false);
-                    void submitSeasonAttempt(activeLeagueSeason.id);
+                    void submitSafely(activeLeagueSeason.id);
                   }}
                   data-testid="league-submit-confirm-btn"
                 >
@@ -503,7 +522,7 @@ export function ZustudyLeagueView() {
           closeActiveLeagueExam();
           setExamError('Ranked attempt forfeited: leaving fullscreen, switching apps or repeated restricted actions ends the exam permanently.');
         }}
-        onDeadline={() => { void submitSeasonAttempt(activeLeagueSeason.id); }}
+        onDeadline={() => { void submitSafely(activeLeagueSeason.id); }}
       >
         {quizContent}
       </LeagueExamGuard>
@@ -554,8 +573,12 @@ export function ZustudyLeagueView() {
     }
 
     const countdownLabel = formatSeasonCountdown(season.endAt, nowMs);
-    const isSubmitted = participation?.attemptStatus === 'submitted';
+    const serverState = examStates?.[season.id];
+    const isSubmitted = secureLeagueRequired ? serverState === 'submitted' : participation?.attemptStatus === 'submitted';
     const isInProgress = participation?.attemptStatus === 'in_progress';
+    const isForfeited = secureLeagueRequired && serverState === 'forfeited';
+    const isStarted = secureLeagueRequired && serverState === 'active';
+    const statusPending = secureLeagueRequired && examStates === null;
     const questionCount = season.questionSnapshots.length || 40;
 
     return (
@@ -645,6 +668,8 @@ export function ZustudyLeagueView() {
             </span>
           </div>
 
+          {isForfeited && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">Attempt ended without a valid submission. No ranked score was recorded; one-entry rules prohibit re-entry.</p>}
+          {isStarted && <p className="rounded-xl border border-border p-3 text-xs">Attempt already started. Return to the original exam window if it is still open. No score appears until submission succeeds.</p>}
           {isSubmitted && participation && (
             <div
               className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs"
@@ -677,7 +702,7 @@ export function ZustudyLeagueView() {
           ) : (
             <Button
               className="w-full gap-2 font-black tracking-wide"
-              disabled={season.status !== 'active' || isStartingExam || (secureLeagueRequired && isInProgress)}
+              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited || isStarted}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
                 void startRankedExam(season.id);
@@ -685,9 +710,9 @@ export function ZustudyLeagueView() {
               data-testid={`league-start-btn-${type}`}
             >
               <Sparkles className="h-4 w-4" />
-              {isInProgress && secureLeagueRequired
-                ? 'Attempt locked — no re-entry'
-                : isInProgress
+              {statusPending ? 'Checking entry status…' : isForfeited ? 'Attempt forfeited — not ranked' : isStarted
+                ? 'Attempt already started'
+                : isInProgress && !secureLeagueRequired
                 ? `Resume ${isWeekly ? 'Weekly' : 'Biweekly'} League (${
                     Object.values(participation?.responses ?? {}).filter(
                       (r) => r.selectedOptionId !== null,
@@ -707,30 +732,12 @@ export function ZustudyLeagueView() {
   const biweeklyLeaderboard = biweeklySeason
     ? getSeasonLeaderboard(biweeklySeason.id).entries
     : [];
-  const knockoutRatingsLeaderboard = [...leaderboardProfiles]
-    .filter((p) => Boolean(p.studentId))
-    .sort((a, b) => {
-      if (b.rating !== a.rating) return b.rating - a.rating;
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      return a.studentId.localeCompare(b.studentId);
-    })
-    .map((p, idx) => ({
-      ...p,
-      rank: idx + 1,
-      isCurrentUser: Boolean(profile?.userId && p.userId === profile.userId),
-    }));
-
-  const activeLeaderboard =
-    selectedLeaderboardTab === 'weekly'
-      ? weeklyLeaderboard
-      : selectedLeaderboardTab === 'biweekly'
-        ? biweeklyLeaderboard
-        : [];
+  const activeLeaderboard = selectedLeaderboardTab === 'weekly' ? weeklyLeaderboard : biweeklyLeaderboard;
   const activeLeaderboardSeason =
     selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
-  const myRankEntry = activeLeaderboard.find((e) => e.isCurrentUser);
+  const practiceEntries = activeLeaderboardSeason ? buildLeaguePracticeCompetitors(activeLeaderboardSeason) : [];
 
-  const handleSelectLeaderboardTab = (tab: ZustudyLeagueType | 'knockout') => {
+  const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
     void refreshSharedLeaderboards();
   };
@@ -748,7 +755,7 @@ export function ZustudyLeagueView() {
         )}
       </div>
 
-      {/* Live Season & 1v1 Ratings Leaderboard */}
+      {/* Live Season Leaderboard */}
       <Card
         className="overflow-hidden border border-border bg-surface p-6 shadow-md space-y-5"
         data-testid="zustudy-league-leaderboard-card"
@@ -790,19 +797,7 @@ export function ZustudyLeagueView() {
               >
                 Biweekly League ({biweeklyLeaderboard.length})
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectLeaderboardTab('knockout')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                  selectedLeaderboardTab === 'knockout'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-                data-testid="leaderboard-tab-knockout"
-              >
-                <Swords className="h-3.5 w-3.5" />
-                1v1 Ratings ({knockoutRatingsLeaderboard.length})
-              </button>
+
             </div>
             <Button
               type="button"
@@ -833,225 +828,35 @@ export function ZustudyLeagueView() {
           </div>
         )}
 
-        {/* 1v1 Knockout Global Ratings Leaderboard */}
-        {selectedLeaderboardTab === 'knockout' ? (
-          knockoutRatingsLeaderboard.length === 0 ? (
-            <div
-              className="rounded-2xl border border-dashed border-border bg-surface-muted/30 p-8 text-center space-y-2"
-              data-testid="leaderboard-knockout-empty-state"
-            >
-              <Swords className="mx-auto h-10 w-10 text-text-muted" />
-              <h4 className="text-base font-bold text-text-primary">
-                No 1v1 Knockout Ratings Recorded Yet
-              </h4>
-              <p className="mx-auto max-w-md text-xs text-text-secondary">
-                Complete a 1v1 Knockout battle to appear on the live ratings leaderboard.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-surface-muted/60 text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                  <tr>
-                    <th className="px-4 py-3">Rank</th>
-                    <th className="px-4 py-3">Student ID</th>
-                    <th className="px-4 py-3">Tier</th>
-                    <th className="px-4 py-3 text-right">Rating</th>
-                    <th className="px-4 py-3 text-right">W / L / D</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {knockoutRatingsLeaderboard.map((entry) => (
-                    <tr
-                      key={entry.userId}
-                      className={
-                        entry.isCurrentUser
-                          ? 'bg-primary/10 font-semibold'
-                          : 'hover:bg-surface-muted/40'
-                      }
-                      data-testid={`knockout-leaderboard-row-${entry.studentId}`}
-                    >
-                      <td className="px-4 py-3 font-mono font-black text-text-primary">
-                        #{entry.rank}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-text-primary">
-                        {entry.studentId}
-                        {entry.isCurrentUser && (
-                          <span className="ml-2 rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">
-                            YOU
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="inline-flex items-center gap-1.5">
-                          <LeagueTierCrest3D tier={entry.tier} size={20} />
-                          <span>{entry.tier}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-black text-primary">
-                        {entry.rating}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-text-secondary">
-                        {entry.wins}W / {entry.losses}L / {entry.draws}D
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : (
-        <>
-        {/* Highlight Current Student Standing if submitted */}
-        {myRankEntry && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-primary/40 bg-primary/10 px-5 py-3.5"
-            data-testid="leaderboard-current-user-banner"
-          >
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary font-mono text-sm font-black text-white">
-                #{myRankEntry.rank}
-              </span>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-primary">
-                  Your Current Season Rank
-                </p>
-                <p className="font-mono text-sm font-black text-text-primary">
-                  {myRankEntry.studentId} • {myRankEntry.leagueTier}
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-xl font-black text-primary">
-                {myRankEntry.score} pts
-              </p>
-              <p className="text-[11px] text-text-secondary">
-                {myRankEntry.correctCount}/40 correct
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Leaderboard Table or Honest Empty State */}
+        {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
         {activeLeaderboard.length === 0 ? (
-          <div
-            className="rounded-2xl border border-dashed border-border bg-surface-muted/30 p-8 text-center space-y-2"
-            data-testid="leaderboard-empty-state"
-          >
+          <div className="rounded-2xl border border-dashed border-border p-8 text-center space-y-2" data-testid="leaderboard-empty-state">
             <Medal className="mx-auto h-10 w-10 text-text-muted" />
-            <h4 className="text-base font-bold text-text-primary">
-              No Submissions Recorded Yet for{' '}
-              {activeLeaderboardSeason?.title ?? 'This Season'}
-            </h4>
-            <p className="mx-auto max-w-md text-xs text-text-secondary">
-              Complete the 40-question{' '}
-              {selectedLeaderboardTab === 'weekly' ? 'Weekly' : 'Biweekly'}{' '}
-              League quiz above to claim Rank #1 on the official season
-              leaderboard!
-            </p>
+            <h4 className="font-bold">No Submissions Recorded Yet for {activeLeaderboardSeason?.title ?? 'This Season'}</h4>
+            <p className="text-xs text-text-secondary">Only valid submitted exams receive an official rank.</p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {/* Top 3 Podium */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {activeLeaderboard.slice(0, 3).map((entry) => (
-                <div
-                  key={entry.userId}
-                  className={`flex items-center justify-between rounded-2xl border p-4 ${
-                    entry.rank === 1
-                      ? 'border-amber-500/50 bg-amber-500/10'
-                      : entry.rank === 2
-                        ? 'border-slate-400/50 bg-slate-400/10'
-                        : 'border-orange-500/40 bg-orange-500/10'
-                  }`}
-                  data-testid={`leaderboard-podium-rank-${entry.rank}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface font-mono text-sm font-black text-text-primary shadow-sm">
-                      {entry.rank === 1 ? (
-                        <Crown className="h-5 w-5 text-amber-500" />
-                      ) : (
-                        `#${entry.rank}`
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-mono text-sm font-black text-text-primary">
-                        {entry.studentId}
-                      </p>
-                      <span className="text-[11px] font-semibold text-text-secondary">
-                        {entry.leagueTier}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-mono text-lg font-black text-text-primary">
-                      {entry.score}
-                    </p>
-                    <p className="text-[10px] text-text-muted">pts</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Compact Ranked List */}
-            <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-surface-muted/60 text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                  <tr>
-                    <th className="px-4 py-3">Rank</th>
-                    <th className="px-4 py-3">Student ID</th>
-                    <th className="px-4 py-3">Tier</th>
-                    <th className="px-4 py-3 text-right">Score</th>
-                    <th className="px-4 py-3 text-right">Accuracy</th>
-                    <th className="px-4 py-3 text-right">Submitted At</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {activeLeaderboard.map((entry) => (
-                    <tr
-                      key={entry.userId}
-                      className={
-                        entry.isCurrentUser
-                          ? 'bg-primary/10 font-semibold'
-                          : 'hover:bg-surface-muted/40'
-                      }
-                      data-testid={`leaderboard-row-${entry.studentId}`}
-                    >
-                      <td className="px-4 py-3 font-mono font-black text-text-primary">
-                        #{entry.rank}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-text-primary">
-                        {entry.studentId}
-                        {entry.isCurrentUser && (
-                          <span className="ml-2 rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">
-                            YOU
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="inline-flex items-center gap-1.5">
-                          <LeagueTierCrest3D tier={entry.leagueTier} size={20} />
-                          <span>{entry.leagueTier}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-black text-primary">
-                        {entry.score}
-                      </td>
-                      <td className="px-4 py-3 text-right text-text-secondary">
-                        {entry.correctCount}/40
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-[11px] text-text-muted">
-                        {new Date(entry.submittedAt).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border bg-surface-muted/60 text-xs uppercase text-text-muted"><tr>
+                <th className="px-4 py-3">Rank</th><th className="px-4 py-3">Avatar name</th><th className="px-4 py-3">Student ID</th><th className="px-4 py-3 text-right">Score</th>
+              </tr></thead>
+              <tbody className="divide-y divide-border">{activeLeaderboard.map(entry=>{
+                const name=displayNames[entry.userId] || (entry.isCurrentUser ? authenticatedUser?.fullName : null) || 'Student';
+                return <tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={entry.isCurrentUser?'bg-primary/10':'hover:bg-surface-muted/40'}>
+                  <td className="px-4 py-3 font-bold">#{entry.rank}</td>
+                  <td className="px-4 py-3"><span className="inline-flex items-center gap-2"><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{name.slice(0,1).toUpperCase()}</span>{name}{entry.isCurrentUser && <span className="text-xs text-primary">YOU</span>}</span></td>
+                  <td className="px-4 py-3 font-mono">{entry.studentId}</td><td className="px-4 py-3 text-right font-bold text-primary">{entry.score}</td>
+                </tr>;
+              })}</tbody>
+            </table>
           </div>
         )}
-        </>
-        )}
+        {practiceEntries.length > 0 && <div className="rounded-xl border border-border p-4">
+          <button type="button" className="w-full text-left text-sm font-semibold" aria-expanded={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Hide':'Show'} 50 simulated practice competitors</button>
+          <p className="mt-1 text-xs text-text-secondary">Illustrative benchmarks only. These are not real students or official ranked submissions.</p>
+          {showPractice && <div className="mt-3 max-h-96 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th>Rank</th><th>Avatar name</th><th>Student ID</th><th className="text-right">Score</th></tr></thead><tbody className="divide-y divide-border">{practiceEntries.map((entry,i)=><tr key={entry.studentId}><td className="py-2">#{i+1}</td><td>{entry.displayName}</td><td>{entry.studentId}</td><td className="text-right">{entry.score}</td></tr>)}</tbody></table></div>}
+        </div>}
       </Card>
     </div>
   );
