@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Calculator, Sigma, Brain, BookOpen } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import type { KnockoutMatchRecord } from '@/types/league';
 
@@ -62,20 +63,22 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
   }
   const own = new Map(match.participantOneAnswers.map(a => [a.questionId, a]));
   const optionLetter = (v: string | null | undefined) => v ? v.replace(/^opt_/i, '').toUpperCase() : null;
-  return <section className="space-y-4 rounded-xl border border-border p-4" data-testid="dynamic-knockout-review">
-    <h3 className="text-lg font-bold">{hindi ? 'विषयवार प्रदर्शन और समाधान' : 'Subject performance & solutions'}</h3>
-    <div className="grid gap-2 sm:grid-cols-3">
+  return <section className="space-y-4 rounded-[22px] border border-border bg-surface-elevated p-4 shadow-sm sm:p-5" data-testid="dynamic-knockout-review">
+    <h3 className="flex items-center gap-2 text-lg font-black"><BookOpen className="size-5 text-primary"/>{hindi ? 'विषयवार प्रदर्शन और समाधान' : 'Subject performance & solutions'}</h3>
+    <div className="grid gap-3 sm:grid-cols-3">
       {subjects.map(subject => {
         const rows = review.entries.filter(e => e.subject === subject.code);
         const correct = rows.filter(e => own.get(e.question_id)?.isCorrect).length;
-        return <div key={subject.code} className="rounded-lg border border-border p-3">
-          <div className="text-sm">{hindi ? subject.hi : subject.en}</div>
-          <div className="text-xl font-bold">{correct}/{rows.length}</div>
+        const Icon = subject.code==='SM'?Sigma:subject.code==='QA'?Calculator:Brain;
+        const tone = subject.code==='SM'?'bg-indigo-500/10 text-indigo-500':subject.code==='QA'?'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400':'bg-amber-500/10 text-amber-600 dark:text-amber-400';
+        return <div key={subject.code} className="rounded-2xl border border-border bg-background p-3">
+          <div className="flex items-center gap-3"><span className={`grid size-10 shrink-0 place-items-center rounded-xl shadow-sm ${tone}`}><Icon className="size-5"/></span><div className="min-w-0"><p className="text-xs font-semibold text-text-secondary">{hindi ? subject.hi : subject.en}</p><p className="text-xl font-black tabular-nums text-text-primary">{correct}/{rows.length}</p></div></div>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-primary transition-all motion-reduce:transition-none" style={{width:rows.length?100*correct/rows.length+'%':'0%'}}/></div>
         </div>;
       })}
     </div>
     <details>
-      <summary className="cursor-pointer font-semibold">{hindi ? 'सभी उत्तर और समाधान देखें' : 'Review all questions and shortcuts'}</summary>
+      <summary className="cursor-pointer rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm font-bold text-primary">{hindi ? 'सभी उत्तर और समाधान देखें' : 'Review all questions and shortcuts'}</summary>
       <div className="mt-3 space-y-3">
         {review.entries.map((e, i) => {
           const a = own.get(e.question_id);

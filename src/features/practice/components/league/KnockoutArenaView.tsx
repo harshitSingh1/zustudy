@@ -260,245 +260,63 @@ export function KnockoutArenaView() {
     const resultRatingAfter = p1Summary.ratingAfter;
     const resultTierAfter = p1Summary.tierAfter;
 
+    const resultCopy = interfaceLanguage==='hi' ? {
+      win:'शानदार जीत!',draw:'बराबरी का मुकाबला!',loss:'अगली बार फिर जीत की कोशिश करें!',done:'1v1 मुकाबला पूरा हुआ।',early:'अजेय बढ़त · समय से पहले जीत',earlyDesc:'बाकी प्रश्नों से स्कोर का अंतर पूरा नहीं हो सकता था।',you:'आप',opponent:'प्रतिद्वंद्वी',practice:'अभ्यास प्रतिद्वंद्वी',score:'अंतिम स्कोर',correct:'सही',incorrect:'गलत',bonus:'स्पीड बोनस',time:'समय',tier:'लीग स्तर',friendly:'मैत्री मैच · रेटिंग अपरिवर्तित',rating:'रेटिंग'
+    } : interfaceLanguage==='hinglish' ? {
+      win:'Jeet unlocked!',draw:'Barabari ka battle!',loss:'Comeback ke liye ready?',done:'1v1 battle complete.',early:'Unbeatable lead · early knockout',earlyDesc:'Bache hue questions se score gap cover nahi ho sakta tha.',you:'YOU',opponent:'OPPONENT',practice:'Practice opponent',score:'Final score',correct:'Sahi',incorrect:'Galat',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating same hai',rating:'Rating'
+    } : {
+      win:'Victory unlocked!',draw:'Battle ends in a draw!',loss:'Rise again. Strike back!',done:'1v1 aptitude battle completed.',early:'Unbeatable lead · early knockout',earlyDesc:'The score gap exceeded the maximum possible remaining points.',you:'YOU',opponent:'OPPONENT',practice:'Practice opponent',score:'Final score',correct:'Correct',incorrect:'Incorrect',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating unchanged',rating:'Rating'
+    };
+    const outcome = isWin?'win':isDraw?'draw':'loss';
+    const early = completedMatchForResult.endedReason==='early_knockout';
+    const resultPlayers = [
+      {key:'player1',label:resultCopy.you,id:completedMatchForResult.participantOneStudentId,tier:resultTierAfter,summary:p1Summary,winner:isWin,own:true},
+      {key:'opponent',label:resultCopy.opponent,id:completedMatchForResult.participantTwoStudentId,tier:completedMatchForResult.participantTwoTier,summary:p2Summary,winner:!isWin&&!isDraw,own:false}
+    ];
     return (
-      <Card
-        className="relative overflow-hidden border-2 border-primary/30 bg-surface p-6 sm:p-8 shadow-xl"
-        data-testid="knockout-match-results"
-      >
-        <div className="mx-auto max-w-3xl space-y-6">
-          {/* Outcome Header */}
-          <div className="flex flex-col items-center text-center space-y-2">
-            <div
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-widest ${
-                isWin
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                  : isDraw
-                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-              }`}
-              data-testid="knockout-result-outcome-badge"
-            >
-              <Trophy className="h-4 w-4" />
-              {isWin ? ui.victory : isDraw ? ui.draw : ui.defeat}
+      <Card className="ko-lobby overflow-hidden border border-border bg-surface p-3 shadow-lg sm:p-5 lg:p-6" data-testid="knockout-match-results">
+        <div className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
+          <section className="ko-result-hero ko-stage rounded-[24px] border border-white/10 p-5 text-center sm:p-8" data-outcome={outcome}>
+            <div className="ko-result-orbits" aria-hidden="true"/>
+            <div className="relative z-10 mx-auto max-w-2xl">
+              <div className="ko-result-medallion mx-auto mb-4" aria-hidden="true">{isWin?<Trophy className="size-12"/>:isDraw?<Swords className="size-12"/>:<Zap className="size-12"/>}</div>
+              <div className="ko-result-status inline-flex items-center gap-2 rounded-full border border-current px-4 py-1 text-xs font-black uppercase tracking-[.2em]" data-testid="knockout-result-outcome-badge">{isWin?ui.victory:isDraw?ui.draw:ui.defeat}</div>
+              <h2 className="mt-3 text-3xl font-black tracking-tight text-white sm:text-4xl lg:text-5xl">{isWin?resultCopy.win:isDraw?resultCopy.draw:resultCopy.loss}</h2>
+              <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-indigo-100/85">{early?resultCopy.earlyDesc:resultCopy.done}</p>
+              {early&&<div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-200" data-testid="knockout-early-victory-badge"><Zap className="size-4"/>{resultCopy.early}</div>}
             </div>
-
-            {completedMatchForResult.endedReason === 'early_knockout' && (
-              <Badge
-                variant="warning"
-                className="gap-1.5 text-xs font-bold"
-                data-testid="knockout-early-victory-badge"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                Early Mathematical Knockout: Unbeatable Lead!
-              </Badge>
-            )}
-
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-text-primary">
-              {isWin
-                ? 'Outstanding Knockout Triumph!'
-                : isDraw
-                  ? 'Deadlock in the Arena!'
-                  : 'Valiant Effort: Review & Strike Back!'}
-            </h2>
-            <p className="text-sm text-text-secondary">
-              {completedMatchForResult.endedReason === 'early_knockout'
-                ? 'Match concluded immediately once the score gap exceeded the maximum possible remaining points.'
-                : '1v1 aptitude match completed.'}
-            </p>
+          </section>
+          <div className="relative grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5">
+            {resultPlayers.map(player=><section key={player.key} className={`ko-result-player min-w-0 rounded-[22px] border p-4 sm:p-5 ${player.own?'border-primary/30 bg-primary/5':'border-border bg-surface-elevated'} ${player.winner?'ko-result-winner':''}`} data-testid={`knockout-result-${player.key}-card`}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-widest text-text-secondary">{player.label}</p><p className="break-all font-mono text-sm font-bold text-text-primary" data-testid={`knockout-result-${player.key}-id`}>{player.id}</p>{!player.own&&completedMatchForResult.isVirtualOpponent&&<p className="text-[10px] text-text-secondary">{resultCopy.practice}</p>}</div>
+                <span className="ko-tier-medal !size-14 !rounded-2xl"><LeagueTierCrest3D tier={player.tier} size={44}/></span>
+              </div>
+              <div className="my-4 flex items-end justify-between gap-2 border-y border-border/70 py-4"><span className="text-xs font-semibold uppercase tracking-wide text-text-secondary">{resultCopy.score}</span><span className={`text-4xl font-black leading-none tabular-nums tracking-tight sm:text-5xl ${player.own?'text-primary':'text-text-primary'}`} data-testid={`knockout-result-${player.key}-score`}>{player.summary.score}</span></div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  {label:resultCopy.correct,value:player.summary.correctCount,color:'text-emerald-600 dark:text-emerald-400',bg:'bg-emerald-500/5 border-emerald-500/15'},
+                  {label:resultCopy.incorrect,value:player.summary.incorrectCount,color:'text-rose-600 dark:text-rose-400',bg:'bg-rose-500/5 border-rose-500/15'},
+                  {label:resultCopy.bonus,value:'+'+player.summary.speedBonusTotal,color:'text-amber-600 dark:text-amber-400',bg:'bg-amber-500/5 border-amber-500/15'},
+                  {label:player.own?resultCopy.time:resultCopy.tier,value:player.own?Math.round(player.summary.totalTimeTakenMs/1000)+'s':player.tier,color:'text-text-primary',bg:'bg-background border-border'}
+                ].map(stat=><div key={stat.label} className={`min-w-0 rounded-xl border px-3 py-2 ${stat.bg}`}><p className="text-[11px] font-medium text-text-secondary">{stat.label}</p><p className={`break-words text-base font-black tabular-nums ${stat.color}`}>{stat.value}</p></div>)}
+              </div>
+            </section>)}
+            <span aria-hidden="true" className="ko-result-vs absolute left-1/2 top-1/2 z-10 hidden -translate-x-1/2 -translate-y-1/2 sm:grid">VS</span>
           </div>
-
-          {/* Score Comparison Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Player 1 Card */}
-            <div
-              className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-5 space-y-3"
-              data-testid="knockout-result-player1-card"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                    YOU
-                  </span>
-                  <p
-                    className="font-mono text-base font-black text-text-primary"
-                    data-testid="knockout-result-player1-id"
-                  >
-                    {completedMatchForResult.participantOneStudentId}
-                  </p>
-                </div>
-                <LeagueTierCrest3D tier={resultTierAfter} size={38} />
-              </div>
-              <div className="flex items-baseline justify-between border-t border-border/60 pt-3">
-                <span className="text-xs font-semibold text-text-secondary">
-                  Final Score
-                </span>
-                <span
-                  className="text-3xl font-black text-primary"
-                  data-testid="knockout-result-player1-score"
-                >
-                  {p1Summary.score}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs text-text-secondary pt-1">
-                <div>
-                  Correct:{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    {p1Summary.correctCount}
-                  </strong>
-                </div>
-                <div>
-                  Incorrect:{' '}
-                  <strong className="text-rose-600 dark:text-rose-400">
-                    {p1Summary.incorrectCount}
-                  </strong>
-                </div>
-                <div>
-                  Speed Bonus:{' '}
-                  <strong className="text-amber-600 dark:text-amber-400">
-                    +{p1Summary.speedBonusTotal}
-                  </strong>
-                </div>
-                <div>
-                  Time Taken:{' '}
-                  <strong className="text-text-primary">
-                    {Math.round(p1Summary.totalTimeTakenMs / 1000)}s
-                  </strong>
-                </div>
+          {completedMatchForResult.questionIds.some(id=>id.startsWith('kv2_'))&&<DynamicKnockoutReview match={completedMatchForResult} hindi={isHindiContent}/>}
+          <section className="flex flex-col gap-4 rounded-[22px] border border-primary/20 bg-gradient-to-br from-primary/5 to-surface-elevated p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between" data-testid="knockout-result-rating-summary">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="ko-tier-medal !size-14 !rounded-2xl"><LeagueTierCrest3D tier={resultTierAfter} size={44}/></span>
+              <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-text-secondary">{completedMatchForResult.isFriendly?resultCopy.friendly:ui.updatedStanding}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2"><span className="text-xl font-black tabular-nums text-text-primary" data-testid="knockout-result-rating-after">{resultRatingAfter} {resultCopy.rating}</span><span className={`rounded-lg px-2 py-1 text-xs font-black ${ratingDelta===0?'bg-surface-muted text-text-secondary':ratingDelta>0?'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400':'bg-rose-500/15 text-rose-600 dark:text-rose-400'}`} data-testid="knockout-result-rating-delta">{ratingDelta>=0?'+':''}{ratingDelta}</span><Badge variant="primary" data-testid="knockout-result-tier-after">{resultTierAfter}</Badge></div>
               </div>
             </div>
-
-            {/* Opponent Card */}
-            <div
-              className="rounded-2xl border border-border bg-surface-elevated/60 p-5 space-y-3"
-              data-testid="knockout-result-opponent-card"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                      OPPONENT
-                    </span>
-                    {completedMatchForResult.isVirtualOpponent && (
-                      <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
-                        Practice Opponent
-                      </span>
-                    )}
-                  </div>
-                  <p
-                    className="font-mono text-base font-black text-text-primary"
-                    data-testid="knockout-result-opponent-id"
-                  >
-                    {completedMatchForResult.participantTwoStudentId}
-                  </p>
-                </div>
-                <LeagueTierCrest3D
-                  tier={completedMatchForResult.participantTwoTier}
-                  size={38}
-                />
-              </div>
-              <div className="flex items-baseline justify-between border-t border-border/60 pt-3">
-                <span className="text-xs font-semibold text-text-secondary">
-                  Final Score
-                </span>
-                <span
-                  className="text-3xl font-black text-text-primary"
-                  data-testid="knockout-result-opponent-score"
-                >
-                  {p2Summary.score}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs text-text-secondary pt-1">
-                <div>
-                  Correct:{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    {p2Summary.correctCount}
-                  </strong>
-                </div>
-                <div>
-                  Incorrect:{' '}
-                  <strong className="text-rose-600 dark:text-rose-400">
-                    {p2Summary.incorrectCount}
-                  </strong>
-                </div>
-                <div>
-                  Speed Bonus:{' '}
-                  <strong className="text-amber-600 dark:text-amber-400">
-                    +{p2Summary.speedBonusTotal}
-                  </strong>
-                </div>
-                <div>
-                  Tier:{' '}
-                  <strong className="text-text-primary">
-                    {completedMatchForResult.participantTwoTier}
-                  </strong>
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-3 sm:flex">
+              <Button variant="outline" className="min-h-12 rounded-xl font-bold" onClick={dismissMatchResult} disabled={isStartingMatchmaking} data-testid="knockout-dismiss-result-btn">{ui.backToArena}</Button>
+              <Button className="ko-primary min-h-12 gap-2 rounded-xl border-0 font-black" onClick={()=>void playAgain()} disabled={isStartingMatchmaking} data-testid="knockout-play-again-btn">{isStartingMatchmaking?<Loader2 className="size-4 animate-spin"/>:<Swords className="size-4"/>}{isStartingMatchmaking?ui.starting:ui.playAgain}</Button>
             </div>
-          </div>
-
-          {completedMatchForResult.questionIds.some(id => id.startsWith('kv2_')) && (
-            <DynamicKnockoutReview match={completedMatchForResult} hindi={isHindiContent} />
-          )}
-
-          {/* Authoritative Match League Rating & Tier Update Banner */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface-muted/40 px-5 py-4"
-            data-testid="knockout-result-rating-summary"
-          >
-            <div className="flex items-center gap-3">
-              <LeagueTierCrest3D tier={resultTierAfter} size={44} />
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
-                  {completedMatchForResult.isFriendly?'Friendly match · rating unchanged':ui.updatedStanding}
-                </p>
-                <div className="flex items-center gap-2">
-                  <span
-                    className="text-lg font-black text-text-primary"
-                    data-testid="knockout-result-rating-after"
-                  >
-                    {resultRatingAfter} Rating
-                  </span>
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-xs font-black ${
-                      ratingDelta >= 0
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                    }`}
-                    data-testid="knockout-result-rating-delta"
-                  >
-                    {ratingDelta >= 0 ? `+${ratingDelta}` : ratingDelta}
-                  </span>
-                  <Badge variant="primary" data-testid="knockout-result-tier-after">
-                    {resultTierAfter}
-                  </Badge>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                onClick={dismissMatchResult}
-                disabled={isStartingMatchmaking}
-                data-testid="knockout-dismiss-result-btn"
-              >
-                {ui.backToArena}
-              </Button>
-              <Button
-                onClick={() => void playAgain()}
-                disabled={isStartingMatchmaking}
-                className="gap-2 font-bold"
-                data-testid="knockout-play-again-btn"
-              >
-                {isStartingMatchmaking ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Swords className="h-4 w-4" />
-                )}
-                {isStartingMatchmaking ? ui.starting : ui.playAgain}
-              </Button>
-            </div>
-          </div>
+          </section>
         </div>
       </Card>
     );
