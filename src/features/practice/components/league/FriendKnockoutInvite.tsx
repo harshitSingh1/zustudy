@@ -25,21 +25,21 @@ export function FriendKnockoutInvite({disabled=false,onWaitingChange}:{disabled?
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{setInvite(null);setCode('');setError('');setCopied(false);setBusy(false);pending.current=false;onWaitingChange(false);},[userId,onWaitingChange]);
  const waiting=invite?.status==='waiting';
- useEffect(()=>{onWaitingChange(Boolean(waiting));return()=>onWaitingChange(false);},[waiting,onWaitingChange]);
+ useEffect(()=>{onWaitingChange(Boolean(waiting||busy));return()=>onWaitingChange(false);},[waiting,busy,onWaitingChange]);
  useEffect(()=>{
  if(!waiting||!invite?.code)return;
  let active=true;let inFlight=false;
- const poll=async()=>{if(inFlight||pending.current)return;inFlight=true;try{const result=await rpc('get_knockout_friend_invite',{p_code:invite.code!});if(!active)return;if(result.status==='matched'){await hydrate();if(active)setInvite(result);}else if(result.status==='expired')setInvite(result);}catch(e){if(active)setError(e instanceof Error?e.message:'Unable to check invite');}finally{inFlight=false;}};
+ const poll=async()=>{if(inFlight||pending.current)return;inFlight=true;try{const result=await rpc('get_knockout_friend_invite',{p_code:invite.code!});if(!active)return;if(result.status==='matched'){await hydrate();if(active && (useLeagueStore.getState().activeMatch?.id===result.match_id || useLeagueStore.getState().completedMatchForResult?.id===result.match_id))setInvite(result);else if(active)setError('Match found. Reconnecting…');}else if(result.status==='expired')setInvite(result);}catch(e){if(active)setError(e instanceof Error?e.message:'Unable to check invite');}finally{inFlight=false;}};
  const timer=window.setInterval(()=>{setNow(Date.now());void poll();},1500);
  return()=>{active=false;window.clearInterval(timer);};
  },[waiting,invite?.code,hydrate,userId]);
  async function run(name:string,args:Record<string,string>={}){
  if(pending.current)return;pending.current=true;setBusy(true);setError('');setCopied(false);const current=owner.current;
- try{const result=await rpc(name,args);if(!alive.current||owner.current!==current)return;if(result.status==='matched')await hydrate();if(alive.current&&owner.current===current)setInvite(result);}
+ try{const result=await rpc(name,args);if(!alive.current||owner.current!==current)return;if(result.status==='matched'){await hydrate();if(useLeagueStore.getState().activeMatch?.id!==result.match_id && useLeagueStore.getState().completedMatchForResult?.id!==result.match_id)throw Error('Match created, but loading failed. Re-enter the code or refresh to reconnect.');}if(alive.current&&owner.current===current)setInvite(result);}
  catch(e){if(alive.current&&owner.current===current)setError(e instanceof Error?e.message:'Unable to connect');}
  finally{if(alive.current&&owner.current===current){pending.current=false;setBusy(false);}}
  }
- const minutes=Math.max(0,Math.ceil((Date.parse(invite?.expires_at??'')-now)/60000));
+ const minutes=Math.max(0,Math.ceil((Date.parse(invite?.expires_at??'')-now)/60000)||0);
  return <section className="space-y-4 rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/5 via-surface to-violet-500/10 p-4 sm:p-5" data-testid="knockout-friend-invite">
  <div className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Users className="size-6"/></span><div><h3 className="text-base font-black">Challenge a friend</h3><p className="text-xs text-text-secondary">Private 1v1 · Unranked · No rating, win/loss or competitive rewards</p></div></div>
  {error&&<p role="alert" className="text-xs text-rose-600">{error}</p>}

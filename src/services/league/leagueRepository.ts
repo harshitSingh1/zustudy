@@ -1522,6 +1522,7 @@ export const leagueRepository = {
       userId: match.participantOneId,
     });
     if (
+      match.isFriendly ||
       match.status !== 'completed' ||
       !match.finalSummary ||
       !match.outcomeForPlayerOne
