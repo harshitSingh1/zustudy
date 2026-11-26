@@ -25,6 +25,7 @@ export function LeagueExamGuard({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState('');
+  const warningSequence=useRef(0);
   const [blocked,setBlocked]=useState(()=>!document.fullscreenElement);
   const [restoring,setRestoring]=useState(false);
   const dialogRef=useRef<HTMLDialogElement>(null);
@@ -47,7 +48,9 @@ export function LeagueExamGuard({
       forfeitRef.current();
     };
     const send = async (event: LeagueSecurityEvent) => {
-      if(event!=='heartbeat'){setBlocked(true);setNotice('Exam rule violation. Return to fullscreen to continue.');}
+      const messages: Record<LeagueSecurityEvent,string> = {heartbeat:'',fullscreen_exit:'You can only take this examination in fullscreen.',hidden:'Switching tabs, windows or applications is not allowed during the examination.',page_exit:'Leaving the examination does not pause the timer.',copy:'Copying questions or answers is not allowed.',paste:'Pasting content into the examination is not allowed.',cut:'Cutting or copying examination content is not allowed.',contextmenu:'Right-click menus are not allowed during the examination.',restricted_shortcut:'Copy, paste, print, save and other restricted keyboard shortcuts are not allowed.'};
+      const sequence=event==='heartbeat'?warningSequence.current:++warningSequence.current;
+      if(event!=='heartbeat'){setBlocked(true);setNotice(messages[event]);}
       if (forfeited.current || (event === 'heartbeat' && inFlight.current)) return;
       if (event === 'heartbeat') inFlight.current = true;
       try {
@@ -55,9 +58,8 @@ export function LeagueExamGuard({
         if (!mounted.current) return;
         if (result.state !== 'active') {
           forfeit('Exam session ended');
-        } else if (event !== 'heartbeat') {
-          setNotice('Warning ' + (result.incidents ?? 1) +
-            ': exam rules reminder. Your timer continues.');
+        } else if (event !== 'heartbeat' && sequence===warningSequence.current) {
+          setNotice(messages[event]);
         }
       } catch {
         if (mounted.current && event === 'heartbeat') {
@@ -87,6 +89,7 @@ export function LeagueExamGuard({
     const fullscreen = () => {
       if (!document.fullscreenElement) void send('fullscreen_exit');
     };
+    const blur = () => { if(!document.hidden) void send('hidden'); };
     const pagehide = () => {
       void reportSecureLeaguePageExit(seasonId);
       // Even if reporting fails, the server deadline remains unchanged.
@@ -99,6 +102,7 @@ export function LeagueExamGuard({
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('fullscreenchange', fullscreen);
     window.addEventListener('pagehide', pagehide);
+    window.addEventListener('blur', blur);
 
     const interval = window.setInterval(() => {
       const current = Date.now();
@@ -122,6 +126,7 @@ export function LeagueExamGuard({
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('fullscreenchange', fullscreen);
       window.removeEventListener('pagehide', pagehide);
+      window.removeEventListener('blur', blur);
       // Effect cleanup (including React StrictMode) must not exit fullscreen or forfeit.
     };
   }, [seasonId, deadlineAt]);
@@ -144,7 +149,7 @@ export function LeagueExamGuard({
         <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">Exam paused</h2><button type="button" aria-label="Close and save exam" className="rounded-lg px-3 py-1 text-xl" onClick={onExit}>×</button></div>
         <p className="mt-3 text-sm">{notice||'Fullscreen is required to answer questions.'}</p>
         <p className="mt-2 text-sm">Your exam timer continues. Remaining: <strong className="font-mono">{minutes}:{String(seconds).padStart(2,'0')}</strong></p>
-        <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-primary px-4 py-2 font-semibold text-white" disabled={restoring||remaining===0} onClick={async()=>{setRestoring(true);try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();if(document.fullscreenElement&&!document.hidden){setBlocked(false);setNotice('');}}catch{setNotice('Unable to enter fullscreen. Save and exit to retry.');}finally{setRestoring(false);}}}>Return to fullscreen</button><button type="button" className="rounded-lg border border-border px-4 py-2" onClick={onExit}>Save & Exit</button></div>
+        <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-primary px-4 py-2 font-semibold text-white" disabled={restoring||remaining===0} onClick={async()=>{setRestoring(true);try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();if(document.fullscreenElement&&!document.hidden){++warningSequence.current;setBlocked(false);setNotice('');}}catch{setNotice('Unable to enter fullscreen. Save and exit to retry.');}finally{setRestoring(false);}}}>Return to fullscreen</button><button type="button" className="rounded-lg border border-border px-4 py-2" onClick={onExit}>Save & Exit</button></div>
       </dialog>
     </div>
   );

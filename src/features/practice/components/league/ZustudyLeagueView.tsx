@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -133,7 +134,8 @@ export function ZustudyLeagueView() {
   const [examStates, setExamStates] = useState<Record<string, LeagueExamState> | null>(null);
   const [displayNames, setDisplayNames] = useState<Record<string,string>>({});
   const [stateError, setStateError] = useState('');
-  const [showPractice, setShowPractice] = useState(true);
+  const [agreement, setAgreement] = useState<{seasonId:string; owner:string}|null>(null);
+  const [agreed, setAgreed] = useState(false);
   const latestParticipationRef = useRef(participations);
   latestParticipationRef.current = participations;
   const lastRefreshRef = useRef('');
@@ -722,7 +724,8 @@ export function ZustudyLeagueView() {
               disabled={season.status !== 'active' || isStartingExam || statusPending || Boolean(secureLeagueRequired && stateError) || isForfeited || tooLateToStart}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
-                void startRankedExam(season.id);
+                if (isStarted || (!secureLeagueRequired && isInProgress)) void startRankedExam(season.id);
+                else {setAgreed(false);setAgreement({seasonId:season.id,owner:examOwner});}
               }}
               data-testid={`league-start-btn-${type}`}
             >
@@ -753,7 +756,7 @@ export function ZustudyLeagueView() {
   const activeLeaderboardSeason =
     selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
   const practiceEntries = activeLeaderboardSeason?.status === 'active' ? buildLeaguePracticeCompetitors(activeLeaderboardSeason) : [];
-  const rows = [...activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student',simulated:false})), ...(showPractice?practiceEntries.map(e=>({userId:'sim:'+e.studentId,studentId:e.studentId,name:e.displayName,score:e.score,submittedAt:'',rank:0,isCurrentUser:false,simulated:true})):[])].sort((a,b)=>b.score-a.score || Number(a.simulated)-Number(b.simulated) || a.submittedAt.localeCompare(b.submittedAt) || a.studentId.localeCompare(b.studentId));
+  const rows = activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student'}));
 
   const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
@@ -847,15 +850,38 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {practiceEntries.length>0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary"><span>{showPractice?'Practice comparison · includes virtual competitors':'Official student results'}</span><button type="button" className="rounded-md border border-border px-2 py-1 hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Official ranks':'Practice comparison'}</button></div>}
         {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">No verified submissions yet.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
           <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-surface-muted text-xs uppercase tracking-wide text-text-secondary"><tr><th className="px-4 py-4">Rank</th><th className="px-4 py-4">Avatar name</th><th className="px-4 py-4">Student ID</th><th className="px-4 py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
-          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{i+1}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">Virtual</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
+          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
           <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>
+      {practiceEntries.length>0 && <Card className="space-y-4 border border-border bg-surface p-5">
+        <h3 className="text-sm font-bold">Practice leaderboard (computer-generated)</h3>
+        <div className="max-h-[500px] overflow-auto rounded-xl border border-border">
+          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 bg-surface-muted text-xs uppercase"><tr><th className="p-3">Rank</th><th className="p-3">Avatar name</th><th className="p-3">Student ID</th><th className="p-3 text-right">Score</th></tr></thead>
+          <tbody className="divide-y divide-border">{practiceEntries.map((entry,i)=><tr key={entry.studentId} className="transition-colors hover:bg-primary/5"><td className="p-3 font-bold">#{i+1}</td><td className="p-3"><span className="inline-flex items-center gap-2"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{entry.displayName.split(' ').map(n=>n[0]).join('')}</span>{entry.displayName}</span></td><td className="p-3 font-mono text-xs">{entry.studentId}</td><td className="p-3 text-right font-bold text-primary">{entry.score}</td></tr>)}</tbody></table>
+        </div>
+      </Card>}
+      <Dialog open={agreement!==null && agreement.owner===examOwner} onOpenChange={open=>{if(!open){setAgreement(null);setAgreed(false);}}}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader><DialogTitle>League examination agreement</DialogTitle><DialogDescription>Read the rules before starting your ranked attempt. Your 30-minute timer begins only when the exam starts.</DialogDescription></DialogHeader>
+          <div className="space-y-3 text-sm text-foreground">
+            <ul className="list-disc space-y-2 pl-5">
+              <li>Take the examination in fullscreen. Do not switch tabs, windows or applications while answering.</li>
+              <li>No copying, pasting, cutting, restricted shortcuts, external tools, AI assistance, browser extensions or outside help.</li>
+              <li>Rule violations trigger a blocking warning. Return to fullscreen or save and exit; the timer never pauses.</li>
+              <li>You may resume your saved attempt within the original 30 minutes. Answer all 40 questions to submit early; otherwise saved answers finalize at the deadline.</li>
+              <li>One ranked submission per season. Suspected cheating is subject to administrator review. Confirmed cheating may disqualify rewards; repeated confirmed violations across multiple leagues may lead to a temporary account ban.</li>
+            </ul>
+            <div className="rounded-xl border border-border bg-surface-muted/40 p-3"><h3 className="font-semibold">Standard season rank rewards</h3><div className="mt-2 grid grid-cols-3 gap-2 text-center"><div><p className="text-xs">1st</p><strong className="text-amber-600">700</strong></div><div><p className="text-xs">2nd</p><strong>300</strong></div><div><p className="text-xs">3rd</p><strong>100</strong></div></div><p className="mt-2 text-xs text-foreground-muted">Z-Coins · default amounts, subject to the configured season rewards, eligibility and final official standings. Ranks 3–10 share the same standard reward.</p></div>
+            <label className="flex items-start gap-2 rounded-lg border border-border p-3"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)} className="mt-1"/><span>I have read and agree to the examination rules.</span></label>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={()=>{setAgreement(null);setAgreed(false);}}>Cancel</Button><Button disabled={!agreed||isStartingExam||!agreement||agreement.owner!==examOwner} onClick={()=>{if(!agreement||!agreed||agreement.owner!==examOwner)return;const id=agreement.seasonId;setAgreement(null);setAgreed(false);void startRankedExam(id);}}>Agree &amp; continue</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
