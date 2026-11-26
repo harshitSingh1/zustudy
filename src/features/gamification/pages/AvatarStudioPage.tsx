@@ -984,15 +984,16 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-glasses-${opt}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'group relative flex min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 text-center transition-all hover:shadow-md',
+                            'group relative flex min-h-[58px] items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left transition-all hover:shadow-md',
                             isSelected
                               ? 'border-amber-500 bg-amber-500/15 font-black text-text-primary'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold text-text-primary',
                           )}
                         >
                           <AccessoryArtwork kind="glasses" item={opt}/>
+                          <span className="min-w-0 flex-1 break-words text-xs leading-tight">{getOptionLabel('glasses', opt)}</span>
                           {isSelected && (
-                            <Check className="absolute right-2 top-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
+                            <Check className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                           )}
                         </button>
                       );
@@ -1020,15 +1021,16 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-headwear-${opt}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'group relative flex min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 text-center transition-all hover:shadow-md',
+                            'group relative flex min-h-[58px] items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left transition-all hover:shadow-md',
                             isSelected
                               ? 'border-amber-500 bg-amber-500/15 font-black text-text-primary'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold text-text-primary',
                           )}
                         >
                           <AccessoryArtwork kind="headwear" item={opt}/>
+                          <span className="min-w-0 flex-1 break-words text-xs leading-tight">{getOptionLabel('headwear', opt)}</span>
                           {isSelected && (
-                            <Check className="absolute right-2 top-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
+                            <Check className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                           )}
                         </button>
                       );
@@ -1050,7 +1052,7 @@ export const AvatarStudioPage: React.FC = () => {
                       <ExternalLink className="h-3 w-3" />
                     </Link>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {ACCESSORIES.map((opt) => {
                       const isProOpt = isProAvatarCosmeticOption(
                         'accessory',
@@ -1085,7 +1087,7 @@ export const AvatarStudioPage: React.FC = () => {
                           aria-pressed={isSelected}
                           aria-disabled={!canPreviewOrEquip}
                           className={cn(
-                            'group relative flex min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 text-center transition-all hover:shadow-md',
+                            'group relative flex min-h-[58px] items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left transition-all hover:shadow-md',
                             isSelected
                               ? 'border-amber-500 bg-amber-500/15 font-black text-text-primary'
                               : canPreviewOrEquip
@@ -1094,12 +1096,13 @@ export const AvatarStudioPage: React.FC = () => {
                           )}
                         >
                           <AccessoryArtwork kind="accessory" item={opt}/>
-                          <div className="absolute right-2 top-2 flex items-center gap-1">
+                          <div className="min-w-0 flex-1"><span className="block break-words text-xs font-bold leading-tight">{getOptionLabel('accessory', opt)}</span>
+                          {!isUnlocked && reqLabel && <span className="mt-0.5 block break-words text-[10px] leading-tight text-text-secondary">{isProOpt ? t('membership.avatar.clickToPreview') : reqLabel}</span>}</div>
+                          <div className="flex shrink-0 flex-col items-center gap-1">
                             {!isUnlocked && <Lock className="size-3.5 text-amber-500"/>}
                             {isProOpt && <ProBadge size="sm"/>}
                             {isSelected && <Check className="size-4 text-amber-500"/>}
                           </div>
-                          {!isUnlocked && reqLabel && <span className="text-[10px] leading-tight text-text-secondary">{isProOpt ? t('membership.avatar.clickToPreview') : reqLabel}</span>}
                         </button>
                       );
                     })}

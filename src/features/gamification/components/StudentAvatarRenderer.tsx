@@ -769,15 +769,7 @@ function renderAccessory(accessory: AvatarAccessoryStyle) {
     case 'star_pin':
       return (
         <g transform="translate(75, 99)">
-          <circle
-            cx="0"
-            cy="0"
-            r="5.5"
-            fill="#FBBF24"
-            stroke="#FEF3C7"
-            strokeWidth="1.6"
-          />
-          <circle cx="0" cy="0" r="2" fill="#FFFBEB" />
+          <path d="M0 -7 2 -2 7 -2 3 1 4 6 0 3 -4 6 -3 1 -7 -2 -2 -2Z" fill="#FBBF24" stroke="#FEF3C7" strokeWidth="1"/><path d="M0 -7V0L-7 -2 -2 -2Z" fill="#FFF7D6"/>
         </g>
       );
     case 'compass_badge':
@@ -790,7 +782,7 @@ function renderAccessory(accessory: AvatarAccessoryStyle) {
     case 'owl_emblem':
       return (
         <g transform="translate(75, 99)">
-          <circle r="6.5" fill="#7C2D12" stroke="#FBBF24" strokeWidth="1.8" />
+          <path d="M-6 -6 -3 -4 Q0 -6 3 -4L6 -6 5 3Q0 9 -5 3Z" fill="#7C2D12" stroke="#FBBF24" strokeWidth="1.2"/>
           <circle cx="-2" cy="-1" r="1.4" fill="#FEF3C7" />
           <circle cx="2" cy="-1" r="1.4" fill="#FEF3C7" />
           <polygon points="0,0.5 -1.5,3 1.5,3" fill="#F59E0B" />
@@ -805,7 +797,7 @@ function renderAccessory(accessory: AvatarAccessoryStyle) {
             stroke="#FEF3C7"
             strokeWidth="1.6"
           />
-          <circle r="2.8" fill="#38BDF8" />
+          <path d="M-4 -2 -2 0 0 -4 2 0 4 -2 3 3H-3Z" fill="#1E293B" stroke="#FEF3C7" strokeWidth=".5"/>
         </g>
       );
     case 'cosmic_aura':
@@ -837,13 +829,7 @@ function renderAccessory(accessory: AvatarAccessoryStyle) {
     case 'royal_scholar_brooch':
       return (
         <g transform="translate(75, 99)">
-          <polygon
-            points="0,-7 6,0 0,7 -6,0"
-            fill="#A855F7"
-            stroke="#FDE047"
-            strokeWidth="1.8"
-          />
-          <circle r="2.2" fill="#FEF08A" />
+          <path d="M0 -9 2 -5 6 -6 6 -2 9 0 6 2 6 6 2 5 0 9 -2 5 -6 6 -6 2 -9 0 -6 -2 -6 -6 -2 -5Z" fill="#FBBF24" stroke="#FEF3C7" strokeWidth=".7"/><circle r="5" fill="#7C3AED"/><path d="M0 -4 4 -1 2 4 -2 4 -4 -1Z" fill="#E11D48"/><path d="M0 -4 0 0 -4 -1Z" fill="#FDA4AF"/>
         </g>
       );
   }
