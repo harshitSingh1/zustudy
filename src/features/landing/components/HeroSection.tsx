@@ -47,21 +47,21 @@ export function HeroSection() {
         className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
       />
 
-      <div className="mx-auto grid max-w-[1360px] items-center grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-8 pt-14 sm:px-6 sm:pt-[70px] xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] xl:gap-7 xl:pb-5 xl:pt-[70px]">
+      <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12 lg:py-20 xl:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] xl:gap-16">
         {/* Left Column: Focused Editorial Statement & Actions */}
-        <MotionReveal className="min-w-0 space-y-4 xl:space-y-5">
+        <MotionReveal className="min-w-0 space-y-5 lg:space-y-6">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
             {t('landing.hero.eyebrow')}
           </p>
 
-          <h1 className="text-[clamp(2rem,9vw,2.5rem)] font-extrabold leading-[1.16] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.6rem,3.5vw,3.5rem)]">
+          <h1 className="text-balance text-[clamp(2rem,8.5vw,2.6rem)] font-extrabold leading-[1.14] tracking-tight text-foreground sm:text-5xl xl:text-[clamp(2.75rem,3.4vw,3.45rem)]">
             <span className="block">{t('landing.hero.titleStart')}</span>{' '}
             <span className="hero-gradient-heading mt-0.5 block bg-gradient-focus bg-clip-text text-transparent">
               {t('landing.hero.titleHighlight')}
             </span>
           </h1>
 
-          <p className="max-w-xl text-base leading-relaxed text-foreground-soft sm:text-base xl:text-lg">
+          <p className="max-w-lg text-base leading-relaxed text-foreground-soft lg:text-[1.0625rem]">
             {journeyDescription}
           </p>
 
@@ -82,7 +82,7 @@ export function HeroSection() {
             </a>
           </div>
 
-          <div className="grid max-w-lg grid-cols-3 gap-3 border-t border-border/40 pt-3 sm:grid-cols-6">
+          <div className="grid max-w-lg grid-cols-3 gap-3 border-t border-border/50 pt-5 sm:grid-cols-6">
             {[CalendarDays, Timer, BookOpen, Zap, Activity, Trophy].map((Icon, index) => (
               <div key={index} className="flex flex-col items-center gap-2 text-center text-xs font-semibold text-foreground-soft">
                 <span className={'grid size-9 place-items-center rounded-xl ' + ['bg-sky-500/10 text-sky-500','bg-violet-500/10 text-violet-500','bg-indigo-500/10 text-indigo-500','bg-orange-500/10 text-orange-500','bg-teal-500/10 text-teal-500','bg-amber-500/10 text-amber-500'][index]}>
@@ -95,7 +95,7 @@ export function HeroSection() {
         </MotionReveal>
 
         {/* Right Column (Desktop) & Below Copy (Mobile): Interactive Connected Study Workspace */}
-        <MotionReveal preset="scaleIn" className="min-w-0 w-full">
+        <MotionReveal preset="scaleIn" className="min-w-0 w-full lg:ml-auto lg:max-w-[540px] xl:max-w-[600px]">
           <HeroLearningUniverse />
         </MotionReveal>
       </div>

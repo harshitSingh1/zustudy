@@ -46,7 +46,7 @@ export function HeroLearningUniverse() {
   };
   const muted = 'text-[11px] leading-snug text-slate-500 dark:text-slate-400';
   return (
-    <div role="region" aria-label={t('landing.hero.universeAria')} data-testid="hero-learning-universe" aria-describedby={previewId + "-preview"} className="journey-universe relative mx-auto w-full max-w-[850px]">
+    <div role="region" aria-label={t('landing.hero.universeAria')} data-testid="hero-learning-universe" aria-describedby={previewId + "-preview"} className="journey-universe relative mx-auto w-full max-w-[600px] lg:ml-auto lg:mr-0">
       <span id={previewId + "-preview"} className="sr-only">{showcase.previewCaption}</span>
       <div className="journey-scene" onPointerMove={handlePointerMove} onPointerLeave={(event) => {
         event.currentTarget.style.removeProperty('--spot-x');
