@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -134,19 +134,36 @@ export function ZustudyLeagueView() {
   const [displayNames, setDisplayNames] = useState<Record<string,string>>({});
   const [stateError, setStateError] = useState('');
   const [showPractice, setShowPractice] = useState(true);
+  const latestParticipationRef = useRef(participations);
+  latestParticipationRef.current = participations;
+  const lastRefreshRef = useRef('');
+  const examOwner = authenticatedUser?.id ?? profile?.userId ?? '';
+  const [verifiedOwner, setVerifiedOwner] = useState('');
   useEffect(() => {
-    setExamStates(null); setDisplayNames({}); setStateError('');
+    setExamStates(null); setDisplayNames({}); setStateError(''); setVerifiedOwner(''); lastRefreshRef.current='';
     if (!secureLeagueRequired) return;
     let alive = true;
-    const refresh = () => {
-      void fetchLeagueExamStates().then(states => { if (alive) { setExamStates(states); setStateError(''); if(Object.entries(states).some(([id,state])=>state==='submitted'&&!participations.some(p=>p.seasonId===id&&p.userId===profile?.userId&&p.attemptStatus==='submitted'))) void refreshSharedLeaderboards(); } })
-        .catch(() => { if (alive) { setExamStates(null); setStateError('Unable to verify your entry status. Refresh to retry.'); } });
+    let inFlight = false;
+    const refresh = async () => {
+      if(inFlight) return;
+      inFlight = true;
+      try {
+        const states = await fetchLeagueExamStates();
+        if (!alive) return;
+        setExamStates(old=>old && JSON.stringify(old)===JSON.stringify(states)?old:states);
+        setVerifiedOwner(examOwner);setStateError('');
+        const missing = Object.entries(states).filter(([id,state])=>state==='submitted'&&!latestParticipationRef.current.some(p=>p.seasonId===id&&p.userId===examOwner&&p.attemptStatus==='submitted')).map(([id])=>id).sort().join('|');
+        if(missing && missing!==lastRefreshRef.current){lastRefreshRef.current=missing;void refreshSharedLeaderboards();}
+        if(!missing)lastRefreshRef.current='';
+      } catch {
+        if(alive)setStateError('Unable to refresh entry status. Last verified status is retained; retrying.');
+      } finally {inFlight=false;}
       void fetchLeagueDisplayNames().then(names=>{if(alive)setDisplayNames(names);}).catch(()=>undefined);
     };
-    refresh();
-    const timer = window.setInterval(refresh, 10000);
+    void refresh();
+    const timer = window.setInterval(()=>void refresh(), 10000);
     return () => { alive=false; window.clearInterval(timer); };
-  }, [secureLeagueRequired, authenticatedUser?.id, participations, profile?.userId, refreshSharedLeaderboards]);
+  }, [secureLeagueRequired, examOwner, refreshSharedLeaderboards]);
   const submitSafely = async (seasonId: string) => {
     try { await submitSeasonAttempt(seasonId); if(document.fullscreenElement) await document.exitFullscreen().catch(()=>undefined); }
     catch (err) { setExamError(err instanceof Error ? err.message : 'Submission failed.'); throw err; }
@@ -571,19 +588,19 @@ export function ZustudyLeagueView() {
     }
 
     const countdownLabel = formatSeasonCountdown(season.endAt, nowMs);
-    const serverState = examStates?.[season.id];
+    const serverState = verifiedOwner===examOwner ? examStates?.[season.id] : undefined;
     const isSubmitted = secureLeagueRequired ? serverState === 'submitted' : participation?.attemptStatus === 'submitted';
     const isInProgress = participation?.attemptStatus === 'in_progress';
     const isForfeited = secureLeagueRequired && serverState === 'forfeited';
     const isStarted = secureLeagueRequired && serverState === 'active';
-    const statusPending = secureLeagueRequired && examStates === null;
+    const statusPending = secureLeagueRequired && (examStates === null || verifiedOwner!==examOwner);
     const tooLateToStart = secureLeagueRequired && !isStarted && Date.parse(season.endAt)-nowMs < 30*60_000;
     const questionCount = season.questionSnapshots.length || 40;
 
     return (
       <Card
         key={season.id}
-        className={`relative flex flex-col justify-between overflow-hidden border-2 p-6 shadow-lg transition-all ${
+        className={`relative flex flex-col justify-between overflow-hidden border-2 p-6 shadow-lg transition-colors ${
           isWeekly
             ? 'border-emerald-500/35 bg-gradient-to-br from-emerald-500/5 via-surface to-surface'
             : 'border-violet-500/35 bg-gradient-to-br from-violet-500/5 via-surface to-surface'
@@ -701,7 +718,7 @@ export function ZustudyLeagueView() {
           ) : (
             <Button
               className="w-full gap-2 font-black tracking-wide"
-              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited || tooLateToStart}
+              disabled={season.status !== 'active' || isStartingExam || statusPending || Boolean(secureLeagueRequired && stateError) || isForfeited || tooLateToStart}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
                 void startRankedExam(season.id);
@@ -829,15 +846,12 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
-          <span>{activeLeaderboard.length} verified student submissions{showPractice && practiceEntries.length>0 ? ' · '+practiceEntries.length+' simulated benchmarks' : ''}</span>
-          {practiceEntries.length>0 && <button type="button" className="rounded-lg border border-border px-3 py-2 font-semibold hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Show official only':'Include simulated benchmarks'}</button>}
-        </div>
+        {practiceEntries.length>0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary"><span>{showPractice?'Includes AI practice competitors. Official student ranks are unchanged.':'Official student results'}</span><button type="button" className="rounded-md border border-border px-2 py-1 hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Student results':'Practice comparison'}</button></div>}
         {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">No verified submissions yet.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
           <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-surface-muted text-xs uppercase tracking-wide text-text-secondary"><tr><th className="px-4 py-4">Rank</th><th className="px-4 py-4">Avatar name</th><th className="px-4 py-4">Student ID</th><th className="px-4 py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
           <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{i+1}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">Simulated</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">AI</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
           <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>

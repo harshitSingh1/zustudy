@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { AdminLeagueAttemptReset } from '@/features/admin/components/AdminLeagueAttemptReset';
 import { AdminHeaderNav } from '@/features/admin/components/AdminHeaderNav';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -519,6 +520,8 @@ export function AdminUserDetailPage() {
 
       {/* Tab 3: Study Activity */}
       {activeTab === 'activity' && (
+        <div className="space-y-4">
+        {userId && student.id === userId && <AdminLeagueAttemptReset key={userId} userId={userId}/>}
         <div className="rounded-xl border border-border bg-surface p-4">
           <h2 className="text-sm font-bold text-foreground mb-4">
             Chronological Study Activity Timeline
@@ -585,6 +588,7 @@ export function AdminUserDetailPage() {
               })}
             </div>
           )}
+        </div>
         </div>
       )}
 
