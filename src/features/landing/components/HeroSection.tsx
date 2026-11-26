@@ -36,17 +36,7 @@ export function HeroSection() {
   };
 
   return (
-    <section className="hero-journey-section relative overflow-hidden border-b border-border/60">
-      {/* Subtle architectural focal glow behind the workspace */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-36 right-0 h-[28rem] w-[42rem] rounded-full bg-gradient-focus opacity-[0.08] blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-primary/10 opacity-40 blur-3xl"
-      />
-
+    <section className="hero-journey-section relative overflow-hidden">
       <div className="hero-journey-layout mx-auto grid items-center">
         {/* Left Column: Focused Editorial Statement & Actions */}
         <MotionReveal className="hero-journey-copy min-w-0 space-y-5 lg:space-y-6">

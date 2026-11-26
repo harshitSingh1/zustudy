@@ -323,3 +323,61 @@
  .journey-cloud-current,.journey-emblem-rays {animation:none;}
  .journey-card:hover,.journey-card:focus-within {transform:rotate(var(--float-tilt,0deg));}
 }
+
+/* Approved dreamy orbit: preserve flow spacing even when copy wraps. */
+.hero-journey-section {
+ background:radial-gradient(ellipse at 79% 35%,#a9bdfb80,transparent 56%),radial-gradient(ellipse at 91% 64%,#d6b7ff75,transparent 53%),linear-gradient(180deg,#f1f2ff 0%,#f3efff 68%,var(--color-background,#fff) 100%);
+ border:0;
+}
+.dark .hero-journey-section {background:radial-gradient(ellipse at 78% 38%,#35346a,transparent 62%),linear-gradient(180deg,#15182e 0%,#17182f 70%,var(--color-background,#111827) 100%);}
+.hero-journey-benefits:after {display:none;}
+.journey-road-arrow {filter:drop-shadow(0 0 3px #fff);}
+@media(min-width:1280px) {
+ .hero-journey-layout {grid-template-columns:minmax(0, .96fr) minmax(0,1.24fr);column-gap:clamp(30px,3vw,46px);padding-top:70px;padding-bottom:28px;}
+ .journey-scene {gap:clamp(14px,1.25vw,20px);padding:10px 8px 14px;}
+ .journey-column,.journey-column:nth-child(3) {gap:clamp(12px,1.3cqw,18px);justify-content:flex-start;}
+ .journey-column-left {padding-top:clamp(42px,10cqw,76px);}
+ .journey-column-right {padding-top:clamp(36px,8cqw,62px);}
+ .journey-column-left .journey-progress,.journey-column-left .journey-subjects,.journey-column-right .journey-knockout,.journey-column-right .journey-achievements {margin-top:0;}
+ .journey-column-left .journey-practice {margin-top:10px;}
+ .journey-column-left .journey-subjects {margin-top:12px;}
+ .journey-column-right .journey-knockout {margin-top:18px;}
+ .journey-column-right .journey-focus {margin-top:12px;}
+ .journey-progress {--float-tilt:-4deg;align-self:flex-start;}
+ .journey-practice {--float-tilt:3deg;align-self:flex-end;}
+ .journey-subjects {--float-tilt:-2deg;align-self:flex-start;}
+ .journey-timetable {--float-tilt:0deg;}
+ .journey-achievements {--float-tilt:3deg;}
+ .journey-knockout {--float-tilt:-3deg;}
+ .journey-focus {--float-tilt:2deg;}
+ .journey-hub {height:clamp(112px,19cqw,154px);margin:0;}
+ .journey-vector-emblem {filter:drop-shadow(0 0 7px #fff) drop-shadow(0 7px 9px #7564eb80);}
+ .journey-card {width:calc(100% - 10px);padding:clamp(8px,1.35cqw,12px);background:linear-gradient(145deg,#fffdfd,#efefff 75%,#e5e8ff);box-shadow:0 0 0 1px #ffffffa0,0 0 12px #fff9,0 12px 18px -7px #635acb80,inset 0 0 10px #fff;}
+ .journey-achievements .journey-trophy {position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:clamp(36px,6cqw,50px);margin:0;filter:drop-shadow(0 0 10px #ffd34cbb);}
+ .journey-achievements>div:last-child {flex-wrap:wrap;}
+ .journey-league {margin-top:32px;}
+ .journey-league>div:nth-child(2) {padding-right:0;}
+ .journey-league .journey-podium {position:absolute;bottom:100%;left:20%;right:20%;width:auto;gap:2px;}
+ .journey-league .journey-podium>span {width:29%;font-size:10px;height:16px;}
+ .journey-league .journey-podium>span:nth-of-type(2) {height:23px;}
+ .journey-league .journey-crown {width:22px;height:22px;top:-18px;}
+ .journey-atmosphere {background:radial-gradient(ellipse at var(--spot-x) var(--spot-y),#fdf5ff99,transparent 66%);}
+ .dark .journey-card {background:linear-gradient(145deg,#333c60,#232746);box-shadow:0 0 9px #8f87ff44,0 12px 18px -7px #000a,inset 0 0 8px #ffffff15;}
+}
+@media(min-width:1280px) and (max-height:800px) {
+ .hero-journey-layout {padding-bottom:18px;}
+ .journey-scene {padding-block:8px;gap:12px;}
+ .journey-column,.journey-column:nth-child(3) {gap:10px;}
+ .journey-column-left {padding-top:40px;}
+ .journey-column-right {padding-top:43px;}
+ .journey-column-left .journey-practice,.journey-column-left .journey-subjects,.journey-column-right .journey-knockout,.journey-column-right .journey-focus {margin-top:5px;}
+ .journey-hub {height:clamp(105px,16cqw,125px);}
+ .journey-card {padding:8px;}
+ .journey-league {margin-top:30px;}
+ .journey-league .journey-podium>span {height:13px;}
+ .journey-league .journey-podium>span:nth-of-type(2) {height:19px;}
+ .journey-league .journey-crown {width:19px;height:19px;top:-15px;}
+}
+@media(prefers-reduced-motion:reduce) {
+ .journey-road-arrow {display:none;}
+}

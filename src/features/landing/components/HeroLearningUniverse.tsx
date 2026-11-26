@@ -7,7 +7,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { getLandingShowcaseCopy } from './landingShowcaseCopy';
 
 const labels = {
-  en: ['Progress', 'League', 'Achievements', 'Speed Math Sprint', '1v1 Knockout', 'Question Practice', 'Focus Session', 'Subjects', 'Timetable', 'Illustrative preview', 'Start planning'],
+  en: ['Progress', 'Leagues', 'Achievements', 'Speed Math Sprint', '1v1 Knockout', 'Question Practice', 'Focus Session', 'Subjects', 'Timetable', 'Illustrative preview', 'Start planning'],
   hi: ['प्रगति', 'लीग', 'उपलब्धियाँ', 'स्पीड मैथ स्प्रिंट', '1v1 नॉकआउट', 'प्रश्न अभ्यास', 'फोकस सत्र', 'विषय', 'समय सारणी', 'उदाहरण पूर्वावलोकन', 'योजना बनाएँ'],
   hinglish: ['Progress', 'League', 'Achievements', 'Speed Math Sprint', '1v1 Knockout', 'Question Practice', 'Focus Session', 'Subjects', 'Timetable', 'Illustrative preview', 'Planning shuru karein'],
 } as const;
@@ -61,13 +61,13 @@ export function HeroLearningUniverse() {
           <JourneyScenery />
         </div>
         <div className="journey-column journey-column-left">
+        <JourneyCard title={l[0]} icon={<Activity className={iconClass}/>} position="journey-progress">
+          <div className="flex items-center justify-between gap-2"><div className="grid size-12 shrink-0 place-items-center rounded-full bg-[conic-gradient(#14b8a6_78%,#dbeafe_0)] p-1"><div className="grid h-full w-full place-items-center rounded-full bg-white text-xs font-bold dark:bg-slate-900">78%</div></div><div className="flex h-12 flex-1 items-end gap-1" aria-hidden="true">{[24,38,32,55,66,82,100].map((h,i)=><span key={i} className="journey-bar flex-1 rounded-t bg-gradient-to-t from-sky-400 to-teal-300" style={{height:h+'%'}}/>)}</div></div>
+        </JourneyCard>
         <JourneyCard title={l[5]} icon={<BookOpen className={iconClass}/>} position="journey-practice">
           <div className="flex items-center gap-1"><div className="min-w-0 flex-1"><p className={muted}>{quantPractice.topic}</p><p className="mt-1 text-[11px] font-semibold leading-tight">{quantPractice.prompt}</p></div><JourneyArtwork kind="checklist" className="journey-practice-art size-9 shrink-0"/></div>
           <div className="mt-1 grid grid-cols-2 gap-1">{quantPractice.options.map((option,i)=><button key={i} type="button" aria-pressed={answer===i} onClick={()=>setAnswer(i)} className={'rounded-md px-1 py-1 text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-indigo-500 '+(answer===i?(i===quantPractice.correctIndex?'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200':'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'):'bg-slate-100 dark:bg-slate-800')}>{option}</button>)}</div>
           <p className="mt-1 text-[10px]" aria-live="polite">{answer===null?copy.checkAnswerHint:answer===quantPractice.correctIndex?copy.correctFeedback:copy.tryAnotherFeedback}</p>
-        </JourneyCard>
-        <JourneyCard title={l[0]} icon={<Activity className={iconClass}/>} position="journey-progress">
-          <div className="flex items-center justify-between gap-2"><div className="grid size-12 shrink-0 place-items-center rounded-full bg-[conic-gradient(#14b8a6_78%,#dbeafe_0)] p-1"><div className="grid h-full w-full place-items-center rounded-full bg-white text-xs font-bold dark:bg-slate-900">78%</div></div><div className="flex h-12 flex-1 items-end gap-1" aria-hidden="true">{[24,38,32,55,66,82,100].map((h,i)=><span key={i} className="journey-bar flex-1 rounded-t bg-gradient-to-t from-sky-400 to-teal-300" style={{height:h+'%'}}/>)}</div></div>
         </JourneyCard>
         <JourneyCard title={l[7]} icon={<BookOpen className={iconClass}/>} position="journey-subjects">
           <div className="grid grid-cols-3 gap-1">{copy.studyBlocks.map((item,i) => { const kind = (['calculator','book','globe'] as const)[i]; return <button key={item.id} type="button" aria-pressed={selected===item.id} aria-label={item.subject} onClick={()=>{setSelected(item.id);setAnswer(null);setPaused(false);}} className={'flex min-w-0 flex-col items-center gap-1 rounded-lg p-1.5 text-[10px] font-semibold focus-visible:ring-2 focus-visible:ring-indigo-500 '+(selected===item.id?'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200':'bg-slate-100 dark:bg-slate-800')}><JourneyArtwork kind={kind} className="size-7"/><span className="w-full truncate text-center">{item.subject.split(' ')[0]}</span></button>; })}</div>
@@ -86,15 +86,15 @@ export function HeroLearningUniverse() {
         </JourneyCard>
         </div>
         <div className="journey-column journey-column-right">
-        <JourneyCard title={l[6]} icon={<Timer className={iconClass}/>} position="journey-focus">
-          <div className="flex items-center gap-2"><div className="journey-focus-ring grid size-14 shrink-0 place-items-center rounded-full bg-[conic-gradient(#6366f1_0deg,#a78bfa_240deg,#e0e7ff_240deg)] p-1"><div className="grid h-full w-full place-items-center rounded-full bg-white font-mono text-xs font-bold dark:bg-slate-900">24:15</div></div><div className="min-w-0"><p className="truncate text-xs font-semibold">{reasoningLabel}</p><p className={muted}>{paused?copy.focusPausedLabel:copy.focusRunningLabel}</p><button type="button" onClick={()=>setPaused(p=>!p)} className="mt-1 flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:bg-indigo-900 dark:text-indigo-200">{paused?<Play className="size-3"/>:<Pause className="size-3"/>}{paused?copy.resumeAction:copy.pauseAction}</button></div></div>
+        <JourneyCard title={l[2]} icon={<Medal className={iconClass}/>} position="journey-achievements">
+          <JourneyArtwork kind="trophy" className="journey-trophy"/>
+          <div className="flex justify-around gap-1">{(['flame','star','shield'] as const).map((kind,i)=><span key={i} className={'journey-medallion grid size-8 place-items-center rounded-full '+['bg-orange-100 text-orange-500','bg-amber-100 text-amber-500','bg-violet-100 text-violet-600'][i]}><JourneyArtwork kind={kind} className="size-7"/></span>)}<span className="grid size-8 place-items-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">+12</span></div>
         </JourneyCard>
         <JourneyCard title={l[4]} icon={<Swords className={iconClass}/>} position="journey-knockout">
           <div className="flex items-center justify-center gap-3"><span className="journey-avatar grid size-12 place-items-center rounded-full bg-sky-100 text-sky-600 dark:bg-sky-950"><JourneyArtwork kind="avatar-blue" className="size-12"/></span><span className="text-sm font-black italic text-violet-500">VS</span><span className="journey-avatar grid size-12 place-items-center rounded-full bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-950"><JourneyArtwork kind="avatar-pink" className="size-12"/></span></div>
         </JourneyCard>
-        <JourneyCard title={l[2]} icon={<Medal className={iconClass}/>} position="journey-achievements">
-          <JourneyArtwork kind="trophy" className="journey-trophy"/>
-          <div className="flex justify-around gap-1">{(['flame','star','shield'] as const).map((kind,i)=><span key={i} className={'journey-medallion grid size-8 place-items-center rounded-full '+['bg-orange-100 text-orange-500','bg-amber-100 text-amber-500','bg-violet-100 text-violet-600'][i]}><JourneyArtwork kind={kind} className="size-7"/></span>)}<span className="grid size-8 place-items-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">+12</span></div>
+        <JourneyCard title={l[6]} icon={<Timer className={iconClass}/>} position="journey-focus">
+          <div className="flex items-center gap-2"><div className="journey-focus-ring grid size-14 shrink-0 place-items-center rounded-full bg-[conic-gradient(#6366f1_0deg,#a78bfa_240deg,#e0e7ff_240deg)] p-1"><div className="grid h-full w-full place-items-center rounded-full bg-white font-mono text-xs font-bold dark:bg-slate-900">24:15</div></div><div className="min-w-0"><p className="truncate text-xs font-semibold">{reasoningLabel}</p><p className={muted}>{paused?copy.focusPausedLabel:copy.focusRunningLabel}</p><button type="button" onClick={()=>setPaused(p=>!p)} className="mt-1 flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:bg-indigo-900 dark:text-indigo-200">{paused?<Play className="size-3"/>:<Pause className="size-3"/>}{paused?copy.resumeAction:copy.pauseAction}</button></div></div>
         </JourneyCard>
         </div>
       </div>
