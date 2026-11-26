@@ -1,0 +1,20 @@
+.ko-lobby{position:relative;isolation:isolate}
+.ko-stage{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 18% 32%,#314a9b66,transparent 58%),radial-gradient(ellipse at 92% 80%,#d66d252e,transparent 50%),linear-gradient(145deg,#10152f,#171534 65%,#111625);color:#fff;box-shadow:inset 0 1px 0 #ffffff1f,0 15px 35px #10152f33}
+.ko-art{position:relative;isolation:isolate;overflow:hidden;width:100%;margin:auto 0}
+.ko-grid{position:absolute;inset:0;background:linear-gradient(#818cf811 1px,transparent 1px),linear-gradient(90deg,#818cf811 1px,transparent 1px);background-size:27px 27px;mask-image:radial-gradient(ellipse,#000 10%,transparent 74%);pointer-events:none}
+.ko-halo{position:absolute;inset:18% 12%;border-radius:50%;background:#6366f122;filter:blur(35px);pointer-events:none}
+.ko-battle-svg{position:relative;width:100%;max-height:360px;display:block;filter:drop-shadow(0 12px 14px #05081655)}
+.ko-float-left,.ko-float-right{animation:ko-hover 4.5s ease-in-out infinite}
+.ko-float-right{animation-delay:-2.2s}
+.ko-spark{animation:ko-twinkle 3s ease-in-out infinite}
+.ko-bolt{animation:ko-twinkle 3s ease-in-out infinite}
+.ko-primary{position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(115deg,#5850f2,#743ce0);color:#fff;box-shadow:0 4px 0 #35239a,0 9px 20px #5144e54a;transition:transform .16s,box-shadow .16s}
+.ko-primary:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 6px 0 #35239a,0 14px 24px #5144e55c}
+.ko-primary:not(:disabled):active{transform:translateY(3px);box-shadow:0 1px 0 #35239a}
+.ko-primary::after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 15%,#ffffff28 48%,transparent 75%);transform:translateX(-110%);animation:ko-sheen 6s ease-in-out infinite;pointer-events:none}
+.ko-tier-medal{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:24px;background:linear-gradient(145deg,#818cf830,#6366f106);border:1px solid #818cf840;box-shadow:inset 0 1px 1px #ffffff30,0 7px 15px #4f46e512}
+.ko-progress{box-shadow:inset 0 1px 3px #00000020}
+@keyframes ko-hover{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes ko-twinkle{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes ko-sheen{0%,65%{transform:translateX(-110%)}90%,100%{transform:translateX(110%)}}
+@media(prefers-reduced-motion:reduce){.ko-float-left,.ko-float-right,.ko-spark,.ko-bolt,.ko-primary::after{animation:none}.ko-primary{transition:none}.ko-primary:not(:disabled):hover,.ko-primary:not(:disabled):active{transform:none}}

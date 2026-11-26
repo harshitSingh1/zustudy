@@ -2,13 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
-  Flame,
   Loader2,
   SkipForward,
-  Sparkles,
   Swords,
   Trophy,
-  Users,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -25,10 +22,12 @@ import {
 } from '@/services/league/leagueRatingEngine';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { FriendKnockoutInvite } from './FriendKnockoutInvite';
+import { KnockoutLobbyArtwork } from './KnockoutLobbyArtwork';
+import './knockoutLobby.css';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { DynamicKnockoutReview } from './DynamicKnockoutReview';
-import { KnockoutVersusArtwork3D, LeagueTierCrest3D } from './LeagueArtwork3D';
+import { LeagueTierCrest3D } from './LeagueArtwork3D';
 
 function formatCountdown(ms: number): string {
   const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
@@ -936,197 +935,55 @@ export function KnockoutArenaView() {
   }
 
   // 4. DEFAULT 1V1 KNOCKOUT ARENA LANDING SCREEN
+  const lobbyCopy = interfaceLanguage === 'hi' ? {
+    arena:'प्रतियोगिता एरीना',ranked:'रैंक मैच',student:'छात्र ID',rating:'रेटिंग',wins:'जीत',losses:'हार',draws:'ड्रॉ',progress:'अगली लीग',tiers:'सभी 10 लीग स्तर देखें',hide:'लीग स्तर छिपाएँ',max:'अधिकतम स्तर प्राप्त',points:'अंक बाकी'
+  } : interfaceLanguage === 'hinglish' ? {
+    arena:'Battle Arena',ranked:'Ranked match',student:'Student ID',rating:'Rating',wins:'Wins',losses:'Losses',draws:'Draws',progress:'Next tier',tiers:'Saare 10 League Tiers dekhein',hide:'Tier list band karein',max:'Max tier reached',points:'points baaki'
+  } : {
+    arena:'Battle Arena',ranked:'Ranked match',student:'Student ID',rating:'Rating',wins:'Wins',losses:'Losses',draws:'Draws',progress:'Next tier',tiers:'View All 10 League Tiers',hide:'Hide Tier Scale',max:'Max tier reached',points:'points to go'
+  };
   return (
-    <Card
-      className="overflow-hidden border border-border bg-surface shadow-lg"
-      data-testid="knockout-arena-landing"
-    >
-      <div className="grid grid-cols-1 gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:items-center">
-        {/* Left: 3D-inspired Versus Illustration */}
-        <div className="lg:col-span-5">
-          <KnockoutVersusArtwork3D />
-        </div>
-
-        {/* Right: Arena Heading, Student Standing & CTA */}
-        <div className="space-y-5 lg:col-span-7">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="primary"
-                className="gap-1.5 font-bold uppercase tracking-wider"
-              >
-                <Swords className="h-3.5 w-3.5" />
-                Live Competitive Arena
-              </Badge>
-              <button
-                type="button"
-                onClick={() => setShowTierScale((prev) => !prev)}
-                className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
-                data-testid="knockout-toggle-tier-scale-btn"
-              >
-                {showTierScale
-                  ? 'Hide Tier Scale'
-                  : 'View All 10 League Tiers'}
-              </button>
-            </div>
-
-            <h1
-              className="text-2xl sm:text-3xl font-black tracking-tight text-text-primary"
-              data-testid="knockout-heading"
-            >
-              {ui.heading}
-            </h1>
-            <p
-              className="text-sm sm:text-base text-text-secondary"
-              data-testid="knockout-subtitle"
-            >
-              {ui.subtitle}
-            </p>
+    <Card className="ko-lobby overflow-hidden border border-border bg-surface shadow-lg" data-testid="knockout-arena-landing">
+      <div className="grid gap-5 p-3 sm:p-5 lg:grid-cols-12 lg:gap-6 lg:p-6">
+        <section className="ko-stage flex min-w-0 flex-col justify-between rounded-[24px] border border-indigo-400/20 p-5 sm:p-6 lg:col-span-5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-indigo-200"><span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_9px_#34d399]"/>{lobbyCopy.arena}</span>
+            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold text-white">{lobbyCopy.ranked}</span>
           </div>
-
-          {/* Student ID, Rating & Tier Progress Card */}
-          <div className="rounded-2xl border border-border bg-surface-muted/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <LeagueTierCrest3D tier={profile.tier} size={46} />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                      Student ID:
-                    </span>
-                    <span
-                      className="font-mono text-sm font-black text-text-primary"
-                      data-testid="knockout-student-id"
-                    >
-                      {profile.studentId}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                    <span
-                      className="text-lg font-black text-primary"
-                      data-testid="knockout-league-rating"
-                    >
-                      {profile.rating}
-                    </span>
-                    <span className="text-xs font-semibold text-text-secondary">
-                      Rating
-                    </span>
-                    <span className="text-text-muted">•</span>
-                    <Badge
-                      variant="primary"
-                      className="font-bold"
-                      data-testid="knockout-league-tier"
-                    >
-                      {profile.tier}
-                    </Badge>
-                  </div>
+          <div className="relative z-10 mt-5">
+            <h1 className="text-3xl font-black leading-none tracking-tight text-white sm:text-4xl xl:text-5xl" data-testid="knockout-heading">{ui.heading}</h1>
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-indigo-100/85" data-testid="knockout-subtitle">{ui.subtitle}</p>
+          </div>
+          <div className="my-2" data-testid="knockout-versus-artwork-3d"><KnockoutLobbyArtwork hindi={interfaceLanguage==='hi'}/></div>
+          <div className="relative z-10 flex items-center justify-center" data-testid="knockout-match-info-pills">
+            <span className="inline-flex items-center gap-2 rounded-xl border border-indigo-300/25 bg-white/10 px-5 py-2.5 text-base font-black tracking-wide text-white"><Zap className="size-4 fill-amber-300 text-amber-300"/>15mcq / 2min</span>
+          </div>
+        </section>
+        <div className="flex min-w-0 flex-col justify-center gap-4 lg:col-span-7">
+          <section className="rounded-[22px] border border-border bg-surface-elevated p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="ko-tier-medal"><LeagueTierCrest3D tier={profile.tier} size={58}/></span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">{lobbyCopy.student}</p>
+                  <p className="break-all font-mono text-xs font-semibold text-text-primary" data-testid="knockout-student-id">{profile.studentId}</p>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2"><span className="text-3xl font-black tabular-nums tracking-tight text-primary" data-testid="knockout-league-rating">{profile.rating}</span><span className="text-xs font-semibold text-text-secondary">{lobbyCopy.rating}</span><Badge variant="primary" className="font-bold" data-testid="knockout-league-tier">{profile.tier}</Badge></div>
                 </div>
               </div>
-
-              <div className="text-right text-xs text-text-secondary">
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                  {profile.wins}W
-                </span>{' '}
-                /{' '}
-                <span className="font-bold text-rose-600 dark:text-rose-400">
-                  {profile.losses}L
-                </span>{' '}
-                /{' '}
-                <span className="font-bold text-amber-600 dark:text-amber-400">
-                  {profile.draws}D
-                </span>
-              </div>
+              <button type="button" onClick={()=>setShowTierScale(prev=>!prev)} aria-expanded={showTierScale} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5" data-testid="knockout-toggle-tier-scale-btn">{showTierScale?lobbyCopy.hide:lobbyCopy.tiers}</button>
             </div>
-
-            {/* Compact Progress Bar to Next Tier */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-text-secondary">
-                <span>Tier Progress ({tierProgress.currentTier.tier})</span>
-                <span>
-                  {tierProgress.nextTier
-                    ? `${tierProgress.pointsNeededForNextTier} pts to ${tierProgress.nextTier.tier} (${tierProgress.nextTier.minRating})`
-                    : 'Max Tier Reached (Elite 2,100+)'}
-                </span>
-              </div>
-              <div
-                className="h-2.5 w-full overflow-hidden rounded-full bg-border/60"
-                data-testid="knockout-tier-progress-bar"
-              >
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-amber-500 transition-all duration-500"
-                  style={{ width: `${tierProgress.progressPercentage}%` }}
-                />
-              </div>
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              {([{label:lobbyCopy.wins,value:profile.wins,style:'border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400'},{label:lobbyCopy.losses,value:profile.losses,style:'border-rose-500/20 bg-rose-500/5 text-rose-600 dark:text-rose-400'},{label:lobbyCopy.draws,value:profile.draws,style:'border-amber-500/20 bg-amber-500/5 text-amber-600 dark:text-amber-400'}]).map(stat=><div key={stat.label} className={`rounded-xl border px-2 py-2 text-center ${stat.style}`}><p className="text-xl font-black tabular-nums">{stat.value}</p><p className="text-[11px] font-semibold text-text-secondary">{stat.label}</p></div>)}
             </div>
-          </div>
-
-          {/* Optional Collapsible 10-Tier Reference */}
-          {showTierScale && (
-            <div
-              className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-muted/30 p-3 sm:grid-cols-5 text-xs"
-              data-testid="knockout-tier-scale-grid"
-            >
-              {LEAGUE_TIER_DEFINITIONS.map((t) => {
-                const isCurrent = t.tier === profile.tier;
-                return (
-                  <div
-                    key={t.tier}
-                    className={`rounded-lg border p-2 ${
-                      isCurrent
-                        ? 'border-primary bg-primary/10 font-bold text-primary'
-                        : 'border-border/60 bg-surface text-text-secondary'
-                    }`}
-                  >
-                    <p className="truncate font-bold">{t.tier}</p>
-                    <p className="font-mono text-[10px] text-text-muted">
-                      {t.maxRating
-                        ? `${t.minRating}–${t.maxRating}`
-                        : `${t.minRating}+`}
-                    </p>
-                  </div>
-                );
-              })}
+            <div className="mt-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-text-secondary"><span>{lobbyCopy.progress}{tierProgress.nextTier?' · '+tierProgress.nextTier.tier:''}</span><span>{tierProgress.nextTier?`${tierProgress.pointsNeededForNextTier} ${lobbyCopy.points}`:lobbyCopy.max}</span></div>
+              <div className="ko-progress h-3 overflow-hidden rounded-full bg-background" data-testid="knockout-tier-progress-bar"><div className="h-full rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-violet-500 transition-all duration-500 motion-reduce:transition-none" style={{width:`${tierProgress.progressPercentage}%`}}/></div>
             </div>
-          )}
-
-          {/* Compact Match Info + Primary CTA */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              className="flex flex-wrap items-center gap-2 text-xs font-semibold text-text-secondary"
-              data-testid="knockout-match-info-pills"
-            >
-              <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
-                <Clock className="h-3.5 w-3.5 text-indigo-500" />2 minutes
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                Maximum 15 questions
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
-                <Flame className="h-3.5 w-3.5 text-orange-500" />
-                {isHindiContent ? 'प्रतियोगी अभिक्षमता' : 'Competitive Aptitude'}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1.5">
-                <Users className="h-3.5 w-3.5 text-emerald-500" />
-                One opponent
-              </span>
-            </div>
-
-            <Button
-              size="lg"
-              disabled={isStartingMatchmaking||friendWaiting}
-              onClick={() => void startMatchmaking()}
-              className="gap-2.5 px-7 font-black tracking-wide shadow-lg"
-              data-testid="knockout-find-opponent-btn"
-            >
-              {isStartingMatchmaking ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Swords className="h-5 w-5" />
-              )}
-              {isStartingMatchmaking ? ui.starting : ui.findOpponent}
-            </Button>
-          </div>
+            {showTierScale&&<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="knockout-tier-scale-grid">{LEAGUE_TIER_DEFINITIONS.map(t=><div key={t.tier} className={`flex min-w-0 flex-col items-center rounded-xl border p-2 text-center ${t.tier===profile.tier?'border-primary bg-primary/10 text-primary':'border-border bg-background text-text-secondary'}`}><LeagueTierCrest3D tier={t.tier} size={30}/><p className="break-words text-[10px] font-bold">{t.tier}</p><p className="font-mono text-[9px]">{t.maxRating?`${t.minRating}–${t.maxRating}`:`${t.minRating}+`}</p></div>)}</div>}
+          </section>
+          <Button size="lg" disabled={isStartingMatchmaking||friendWaiting} onClick={()=>void startMatchmaking()} className="ko-primary min-h-14 w-full gap-3 rounded-2xl border-0 px-5 py-4 text-base font-black tracking-wide sm:text-lg" data-testid="knockout-find-opponent-btn">
+            {isStartingMatchmaking?<Loader2 className="size-6 animate-spin"/>:<Swords className="size-6"/>}{isStartingMatchmaking?ui.starting:ui.findOpponent}
+          </Button>
           <FriendKnockoutInvite disabled={isStartingMatchmaking} onWaitingChange={setFriendWaiting}/>
         </div>
       </div>
