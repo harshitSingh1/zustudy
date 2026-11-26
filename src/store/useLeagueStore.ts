@@ -1415,6 +1415,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     const existingParticipations =
       await leagueRepository.getAllParticipations();
 
+    if (season.questionSnapshots.length !== 40) throw new Error('This season does not have 40 available questions. Contact the administrator.');
     // Lock the single-use server exam before exposing the first question.
     const secureSession = isSecureLeagueAvailable(profile.userId) && import.meta.env.MODE !== 'test'
       ? await beginSecureLeagueAttempt(seasonId)

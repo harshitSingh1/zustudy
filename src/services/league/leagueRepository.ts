@@ -3,7 +3,7 @@ import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
-import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
+import { leagueQuestionToSnapshot, leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import {
   getLeagueTierName,
@@ -1657,6 +1657,38 @@ export const leagueRepository = {
     nowMs: number = Date.now(),
   ): Promise<ZustudyLeagueSeasonRecord[]> {
     const stored = leagueSeasonsStore.read() ?? [];
+    // Online ranked seasons must be published on the server. A locally
+    // generated season cannot be entered through the secure exam RPC.
+    if (isSupabaseConfigured() && import.meta.env.MODE !== 'test') {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data: auth } = await client.auth.getSession();
+        if (auth.session) {
+          const { data, error } = await client.from('league_seasons').select('*').order('start_at', { ascending: false });
+          if (error) return stored.map(s => ({ ...s, status: s.status === 'active' ? 'upcoming' as const : s.status }));
+          const canonical: ZustudyLeagueSeasonRecord[] = [];
+          for (const row of data ?? []) {
+            const old = stored.find(s => s.id === row.id);
+            const type = row.type as 'weekly' | 'biweekly';
+            const bankId = type === 'weekly' ? 'weekly_league' : 'biweekly_league';
+            const ids = Array.isArray(row.question_ids) ? row.question_ids.filter((id): id is string => typeof id === 'string') : [];
+            const bank = leagueQuestionBankService.getBankQuestions({ bankId, status: 'published' });
+            const matched = ids.map(id => bank.find(q => q.id === id || q.questionId === id));
+            const snapshots = matched.length === 40 && matched.every(q=>q !== undefined)
+              ? matched.map((q,i)=>({...leagueQuestionToSnapshot(q!),questionId:ids[i]!})) : [];
+            const inWindow = Date.parse(row.start_at) <= nowMs && nowMs < Date.parse(row.end_at);
+            const status = row.status === 'archived' ? 'archived' : nowMs >= Date.parse(row.end_at) ? 'completed'
+              : row.status === 'active' && inWindow && snapshots.length === 40 && new Set(ids).size === 40 ? 'active' : 'upcoming';
+            canonical.push({ ...old, id:row.id,type,seasonNumber:row.season_number,title:row.title,startAt:row.start_at,endAt:row.end_at,
+              timezone:row.timezone || 'Asia/Kolkata',status,bankId,questionIds:ids,questionSnapshots:snapshots,
+              difficultyDistribution: old?.difficultyDistribution ?? {easy:12,medium:20,hard:8},
+              isLocked:row.is_locked,createdBy:row.created_by ?? 'system',createdAt:row.created_at,updatedAt:row.updated_at });
+          }
+          leagueSeasonsStore.write(canonical);
+          return canonical;
+        }
+      }
+    }
     let modified = false;
 
     const refreshed = stored.map((s) => {

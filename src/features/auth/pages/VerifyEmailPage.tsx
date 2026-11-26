@@ -307,11 +307,7 @@ export function VerifyEmailPage() {
         </div>
       </form>
 
-      <AuthPrototypeNotice>
-        {supabaseReady
-          ? t('auth.status.cloudConnectedBanner')
-          : t('auth.otp.prototypeNotice')}
-      </AuthPrototypeNotice>
+      {!supabaseReady && <AuthPrototypeNotice>{t('auth.otp.prototypeNotice')}</AuthPrototypeNotice>}
 
       <div className="text-center">
         <Link

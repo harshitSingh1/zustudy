@@ -171,6 +171,7 @@ export function ZustudyLeagueView() {
       if (enteredFullscreen && document.fullscreenElement && document.exitFullscreen) {
         await document.exitFullscreen().catch(() => undefined);
       }
+      void refreshSharedLeaderboards();
     } finally {
       setIsStartingExam(false);
     }
@@ -566,7 +567,7 @@ export function ZustudyLeagueView() {
             </p>
           </div>
           <div className="mt-5 border-t border-border pt-4 text-xs font-semibold text-text-muted">
-            Waiting for Administrator to publish or schedule the next 40-MCQ batch.
+            Waiting for Administrator to publish a current, valid 40-MCQ batch on the server.
           </div>
         </Card>
       );
