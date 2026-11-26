@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
-import { isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
+import { saveResumableLeagueProgress, finalizeDueLeagueExams, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
-import { leagueQuestionToSnapshot, leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
+import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import {
   getLeagueTierName,
@@ -953,7 +953,7 @@ export const leagueRepository = {
         const seasonsById = new Map(allSeasons.map((s) => [s.id, s]));
         const byComposite = new Map<string, ZustudyLeagueParticipationRecord>();
         for (const p of localParts) {
-          byComposite.set(`${p.seasonId}::${p.userId}`, p);
+          if (import.meta.env.MODE === 'test' || (p.userId === userId ? Boolean(participationsRes.error) : Boolean(sharedStandingsRes.error))) byComposite.set(`${p.seasonId}::${p.userId}`, p);
         }
         for (const row of remoteParts) {
           const key = `${row.season_id}::${row.user_id}`;
@@ -1672,13 +1672,10 @@ export const leagueRepository = {
             const type = row.type as 'weekly' | 'biweekly';
             const bankId = type === 'weekly' ? 'weekly_league' : 'biweekly_league';
             const ids = Array.isArray(row.question_ids) ? row.question_ids.filter((id): id is string => typeof id === 'string') : [];
-            const bank = leagueQuestionBankService.getBankQuestions({ bankId, status: 'published' });
-            const matched = ids.map(id => bank.find(q => q.id === id || q.questionId === id));
-            const snapshots = matched.length === 40 && matched.every(q=>q !== undefined)
-              ? matched.map((q,i)=>({...leagueQuestionToSnapshot(q!),questionId:ids[i]!})) : [];
+            const snapshots: ZustudyLeagueSeasonRecord['questionSnapshots'] = [];
             const inWindow = Date.parse(row.start_at) <= nowMs && nowMs < Date.parse(row.end_at);
             const status = row.status === 'archived' ? 'archived' : nowMs >= Date.parse(row.end_at) ? 'completed'
-              : row.status === 'active' && inWindow && snapshots.length === 40 && new Set(ids).size === 40 ? 'active' : 'upcoming';
+              : row.status === 'active' && inWindow && ids.length === 40 && new Set(ids).size === 40 && Date.parse(row.end_at)-nowMs >= 30*60_000 ? 'active' : 'upcoming';
             canonical.push({ ...old, id:row.id,type,seasonNumber:row.season_number,title:row.title,startAt:row.start_at,endAt:row.end_at,
               timezone:row.timezone || 'Asia/Kolkata',status,bankId,questionIds:ids,questionSnapshots:snapshots,
               difficultyDistribution: old?.difficultyDistribution ?? {easy:12,medium:20,hard:8},
@@ -1909,7 +1906,13 @@ export const leagueRepository = {
     // Ranked League results remain invisible locally until their remote
     // server-verified write succeeds; never display a forged local score.
     const secureWrite = isSecureLeagueAvailable(normalized.userId) && import.meta.env.MODE !== 'test';
-    if (!secureWrite) leagueParticipationsStore.write([normalized, ...filtered]);
+    if (secureWrite) {
+      if (normalized.attemptStatus === 'submitted') await finalizeDueLeagueExams();
+      else await saveResumableLeagueProgress(normalized.seasonId,normalized.id,normalized.responses);
+      if(normalized.attemptStatus !== 'submitted') leagueParticipationsStore.write([normalized,...filtered]);
+      return normalized;
+    }
+    leagueParticipationsStore.write([normalized, ...filtered]);
 
     if (isSupabaseConfigured() && isLeagueUuid(normalized.userId)) {
       const supabase = getSupabaseClient();

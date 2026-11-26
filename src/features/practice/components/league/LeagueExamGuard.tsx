@@ -50,7 +50,7 @@ export function LeagueExamGuard({
           forfeit('Exam rule violated or time expired');
         } else if (event !== 'heartbeat') {
           setNotice('Warning ' + (result.incidents ?? 1) +
-            '/3: right-click, clipboard actions and restricted shortcuts are not allowed.');
+            ': exam rules reminder. Your timer continues.');
         }
       } catch {
         if (mounted.current && event === 'heartbeat') {
@@ -102,8 +102,7 @@ export function LeagueExamGuard({
       }
     }, 1_000);
     const heartbeat = window.setInterval(() => void send('heartbeat'), 10_000);
-    if (!document.fullscreenElement) void send('fullscreen_exit');
-    else void send('heartbeat');
+    void send('heartbeat');
 
     return () => {
       mounted.current = false;
@@ -116,12 +115,7 @@ export function LeagueExamGuard({
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('fullscreenchange', fullscreen);
       window.removeEventListener('pagehide', pagehide);
-      // Covers SPA navigation away as well as browser navigation; the endpoint
-      // ignores this event for an exam already successfully submitted.
-      void reportSecureLeagueEvent(seasonId, 'page_exit').catch(() => undefined);
-      if (document.fullscreenElement && document.exitFullscreen) {
-        void document.exitFullscreen().catch(() => undefined);
-      }
+      // Effect cleanup (including React StrictMode) must not exit fullscreen or forfeit.
     };
   }, [seasonId, deadlineAt]);
 
@@ -132,11 +126,12 @@ export function LeagueExamGuard({
   return (
     <div className="space-y-3" data-testid="secure-league-exam">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="status">
-        <span>Ranked exam · fullscreen required · no re-entry after leaving</span>
+        <span>Ranked exam · stay in fullscreen · timer continues when away</span>
         <strong className="font-mono" data-testid="secure-league-timer">
           {minutes}:{String(seconds).padStart(2, '0')}
         </strong>
       </div>
+      {!document.fullscreenElement && <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>void document.documentElement.requestFullscreen?.().catch(()=>undefined)}>Return to fullscreen</button>}
       {notice && <div role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm">{notice}</div>}
       {children}
     </div>

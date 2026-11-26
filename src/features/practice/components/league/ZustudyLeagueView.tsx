@@ -149,7 +149,7 @@ export function ZustudyLeagueView() {
     return () => { alive=false; window.clearInterval(timer); };
   }, [secureLeagueRequired, authenticatedUser?.id, participations]);
   const submitSafely = async (seasonId: string) => {
-    try { await submitSeasonAttempt(seasonId); }
+    try { await submitSeasonAttempt(seasonId); if(document.fullscreenElement) await document.exitFullscreen().catch(()=>undefined); }
     catch (err) { setExamError(err instanceof Error ? err.message : 'Submission failed.'); }
   };
   const startRankedExam = async (seasonId: string) => {
@@ -159,11 +159,10 @@ export function ZustudyLeagueView() {
     let enteredFullscreen = false;
     try {
       if (secureLeagueRequired) {
-        if (!document.documentElement.requestFullscreen) {
-          throw new Error('This browser does not support fullscreen ranked exams.');
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen().catch(()=>undefined);
+          enteredFullscreen = Boolean(document.fullscreenElement);
         }
-        await document.documentElement.requestFullscreen();
-        enteredFullscreen = true;
       }
       await startOrResumeSeasonAttempt(seasonId);
     } catch (err) {
@@ -247,6 +246,7 @@ export function ZustudyLeagueView() {
     const unansweredCount = questions.length - answeredCount;
 
     const handleRequestSubmit = () => {
+      if (secureLeagueRequired) return;
       if (unansweredCount > 0) {
         setConfirmSubmitOpen(true);
       } else {
@@ -270,7 +270,7 @@ export function ZustudyLeagueView() {
           <div className="flex items-center gap-3">
             {secureLeagueRequired ? (
               <span className="rounded-lg border border-amber-500/50 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
-                Exit forfeits your entry
+                Timer continues if you leave
               </span>
             ) : (
               <Button
@@ -301,12 +301,12 @@ export function ZustudyLeagueView() {
           </div>
 
           <Button
-            onClick={handleRequestSubmit}
+            disabled={secureLeagueRequired} onClick={handleRequestSubmit}
             className="gap-2 font-bold"
             data-testid="league-quiz-header-submit-btn"
           >
             <Send className="h-4 w-4" />
-            Submit League Quiz
+            {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
           </Button>
         </div>
 
@@ -408,7 +408,7 @@ export function ZustudyLeagueView() {
                   data-testid="league-quiz-final-submit-btn"
                 >
                   <Send className="h-4 w-4" />
-                  Submit League Quiz
+                  {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
                 </Button>
               )}
             </div>
@@ -460,7 +460,7 @@ export function ZustudyLeagueView() {
                 data-testid="league-palette-submit-btn"
               >
                 <Send className="h-4 w-4" />
-                Submit League Quiz
+                {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
               </Button>
             </div>
           </div>
@@ -521,7 +521,8 @@ export function ZustudyLeagueView() {
         deadlineAt={deadlineAt}
         onForfeit={() => {
           closeActiveLeagueExam();
-          setExamError('Ranked attempt forfeited: leaving fullscreen, switching apps or repeated restricted actions ends the exam permanently.');
+          void refreshSharedLeaderboards();
+          setExamError('Attempt ended or was reset. Refresh standings for the latest result.');
         }}
         onDeadline={() => { void submitSafely(activeLeagueSeason.id); }}
       >
@@ -670,7 +671,7 @@ export function ZustudyLeagueView() {
           </div>
 
           {isForfeited && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">Attempt ended without a valid submission. No ranked score was recorded; one-entry rules prohibit re-entry.</p>}
-          {isStarted && <p className="rounded-xl border border-border p-3 text-xs">Attempt already started. Return to the original exam window if it is still open. No score appears until submission succeeds.</p>}
+          {isStarted && <p className="rounded-xl border border-border p-3 text-xs">Resume your existing attempt. The original server timer continues.</p>}
           {isSubmitted && participation && (
             <div
               className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs"
@@ -703,7 +704,7 @@ export function ZustudyLeagueView() {
           ) : (
             <Button
               className="w-full gap-2 font-black tracking-wide"
-              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited || isStarted}
+              disabled={season.status !== 'active' || isStartingExam || statusPending || isForfeited}
               onClick={() => {
                 setSelectedLeaderboardTab(type);
                 void startRankedExam(season.id);
@@ -712,7 +713,7 @@ export function ZustudyLeagueView() {
             >
               <Sparkles className="h-4 w-4" />
               {statusPending ? 'Checking entry status…' : isForfeited ? 'Attempt forfeited — not ranked' : isStarted
-                ? 'Attempt already started'
+                ? 'Resume timed attempt'
                 : isInProgress && !secureLeagueRequired
                 ? `Resume ${isWeekly ? 'Weekly' : 'Biweekly'} League (${
                     Object.values(participation?.responses ?? {}).filter(

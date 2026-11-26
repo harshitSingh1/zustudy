@@ -16,7 +16,7 @@ export async function beginSecureLeagueAttempt(seasonId: string) {
     p_season_id: seasonId,
   } as never);
   if (error) throw new Error(error.message);
-  return data as unknown as { startedAt: string; deadlineAt: string; state: string };
+  return data as unknown as { startedAt: string; deadlineAt: string; state: string; participationId: string; responses: import('@/types/league').ZustudyLeagueParticipationRecord['responses'] };
 }
 
 export async function reportSecureLeagueEvent(
@@ -71,4 +71,23 @@ export async function fetchLeagueDisplayNames(): Promise<Record<string,string>> 
   const { data, error } = await client.rpc('get_league_display_names' as never);
   if (error) throw new Error(error.message);
   return Object.fromEntries((data as unknown as {user_id:string;display_name:string}[] ?? []).map(row=>[row.user_id,row.display_name]));
+}
+
+export async function saveResumableLeagueProgress(seasonId:string,attemptId:string,responses:import('@/types/league').ZustudyLeagueParticipationRecord['responses']) {
+ const client=getSupabaseClient(); if(!client)throw new Error('Connection unavailable');
+ const {error}=await client.rpc('save_resumable_league_progress' as never,{p_season_id:seasonId,p_attempt_id:attemptId,p_responses:responses} as never);
+ if(error)throw new Error(error.message);
+}
+export async function finalizeDueLeagueExams() {
+ const client=getSupabaseClient(); if(!client)throw new Error('Connection unavailable');
+ const {error}=await client.rpc('finalize_due_my_league_exams' as never);
+ if(error)throw new Error(error.message);
+}
+export async function fetchRankedLeagueQuestions(seasonId:string):Promise<import('@/types/domain').QuizQuestionSnapshot[]> {
+ const client=getSupabaseClient(); if(!client)throw new Error('Connection unavailable');
+ const {data,error}=await client.rpc('get_my_ranked_league_questions' as never,{p_season_id:seasonId} as never);
+ if(error)throw new Error(error.message);
+ const rows=(data??[]) as unknown as {question_index:number;question_id:string;category:string;difficulty:'easy'|'medium'|'hard';statement_en:string;statement_hi:string;options_json:{letter:string;text_en:string;text_hi:string}[]}[];
+ if(rows.length!==40||rows.some(q=>q.options_json?.length!==4))throw new Error('Server question set incomplete; contact administrator');
+ return rows.sort((a,b)=>a.question_index-b.question_index).map(q=>({questionId:q.question_id,version:1,type:'single_choice',difficulty:q.difficulty,language:'en',subjectId:'league_ranked',subjectName:'Ranked League',topicId:q.category,topicCode:q.question_id,topicName:q.category,statement:q.statement_en,statementHi:q.statement_hi,options:q.options_json.map(o=>({id:'opt_'+o.letter.toLowerCase(),text:o.text_en,textHi:o.text_hi})),optionOrderIds:q.options_json.map(o=>'opt_'+o.letter.toLowerCase()),answerSnapshot:{kind:'single_choice',correctOptionId:'__server_only__'},explanation:'',explanationHi:'',examCategoryIds:[],examNames:[],estimatedSeconds:60,tags:[q.category],marks:2.5,negativeMarks:.5}));
 }

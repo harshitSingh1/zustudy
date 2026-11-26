@@ -22,7 +22,7 @@ import {
   leagueRepository,
 } from '@/services/league/leagueRepository';
 import { getSupabaseClient } from '@/lib/supabase/client';
-import { beginSecureLeagueAttempt, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
+import { beginSecureLeagueAttempt, fetchRankedLeagueQuestions, finalizeDueLeagueExams, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import {
   selectCalibratedVirtualOpponent,
   TIER_SKILL_PROFILES,
@@ -1398,7 +1398,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
   startOrResumeSeasonAttempt: async (seasonId, nowMs = Date.now()) => {
     set({ error: null });
     const seasons = await leagueRepository.ensureActiveLeagueSeasons(nowMs);
-    const season = seasons.find((s) => s.id === seasonId);
+    let season = seasons.find((s) => s.id === seasonId);
     if (!season) {
       throw new Error('Selected ZUSTUDY League season was not found.');
     }
@@ -1415,16 +1415,18 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     const existingParticipations =
       await leagueRepository.getAllParticipations();
 
-    if (season.questionSnapshots.length !== 40) throw new Error('This season does not have 40 available questions. Contact the administrator.');
+    const secure = isSecureLeagueAvailable(profile.userId) && import.meta.env.MODE !== 'test';
+    if (!secure && season.questionSnapshots.length !== 40) throw new Error('This season does not have 40 available questions.');
     // Lock the single-use server exam before exposing the first question.
     const secureSession = isSecureLeagueAvailable(profile.userId) && import.meta.env.MODE !== 'test'
       ? await beginSecureLeagueAttempt(seasonId)
       : null;
 
+    if (secureSession) season = { ...season, questionSnapshots: await fetchRankedLeagueQuestions(seasonId) };
     const { participation, seasonUpdated } = startOrResumeLeagueParticipation({
       season,
       profile,
-      existingParticipations,
+      existingParticipations: secureSession ? [] : existingParticipations,
       nowMs,
     });
 
@@ -1434,11 +1436,11 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       );
     }
 
-    await leagueRepository.saveSeason(seasonUpdated);
+    if (!secureSession) await leagueRepository.saveSeason(seasonUpdated);
     const secureParticipation = secureSession
-      ? { ...participation, startedAt: secureSession.startedAt }
+      ? { ...participation, id:secureSession.participationId, responses:secureSession.responses, startedAt: secureSession.startedAt }
       : participation;
-    await leagueRepository.saveParticipation(secureParticipation);
+    if (!secureSession) await leagueRepository.saveParticipation(secureParticipation);
 
     const [updatedSeasons, updatedParticipations, seasonAvailability] =
       await Promise.all([
@@ -1526,6 +1528,16 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
 
     if (!currentPart) return null;
 
+    if (isSecureLeagueAvailable(userId) && import.meta.env.MODE !== 'test') {
+      if (nowMs < Date.parse(currentPart.startedAt)+30*60_000) throw new Error('Final submission is available after 30 minutes.');
+      await finalizeDueLeagueExams();
+      await get().refreshSharedLeaderboards();
+      const result = get().participations.find(p=>p.seasonId===targetSeasonId && p.userId===userId && p.attemptStatus==='submitted');
+      if (!result) throw new Error('Result not yet confirmed. Reconnect and refresh.');
+      set({activeLeagueParticipation:null,activeLeagueSeason:null,selectedLeaderboardSeasonId:targetSeasonId});
+      await commerceRepository.awardLeagueSubmissionCoins({userId,seasonId:targetSeasonId,leagueType:season.type}).catch(()=>undefined);
+      return result;
+    }
     const submitted = submitLeagueParticipation({
       participation: currentPart,
       season,
