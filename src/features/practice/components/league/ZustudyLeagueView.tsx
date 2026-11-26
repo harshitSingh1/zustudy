@@ -262,7 +262,7 @@ export function ZustudyLeagueView() {
     const unansweredCount = questions.length - answeredCount;
 
     const handleRequestSubmit = () => {
-      if (secureLeagueRequired) return;
+      if (secureLeagueRequired && unansweredCount > 0) return;
       if (unansweredCount > 0) {
         setConfirmSubmitOpen(true);
       } else {
@@ -313,12 +313,12 @@ export function ZustudyLeagueView() {
           </div>
 
           <Button
-            disabled={secureLeagueRequired} onClick={handleRequestSubmit}
+            disabled={secureLeagueRequired && unansweredCount > 0} onClick={handleRequestSubmit}
             className="gap-2 font-bold"
             data-testid="league-quiz-header-submit-btn"
           >
             <Send className="h-4 w-4" />
-            {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
+            {secureLeagueRequired && unansweredCount > 0 ? 'Answer all questions to submit' : 'Submit League Quiz'}
           </Button>
         </div>
 
@@ -415,12 +415,12 @@ export function ZustudyLeagueView() {
                 </Button>
               ) : (
                 <Button
-                  disabled={secureLeagueRequired} onClick={handleRequestSubmit}
+                  disabled={secureLeagueRequired && unansweredCount > 0} onClick={handleRequestSubmit}
                   className="gap-2 font-bold"
                   data-testid="league-quiz-final-submit-btn"
                 >
                   <Send className="h-4 w-4" />
-                  {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
+                  {secureLeagueRequired && unansweredCount > 0 ? 'Answer all questions to submit' : 'Submit League Quiz'}
                 </Button>
               )}
             </div>
@@ -468,11 +468,11 @@ export function ZustudyLeagueView() {
             <div className="border-t border-border pt-4">
               <Button
                 className="w-full gap-2 font-bold"
-                disabled={secureLeagueRequired} onClick={handleRequestSubmit}
+                disabled={secureLeagueRequired && unansweredCount > 0} onClick={handleRequestSubmit}
                 data-testid="league-palette-submit-btn"
               >
                 <Send className="h-4 w-4" />
-                {secureLeagueRequired ? 'Auto-submit at deadline' : 'Submit League Quiz'}
+                {secureLeagueRequired && unansweredCount > 0 ? 'Answer all questions to submit' : 'Submit League Quiz'}
               </Button>
             </div>
           </div>
@@ -531,6 +531,7 @@ export function ZustudyLeagueView() {
       <LeagueExamGuard
         seasonId={activeLeagueSeason.id}
         deadlineAt={deadlineAt}
+        onExit={() => {closeActiveLeagueExam(); if(document.fullscreenElement) void document.exitFullscreen().catch(()=>undefined); void refreshSharedLeaderboards();}}
         onForfeit={() => {
           closeActiveLeagueExam();
           void refreshSharedLeaderboards();
@@ -846,12 +847,12 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {practiceEntries.length>0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary"><span>{showPractice?'Includes AI practice competitors. Official student ranks are unchanged.':'Official student results'}</span><button type="button" className="rounded-md border border-border px-2 py-1 hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Student results':'Practice comparison'}</button></div>}
+        {practiceEntries.length>0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary"><span>{showPractice?'Practice comparison · includes virtual competitors':'Official student results'}</span><button type="button" className="rounded-md border border-border px-2 py-1 hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Official ranks':'Practice comparison'}</button></div>}
         {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">No verified submissions yet.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
           <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-surface-muted text-xs uppercase tracking-wide text-text-secondary"><tr><th className="px-4 py-4">Rank</th><th className="px-4 py-4">Avatar name</th><th className="px-4 py-4">Student ID</th><th className="px-4 py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
           <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{i+1}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">AI</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">Virtual</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
           <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>

@@ -43,7 +43,7 @@ export function AdminLeagueAttemptReset({userId}:{userId:string}) {
   try{
    const {error}=await client.rpc('admin_reset_ranked_league_attempt' as never,{p_user_id:userId,p_season_id:selected,p_reason:reason.trim()} as never);
    if(error)throw Error(error.message);
-   setNotice('Attempt and score reset. Student can re-enter.');setSelected(null);setReason('');setConfirm(false);setRefresh(n=>n+1);
+   setRows(old=>old.map(r=>r.season.id===selected?{season:r.season}:r));setNotice('Attempt and score reset. Student can re-enter.');setSelected(null);setReason('');setConfirm(false);setRefresh(n=>n+1);
   }catch(e){setError(e instanceof Error?e.message:'Reset failed');}finally{setBusy(false);}
  }
  function open(id:string){setSelected(id);setReason('');setConfirm(false);setNotice('');setError('');}
@@ -62,9 +62,9 @@ export function AdminLeagueAttemptReset({userId}:{userId:string}) {
     {attempt&&<p className="text-[11px] text-foreground-muted">Started: {new Date(attempt.started_at).toLocaleString()}</p>}
     {attempt?.submitted_at&&<p className="text-[11px] text-foreground-muted">Submitted: {new Date(attempt.submitted_at).toLocaleString()}</p>}
     {session&&<p className="text-[11px] text-foreground-muted">Warnings: {session.incident_count}{session.last_incident?' · '+session.last_incident.replace(/_/g,' '):''}</p>}
-    {openSeason&&(attempt||session)&&<Button variant="destructive" size="sm" disabled={busy||loading} onClick={()=>open(season.id)}>Reset {season.type==='weekly'?'Weekly':'Biweekly'} attempt</Button>}
+    {openSeason&&(attempt||session)&&<Button variant="destructive" size="sm" disabled={busy||loading} onClick={()=>{open(season.id); window.setTimeout(()=>document.querySelector('[aria-label="Confirm League reset"]')?.scrollIntoView({block:'nearest'}),0);}}>Reset {season.type==='weekly'?'Weekly':'Biweekly'} attempt</Button>}
    </article>;
   })}</div>
-  {selected&&<div className="space-y-2 rounded-lg border border-rose-500/30 p-3"><h3 className="text-xs font-bold">Reset {rows.find(r=>r.season.id===selected)?.season.title}</h3><p className="text-xs">Removes this attempt and score after recording an audit snapshot. Previously awarded rewards are not reversed.</p><textarea aria-label="Reset reason" placeholder="Administrative reason" maxLength={500} className="w-full rounded border border-border bg-background p-2 text-xs" value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/><label className="flex gap-2 text-xs"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)} disabled={busy}/>Confirm removal of attempt and score</label><div className="flex gap-2"><Button variant="outline" size="sm" disabled={busy} onClick={()=>setSelected(null)}>Cancel</Button><Button variant="destructive" size="sm" loading={busy} disabled={busy||!confirm||reason.trim().length<3} onClick={()=>void reset()}>Confirm reset</Button></div></div>}
+  {selected&&<div className="space-y-2 rounded-lg border border-rose-500/30 p-3" role="region" aria-label="Confirm League reset">{error&&<p role="alert" className="text-xs text-rose-600">{error}</p>}<h3 className="text-xs font-bold">Reset {rows.find(r=>r.season.id===selected)?.season.title}</h3><p className="text-xs">Removes this attempt and score after recording an audit snapshot. Previously awarded rewards are not reversed.</p><textarea aria-label="Reset reason" placeholder="Administrative reason" maxLength={500} className="w-full rounded border border-border bg-background p-2 text-xs" value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/><label className="flex gap-2 text-xs"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)} disabled={busy}/>Confirm removal of attempt and score</label><div className="flex gap-2"><Button variant="outline" size="sm" disabled={busy} onClick={()=>setSelected(null)}>Cancel</Button><Button variant="destructive" size="sm" loading={busy} disabled={busy||!confirm||reason.trim().length<3} onClick={()=>void reset()}>Confirm reset</Button></div></div>}
  </section>;
 }

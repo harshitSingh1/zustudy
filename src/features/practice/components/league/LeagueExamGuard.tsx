@@ -12,17 +12,23 @@ export function LeagueExamGuard({
   seasonId,
   deadlineAt,
   onForfeit,
+  onExit,
   onDeadline,
   children,
 }: {
   seasonId: string;
   deadlineAt: string;
   onForfeit: () => void;
+  onExit: () => void;
   onDeadline: () => void | Promise<void>;
   children: ReactNode;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState('');
+  const [blocked,setBlocked]=useState(()=>!document.fullscreenElement);
+  const [restoring,setRestoring]=useState(false);
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const dialog=dialogRef.current;if(blocked&&dialog&&!dialog.open)dialog.showModal();else if(!blocked&&dialog?.open)dialog.close();},[blocked]);
   const forfeited = useRef(false);
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -41,6 +47,7 @@ export function LeagueExamGuard({
       forfeitRef.current();
     };
     const send = async (event: LeagueSecurityEvent) => {
+      if(event!=='heartbeat'){setBlocked(true);setNotice('Exam rule violation. Return to fullscreen to continue.');}
       if (forfeited.current || (event === 'heartbeat' && inFlight.current)) return;
       if (event === 'heartbeat') inFlight.current = true;
       try {
@@ -131,9 +138,14 @@ export function LeagueExamGuard({
           {minutes}:{String(seconds).padStart(2, '0')}
         </strong>
       </div>
-      {!document.fullscreenElement && <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>void document.documentElement.requestFullscreen?.().catch(()=>undefined)}>Return to fullscreen</button>}
-      {notice && <div role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm">{notice}</div>}
-      {children}
+      {notice && !blocked && <p role="status" className="text-xs text-text-secondary">{notice}</p>}
+      <div inert={blocked||remaining===0} aria-hidden={blocked||remaining===0}>{children}</div>
+      <dialog ref={dialogRef} onCancel={e=>{e.preventDefault();onExit();}} className="fixed inset-0 m-auto w-[min(92vw,440px)] rounded-2xl border border-amber-500/40 bg-surface p-6 text-text-primary shadow-2xl backdrop:bg-black/70">
+        <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">Exam paused</h2><button type="button" aria-label="Close and save exam" className="rounded-lg px-3 py-1 text-xl" onClick={onExit}>×</button></div>
+        <p className="mt-3 text-sm">{notice||'Fullscreen is required to answer questions.'}</p>
+        <p className="mt-2 text-sm">Your exam timer continues. Remaining: <strong className="font-mono">{minutes}:{String(seconds).padStart(2,'0')}</strong></p>
+        <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-primary px-4 py-2 font-semibold text-white" disabled={restoring||remaining===0} onClick={async()=>{setRestoring(true);try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();if(document.fullscreenElement&&!document.hidden){setBlocked(false);setNotice('');}}catch{setNotice('Unable to enter fullscreen. Save and exit to retry.');}finally{setRestoring(false);}}}>Return to fullscreen</button><button type="button" className="rounded-lg border border-border px-4 py-2" onClick={onExit}>Save & Exit</button></div>
+      </dialog>
     </div>
   );
 }

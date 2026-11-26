@@ -22,7 +22,7 @@ import {
   leagueRepository,
 } from '@/services/league/leagueRepository';
 import { getSupabaseClient } from '@/lib/supabase/client';
-import { beginSecureLeagueAttempt, fetchRankedLeagueQuestions, finalizeDueLeagueExams, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
+import { beginSecureLeagueAttempt, fetchRankedLeagueQuestions, submitRankedLeague, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import {
   selectCalibratedVirtualOpponent,
   TIER_SKILL_PROFILES,
@@ -1529,8 +1529,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     if (!currentPart) return null;
 
     if (isSecureLeagueAvailable(userId) && import.meta.env.MODE !== 'test') {
-      if (nowMs < Date.parse(currentPart.startedAt)+30*60_000) throw new Error('Final submission is available after 30 minutes.');
-      await finalizeDueLeagueExams();
+      await submitRankedLeague(targetSeasonId,currentPart.id);
       await get().refreshSharedLeaderboards();
       const result = get().participations.find(p=>p.seasonId===targetSeasonId && p.userId===userId && p.attemptStatus==='submitted');
       if (!result) throw new Error('Result not yet confirmed. Reconnect and refresh.');

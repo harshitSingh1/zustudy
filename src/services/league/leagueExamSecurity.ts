@@ -91,3 +91,9 @@ export async function fetchRankedLeagueQuestions(seasonId:string):Promise<import
  if(rows.length!==40||rows.some(q=>q.options_json?.length!==4))throw new Error('Server question set incomplete; contact administrator');
  return rows.sort((a,b)=>a.question_index-b.question_index).map(q=>({questionId:q.question_id,version:1,type:'single_choice',difficulty:q.difficulty,language:'en',subjectId:'league_ranked',subjectName:'Ranked League',topicId:q.category,topicCode:q.question_id,topicName:q.category,statement:q.statement_en,statementHi:q.statement_hi,options:q.options_json.map(o=>({id:'opt_'+o.letter.toLowerCase(),text:o.text_en,textHi:o.text_hi})),optionOrderIds:q.options_json.map(o=>'opt_'+o.letter.toLowerCase()),answerSnapshot:{kind:'single_choice',correctOptionId:'__server_only__'},explanation:'',explanationHi:'',examCategoryIds:[],examNames:[],estimatedSeconds:60,tags:[q.category],marks:2.5,negativeMarks:.5}));
 }
+
+export async function submitRankedLeague(seasonId:string,attemptId:string) {
+ const client=getSupabaseClient(); if(!client)throw new Error('Connection unavailable');
+ const {error}=await client.rpc('submit_my_ranked_league' as never,{p_season_id:seasonId,p_attempt_id:attemptId} as never);
+ if(error)throw new Error(error.message);
+}
