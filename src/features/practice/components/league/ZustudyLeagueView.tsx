@@ -614,7 +614,7 @@ export function ZustudyLeagueView() {
                 Format
               </p>
               <p className="text-sm font-black text-text-primary">
-                {questionCount} MCQ questions
+                {questionCount} MCQ/30 min
               </p>
             </div>
             <div>
@@ -738,7 +738,6 @@ export function ZustudyLeagueView() {
   return (
     <div className="space-y-6" data-testid="zustudy-league-view">
       {examError && <div role="alert" data-testid="league-exam-error" className="rounded-xl border border-red-500/50 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{examError}</div>}
-      {secureLeagueRequired && <p className="text-sm text-amber-700 dark:text-amber-300">Ranked leagues: 30 minutes, fullscreen only, one attempt. Leaving fullscreen, changing tabs or closing the exam forfeits your entry. Clipboard/right-click attempts are recorded; three warnings end the exam. No re-entry.</p>}
       {/* Two Competition Cards: Weekly League & Biweekly League */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {renderCompetitionCard(weeklySeason, 'weekly', weeklyParticipation)}
