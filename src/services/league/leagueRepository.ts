@@ -1667,7 +1667,17 @@ export const leagueRepository = {
           const { data, error } = await client.from('league_seasons').select('*').order('start_at', { ascending: false });
           if (error) return stored.map(s => ({ ...s, status: s.status === 'active' ? 'upcoming' as const : s.status }));
           const canonical: ZustudyLeagueSeasonRecord[] = [];
-          for (const row of data ?? []) {
+          // The hand-maintained Supabase schema does not describe every League table.
+          // Narrow the remote payload at this boundary instead of letting select('*')
+          // infer never[] or weakening the rest of the repository to any.
+          type RemoteSeasonRow = {
+            id: string; type: 'weekly' | 'biweekly'; season_number: number;
+            title: string; start_at: string; end_at: string; timezone: string | null;
+            status: ZustudyLeagueSeasonRecord['status']; question_ids: unknown;
+            is_locked: boolean; created_by: string | null; created_at: string; updated_at: string;
+          };
+          const remoteRows = (data ?? []) as unknown as RemoteSeasonRow[];
+          for (const row of remoteRows) {
             const old = stored.find(s => s.id === row.id);
             const type = row.type as 'weekly' | 'biweekly';
             const bankId = type === 'weekly' ? 'weekly_league' : 'biweekly_league';
