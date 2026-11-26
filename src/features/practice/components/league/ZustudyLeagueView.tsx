@@ -5,7 +5,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Medal,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -134,7 +133,7 @@ export function ZustudyLeagueView() {
   const [examStates, setExamStates] = useState<Record<string, LeagueExamState> | null>(null);
   const [displayNames, setDisplayNames] = useState<Record<string,string>>({});
   const [stateError, setStateError] = useState('');
-  const [showPractice, setShowPractice] = useState(false);
+  const [showPractice, setShowPractice] = useState(true);
   useEffect(() => {
     setExamStates(null); setDisplayNames({}); setStateError('');
     if (!secureLeagueRequired) return;
@@ -268,15 +267,11 @@ export function ZustudyLeagueView() {
         {/* Top Competition Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/50 px-5 py-4">
           <div className="flex items-center gap-3">
-            {secureLeagueRequired ? (
-              <span className="rounded-lg border border-amber-500/50 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
-                Timer continues if you leave
-              </span>
-            ) : (
+            {(
               <Button
                 variant="outline"
                 size="sm"
-                onClick={closeActiveLeagueExam}
+                onClick={() => {closeActiveLeagueExam(); if(document.fullscreenElement) void document.exitFullscreen().catch(()=>undefined);}}
                 className="gap-1.5"
                 data-testid="league-quiz-save-exit-btn"
               >
@@ -670,7 +665,7 @@ export function ZustudyLeagueView() {
             </span>
           </div>
 
-          {isForfeited && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">Attempt ended without a valid submission. No ranked score was recorded; one-entry rules prohibit re-entry.</p>}
+          {isForfeited && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">Earlier attempt ended without a valid submission. Contact an administrator for a reset.</p>}
           {isStarted && <p className="rounded-xl border border-border p-3 text-xs">Resume your existing attempt. The original server timer continues.</p>}
           {isSubmitted && participation && (
             <div
@@ -737,7 +732,8 @@ export function ZustudyLeagueView() {
   const activeLeaderboard = selectedLeaderboardTab === 'weekly' ? weeklyLeaderboard : biweeklyLeaderboard;
   const activeLeaderboardSeason =
     selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
-  const practiceEntries = activeLeaderboardSeason ? buildLeaguePracticeCompetitors(activeLeaderboardSeason) : [];
+  const practiceEntries = activeLeaderboardSeason?.status === 'active' ? buildLeaguePracticeCompetitors(activeLeaderboardSeason) : [];
+  const rows = [...activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student',simulated:false})), ...(showPractice?practiceEntries.map(e=>({userId:'sim:'+e.studentId,studentId:e.studentId,name:e.displayName,score:e.score,submittedAt:'',rank:0,isCurrentUser:false,simulated:true})):[])].sort((a,b)=>b.score-a.score || Number(a.simulated)-Number(b.simulated) || a.submittedAt.localeCompare(b.submittedAt) || a.studentId.localeCompare(b.studentId));
 
   const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
@@ -831,33 +827,16 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {activeLeaderboard.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-8 text-center space-y-2" data-testid="leaderboard-empty-state">
-            <Medal className="mx-auto h-10 w-10 text-text-muted" />
-            <h4 className="font-bold">No Submissions Recorded Yet for {activeLeaderboardSeason?.title ?? 'This Season'}</h4>
-            <p className="text-xs text-text-secondary">Only valid submitted exams receive an official rank.</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-border bg-surface-muted/60 text-xs uppercase text-text-muted"><tr>
-                <th className="px-4 py-3">Rank</th><th className="px-4 py-3">Avatar name</th><th className="px-4 py-3">Student ID</th><th className="px-4 py-3 text-right">Score</th>
-              </tr></thead>
-              <tbody className="divide-y divide-border">{activeLeaderboard.map(entry=>{
-                const name=displayNames[entry.userId] || (entry.isCurrentUser ? authenticatedUser?.fullName : null) || 'Student';
-                return <tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={entry.isCurrentUser?'bg-primary/10':'hover:bg-surface-muted/40'}>
-                  <td className="px-4 py-3 font-bold">#{entry.rank}</td>
-                  <td className="px-4 py-3"><span className="inline-flex items-center gap-2"><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{name.slice(0,1).toUpperCase()}</span>{name}{entry.isCurrentUser && <span className="text-xs text-primary">YOU</span>}</span></td>
-                  <td className="px-4 py-3 font-mono">{entry.studentId}</td><td className="px-4 py-3 text-right font-bold text-primary">{entry.score}</td>
-                </tr>;
-              })}</tbody>
-            </table>
-          </div>
-        )}
-        {practiceEntries.length > 0 && <div className="rounded-xl border border-border p-4">
-          <button type="button" className="w-full text-left text-sm font-semibold" aria-expanded={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Hide':'Show'} 50 simulated practice competitors</button>
-          <p className="mt-1 text-xs text-text-secondary">Illustrative benchmarks only. These are not real students or official ranked submissions.</p>
-          {showPractice && <div className="mt-3 max-h-96 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th>Rank</th><th>Avatar name</th><th>Student ID</th><th className="text-right">Score</th></tr></thead><tbody className="divide-y divide-border">{practiceEntries.map((entry,i)=><tr key={entry.studentId}><td className="py-2">#{i+1}</td><td>{entry.displayName}</td><td>{entry.studentId}</td><td className="text-right">{entry.score}</td></tr>)}</tbody></table></div>}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+          <span>{activeLeaderboard.length} verified student submissions{showPractice && practiceEntries.length>0 ? ' · '+practiceEntries.length+' simulated benchmarks' : ''}</span>
+          {practiceEntries.length>0 && <button type="button" className="rounded-lg border border-border px-3 py-2 font-semibold hover:bg-surface-muted" aria-pressed={showPractice} onClick={()=>setShowPractice(v=>!v)}>{showPractice?'Show official only':'Include simulated benchmarks'}</button>}
+        </div>
+        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">No verified submissions yet.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
+          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-surface-muted text-xs uppercase tracking-wide text-text-secondary"><tr><th className="px-4 py-4">Rank</th><th className="px-4 py-4">Avatar name</th><th className="px-4 py-4">Student ID</th><th className="px-4 py-4 text-right">Score</th></tr></thead>
+          <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
+          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{i+1}</span></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.simulated?<span className="text-[10px] font-medium text-text-secondary">Simulated</span>:<span className="text-[10px] font-medium text-text-secondary">Official #{entry.rank}{entry.isCurrentUser?' · YOU':''}</span>}</div></div></td>
+          <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>
     </div>
