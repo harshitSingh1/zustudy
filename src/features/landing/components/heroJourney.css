@@ -242,3 +242,84 @@
  .journey-flow,.journey-twinkles,.journey-emblem-float {animation:none;}
  .journey-card:hover,.journey-card:focus-within {transform:none;}
 }
+
+/* Floating cloud islands: real flow spacing is reserved before applying
+   small decorative rotations. No card is absolutely positioned. */
+@media(min-width:1280px) {
+ .hero-journey-layout {
+  grid-template-columns:minmax(0, .96fr) minmax(0,1.24fr);
+  column-gap:clamp(30px,3vw,46px);
+ }
+ .journey-scene {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.04fr) minmax(0,.97fr);
+  gap:clamp(12px,1.25vw,20px);
+  padding:13px 7px 14px;
+  align-items:stretch;
+ }
+ .journey-column,.journey-column:nth-child(3) {gap:12px;justify-content:flex-start;}
+ .journey-column-left {padding-top:25px;}
+ .journey-column-right {padding-top:11px;}
+ .journey-column-left .journey-progress {margin-top:16px;}
+ .journey-column-left .journey-subjects {margin-top:23px;}
+ .journey-column-right .journey-knockout {margin-top:28px;}
+ .journey-column-right .journey-achievements {margin-top:32px;}
+ .journey-card {
+  width:calc(100% - 8px);align-self:center;
+  border-radius:clamp(15px,2.5cqw,22px);
+  background:radial-gradient(ellipse at 12% 0%,#fff 0%,transparent 70%),linear-gradient(150deg,#fefeff,#eeeefe 78%,#e6e8fc);
+  box-shadow:0 2px 0 #fff,inset 0 0 9px #fff,0 9px 17px -5px #667be174,0 0 12px #fff9;
+  transform:rotate(var(--float-tilt,0deg));
+ }
+ .journey-practice {--float-tilt:-2deg;align-self:flex-start;}
+ .journey-progress {--float-tilt:2deg;align-self:flex-end;}
+ .journey-subjects {--float-tilt:-2deg;align-self:flex-start;}
+ .journey-timetable {--float-tilt:1deg;}
+ .journey-sprint {--float-tilt:-1.5deg;align-self:flex-end;}
+ .journey-league {--float-tilt:1deg;align-self:flex-start;}
+ .journey-focus {--float-tilt:2deg;align-self:flex-end;}
+ .journey-knockout {--float-tilt:-2deg;align-self:flex-start;}
+ .journey-achievements {--float-tilt:2deg;align-self:flex-end;}
+ .journey-hub {height:clamp(120px,20cqw,160px);margin:-2px 0;isolation:isolate;}
+ .journey-hub:before {content:"";position:absolute;inset:-8% -5%;z-index:-1;border-radius:50%;background:radial-gradient(ellipse,#fff9 0%,#d4a8ff65 38%,#9ceeff33 58%,transparent 74%);filter:blur(7px);}
+ .journey-vector-emblem {filter:drop-shadow(0 0 7px #fff) drop-shadow(0 5px 8px #7365ce75);}
+ .journey-league>div:nth-child(2) {padding-right:48px;}
+ .journey-league .journey-podium {position:absolute;left:auto;right:6px;bottom:9px;width:48px;margin:0;padding:0;gap:2px;}
+ .journey-league .journey-podium>span {width:15px;font-size:9px;}
+ .journey-league .journey-crown {width:21px;height:21px;top:-15px;}
+ .journey-league>div:nth-child(2) .journey-artwork {width:clamp(28px,5cqw,38px);}
+ .journey-league>div:nth-child(2) p {font-size:10px;line-height:1.25;overflow-wrap:anywhere;}
+ .journey-achievements .journey-trophy {width:clamp(48px,8cqw,64px);}
+ .journey-atmosphere {background:radial-gradient(ellipse at var(--spot-x) var(--spot-y),#ffffffa0,transparent 66%);}
+ .journey-scenery {overflow:hidden;}
+ .journey-flow {animation-duration:5s;}
+ .journey-cloud-current {animation:journey-cloud-drift 12s linear infinite;}
+ .journey-emblem-rays {transform-origin:110px 86px;animation:journey-aura-rotate 25s linear infinite;}
+ .dark .journey-card {background:linear-gradient(150deg,#333c60,#232746);}
+}
+@media(min-width:1280px) and (max-height:800px) {
+ .hero-journey-layout {padding-bottom:24px;}
+ .journey-scene {gap:12px;padding-block:8px;}
+ .journey-column,.journey-column:nth-child(3) {gap:9px;}
+ .journey-column-left {padding-top:17px;}
+ .journey-column-right {padding-top:8px;}
+ .journey-column-left .journey-progress {margin-top:8px;}
+ .journey-column-left .journey-subjects {margin-top:13px;}
+ .journey-column-right .journey-knockout {margin-top:15px;}
+ .journey-column-right .journey-achievements {margin-top:19px;}
+ .journey-hub {height:clamp(108px,17cqw,128px);}
+ .journey-card {padding:8px;}
+ .journey-card-heading {margin-bottom:4px;}
+ .journey-timetable button {padding-block:2px;}
+ .journey-sprint .journey-speed-art {width:43px;}
+ .journey-practice button {padding-block:3px;}
+ .journey-achievements .journey-trophy {width:47px;}
+}
+@media(min-width:1280px) and (hover:hover) and (pointer:fine) {
+ .journey-card:hover,.journey-card:focus-within {transform:translateY(-2px) rotate(var(--float-tilt,0deg));}
+}
+@keyframes journey-cloud-drift {to{stroke-dashoffset:-128;}}
+@keyframes journey-aura-rotate {to{transform:rotate(360deg);}}
+@media(prefers-reduced-motion:reduce) {
+ .journey-cloud-current,.journey-emblem-rays {animation:none;}
+ .journey-card:hover,.journey-card:focus-within {transform:rotate(var(--float-tilt,0deg));}
+}
