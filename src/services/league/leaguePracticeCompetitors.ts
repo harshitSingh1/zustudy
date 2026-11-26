@@ -10,7 +10,7 @@ export function buildLeaguePracticeCompetitors(season: Pick<ZustudyLeagueSeasonR
   const last=['Kumar','Sharma','Patel','Singh','Verma','Gupta','Joshi','Das','Rao','Mehta','Jain','Yadav','Shah','Saxena','Nair','Roy','Mishra','Saini','Bansal','Seth'];
   return Array.from({ length: 50 }, (_, i) => {
     const displayName=first[Math.floor(random()*first.length)]+' '+last[Math.floor(random()*last.length)];
-    const score=40+Math.floor(random()*81)/2;
+    const score=30+Math.floor(random()*81)/2;
     const suffix=String((season.seasonNumber*2+(season.type==='weekly'?0:1))*100+ i+1);
     return {studentId:displayName.toLowerCase().replace(/ /g,'')+suffix,displayName, score,
       completionTimeMs: 300000 + Math.floor(random() * 1500000) };

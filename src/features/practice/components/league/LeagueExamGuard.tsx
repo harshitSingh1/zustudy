@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { leagueExamCopy, type LeagueExamLanguage } from './leagueExamCopy';
+import './leagueExamPremium.css';
 import {
   reportSecureLeagueEvent,
   reportSecureLeaguePageExit,
@@ -9,6 +12,7 @@ import {
  * The database owns the attempt's deadline, incident count and forfeit state.
  */
 export function LeagueExamGuard({
+  language = 'en',
   seasonId,
   deadlineAt,
   onForfeit,
@@ -16,6 +20,7 @@ export function LeagueExamGuard({
   onDeadline,
   children,
 }: {
+  language?: LeagueExamLanguage;
   seasonId: string;
   deadlineAt: string;
   onForfeit: () => void;
@@ -23,6 +28,7 @@ export function LeagueExamGuard({
   onDeadline: () => void | Promise<void>;
   children: ReactNode;
 }) {
+  const copy=leagueExamCopy[language];
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState('');
   const warningSequence=useRef(0);
@@ -44,11 +50,11 @@ export function LeagueExamGuard({
     const forfeit = (reason: string) => {
       if (forfeited.current) return;
       forfeited.current = true;
-      setNotice(reason + ' — your ranked attempt has ended.');
+      setNotice(reason);
       forfeitRef.current();
     };
     const send = async (event: LeagueSecurityEvent) => {
-      const messages: Record<LeagueSecurityEvent,string> = {heartbeat:'',fullscreen_exit:'You can only take this examination in fullscreen.',hidden:'Switching tabs, windows or applications is not allowed during the examination.',page_exit:'Leaving the examination does not pause the timer.',copy:'Copying questions or answers is not allowed.',paste:'Pasting content into the examination is not allowed.',cut:'Cutting or copying examination content is not allowed.',contextmenu:'Right-click menus are not allowed during the examination.',restricted_shortcut:'Copy, paste, print, save and other restricted keyboard shortcuts are not allowed.'};
+      const messages = copy.events;
       const sequence=event==='heartbeat'?warningSequence.current:++warningSequence.current;
       if(event!=='heartbeat'){setBlocked(true);setNotice(messages[event]);}
       if (forfeited.current || (event === 'heartbeat' && inFlight.current)) return;
@@ -57,13 +63,13 @@ export function LeagueExamGuard({
         const result = await reportSecureLeagueEvent(seasonId, event);
         if (!mounted.current) return;
         if (result.state !== 'active') {
-          forfeit('Exam session ended');
+          forfeit(copy.ended);
         } else if (event !== 'heartbeat' && sequence===warningSequence.current) {
           setNotice(messages[event]);
         }
       } catch {
         if (mounted.current && event === 'heartbeat') {
-          setNotice('Connection problem: reconnect immediately. The server timer continues.');
+          setNotice(copy.connection);
         }
       } finally {
         if (event === 'heartbeat') inFlight.current = false;
@@ -129,7 +135,7 @@ export function LeagueExamGuard({
       window.removeEventListener('blur', blur);
       // Effect cleanup (including React StrictMode) must not exit fullscreen or forfeit.
     };
-  }, [seasonId, deadlineAt]);
+  }, [seasonId, deadlineAt, copy]);
 
   const remaining = Math.max(0, Date.parse(deadlineAt) - now);
   const minutes = Math.floor(remaining / 60_000);
@@ -138,18 +144,18 @@ export function LeagueExamGuard({
   return (
     <div className="space-y-3" data-testid="secure-league-exam">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="status">
-        <span>Ranked exam · stay in fullscreen · timer continues when away</span>
+        <span>{copy.banner}</span>
         <strong className="font-mono" data-testid="secure-league-timer">
           {minutes}:{String(seconds).padStart(2, '0')}
         </strong>
       </div>
       {notice && !blocked && <p role="status" className="text-xs text-text-secondary">{notice}</p>}
       <div inert={blocked||remaining===0} aria-hidden={blocked||remaining===0}>{children}</div>
-      <dialog ref={dialogRef} onCancel={e=>{e.preventDefault();onExit();}} className="fixed inset-0 m-auto w-[min(92vw,440px)] rounded-2xl border border-amber-500/40 bg-surface p-6 text-text-primary shadow-2xl backdrop:bg-black/70">
-        <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">Exam paused</h2><button type="button" aria-label="Close and save exam" className="rounded-lg px-3 py-1 text-xl" onClick={onExit}>×</button></div>
-        <p className="mt-3 text-sm">{notice||'Fullscreen is required to answer questions.'}</p>
+      <dialog ref={dialogRef} onCancel={e=>{e.preventDefault();onExit();}} aria-labelledby="league-warning-title" className="league-warning-dialog fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,600px)] overflow-y-auto rounded-3xl border border-amber-500/30 bg-surface-elevated p-5 text-foreground shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm sm:p-7">
+        <div className="flex items-center gap-4"><div className="league-exam-orb league-warning-orb" aria-hidden="true"><AlertTriangle className="size-10"/></div><h2 id="league-warning-title" className="flex-1 text-xl font-black sm:text-2xl">{copy.warning}</h2><button type="button" aria-label={copy.close} className="rounded-lg px-3 py-1 text-xl" onClick={onExit}>×</button></div>
+        <p className="mt-3 text-sm">{notice||copy.events.fullscreen_exit}</p>
         <p className="mt-2 text-sm">Your exam timer continues. Remaining: <strong className="font-mono">{minutes}:{String(seconds).padStart(2,'0')}</strong></p>
-        <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-primary px-4 py-2 font-semibold text-white" disabled={restoring||remaining===0} onClick={async()=>{setRestoring(true);try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();if(document.fullscreenElement&&!document.hidden){++warningSequence.current;setBlocked(false);setNotice('');}}catch{setNotice('Unable to enter fullscreen. Save and exit to retry.');}finally{setRestoring(false);}}}>Return to fullscreen</button><button type="button" className="rounded-lg border border-border px-4 py-2" onClick={onExit}>Save & Exit</button></div>
+        <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-primary px-4 py-2 font-semibold text-white" disabled={restoring||remaining===0} onClick={async()=>{setRestoring(true);try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();if(document.fullscreenElement&&!document.hidden){++warningSequence.current;setBlocked(false);setNotice('');}}catch{setNotice(copy.failed);}finally{setRestoring(false);}}}>{copy.return}</button><button type="button" className="rounded-lg border border-border px-4 py-2" onClick={onExit}>{copy.exit}</button></div>
       </dialog>
     </div>
   );

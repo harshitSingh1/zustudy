@@ -22,6 +22,8 @@ import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { buildLeaguePracticeCompetitors } from '@/services/league/leaguePracticeCompetitors';
 import { fetchLeagueExamStates, fetchLeagueDisplayNames, type LeagueExamState, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { LeagueExamGuard } from './LeagueExamGuard';
+import { leagueExamCopy } from './leagueExamCopy';
+import './leagueExamPremium.css';
 import type { ZustudyLeagueSeasonRecord, ZustudyLeagueType } from '@/types/league';
 import { LeagueChampionshipTrophy3D } from './LeagueArtwork3D';
 
@@ -92,6 +94,7 @@ export function ZustudyLeagueView() {
   );
   const contentLang = resolveEducationalContentLanguage(interfaceLanguage);
   const ui = getLeagueStrings(interfaceLanguage);
+  const examCopy = leagueExamCopy[interfaceLanguage];
 
   const profile = useLeagueStore((s) => s.profile);
   const authenticatedUser = useAuthStore((s) => s.user);
@@ -531,6 +534,7 @@ export function ZustudyLeagueView() {
     )).toISOString();
     return (
       <LeagueExamGuard
+        language={interfaceLanguage}
         seasonId={activeLeagueSeason.id}
         deadlineAt={deadlineAt}
         onExit={() => {closeActiveLeagueExam(); if(document.fullscreenElement) void document.exitFullscreen().catch(()=>undefined); void refreshSharedLeaderboards();}}
@@ -753,10 +757,10 @@ export function ZustudyLeagueView() {
     ? getSeasonLeaderboard(biweeklySeason.id).entries
     : [];
   const activeLeaderboard = selectedLeaderboardTab === 'weekly' ? weeklyLeaderboard : biweeklyLeaderboard;
-  const activeLeaderboardSeason =
-    selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
-  const practiceEntries = activeLeaderboardSeason?.status === 'active' ? buildLeaguePracticeCompetitors(activeLeaderboardSeason) : [];
-  const rows = activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student'}));
+  const weeklyPractice = weeklySeason?.status === 'active' ? buildLeaguePracticeCompetitors(weeklySeason) : [];
+  const biweeklyPractice = biweeklySeason?.status === 'active' ? buildLeaguePracticeCompetitors(biweeklySeason) : [];
+  const practiceEntries = selectedLeaderboardTab==='weekly' ? weeklyPractice : biweeklyPractice;
+  const rows = [...activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student',practice:false})), ...practiceEntries.map(e=>({userId:'practice:'+e.studentId,studentId:e.studentId,name:e.displayName,score:e.score,rank:0,isCurrentUser:false,practice:true}))];
 
   const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
@@ -804,7 +808,7 @@ export function ZustudyLeagueView() {
                 }`}
                 data-testid="leaderboard-tab-weekly"
               >
-                Weekly League ({weeklyLeaderboard.length})
+                Weekly League ({weeklyLeaderboard.length + weeklyPractice.length})
               </button>
               <button
                 type="button"
@@ -816,7 +820,7 @@ export function ZustudyLeagueView() {
                 }`}
                 data-testid="leaderboard-tab-biweekly"
               >
-                Biweekly League ({biweeklyLeaderboard.length})
+                Biweekly League ({biweeklyLeaderboard.length + biweeklyPractice.length})
               </button>
 
             </div>
@@ -850,36 +854,34 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">No verified submissions yet.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
-          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-surface-muted text-xs uppercase tracking-wide text-text-secondary"><tr><th className="px-4 py-4">Rank</th><th className="px-4 py-4">Avatar name</th><th className="px-4 py-4">Student ID</th><th className="px-4 py-4 text-right">Score</th></tr></thead>
+        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">Season standings will appear here.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
+          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-background text-xs uppercase tracking-wide text-text-secondary shadow-sm"><tr><th className="bg-background px-4 py-4">Rank</th><th className="bg-background px-4 py-4">Avatar name</th><th className="bg-background px-4 py-4">Student ID</th><th className="bg-background px-4 py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
-          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
+          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>{entry.practice?'—':`#${entry.rank}`}</span></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.practice&&i===activeLeaderboard.length&&<span className="text-[10px] font-medium text-text-secondary">Practice benchmarks below · generated opponents</span>}{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
           <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>
-      {practiceEntries.length>0 && <Card className="space-y-4 border border-border bg-surface p-5">
-        <h3 className="text-sm font-bold">Practice leaderboard (computer-generated)</h3>
-        <div className="max-h-[500px] overflow-auto rounded-xl border border-border">
-          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 bg-surface-muted text-xs uppercase"><tr><th className="p-3">Rank</th><th className="p-3">Avatar name</th><th className="p-3">Student ID</th><th className="p-3 text-right">Score</th></tr></thead>
-          <tbody className="divide-y divide-border">{practiceEntries.map((entry,i)=><tr key={entry.studentId} className="transition-colors hover:bg-primary/5"><td className="p-3 font-bold">#{i+1}</td><td className="p-3"><span className="inline-flex items-center gap-2"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{entry.displayName.split(' ').map(n=>n[0]).join('')}</span>{entry.displayName}</span></td><td className="p-3 font-mono text-xs">{entry.studentId}</td><td className="p-3 text-right font-bold text-primary">{entry.score}</td></tr>)}</tbody></table>
-        </div>
-      </Card>}
       <Dialog open={agreement!==null && agreement.owner===examOwner} onOpenChange={open=>{if(!open){setAgreement(null);setAgreed(false);}}}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader><DialogTitle>League examination agreement</DialogTitle><DialogDescription>Read the rules before starting your ranked attempt. Your 30-minute timer begins only when the exam starts.</DialogDescription></DialogHeader>
-          <div className="space-y-3 text-sm text-foreground">
-            <ul className="list-disc space-y-2 pl-5">
-              <li>Take the examination in fullscreen. Do not switch tabs, windows or applications while answering.</li>
-              <li>No copying, pasting, cutting, restricted shortcuts, external tools, AI assistance, browser extensions or outside help.</li>
-              <li>Rule violations trigger a blocking warning. Return to fullscreen or save and exit; the timer never pauses.</li>
-              <li>You may resume your saved attempt within the original 30 minutes. Answer all 40 questions to submit early; otherwise saved answers finalize at the deadline.</li>
-              <li>One ranked submission per season. Suspected cheating is subject to administrator review. Confirmed cheating may disqualify rewards; repeated confirmed violations across multiple leagues may lead to a temporary account ban.</li>
-            </ul>
-            <div className="rounded-xl border border-border bg-surface-muted/40 p-3"><h3 className="font-semibold">Standard season rank rewards</h3><div className="mt-2 grid grid-cols-3 gap-2 text-center"><div><p className="text-xs">1st</p><strong className="text-amber-600">700</strong></div><div><p className="text-xs">2nd</p><strong>300</strong></div><div><p className="text-xs">3rd</p><strong>100</strong></div></div><p className="mt-2 text-xs text-foreground-muted">Z-Coins · default amounts, subject to the configured season rewards, eligibility and final official standings. Ranks 3–10 share the same standard reward.</p></div>
-            <label className="flex items-start gap-2 rounded-lg border border-border p-3"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)} className="mt-1"/><span>I have read and agree to the examination rules.</span></label>
+        <DialogContent size="lg" className="max-h-[92dvh] gap-4 overflow-y-auto border-primary/20 sm:max-w-[min(94vw,920px)] sm:p-6 lg:max-w-[1040px] lg:p-8">
+          <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/15 via-surface to-violet-500/10 p-4 sm:p-6">
+            <div className="league-exam-orb" aria-hidden="true"><ShieldCheck className="size-10"/></div>
+            <DialogHeader className="min-w-0 pr-4"><DialogTitle className="text-xl font-black tracking-tight sm:text-2xl lg:text-3xl">{examCopy.title}</DialogTitle><DialogDescription>{examCopy.intro}</DialogDescription></DialogHeader>
           </div>
-          <DialogFooter><Button variant="outline" onClick={()=>{setAgreement(null);setAgreed(false);}}>Cancel</Button><Button disabled={!agreed||isStartingExam||!agreement||agreement.owner!==examOwner} onClick={()=>{if(!agreement||!agreed||agreement.owner!==examOwner)return;const id=agreement.seasonId;setAgreement(null);setAgreed(false);void startRankedExam(id);}}>Agree &amp; continue</Button></DialogFooter>
+          <div className="grid gap-4 text-sm text-foreground md:grid-cols-[1.45fr_1fr]">
+            <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+              <h3 className="text-base font-black">{examCopy.rulesTitle}</h3>
+              {examCopy.rules.map((rule,i)=><div key={i} className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-black text-primary">{i+1}</span><p className="leading-relaxed">{rule}</p></div>)}
+            </section>
+            <section className="space-y-3 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-surface p-4 sm:p-5">
+              <h3 className="flex items-center gap-2 text-base font-black"><Trophy className="size-5 text-amber-500"/>{examCopy.reward}</h3>
+              <div className="grid grid-cols-3 gap-2">{[700,300,100].map((coins,i)=><div key={i} className="league-premium-reward rounded-xl border border-border bg-surface p-3 text-center"><Trophy className={`mx-auto mb-2 size-7 ${['text-amber-500','text-slate-400','text-orange-600'][i]}`}/><p className="text-xs font-semibold">{examCopy.ranks[i]}</p><p className="text-xl font-black tabular-nums text-primary">{coins}</p><p className="text-[10px] text-foreground-muted">Z-Coins</p></div>)}</div>
+              <p className="text-xs leading-relaxed text-foreground-muted">{examCopy.rewardNote}</p>
+              <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3"><Clock className="size-7 shrink-0 text-primary"/><strong className="font-mono text-2xl text-primary">30:00</strong></div>
+            </section>
+          </div>
+          <label className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm font-medium"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)} className="mt-1 size-4 accent-primary"/><span>{examCopy.agree}</span></label>
+          <DialogFooter><Button variant="outline" onClick={()=>{setAgreement(null);setAgreed(false);}}>{examCopy.cancel}</Button><Button className="gap-2 px-6 font-bold" disabled={!agreed||isStartingExam||!agreement||agreement.owner!==examOwner} onClick={()=>{if(!agreement||!agreed||agreement.owner!==examOwner)return;const id=agreement.seasonId;setAgreement(null);setAgreed(false);void startRankedExam(id);}}><ShieldCheck className="size-4"/>{examCopy.continue}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
