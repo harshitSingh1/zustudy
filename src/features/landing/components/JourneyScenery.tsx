@@ -12,7 +12,7 @@ export function JourneyScenery() {
   return <svg className="journey-scenery" viewBox="0 0 800 560" preserveAspectRatio="none" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id={id+'mist'} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#a5f5ff"/><stop offset=".4" stopColor="#fbf7ff"/><stop offset=".72" stopColor="#c5b8ff"/><stop offset="1" stopColor="#8bdcfc"/></linearGradient>
-      <linearGradient id={id+'core'} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#43d9ec"/><stop offset=".32" stopColor="#7265ef"/><stop offset=".65" stopColor="#bba0ff"/><stop offset="1" stopColor="#52d4ee"/></linearGradient>
+      <linearGradient id={id+'core'} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#1ad8f5"/><stop offset=".32" stopColor="#7962ff"/><stop offset=".65" stopColor="#bba0ff"/><stop offset="1" stopColor="#2ed9f5"/></linearGradient>
       <radialGradient id={id+'cloud'} cx=".4" cy=".18" r=".82"><stop stopColor="#fff"/><stop offset=".5" stopColor="#f3f5ff" stopOpacity=".94"/><stop offset="1" stopColor="#c1ccff" stopOpacity="0"/></radialGradient>
       <radialGradient id={id+'halo'}><stop stopColor="#fff" stopOpacity=".95"/><stop offset=".35" stopColor="#d9b6ff" stopOpacity=".65"/><stop offset="1" stopColor="#b8c8ff" stopOpacity="0"/></radialGradient>
       <filter id={id+'blur'} x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="11"/></filter>
@@ -23,15 +23,16 @@ export function JourneyScenery() {
       {[[40,90,72],[92,42,66],[151,62,78],[238,203,50],[320,154,63],[498,175,65],[635,50,72],[735,115,90],[45,366,86],[133,413,67],[257,504,90],[535,485,90],[700,432,90],[767,524,82]].map(([x,y,r])=><ellipse key={x} cx={x} cy={y} rx={r} ry={r*.52}/>)}
     </g>
     {ribbons.map((d,i)=><g key={d} fill="none" strokeLinecap="round">
-      <path d={d} stroke="#9588ee" strokeWidth="64" opacity=".35" filter={url('blur')}/>
-      <path d={d} stroke={url('mist')} strokeWidth="49" opacity=".90" filter={url('soft')}/>
-      <path d={d} stroke="#fff" strokeWidth="35" opacity=".92" filter={url('soft')}/>
-      <path d={d} stroke={url('core')} strokeWidth={[23,18,27][i]} opacity=".95"/>
-      <path d={d} stroke="#fff" strokeWidth="2" opacity=".64"/>
+      <path d={d} stroke="#9588ee" strokeWidth="82" opacity=".42" filter={url('blur')}/>
+      <path d={d} stroke="#fff" strokeWidth="82" opacity=".28" filter={url('blur')}/>
+      <path d={d} stroke={url('mist')} strokeWidth="60" opacity=".95" filter={url('soft')}/>
+      <path d={d} stroke="#fff" strokeWidth="46" opacity=".98" filter={url('soft')}/>
+      <path d={d} stroke={url('core')} strokeWidth={[32,26,36][i]} opacity=".98"/>
+      <path d={d} stroke="#fff" strokeWidth="3" opacity=".85"/>
       <path d={d} stroke="#fff" strokeWidth="5" opacity=".9" strokeDasharray="2 68" className={'journey-flow journey-flow-'+i}/>
-      <path d={d} stroke={url('mist')} strokeWidth="46" opacity=".34" strokeDasharray="10 22" filter={url('soft')} className="journey-cloud-current"/>
+      <path d={d} stroke={url('mist')} strokeWidth="56" opacity=".42" strokeDasharray="13 24" filter={url('soft')} className="journey-cloud-current"/>
       {[0,1,2,3].map(n=><g key={n} className="journey-road-arrow" fill="#fff" stroke="none" opacity=".9">
-        <path d="M-9-5 0-5 8 0 0 5-9 5-2 0Z"/>
+        <path d="M-12-6 0-6 10 0 0 6-12 6-3 0Z"/>
         <animateMotion dur={String(8+i*1.5)+'s'} begin={String(-n*(8+i*1.5)/4)+'s'} repeatCount="indefinite" rotate="auto" path={d}/>
       </g>)}
     </g>)}
