@@ -983,7 +983,9 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
         ? ['#1E1B4B', '#070B1A']
         : (BG_GRADIENTS[config.backgroundStyle] ?? BG_GRADIENTS.sky_breeze);
   const frame = FRAME_STYLES[config.frameId] ?? FRAME_STYLES.frame_starter_ring;
-  const gradId = React.useId();
+  const gradId = `avatar-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const paint = (name: string) => `url(#${gradId}-${name})`;
+  const detailed = size === 'lg' || size === 'xl' || size === '2xl';
 
   return (
     <div
@@ -1003,6 +1005,7 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={bg[0]} />
+            <stop offset="48%" stopColor={bg[1]} />
             <stop offset="100%" stopColor={bg[1]} />
           </linearGradient>
           <radialGradient
@@ -1014,6 +1017,18 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
             <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.3" />
             <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </radialGradient>
+          <radialGradient id={`${gradId}-skin`} cx="34%" cy="23%" r="82%">
+            <stop stopColor={skin.highlight}/><stop offset=".4" stopColor={skin.base}/><stop offset=".79" stopColor={skin.base}/><stop offset="1" stopColor={skin.shadow}/>
+          </radialGradient>
+          <linearGradient id={`${gradId}-neck`} x1="0" y1="0" x2="0.8" y2="1"><stop stopColor={skin.shadow}/><stop offset=".7" stopColor={skin.base}/><stop offset="1" stopColor={skin.highlight}/></linearGradient>
+          <radialGradient id={`${gradId}-blush`}><stop stopColor={skin.cheek} stopOpacity=".5"/><stop offset="1" stopColor={skin.cheek} stopOpacity="0"/></radialGradient>
+          <linearGradient id={`${gradId}-hair`} x1="0" y1="0" x2=".65" y2="1"><stop stopColor={hairFill}/><stop offset=".28" stopColor={hairFill}/><stop offset=".47" stopColor={hairFill}/><stop offset="1" stopColor="#090b14"/></linearGradient>
+          <linearGradient id={`${gradId}-cloth`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={outfit.accent}/><stop offset=".38" stopColor={outfit.primary}/><stop offset="1" stopColor={outfit.deep}/></linearGradient>
+          <linearGradient id={`${gradId}-fold`} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#fff" stopOpacity=".22"/><stop offset=".45" stopColor="#fff" stopOpacity="0"/><stop offset="1" stopColor="#071020" stopOpacity=".25"/></linearGradient>
+          <linearGradient id={`${gradId}-metal`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={frame.outerStroke??frame.stroke}/><stop offset=".23" stopColor="#fff"/><stop offset=".38" stopColor={frame.stroke}/><stop offset=".72" stopColor={frame.stroke}/><stop offset="1" stopColor={frame.outerStroke??frame.stroke}/></linearGradient>
+          <radialGradient id={`${gradId}-vignette`}><stop offset=".5" stopColor="#10152b" stopOpacity="0"/><stop offset="1" stopColor="#10152b" stopOpacity=".24"/></radialGradient>
+          <linearGradient id={`${gradId}-shine`}><stop stopColor="#fff" stopOpacity=".5"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient>
+          <clipPath id={`${gradId}-face`}><path d="M35 48 Q35 29 60 31 Q85 29 85 48 L84 61 Q82 75 68 81 Q60 85 52 81 Q38 75 36 61Z"/></clipPath>
           <clipPath id={`${gradId}-clip`}>
             <circle cx="60" cy="60" r="56" />
           </clipPath>
@@ -1023,6 +1038,9 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
         <circle cx="60" cy="60" r="56" fill={`url(#${gradId}-glow)`} />
 
         <g clipPath={`url(#${gradId}-clip)`}>
+          <circle cx="60" cy="60" r="56" fill={paint('vignette')}/>
+          {detailed && <g fill="none" stroke="#fff" opacity=".17"><circle cx="60" cy="53" r="43" strokeWidth=".7"/><circle cx="60" cy="53" r="48" strokeWidth=".5"/><path d="M8 83 Q60 20 112 83" strokeWidth=".7"/><path d="M13 96 Q60 42 107 96" strokeWidth=".7"/></g>}
+          <ellipse cx="63" cy="110" rx="41" ry="11" fill="#0f172a" opacity=".14"/>
           {/* Subtle Halo / Aura Ring behind head for high-rank frames */}
           {(config.frameId === 'frame_grandmaster_halo' ||
             config.frameId === 'frame_master_crest') && (
@@ -1039,50 +1057,28 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
           )}
 
           {/* Neck & Shoulders Outfit */}
-          <rect
-            x="52"
-            y="74"
-            width="16"
-            height="18"
-            rx="6"
-            fill={skin.shadow}
-          />
-          {renderOutfit(config.outfitStyle, outfit, config.baseStyle)}
+          {config.hairStyle==='long_flowing' && <path d="M30 44 Q60 22 90 44 L94 91 Q60 102 26 91Z" fill={paint('hair')}/>}
+          <path d="M51 73 L69 73 L70 86 Q65 94 60 94 Q55 94 50 86Z" fill={paint('neck')}/>
+          {renderOutfit(config.outfitStyle, {...outfit, primary:paint('cloth')}, config.baseStyle)}
+          <path d="M22 116 C25 85 95 85 98 116Z" fill={paint('fold')} pointerEvents="none"/>
+          {detailed && <g fill="none" strokeLinecap="round"><path d="M29 112 Q32 101 39 96 M91 112 Q88 101 81 96" stroke="#071020" opacity=".2" strokeWidth="1.4"/><path d="M25 113 Q28 101 35 96 M84 95 Q92 101 95 113" stroke="#fff" opacity=".23" strokeWidth=".8"/></g>}
 
-          {/* Ears */}
-          <circle cx="33" cy="58" r="6" fill={skin.shadow} />
-          <circle cx="87" cy="58" r="6" fill={skin.shadow} />
-
-          {/* Head */}
-          <rect x="35" y="32" width="50" height="50" rx="24" fill={skin.base} />
-          {/* Soft 3D forehead highlight */}
-          <ellipse
-            cx="60"
-            cy="41"
-            rx="16"
-            ry="6"
-            fill={skin.highlight}
-            opacity="0.38"
-          />
-          {/* Subtle chin contour */}
-          <path
-            d="M46 77 Q60 83 74 77"
-            fill="none"
-            stroke={skin.shadow}
-            strokeWidth="1.8"
-            opacity="0.45"
-            strokeLinecap="round"
-          />
-
-          {/* Subtle cheeks */}
-          <circle cx="44" cy="63" r="4" fill={skin.cheek} opacity="0.45" />
-          <circle cx="76" cy="63" r="4" fill={skin.cheek} opacity="0.45" />
-
+          {/* Sculpted face silhouette, soft shadow, ears and cheek lighting */}
+          {[33,87].map((x,i)=><g key={x}><ellipse cx={x} cy="58" rx="5.8" ry="8" fill={paint('skin')}/><path d={i===0?'M33 54 Q29 57 33 62':'M87 54 Q91 57 87 62'} fill="none" stroke={skin.shadow} strokeWidth="1.4" strokeLinecap="round"/></g>)}
+          <path d="M35 48 Q35 29 60 31 Q85 29 85 48 L84 61 Q82 75 68 81 Q60 85 52 81 Q38 75 36 61Z" fill={paint('skin')}/>
+          <g clipPath={`url(#${gradId}-face)`}>
+            <ellipse cx="45" cy="63" rx="10" ry="7" fill={paint('blush')}/><ellipse cx="75" cy="63" rx="10" ry="7" fill={paint('blush')}/>
+            <path d="M38 43 Q39 67 51 77 M79 40 Q87 65 72 79" stroke={skin.shadow} strokeWidth="3" fill="none" opacity=".15" strokeLinecap="round"/>
+            <path d="M43 41 Q54 34 66 38" stroke={skin.highlight} strokeWidth="2" fill="none" opacity=".45" strokeLinecap="round"/>
+            <path d="M56 61 Q60 64 64 61" stroke={skin.shadow} strokeWidth="1" opacity=".5" fill="none" strokeLinecap="round"/>
+            <ellipse cx="60" cy="74.5" rx="7" ry="2" fill={skin.highlight} opacity=".3"/>
+          </g>
           {/* Base Archetype Expression (Eyes, Brows, Smile) */}
           {renderBaseExpression(config.baseStyle, hairFill, skin.shadow)}
 
           {/* Hair */}
-          {renderHair(config.hairStyle, hairFill)}
+          {renderHair(config.hairStyle, paint('hair'))}
+          {detailed && config.hairStyle!=='buzz_clean' && config.hairStyle!=='curly_crown' && <g fill="none" strokeLinecap="round" pointerEvents="none"><path d="M39 34 Q50 28 64 31 M43 36 Q56 30 72 33 M64 30 Q77 30 83 38" stroke="#fff" strokeWidth=".7" opacity=".18"/></g>}
 
           {/* Glasses */}
           {renderGlasses(config.glasses)}
@@ -1120,7 +1116,7 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
               cy="60"
               r="56"
               fill="none"
-              stroke={frame.stroke}
+              stroke={paint('metal')}
               strokeWidth="4.2"
               strokeDasharray={frame.dash}
             />
@@ -1134,6 +1130,8 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
                 strokeWidth="2"
               />
             )}
+            <circle cx="60" cy="60" r="53.5" fill="none" stroke="#fff" strokeWidth=".65" opacity=".55"/>
+            <path d="M14 32 A54 54 0 0 1 89 14" fill="none" stroke="#fff" strokeWidth="1.1" opacity=".6" strokeLinecap="round"/>
             {renderCollectibleFrameOrnaments(config.frameId)}
           </>
         )}

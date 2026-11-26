@@ -167,128 +167,6 @@ function isSameAvatarConfig(
   );
 }
 
-/** Miniature SVG preview for hairstyles */
-const HairThumbnailSvg: React.FC<{
-  style: StudentAvatarConfig['hairStyle'];
-  color: string;
-}> = ({ style, color }) => (
-  <svg viewBox="0 0 64 48" className="h-9 w-11 shrink-0" aria-hidden="true">
-    <circle cx="32" cy="30" r="13" fill="#EAC096" opacity="0.55" />
-    {style === 'buzz_clean' && (
-      <path d="M18 26 C18 14, 46 14, 46 26 C46 20, 18 20, 18 26 Z" fill={color} />
-    )}
-    {style === 'short_neat' && (
-      <path
-        d="M16 28 C15 12, 49 12, 48 28 C45 19, 37 17, 32 17 C26 17, 19 20, 16 28 Z"
-        fill={color}
-      />
-    )}
-    {style === 'wavy_part' && (
-      <path
-        d="M15 30 C14 11, 50 11, 49 30 C46 20, 36 16, 27 18 C21 20, 17 23, 15 30 Z"
-        fill={color}
-      />
-    )}
-    {style === 'curly_crown' && (
-      <g fill={color}>
-        <circle cx="21" cy="18" r="6" />
-        <circle cx="28" cy="15" r="7" />
-        <circle cx="36" cy="15" r="7" />
-        <circle cx="43" cy="18" r="6" />
-        <circle cx="17" cy="24" r="5" />
-        <circle cx="47" cy="24" r="5" />
-      </g>
-    )}
-    {style === 'long_flowing' && (
-      <path
-        d="M14 26 C14 10, 50 10, 50 26 L52 44 C46 44, 45 34, 45 27 C42 18, 22 18, 19 27 C19 34, 18 44, 12 44 Z"
-        fill={color}
-      />
-    )}
-    {style === 'bun_focus' && (
-      <g fill={color}>
-        <circle cx="32" cy="9" r="6.5" />
-        <path d="M16 28 C15 13, 49 13, 48 28 C44 19, 20 19, 16 28 Z" />
-      </g>
-    )}
-    {style === 'pro_cyber_fade' && (
-      <path
-        d="M17 26 C16 11, 34 7, 48 21 C44 17, 23 17, 17 26 Z"
-        fill={color}
-      />
-    )}
-    {style === 'pro_royal_waves' && (
-      <path
-        d="M14 29 C13 11, 51 11, 50 29 C46 18, 36 16, 32 17 C28 16, 18 18, 14 29 Z"
-        fill={color}
-      />
-    )}
-  </svg>
-);
-
-/** Miniature SVG preview for outfits */
-const OutfitThumbnailSvg: React.FC<{
-  style: StudentAvatarConfig['outfitStyle'];
-  colors: { primary: string; accent: string; deep: string };
-}> = ({ style, colors }) => (
-  <svg viewBox="0 0 64 44" className="h-9 w-11 shrink-0" aria-hidden="true">
-    {style === 'hoodie' && (
-      <g>
-        <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
-        <path
-          d="M22 18 L32 30 L42 18"
-          fill="none"
-          stroke={colors.accent}
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <line x1="28" y1="26" x2="28" y2="36" stroke="#FFF" strokeWidth="1.8" />
-        <line x1="36" y1="26" x2="36" y2="36" stroke="#FFF" strokeWidth="1.8" />
-      </g>
-    )}
-    {style === 'academic_blazer' && (
-      <g>
-        <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
-        <polygon points="24,17 32,38 40,17" fill="#F8FAFC" />
-        <polygon points="30,20 34,20 33,38 31,38" fill={colors.accent} />
-      </g>
-    )}
-    {style === 'kurta_vest' && (
-      <g>
-        <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
-        <path
-          d="M22 17 L32 26 L42 17 L42 40 L22 40 Z"
-          fill={colors.accent}
-          opacity="0.4"
-        />
-        <line x1="32" y1="24" x2="32" y2="38" stroke="#FEF3C7" strokeWidth="2" />
-      </g>
-    )}
-    {style === 'varsity_jacket' && (
-      <g>
-        <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
-        <path d="M10 40 C12 24, 18 19, 23 18 L23 40 Z" fill="#F8FAFC" />
-        <path d="M54 40 C52 24, 46 19, 41 18 L41 40 Z" fill="#F8FAFC" />
-        <circle cx="32" cy="28" r="1.8" fill="#F8FAFC" />
-        <circle cx="32" cy="34" r="1.8" fill="#F8FAFC" />
-      </g>
-    )}
-    {(style === 'crewneck' ||
-      style === 'pro_commander_coat' ||
-      style === 'pro_astronaut_suit') && (
-      <g>
-        <path d="M10 40 C12 16, 52 16, 54 40 Z" fill={colors.primary} />
-        <path
-          d="M22 18 Q32 26 42 18"
-          fill="none"
-          stroke={colors.accent}
-          strokeWidth="3.5"
-        />
-      </g>
-    )}
-  </svg>
-);
-
 export const AvatarStudioPage: React.FC = () => {
   const { t, language } = useTranslation();
   const prefersReducedMotion = useReducedMotion();
@@ -410,9 +288,6 @@ export const AvatarStudioPage: React.FC = () => {
 
   const stageBgColors =
     BG_GRADIENTS[draft.backgroundStyle] ?? BG_GRADIENTS.sky_breeze;
-  const activeHairHex = HAIR_FILLS[draft.hairColor] ?? HAIR_FILLS.jet_black;
-  const activeOutfitColors =
-    OUTFIT_FILLS[draft.outfitColor] ?? OUTFIT_FILLS.cobalt;
 
   const toggleGroup = (groupId: StudioGroupId) => {
     setExpandedGroup(groupId);
@@ -538,19 +413,19 @@ export const AvatarStudioPage: React.FC = () => {
         {/* LEFT PANEL: LIVE CHARACTER PREVIEW STAGE */}
         <section
           data-testid="avatar-live-preview-stage"
-          className="lg:col-span-5 lg:sticky lg:top-6 rounded-3xl border-2 border-slate-900/15 dark:border-white/15 bg-surface p-6 shadow-sm flex flex-col items-center text-center"
+          className="lg:col-span-5 lg:sticky lg:top-6 rounded-[28px] border border-primary/20 bg-surface p-4 sm:p-6 shadow-xl flex flex-col items-center text-center"
         >
           {/* Interactive 3D-Style Character Pedestal Stage */}
           <div
-            className="relative w-full overflow-hidden rounded-2xl border-2 border-slate-900/10 dark:border-white/10 p-6 sm:p-8 flex flex-col items-center justify-center min-h-[320px] transition-colors duration-300"
+            className="relative w-full overflow-hidden rounded-2xl border-2 border-slate-900/10 dark:border-white/10 p-6 sm:p-8 flex flex-col items-center justify-center min-h-[350px] xl:min-h-[420px] transition-colors duration-300"
             style={{
-              background: `radial-gradient(circle at 50% 35%, ${stageBgColors[0]} 0%, ${stageBgColors[1]} 100%)`,
+              background: `radial-gradient(ellipse at 34% 20%, #ffffff80 0%, transparent 45%), radial-gradient(circle at 50% 35%, ${stageBgColors[0]} 0%, ${stageBgColors[1]} 70%, #18263b 150%)`,
             }}
           >
             {/* Subtle Ambient Geometric Stage Rings */}
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_25%,rgba(255,255,255,0.45),transparent_65%)]" />
-            <div className="pointer-events-none absolute bottom-5 h-7 w-48 rounded-full bg-slate-950/20 blur-md" />
-            <div className="pointer-events-none absolute bottom-4 h-4 w-44 rounded-full border-2 border-white/50 bg-white/25 backdrop-blur-xs" />
+            <div className="pointer-events-none absolute inset-4 rounded-[24px] border border-white/25"/><div className="pointer-events-none absolute left-1/2 top-1/2 size-[80%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/30"/><div className="pointer-events-none absolute bottom-7 h-12 w-3/4 rounded-full bg-slate-950/30 blur-xl" />
+            <div className="pointer-events-none absolute bottom-7 h-9 w-3/4 rounded-[50%] border border-white/60 bg-gradient-to-b from-white/65 to-white/10 shadow-[0_12px_0_rgba(20,30,50,.18),0_20px_24px_rgba(20,30,50,.25)]" />
 
             {/* Floating / Breathing Character with Hover Tilt */}
             <motion.div
@@ -581,7 +456,7 @@ export const AvatarStudioPage: React.FC = () => {
               <StudentAvatarRenderer
                 config={draft}
                 size="2xl"
-                className="shadow-2xl ring-4 ring-white/40 dark:ring-slate-900/40"
+                className="!size-[clamp(12rem,24vw,18rem)] shadow-[0_22px_45px_rgba(15,23,42,.3)] ring-2 ring-white/50"
               />
             </motion.div>
           </div>
@@ -668,7 +543,7 @@ export const AvatarStudioPage: React.FC = () => {
           {/* GROUP 1: CHARACTER (Character Base + Skin Tone) */}
           <div
             data-testid="avatar-group-character"
-            className="overflow-hidden rounded-2xl border-2 border-slate-900/10 dark:border-white/10 bg-surface shadow-2xs"
+            className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
           >
             <button
               type="button"
@@ -860,17 +735,14 @@ export const AvatarStudioPage: React.FC = () => {
                           data-testid={`avatar-opt-hairStyle-${style}`}
                           aria-pressed={isSelected}
                           className={cn(
-                            'flex items-center justify-between gap-2 rounded-xl border-2 p-2.5 text-left transition-all',
+                            'flex flex-col items-center justify-center gap-2 rounded-2xl border-2 p-3 text-center transition-all hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none',
                             isSelected
                               ? 'border-violet-500 bg-violet-500/10 dark:bg-violet-500/15 font-black'
                               : 'border-border bg-surface hover:border-slate-400/60 font-semibold',
                           )}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <HairThumbnailSvg
-                              style={style}
-                              color={activeHairHex}
-                            />
+                          <div className="flex flex-col items-center gap-2 min-w-0 w-full">
+                            <StudentAvatarRenderer config={{...draft,hairStyle:style,headwear:'none',frameId:'frame_none'}} size="md" className="ring-1 ring-border"/>
                             <span className="text-xs text-text-primary truncate">
                               {getOptionLabel('hairStyle', style)}
                             </span>
@@ -996,10 +868,7 @@ export const AvatarStudioPage: React.FC = () => {
                           )}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <OutfitThumbnailSvg
-                              style={style}
-                              colors={activeOutfitColors}
-                            />
+                            <StudentAvatarRenderer config={{...draft,outfitStyle:style,frameId:'frame_none'}} size="md" className="ring-1 ring-border"/>
                             <span className="text-xs text-text-primary truncate">
                               {getOptionLabel('outfitStyle', style)}
                             </span>
