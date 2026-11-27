@@ -280,10 +280,10 @@ export function KnockoutArenaView() {
             <div className="ko-result-orbits" aria-hidden="true"/>
             <div className="relative z-10 flex items-center gap-3 sm:gap-4">
               <div className="ko-result-medallion shrink-0" aria-hidden="true">{isWin?<Trophy className="size-7"/>:isDraw?<Swords className="size-7"/>:<Zap className="size-7"/>}</div>
-              <div className="min-w-0 flex-1"><div className="ko-result-status inline-flex items-center gap-2 rounded-full border border-current px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider" data-testid="knockout-result-outcome-badge">{isWin?ui.victory:isDraw?ui.draw:ui.defeat}</div>
-              <h2 className="mt-1 text-xl font-black leading-tight tracking-tight text-white sm:text-2xl lg:text-3xl">{isWin?resultCopy.win:isDraw?resultCopy.draw:resultCopy.loss}</h2>
-              <p className="mt-1 text-xs leading-snug text-indigo-100/85">{early?resultCopy.earlyDesc:resultCopy.done}</p>
-              {early&&<div className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-200" data-testid="knockout-early-victory-badge"><Zap className="size-4"/>{resultCopy.early}</div>}</div>
+              <div className="min-w-0 flex-1">
+                <h2 className="ko-result-title text-3xl font-black uppercase leading-tight tracking-tight sm:text-4xl" data-testid="knockout-result-outcome-badge">{isWin?ui.victory:isDraw?ui.draw:ui.defeat}</h2>
+                {early&&<span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-200" data-testid="knockout-early-victory-badge"><Zap className="size-3"/>{resultCopy.early}</span>}
+              </div>
             </div>
           </section>
           <div className="relative grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4">
@@ -672,82 +672,38 @@ export function KnockoutArenaView() {
       ),
     );
 
+    const liveWindow=elapsedSec<15;
+    const copy=interfaceLanguage==='hi'?{
+      title:'प्रतिद्वंद्वी खोज रहे हैं…',expand:'मुकाबला तैयार हो रहा है…',live:'पहले वास्तविक छात्र',more:'खोज का दायरा बढ़ रहा है',desc:'आपकी रेटिंग के आसपास के छात्रों को खोज रहे हैं।',later:'छात्रों की खोज जारी है। अभ्यास प्रतिद्वंद्वी भी तैयार हो रहा है।',id:'आपकी छात्र ID',time:'खोज का समय',rating:'रेटिंग',remaining:'सेकंड शेष'
+    }:interfaceLanguage==='hinglish'?{
+      title:'Opponent dhoond rahe hain…',expand:'Match ready ho raha hai…',live:'Real students first',more:'Search range badh rahi hai',desc:'Aapki rating ke aas-paas students dhoond rahe hain.',later:'Students ki search jaari hai. Practice opponent bhi ready ho raha hai.',id:'Your student ID',time:'Search time',rating:'Rating',remaining:'sec baaki'
+    }:{
+      title:'Finding your opponent…',expand:'Preparing your battle…',live:'Real students first',more:'Expanding search',desc:'Looking for available students near your rating.',later:'Still checking live players while preparing a practice opponent.',id:'Your student ID',time:'Search time',rating:'Rating',remaining:'sec remaining'
+    };
     return (
-      <Card
-        className="overflow-hidden border-2 border-indigo-500/40 bg-surface p-6 sm:p-10 text-center shadow-xl"
-        data-testid="knockout-matchmaking-screen"
-      >
-        <div className="mx-auto max-w-lg space-y-6">
-          <div className="relative mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-indigo-500/10 border-2 border-indigo-500/30">
-            <Loader2 className="h-12 w-12 animate-spin text-indigo-500" />
-            <Swords className="absolute h-6 w-6 text-indigo-600 dark:text-indigo-400" />
-          </div>
-
-          <div className="space-y-2">
-            <Badge variant="primary" className="uppercase tracking-widest">
-              {elapsedSec < 15
-                ? `${ui.searching} • Real Students First`
-                : 'Expanding Matchmaking Pool'}
-            </Badge>
-            <h2 className="text-2xl font-black text-text-primary">
-              {elapsedSec < 15
-                ? `Searching for a Live ${profile.tier} Student...`
-                : `Finalizing ${profile.tier} Opponent...`}
-            </h2>
-            <p className="text-sm text-text-secondary">
-              {elapsedSec < 15 ? (
-                <>
-                  Searching real available students within{' '}
-                  <strong>±150</strong> of rating <strong>{profile.rating}</strong>{' '}
-                  before fallback ({Math.max(0, 15 - elapsedSec)}s remaining in live window).
-                </>
-              ) : (
-                <>
-                  Continuing to check live players and preparing a calibrated{' '}
-                  <strong>{profile.tier}</strong> opponent so your match starts right away.
-                </>
-              )}
-            </p>
-          </div>
-
-          <div className="flex items-center justify-center gap-6 rounded-2xl border border-border bg-surface-muted/50 p-4 text-left">
-            <div className="flex items-center gap-3">
-              <LeagueTierCrest3D tier={profile.tier} size={42} />
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                  Your Challenger ID
-                </p>
-                <p className="font-mono text-sm font-black text-text-primary">
-                  {profile.studentId}
-                </p>
-                <p className="text-xs text-text-secondary">
-                  {profile.tier} • {profile.rating} Rating
-                </p>
-              </div>
-            </div>
-            <div className="border-l border-border pl-6 text-center">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
-                Search Time
-              </p>
-              <p
-                className="font-mono text-xl font-black text-indigo-600 dark:text-indigo-400"
-                data-testid="knockout-matchmaking-elapsed"
-              >
-                0:{String(elapsedSec).padStart(2, '0')}
-              </p>
+      <Card className="ko-lobby overflow-hidden border border-border bg-surface p-3 shadow-lg sm:p-4" data-testid="knockout-matchmaking-screen">
+        <section className="ko-stage ko-search-stage grid items-center gap-4 rounded-[24px] border border-indigo-400/20 p-4 sm:grid-cols-[.85fr_1.15fr] sm:p-6">
+          <div className="ko-search-art relative grid min-h-[220px] place-items-center sm:min-h-[280px]" aria-hidden="true">
+            <div className="ko-search-radar">
+              <div className="ko-search-grid"/>
+              <div className="ko-search-sweep"/>
+              <div className="ko-search-ring"/>
+              <div className="ko-search-ring ko-search-ring-inner"/>
+              <div className="ko-search-blip ko-search-blip-one"/><div className="ko-search-blip ko-search-blip-two"/>
+              <div className="ko-search-core"><Swords className="size-10"/></div>
             </div>
           </div>
-
-          <Button
-            variant="outline"
-            onClick={() => void cancelMatchmaking()}
-            className="gap-2"
-            data-testid="knockout-cancel-matchmaking-btn"
-          >
-            <XCircle className="h-4 w-4" />
-            {ui.cancelSearch}
-          </Button>
-        </div>
+          <div className="relative z-10 min-w-0 space-y-4 text-center sm:text-left">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-300/30 bg-white/10 px-3 py-1 text-[11px] font-bold tracking-wide text-indigo-100"><span className="size-2 rounded-full bg-emerald-400"/>{liveWindow?copy.live:copy.more}</div>
+            <div><h2 className="text-2xl font-black tracking-tight text-white sm:text-3xl">{liveWindow?copy.title:copy.expand}</h2><p className="mt-2 text-sm leading-relaxed text-indigo-100/85">{liveWindow?copy.desc:copy.later}</p></div>
+            <div className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-2xl border border-white/15 bg-white/5 p-3 text-left">
+              <div className="flex min-w-0 items-center gap-2"><LeagueTierCrest3D tier={profile.tier} size={42}/><div className="min-w-0"><p className="text-[10px] font-semibold text-indigo-200">{copy.id}</p><p className="break-all font-mono text-xs font-bold text-white">{profile.studentId}</p><p className="text-xs text-indigo-200">{profile.tier} · {profile.rating} {copy.rating}</p></div></div>
+              <div className="border-l border-white/15 pl-3 text-center"><p className="text-[10px] font-semibold text-indigo-200">{copy.time}</p><p className="font-mono text-2xl font-black tabular-nums text-white" data-testid="knockout-matchmaking-elapsed">{formatCountdown(elapsedSec*1000)}</p></div>
+            </div>
+            {liveWindow&&<div><div className="mb-1 flex justify-between text-[10px] font-semibold text-indigo-200"><span>±150</span><span>{Math.max(0,15-elapsedSec)} {copy.remaining}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400 transition-all motion-reduce:transition-none" style={{width:Math.min(100,elapsedSec/15*100)+'%'}}/></div></div>}
+            <Button variant="outline" onClick={()=>void cancelMatchmaking()} className="min-h-10 gap-2 rounded-xl border-white/25 bg-white/10 font-bold text-white hover:bg-white/20 hover:text-white" data-testid="knockout-cancel-matchmaking-btn"><XCircle className="size-4"/>{ui.cancelSearch}</Button>
+          </div>
+        </section>
       </Card>
     );
   }

@@ -35,3 +35,16 @@
 .ko-result-compact .ko-result-medallion{width:56px;height:56px;border-radius:17px;box-shadow:inset 0 2px 3px #ffffff80,inset 0 -4px 6px #00000030,0 4px 0 var(--result-deep),0 8px 18px color-mix(in srgb,var(--result-glow) 25%,transparent)}
 .ko-result-compact .ko-result-vs{width:28px;height:28px;border-radius:9px;font-size:10px}
 @media(min-width:640px) and (max-height:850px){.ko-result-compact .ko-result-medallion{width:48px;height:48px}.ko-result-compact .ko-result-hero{padding-block:10px}.ko-result-compact .ko-result-player{padding:10px}.ko-result-compact .ko-result-medallion svg{width:25px;height:25px}}
+
+.ko-result-title{color:var(--result-light);text-shadow:0 2px 0 var(--result-deep),0 5px 18px color-mix(in srgb,var(--result-glow) 30%,transparent)}
+.ko-search-stage{background:radial-gradient(ellipse at 22% 40%,#474cb34a,transparent 60%),linear-gradient(135deg,#10152f,#1b1738 65%,#10192d)}
+.ko-search-radar{position:relative;display:grid;place-items:center;width:min(100%,244px);aspect-ratio:1;border:1px solid #818cf866;border-radius:50%;background:radial-gradient(circle,#6366f12a,transparent 70%),#11182d;box-shadow:0 0 30px #6366f125,inset 0 0 24px #6366f125;overflow:hidden}
+.ko-search-grid{position:absolute;inset:0;background:linear-gradient(#818cf822 1px,transparent 1px),linear-gradient(90deg,#818cf822 1px,transparent 1px);background-size:24px 24px;mask-image:radial-gradient(circle,#000,transparent 85%)}
+.ko-search-ring{position:absolute;inset:14%;border:1px solid #818cf855;border-radius:50%}
+.ko-search-ring-inner{inset:30%}
+.ko-search-sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0deg 285deg,#38bdf800 285deg,#38bdf844 358deg,#7dd3fc 360deg);animation:ko-radar-spin 3s linear infinite}
+.ko-search-core{z-index:1;display:grid;place-items:center;width:76px;height:76px;border:1px solid #b4b5ff;border-radius:23px;color:white;background:linear-gradient(145deg,#a59aff,#6453ec 52%,#35278c);box-shadow:inset 0 2px 3px #ffffff75,0 5px 0 #312e81,0 12px 28px #6366f155}
+.ko-search-blip{position:absolute;width:8px;height:8px;border-radius:50%;background:#7dd3fc;box-shadow:0 0 12px #38bdf8;animation:ko-twinkle 2s ease-in-out infinite}
+.ko-search-blip-one{top:25%;left:23%}.ko-search-blip-two{bottom:24%;right:22%;animation-delay:-1s}
+@keyframes ko-radar-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ko-search-sweep,.ko-search-blip{animation:none}}
