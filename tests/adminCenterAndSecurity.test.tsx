@@ -420,7 +420,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 60 chronological Supabase migrations, 94 public tables, and dependency order', async () => {
+    it('verifies all 66 chronological Supabase migrations, 96 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -492,6 +492,12 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261124000015_dynamic_knockout_versioned_archive.sql',
         '20261125000001_enforce_study_room_membership_at_write_boundary.sql',
         '20261125000002_secure_ranked_league_exams.sql',
+        '20261126000001_reconcile_ranked_league_attempts.sql',
+        '20261126000002_resumable_ranked_league.sql',
+        '20261126000003_publish_weekly_season_47.sql',
+        '20261126000004_admin_league_activity.sql',
+        '20261126000005_league_early_submit_and_reset.sql',
+        '20261126000006_knockout_friend_challenges.sql',
       ]);
 
       // Track tables created in chronological order and ensure no policy/RLS references a table before creation
@@ -511,8 +517,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 94 public tables across all 60 chronological migrations.
-      expect(createdTables.size).toBe(94);
+      // Exact 96 public tables across all 66 chronological migrations.
+      expect(createdTables.size).toBe(96);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -534,8 +540,10 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'friendships',
         'gamification_profiles',
         'iq_arena_personal_bests',
+        'knockout_friend_invites',
         'knockout_v2_config',
         'knockout_v2_match_sets',
+        'league_attempt_reset_audit',
         'league_match_answers',
         'league_match_participants',
         'league_match_results',
