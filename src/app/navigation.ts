@@ -55,10 +55,10 @@ export const footerNavItems: NavItem[] = [
 
 export const mobileBottomNavItems: NavItem[] = [
   { route: ROUTES.dashboard, labelKey: 'nav.dashboard', icon: LayoutDashboard, matchPrefix: '/app/dashboard' },
-  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
+  { route: ROUTES.subjects, labelKey: 'nav.subjects', icon: BookOpen, matchPrefix: '/app/subjects' },
   { route: ROUTES.practice, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: '/app/practice' },
   { route: ROUTES.progress, labelKey: 'nav.progress', icon: Brain, matchPrefix: '/app/progress' },
-  { route: ROUTES.profile, labelKey: 'nav.profile', icon: UserRound, matchPrefix: '/app/profile' },
+  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
 ];
 
 export const mobileMoreNavItems: NavItem[] = [

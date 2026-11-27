@@ -138,8 +138,8 @@ export function HeroSection() {
           </div>
         </MotionReveal>
 
-        {/* Right Column (Desktop) & Below Copy (Mobile): Interactive Connected Study Workspace */}
-        <MotionReveal preset="scaleIn" className="min-w-0 w-full">
+        {/* Right Column (Desktop): Interactive Connected Study Workspace */}
+        <MotionReveal preset="scaleIn" className="hidden min-w-0 w-full lg:block">
           <HeroLearningUniverse />
         </MotionReveal>
       </div>

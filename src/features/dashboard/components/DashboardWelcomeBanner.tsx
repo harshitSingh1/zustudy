@@ -250,7 +250,7 @@ export function DashboardWelcomeBanner({
 
         <div className="flex flex-col md:flex-row md:items-stretch w-full">
           {/* LEFT ZONE - Gaming-inspired decorative pattern (15-18% width on desktop) */}
-          <div className="relative flex shrink-0 items-center justify-center border-b md:border-b-0 md:border-r border-border/60 bg-gradient-to-br from-cyan-500/10 via-indigo-500/5 to-violet-500/10 p-3 sm:p-4 md:w-32 lg:w-[15%] xl:w-[16%] dark:border-slate-800/80 dark:from-cyan-950/30 dark:to-slate-900/40 min-h-[90px]">
+          <div className="relative hidden md:flex shrink-0 items-center justify-center md:border-r border-border/60 bg-gradient-to-br from-cyan-500/10 via-indigo-500/5 to-violet-500/10 p-3 sm:p-4 md:w-32 lg:w-[15%] xl:w-[16%] dark:border-slate-800/80 dark:from-cyan-950/30 dark:to-slate-900/40 min-h-[90px]">
             <GamingGeometricPattern />
           </div>
 

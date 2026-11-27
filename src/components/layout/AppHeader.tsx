@@ -50,7 +50,10 @@ export function AppHeader() {
 
       {/* Right: actions */}
       <div className="app-header-actions flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
-        <ZustudyRewardsMenu onOpenTour={handleOpenPageTour} />
+        <ZustudyRewardsMenu
+          onOpenTour={handleOpenPageTour}
+          className="hidden lg:block"
+        />
         <PWAInstallButton variant="compact" className="hidden xl:inline-flex" />
         <NotificationCenter />
         <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
