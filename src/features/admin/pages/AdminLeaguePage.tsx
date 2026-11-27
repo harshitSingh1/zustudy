@@ -23,10 +23,13 @@ import { AdminLeagueQuestionBankSection } from '@/features/admin/components/leag
 import { AdminDynamicKnockoutSection } from '@/features/admin/components/league/AdminDynamicKnockoutSection';
 import { AdminTierCalibrationSection } from '@/features/admin/components/league/AdminTierCalibrationSection';
 import { ROUTES } from '@/lib/constants/routes';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { commerceRepository } from '@/services/commerce/commerceRepository';
+import { mergeLeagueLeaderboardWithCompetitors } from '@/services/league/leaguePracticeCompetitors';
 import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
 import { buildLeagueSeasonLeaderboard } from '@/services/league/zustudyLeagueEngine';
 import { useAdminStore } from '@/store/useAdminStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import type { ZustudyLeagueType } from '@/types/league';
@@ -119,12 +122,23 @@ export function AdminLeaguePage() {
     ? participations.filter((p) => p.seasonId === selectedSeason.id)
     : [];
 
-  const selectedSeasonLeaderboard = selectedSeason
+  const selectedSeasonRealLeaderboard = selectedSeason
     ? buildLeagueSeasonLeaderboard({
         seasonId: selectedSeason.id,
         participations,
       }).entries
     : [];
+
+  const selectedSeasonLeaderboard = mergeLeagueLeaderboardWithCompetitors({
+    season: selectedSeason,
+    realEntries: selectedSeasonRealLeaderboard,
+  });
+
+  const isSelectedSeasonEnded = Boolean(
+    selectedSeason &&
+      (selectedSeason.status === 'completed' ||
+        Date.now() >= Date.parse(selectedSeason.endAt)),
+  );
 
   const scheduledBatches = leagueQuestionBankService.getScheduledBatches();
 
@@ -636,7 +650,7 @@ export function AdminLeaguePage() {
                         className="flex items-center justify-between px-3 py-2"
                       >
                         <span className="font-mono font-bold text-text-primary">
-                          #{entry.rank} {entry.studentId} ({entry.leagueTier})
+                          #{entry.rank} {entry.studentId}
                         </span>
                         <span className="font-mono font-black text-primary">
                           {entry.score} pts
@@ -657,25 +671,70 @@ export function AdminLeaguePage() {
                   <Button
                     variant="outline"
                     size="xs"
-                    disabled={selectedSeasonLeaderboard.length === 0}
+                    disabled={
+                      selectedSeasonLeaderboard.length === 0 ||
+                      !isSelectedSeasonEnded
+                    }
+                    title={
+                      isSelectedSeasonEnded
+                        ? 'Award rank Z-Coins to eligible verified-email accounts'
+                        : 'Rewards can only be finalized after the league season ends'
+                    }
                     data-testid="admin-finalize-league-coins-btn"
                     onClick={async () => {
+                      const verifiedUserIds = new Set<string>();
+                      const currentAuthUser = useAuthStore.getState().user;
+                      if (currentAuthUser?.emailVerified) {
+                        verifiedUserIds.add(currentAuthUser.id);
+                      }
+                      for (const student of useAdminStore.getState().students) {
+                        if (student.registrationStatus === 'verified') {
+                          verifiedUserIds.add(student.id);
+                        }
+                      }
+                      if (isSupabaseConfigured()) {
+                        const client = getSupabaseClient();
+                        if (client) {
+                          const { data } = await client.rpc(
+                            'get_admin_verified_user_ids' as never,
+                          );
+                          if (Array.isArray(data)) {
+                            for (const row of data as Array<{ user_id?: string }>) {
+                              if (row.user_id) verifiedUserIds.add(row.user_id);
+                            }
+                          }
+                        }
+                      }
+
                       const res =
                         await commerceRepository.finalizeLeagueSeasonRankCoins({
                           seasonId: selectedSeason.id,
                           leagueType: selectedSeason.type,
+                          seasonEndAt: selectedSeason.endAt,
+                          requireVerifiedEmail: true,
                           rankedEntries: selectedSeasonLeaderboard.map((e) => ({
                             userId: e.userId,
                             rank: e.rank,
+                            isGenerated: e.isGenerated,
+                            emailVerified:
+                              !e.isGenerated && verifiedUserIds.has(e.userId),
                           })),
                         });
+                      if (res.deferredUntilSeasonEnd) {
+                        notify.info(
+                          'Rewards can only be distributed after the league season ends.',
+                        );
+                        return;
+                      }
                       await useCommerceStore.getState().hydrateCommerce();
                       notify.success(
-                        `Finalized ${selectedSeason.title}: credited ${res.totalCoinsAwarded} Z-Coins across ${res.awardedCount} newly awarded ranks.`,
+                        `Finalized ${selectedSeason.title}: credited ${res.totalCoinsAwarded} Z-Coins across ${res.awardedCount} verified-email ranks.`,
                       );
                     }}
                   >
-                    Finalize Season & Award Rank Z-Coins
+                    {isSelectedSeasonEnded
+                      ? 'Finalize Season & Award Rank Z-Coins'
+                      : 'Rewards Unlock After League Ends'}
                   </Button>
                 </div>
               </div>

@@ -16,7 +16,7 @@ export const leagueExamCopy = {
       "2nd",
       "3rd"
     ],
-    "rewardNote": "Z-Coins · Default amounts, subject to season settings and eligibility. Ranks 3–10 share the same standard reward.",
+    "rewardNote": "Z-Coins · Credited after the league ends only to eligible accounts with verified email. Subject to season settings.",
     "agree": "I have read and agree to the examination rules.",
     "cancel": "Cancel",
     "continue": "Agree & continue",
@@ -59,7 +59,7 @@ export const leagueExamCopy = {
       "द्वितीय",
       "तृतीय"
     ],
-    "rewardNote": "Z-Coins · सामान्य राशि, सीज़न की सेटिंग और पात्रता के अनुसार। रैंक 3–10 को समान सामान्य पुरस्कार मिलता है।",
+    "rewardNote": "Z-Coins · लीग समाप्त होने के बाद केवल सत्यापित ईमेल वाले पात्र उपयोगकर्ताओं को दिए जाते हैं।",
     "agree": "मैंने परीक्षा के नियम पढ़ लिए हैं और उनसे सहमत हूँ।",
     "cancel": "रद्द करें",
     "continue": "सहमत हूँ, आगे बढ़ें",
@@ -102,7 +102,7 @@ export const leagueExamCopy = {
       "2nd",
       "3rd"
     ],
-    "rewardNote": "Z-Coins · Default amounts season settings aur eligibility par depend karte hain. Rank 3–10 ka standard reward same hai.",
+    "rewardNote": "Z-Coins · League khatam hone ke baad sirf verified email wale eligible users ko milte hain.",
     "agree": "Maine exam rules padh liye hain aur main agree karta/karti hoon.",
     "cancel": "Cancel",
     "continue": "Agree & continue",

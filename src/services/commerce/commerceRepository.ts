@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import { createVersionedStore } from '@/services/storage/versionedStore';
+import { isLeagueRewardEligible } from '@/services/league/leaguePracticeCompetitors';
 import type { UserMembershipEntitlementRecord } from '@/services/membership/membershipTypes';
 import { computeProPeriodWindow, PLAN_DURATION_MONTHS } from './calendarDuration';
 import {
@@ -1323,15 +1324,64 @@ export const commerceRepository = {
   async finalizeLeagueSeasonRankCoins(params: {
     seasonId: string;
     leagueType: 'weekly' | 'biweekly';
-    rankedEntries: Array<{ userId: string; rank: number }>;
-  }): Promise<{ awardedCount: number; totalCoinsAwarded: number }> {
+    seasonEndAt?: string;
+    nowMs?: number;
+    requireVerifiedEmail?: boolean;
+    rankedEntries: Array<{
+      userId: string;
+      rank: number;
+      isGenerated?: boolean;
+      emailVerified?: boolean;
+    }>;
+  }): Promise<{
+    awardedCount: number;
+    totalCoinsAwarded: number;
+    skippedGeneratedCount: number;
+    skippedUnverifiedCount: number;
+    deferredUntilSeasonEnd: boolean;
+  }> {
+    if (params.seasonEndAt) {
+      const endMs = Date.parse(params.seasonEndAt);
+      const nowMs = params.nowMs ?? Date.now();
+      if (Number.isFinite(endMs) && nowMs < endMs) {
+        return {
+          awardedCount: 0,
+          totalCoinsAwarded: 0,
+          skippedGeneratedCount: 0,
+          skippedUnverifiedCount: 0,
+          deferredUntilSeasonEnd: true,
+        };
+      }
+    }
+
     const snapshot = this.freezeSeasonRewardSnapshot(params.seasonId, params.leagueType);
     let awardedCount = 0;
     let totalCoinsAwarded = 0;
+    let skippedGeneratedCount = 0;
+    let skippedUnverifiedCount = 0;
 
     for (const entry of params.rankedEntries) {
       const bonus = resolveLeagueRankCoinBonus(entry.rank, snapshot);
       if (bonus <= 0) continue;
+
+      if (
+        !isLeagueRewardEligible(entry, {
+          requireVerifiedEmail: params.requireVerifiedEmail,
+        })
+      ) {
+        if (
+          entry.isGenerated ||
+          !isLeagueRewardEligible(
+            { userId: entry.userId, isGenerated: entry.isGenerated, emailVerified: true },
+            { requireVerifiedEmail: false },
+          )
+        ) {
+          skippedGeneratedCount += 1;
+        } else {
+          skippedUnverifiedCount += 1;
+        }
+        continue;
+      }
 
       const res = await this.applyZCoinTransaction({
         userId: entry.userId,
@@ -1359,7 +1409,13 @@ export const commerceRepository = {
       writeDb(db);
     }
 
-    return { awardedCount, totalCoinsAwarded };
+    return {
+      awardedCount,
+      totalCoinsAwarded,
+      skippedGeneratedCount,
+      skippedUnverifiedCount,
+      deferredUntilSeasonEnd: false,
+    };
   },
 
   // --------------------------------------------------------------------------

@@ -19,7 +19,7 @@ import { resolveEducationalContentLanguage } from '@/services/questionBank/appro
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
-import { buildLeaguePracticeCompetitors } from '@/services/league/leaguePracticeCompetitors';
+import { mergeLeagueLeaderboardWithCompetitors } from '@/services/league/leaguePracticeCompetitors';
 import { fetchLeagueExamStates, fetchLeagueDisplayNames, type LeagueExamState, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { LeagueExamGuard } from './LeagueExamGuard';
 import { leagueExamCopy } from './leagueExamCopy';
@@ -665,10 +665,10 @@ export function ZustudyLeagueView() {
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                Standing
+                Total
               </p>
               <p className="text-sm font-black text-text-primary">
-                Ranked leaderboard
+                100 marks
               </p>
             </div>
           </div>
@@ -756,11 +756,19 @@ export function ZustudyLeagueView() {
   const biweeklyLeaderboard = biweeklySeason
     ? getSeasonLeaderboard(biweeklySeason.id).entries
     : [];
-  const activeLeaderboard = selectedLeaderboardTab === 'weekly' ? weeklyLeaderboard : biweeklyLeaderboard;
-  const weeklyPractice = weeklySeason?.status === 'active' ? buildLeaguePracticeCompetitors(weeklySeason) : [];
-  const biweeklyPractice = biweeklySeason?.status === 'active' ? buildLeaguePracticeCompetitors(biweeklySeason) : [];
-  const practiceEntries = selectedLeaderboardTab==='weekly' ? weeklyPractice : biweeklyPractice;
-  const rows = [...activeLeaderboard.map(e=>({...e,name:displayNames[e.userId]||(e.isCurrentUser?authenticatedUser?.fullName:null)||'Student',practice:false})), ...practiceEntries.map(e=>({userId:'practice:'+e.studentId,studentId:e.studentId,name:e.displayName,score:e.score,rank:0,isCurrentUser:false,practice:true}))];
+  const weeklyStandings = mergeLeagueLeaderboardWithCompetitors({
+    season: weeklySeason,
+    realEntries: weeklyLeaderboard,
+    displayNames,
+    currentUserName: authenticatedUser?.fullName ?? null,
+  });
+  const biweeklyStandings = mergeLeagueLeaderboardWithCompetitors({
+    season: biweeklySeason,
+    realEntries: biweeklyLeaderboard,
+    displayNames,
+    currentUserName: authenticatedUser?.fullName ?? null,
+  });
+  const rows = selectedLeaderboardTab === 'weekly' ? weeklyStandings : biweeklyStandings;
 
   const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
@@ -808,7 +816,7 @@ export function ZustudyLeagueView() {
                 }`}
                 data-testid="leaderboard-tab-weekly"
               >
-                Weekly League ({weeklyLeaderboard.length + weeklyPractice.length})
+                Weekly League ({weeklyStandings.length})
               </button>
               <button
                 type="button"
@@ -820,7 +828,7 @@ export function ZustudyLeagueView() {
                 }`}
                 data-testid="leaderboard-tab-biweekly"
               >
-                Biweekly League ({biweeklyLeaderboard.length + biweeklyPractice.length})
+                Biweekly League ({biweeklyStandings.length})
               </button>
 
             </div>
@@ -857,8 +865,8 @@ export function ZustudyLeagueView() {
         {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">Season standings will appear here.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
           <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-background text-xs uppercase tracking-wide text-text-secondary shadow-sm"><tr><th className="bg-background px-4 py-4">Rank</th><th className="bg-background px-4 py-4">Avatar name</th><th className="bg-background px-4 py-4">Student ID</th><th className="bg-background px-4 py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
-          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${i===0?'bg-amber-500/15 text-amber-600':i===1?'bg-slate-400/15':i===2?'bg-orange-500/15 text-orange-600':''}`}>{entry.practice?'—':`#${entry.rank}`}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.practice&&i===activeLeaderboard.length&&<span className="text-[10px] font-medium text-text-secondary">Practice benchmarks below · generated opponents</span>}{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
+          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${entry.rank===1?'bg-amber-500/15 text-amber-600':entry.rank===2?'bg-slate-400/15':entry.rank===3?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
+          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
           <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>
