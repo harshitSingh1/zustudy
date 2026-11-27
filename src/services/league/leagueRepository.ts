@@ -129,7 +129,7 @@ const DEFAULT_VIRTUAL_OPPONENT_CONFIG: VirtualOpponentAdminConfig = {
   enabled: true,
   minMatchmakingWaitSeconds: 15,
   maxMatchmakingWaitSeconds: 20,
-  ratingSpreadTolerance: 180,
+  ratingSpreadTolerance: 150,
   countdownSeconds: 3,
   tierProfiles: { ...TIER_SKILL_PROFILES },
   updatedAt: '2026-11-14T08:00:00.000Z',

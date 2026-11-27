@@ -402,7 +402,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
     enabled: true,
     minMatchmakingWaitSeconds: 15,
     maxMatchmakingWaitSeconds: 20,
-    ratingSpreadTolerance: 180,
+    ratingSpreadTolerance: 150,
     countdownSeconds: 3,
     tierProfiles: { ...TIER_SKILL_PROFILES },
     updatedAt: '2026-11-14T08:00:00.000Z',
@@ -824,13 +824,13 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
           throw new Error(remoteRes.error ?? 'Server matchmaking returned an invalid response.');
         }
 
-        // Local/demo/offline fallback (strictly enforcing >=15s wait unless test explicitly overrides waitDurationMs)
+        // Local/demo/offline fallback (connect to bot after 15s and before 20s in random time unless test explicitly overrides waitDurationMs)
         const waitMs =
           options?.waitDurationMs ??
           Math.max(
-            15_000,
+            15_001,
             Math.min(
-              20_000,
+              19_999,
               computeRandomizedMatchmakingWaitMs(
                 vConfig,
                 `${profile.userId}-${nowMs}`,
@@ -1031,14 +1031,13 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       }
 
       const allQueue = await leagueRepository.getMatchmakingQueue();
+      const ratingTolerance = Math.max(60, vConfig.ratingSpreadTolerance || 150);
       const otherHumanEntry = allQueue.find(
         (q) =>
           q.userId !== profile.userId &&
           q.status === 'searching' &&
           new Date(q.expiresAt).getTime() > nowMs &&
-          (q.tierSnapshot === profile.tier ||
-            Math.abs(q.ratingSnapshot - profile.rating) <=
-              vConfig.ratingSpreadTolerance),
+          Math.abs(q.ratingSnapshot - profile.rating) <= ratingTolerance,
       );
 
       const assignedAfterMs = new Date(

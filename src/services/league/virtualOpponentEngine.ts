@@ -441,7 +441,7 @@ export function selectCalibratedVirtualOpponent(params: {
   excludeOpponentIds?: ReadonlySet<string>;
   seed?: string;
 }): VirtualOpponentRecord {
-  const tolerance = Math.max(60, params.ratingSpreadTolerance ?? 180);
+  const tolerance = Math.max(60, params.ratingSpreadTolerance ?? 150);
   const activePool = params.pool.filter(
     (v) => v.isActive && !params.excludeOpponentIds?.has(v.id),
   );
@@ -450,7 +450,7 @@ export function selectCalibratedVirtualOpponent(params: {
       ? activePool
       : buildDefaultVirtualOpponentsPool();
 
-  // Strictly prioritize exact tier matches first, then rating distance within tolerance
+  // Strictly prioritize opponents within ±tolerance rating (same tier first, then adjacent tier within ±tolerance)
   const sameTierMatches = effectivePool.filter(
     (v) =>
       v.tier === params.playerTier &&
@@ -461,9 +461,7 @@ export function selectCalibratedVirtualOpponent(params: {
     sameTierMatches.length > 0
       ? sameTierMatches
       : effectivePool.filter(
-          (v) =>
-            v.tier === params.playerTier ||
-            Math.abs(v.rating - params.playerRating) <= tolerance,
+          (v) => Math.abs(v.rating - params.playerRating) <= tolerance,
         );
 
   const candidates =

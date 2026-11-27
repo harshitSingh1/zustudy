@@ -33,7 +33,10 @@ export function computeRandomizedMatchmakingWaitMs(
   const minSec = Math.max(1, config?.minMatchmakingWaitSeconds ?? 15);
   const maxSec = Math.max(minSec, config?.maxMatchmakingWaitSeconds ?? 20);
   const rng = seed ? createSeededRng(seed) : () => Math.random();
-  const seconds = minSec + rng() * (maxSec - minSec);
+  const seconds =
+    maxSec > minSec
+      ? minSec + (0.05 + rng() * 0.9) * (maxSec - minSec)
+      : minSec;
   return Math.round(seconds * 1000);
 }
 

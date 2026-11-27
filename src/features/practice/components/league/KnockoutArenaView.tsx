@@ -261,11 +261,11 @@ export function KnockoutArenaView() {
     const resultTierAfter = p1Summary.tierAfter;
 
     const resultCopy = interfaceLanguage==='hi' ? {
-      win:'शानदार जीत!',draw:'बराबरी का मुकाबला!',loss:'अगली बार फिर जीत की कोशिश करें!',done:'1v1 मुकाबला पूरा हुआ।',early:'अजेय बढ़त · समय से पहले जीत',earlyDesc:'बाकी प्रश्नों से स्कोर का अंतर पूरा नहीं हो सकता था।',you:'आप',opponent:'प्रतिद्वंद्वी',practice:'अभ्यास प्रतिद्वंद्वी',score:'अंतिम स्कोर',correct:'सही',incorrect:'गलत',bonus:'स्पीड बोनस',time:'समय',tier:'लीग स्तर',friendly:'मैत्री मैच · रेटिंग अपरिवर्तित',rating:'रेटिंग'
+      win:'शानदार जीत!',draw:'बराबरी का मुकाबला!',loss:'अगली बार फिर जीत की कोशिश करें!',done:'1v1 मुकाबला पूरा हुआ।',early:'अजेय बढ़त · समय से पहले जीत',earlyDesc:'बाकी प्रश्नों से स्कोर का अंतर पूरा नहीं हो सकता था।',you:'आप',opponent:'प्रतिद्वंद्वी',score:'अंतिम स्कोर',correct:'सही',incorrect:'गलत',bonus:'स्पीड बोनस',time:'समय',tier:'लीग स्तर',friendly:'मैत्री मैच · रेटिंग अपरिवर्तित',rating:'रेटिंग'
     } : interfaceLanguage==='hinglish' ? {
-      win:'Jeet unlocked!',draw:'Barabari ka battle!',loss:'Comeback ke liye ready?',done:'1v1 battle complete.',early:'Unbeatable lead · early knockout',earlyDesc:'Bache hue questions se score gap cover nahi ho sakta tha.',you:'YOU',opponent:'OPPONENT',practice:'Practice opponent',score:'Final score',correct:'Sahi',incorrect:'Galat',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating same hai',rating:'Rating'
+      win:'Jeet unlocked!',draw:'Barabari ka battle!',loss:'Comeback ke liye ready?',done:'1v1 battle complete.',early:'Unbeatable lead · early knockout',earlyDesc:'Bache hue questions se score gap cover nahi ho sakta tha.',you:'YOU',opponent:'OPPONENT',score:'Final score',correct:'Sahi',incorrect:'Galat',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating same hai',rating:'Rating'
     } : {
-      win:'Victory unlocked!',draw:'Battle ends in a draw!',loss:'Rise again. Strike back!',done:'1v1 aptitude battle completed.',early:'Unbeatable lead · early knockout',earlyDesc:'The score gap exceeded the maximum possible remaining points.',you:'YOU',opponent:'OPPONENT',practice:'Practice opponent',score:'Final score',correct:'Correct',incorrect:'Incorrect',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating unchanged',rating:'Rating'
+      win:'Victory unlocked!',draw:'Battle ends in a draw!',loss:'Rise again. Strike back!',done:'1v1 aptitude battle completed.',early:'Unbeatable lead · early knockout',earlyDesc:'The score gap exceeded the maximum possible remaining points.',you:'YOU',opponent:'OPPONENT',score:'Final score',correct:'Correct',incorrect:'Incorrect',bonus:'Speed bonus',time:'Time taken',tier:'Tier',friendly:'Friendly match · rating unchanged',rating:'Rating'
     };
     const outcome = isWin?'win':isDraw?'draw':'loss';
     const early = completedMatchForResult.endedReason==='early_knockout';
@@ -289,7 +289,7 @@ export function KnockoutArenaView() {
           <div className="relative grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4">
             {resultPlayers.map(player=><section key={player.key} className={`ko-result-player min-w-0 rounded-2xl border p-3 ${player.own?'border-primary/30 bg-primary/5':'border-border bg-surface-elevated'} ${player.winner?'ko-result-winner':''}`} data-testid={`knockout-result-${player.key}-card`}>
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-widest text-text-secondary">{player.label}</p><p className="break-all font-mono text-sm font-bold text-text-primary" data-testid={`knockout-result-${player.key}-id`}>{player.id}</p>{!player.own&&completedMatchForResult.isVirtualOpponent&&<p className="text-[10px] text-text-secondary">{resultCopy.practice}</p>}</div>
+                <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-widest text-text-secondary">{player.label}</p><p className="break-all font-mono text-sm font-bold text-text-primary" data-testid={`knockout-result-${player.key}-id`}>{player.id}</p></div>
                 <span className="ko-tier-medal !size-10 !rounded-xl"><LeagueTierCrest3D tier={player.tier} size={32}/></span>
               </div>
               <div className="my-2 flex items-baseline justify-between gap-2 border-y border-border/70 py-2"><span className="text-xs font-semibold uppercase tracking-wide text-text-secondary">{resultCopy.score}</span><span className={`text-3xl font-black leading-none tabular-nums tracking-tight ${player.own?'text-primary':'text-text-primary'}`} data-testid={`knockout-result-${player.key}-score`}>{player.summary.score}</span></div>
@@ -500,14 +500,6 @@ export function KnockoutArenaView() {
             <div className="flex items-center justify-end gap-2.5 text-right">
               <div className="min-w-0">
                 <div className="flex items-center justify-end gap-1.5">
-                  {activeMatch.isVirtualOpponent && (
-                    <span
-                      className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200"
-                      data-testid="knockout-practice-opponent-label"
-                    >
-                      Practice Opponent
-                    </span>
-                  )}
                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                     RIVAL
                   </span>
@@ -672,13 +664,12 @@ export function KnockoutArenaView() {
       ),
     );
 
-    const liveWindow=elapsedSec<15;
     const copy=interfaceLanguage==='hi'?{
-      title:'प्रतिद्वंद्वी खोज रहे हैं…',expand:'मुकाबला तैयार हो रहा है…',live:'पहले वास्तविक छात्र',more:'खोज का दायरा बढ़ रहा है',desc:'आपकी रेटिंग के आसपास के छात्रों को खोज रहे हैं।',later:'छात्रों की खोज जारी है। अभ्यास प्रतिद्वंद्वी भी तैयार हो रहा है।',id:'आपकी छात्र ID',time:'खोज का समय',rating:'रेटिंग',remaining:'सेकंड शेष'
+      title:'प्रतिद्वंद्वी खोज रहे हैं…',badge:'मैचमेकिंग सक्रिय',desc:'आपकी रेटिंग के आसपास के खिलाड़ी को खोज रहे हैं।',id:'आपकी छात्र ID',time:'खोज का समय',rating:'रेटिंग'
     }:interfaceLanguage==='hinglish'?{
-      title:'Opponent dhoond rahe hain…',expand:'Match ready ho raha hai…',live:'Real students first',more:'Search range badh rahi hai',desc:'Aapki rating ke aas-paas students dhoond rahe hain.',later:'Students ki search jaari hai. Practice opponent bhi ready ho raha hai.',id:'Your student ID',time:'Search time',rating:'Rating',remaining:'sec baaki'
+      title:'Opponent dhoond rahe hain…',badge:'Matchmaking active',desc:'Aapki rating ke aas-paas opponent dhoond rahe hain.',id:'Your student ID',time:'Search time',rating:'Rating'
     }:{
-      title:'Finding your opponent…',expand:'Preparing your battle…',live:'Real students first',more:'Expanding search',desc:'Looking for available students near your rating.',later:'Still checking live players while preparing a practice opponent.',id:'Your student ID',time:'Search time',rating:'Rating',remaining:'sec remaining'
+      title:'Finding your opponent…',badge:'Matchmaking active',desc:'Looking for an opponent near your rating.',id:'Your student ID',time:'Search time',rating:'Rating'
     };
     return (
       <Card className="ko-lobby overflow-hidden border border-border bg-surface p-3 shadow-lg sm:p-4" data-testid="knockout-matchmaking-screen">
@@ -694,13 +685,12 @@ export function KnockoutArenaView() {
             </div>
           </div>
           <div className="relative z-10 min-w-0 space-y-4 text-center sm:text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-300/30 bg-white/10 px-3 py-1 text-[11px] font-bold tracking-wide text-indigo-100"><span className="size-2 rounded-full bg-emerald-400"/>{liveWindow?copy.live:copy.more}</div>
-            <div><h2 className="text-2xl font-black tracking-tight text-white sm:text-3xl">{liveWindow?copy.title:copy.expand}</h2><p className="mt-2 text-sm leading-relaxed text-indigo-100/85">{liveWindow?copy.desc:copy.later}</p></div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-300/30 bg-white/10 px-3 py-1 text-[11px] font-bold tracking-wide text-indigo-100"><span className="size-2 rounded-full bg-emerald-400"/>{copy.badge}</div>
+            <div><h2 className="text-2xl font-black tracking-tight text-white sm:text-3xl">{copy.title}</h2><p className="mt-2 text-sm leading-relaxed text-indigo-100/85">{copy.desc}</p></div>
             <div className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-2xl border border-white/15 bg-white/5 p-3 text-left">
               <div className="flex min-w-0 items-center gap-2"><LeagueTierCrest3D tier={profile.tier} size={42}/><div className="min-w-0"><p className="text-[10px] font-semibold text-indigo-200">{copy.id}</p><p className="break-all font-mono text-xs font-bold text-white">{profile.studentId}</p><p className="text-xs text-indigo-200">{profile.tier} · {profile.rating} {copy.rating}</p></div></div>
               <div className="border-l border-white/15 pl-3 text-center"><p className="text-[10px] font-semibold text-indigo-200">{copy.time}</p><p className="font-mono text-2xl font-black tabular-nums text-white" data-testid="knockout-matchmaking-elapsed">{formatCountdown(elapsedSec*1000)}</p></div>
             </div>
-            {liveWindow&&<div><div className="mb-1 flex justify-between text-[10px] font-semibold text-indigo-200"><span>±150</span><span>{Math.max(0,15-elapsedSec)} {copy.remaining}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400 transition-all motion-reduce:transition-none" style={{width:Math.min(100,elapsedSec/15*100)+'%'}}/></div></div>}
             <Button variant="outline" onClick={()=>void cancelMatchmaking()} className="min-h-10 gap-2 rounded-xl border-white/25 bg-white/10 font-bold text-white hover:bg-white/20 hover:text-white" data-testid="knockout-cancel-matchmaking-btn"><XCircle className="size-4"/>{ui.cancelSearch}</Button>
           </div>
         </section>

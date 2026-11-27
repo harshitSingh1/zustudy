@@ -935,5 +935,73 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       expect(screen.queryByText(/1v1 Rating History/i)).not.toBeInTheDocument();
       expect(screen.getByTestId('league-progression-rating')).toBeInTheDocument();
     });
+
+    it('treats matched opponents identically to real players without bot/practice labels or countdown bar and enforces ±150 / 15–20s matchmaking', async () => {
+      vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
+      vi.spyOn(supabaseClientModule, 'getSupabaseClient').mockReturnValue(null);
+      useAuthStore.setState({
+        status: 'local_only',
+        workspaceMode: 'local_only',
+        isInitialized: true,
+        user: null,
+      });
+      await useLeagueStore.getState().hydrateLeagueHub({ userId: 'u-seamless-opp' });
+
+      // 1. Default randomized wait duration is strictly after 15s and before 20s
+      const startNow = Date.now();
+      const qEntry = await useLeagueStore.getState().startMatchmaking({
+        nowMs: startNow,
+      });
+      const waitMs =
+        new Date(qEntry.assignedAfterAt).getTime() -
+        new Date(qEntry.createdAt).getTime();
+      expect(waitMs).toBeGreaterThan(15_000);
+      expect(waitMs).toBeLessThan(20_000);
+
+      // 2. Matchmaking screen omits the ±150 countdown bar and any bot/real-students phrases
+      useLeagueStore.getState().setModeTab('knockout');
+      renderRoute('/app/practice');
+      const matchmakingScreen = await screen.findByTestId('knockout-matchmaking-screen');
+      expect(matchmakingScreen).not.toHaveTextContent(/±150/i);
+      expect(matchmakingScreen).not.toHaveTextContent(/real students first/i);
+      expect(matchmakingScreen).not.toHaveTextContent(/practice opponent/i);
+
+      // 3. Matching with an opponent strictly respects ±150 rating and never renders a Practice Opponent badge in live match or results
+      const match = await useLeagueStore
+        .getState()
+        .pollMatchmakingTick(startNow + waitMs + 100, { countdownDurationMs: 0 });
+      expect(match).not.toBeNull();
+      expect(
+        Math.abs((match?.participantTwoRating ?? 0) - (match?.participantOneRating ?? 0)),
+      ).toBeLessThanOrEqual(150);
+
+      // Align simulated future match clock to current wall-clock time so live match renders immediately
+      const liveNow = Date.now();
+      if (match) {
+        useLeagueStore.setState({
+          activeMatch: {
+            ...match,
+            startedAt: new Date(liveNow - 1000).toISOString(),
+            startedAtMs: liveNow - 1000,
+            countdownEndsAt: null,
+            countdownEndsAtMs: undefined,
+            endsAt: new Date(liveNow + 119_000).toISOString(),
+            endsAtMs: liveNow + 119_000,
+            lifecycleState: 'active_match',
+          },
+        });
+      }
+
+      const liveScreen = await screen.findByTestId('knockout-live-match-screen');
+      expect(
+        screen.queryByTestId('knockout-practice-opponent-label'),
+      ).not.toBeInTheDocument();
+      expect(liveScreen).not.toHaveTextContent(/practice opponent/i);
+
+      // Complete match via forfeit/timeout to inspect result screen
+      await useLeagueStore.getState().forfeitActiveMatch();
+      const resultScreen = await screen.findByTestId('knockout-match-results');
+      expect(resultScreen).not.toHaveTextContent(/practice opponent/i);
+    });
   });
 });

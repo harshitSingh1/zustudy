@@ -499,6 +499,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261126000005_league_early_submit_and_reset.sql',
         '20261126000006_knockout_friend_challenges.sql',
         '20261126000007_verified_email_league_rewards.sql',
+        '20261126000008_knockout_matchmaking_rating_band_and_random_window.sql',
       ]);
 
       const migrationVersions = files.map((file) => file.split('_')[0]);
