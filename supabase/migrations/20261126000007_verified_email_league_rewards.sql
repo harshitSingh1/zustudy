@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration: 20261126000001_verified_email_league_rewards.sql
+-- Migration: 20261126000007_verified_email_league_rewards.sql
 -- Purpose: Expose an admin-only RPC returning verified-email user IDs so
 --          post-season league rank rewards are strictly limited to real users
 --          whose email address is confirmed in auth.users.
