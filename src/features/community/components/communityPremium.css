@@ -1,0 +1,20 @@
+.community-hero{background:radial-gradient(ellipse at 80% 25%,#6d4dc44d,transparent 55%),radial-gradient(ellipse at 8% 100%,#385a9c45,transparent 55%),linear-gradient(145deg,#10152f,#20183c 65%,#111a2c);box-shadow:inset 0 1px 0 #ffffff20,0 10px 24px #14182b20}
+.community-hero-grid{position:absolute;inset:0;background:linear-gradient(#818cf812 1px,transparent 1px),linear-gradient(90deg,#818cf812 1px,transparent 1px);background-size:26px 26px;mask-image:radial-gradient(ellipse at 80% 30%,#000,transparent 75%);pointer-events:none}
+.community-squad-art{width:100%;max-height:164px;filter:drop-shadow(0 8px 12px #05081655)}
+.community-art-float{animation:community-float 4.5s ease-in-out infinite}
+.community-art-spark{animation:community-spark 3s ease-in-out infinite}
+.community-gem{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px;color:white;border:1px solid #ffffff55;box-shadow:inset 0 2px 2px #ffffff50,inset 0 -3px 5px #00000025,0 3px 0 #10152f66,0 5px 10px #00000020;background:linear-gradient(145deg,#b3a3ff,#7451e7,#4338a0)}
+.community-gem-blue{background:linear-gradient(145deg,#a5f3fc,#2996d8,#1d4b93)}
+.community-gem-green{background:linear-gradient(145deg,#bbf7d0,#15a975,#116149)}
+.community-gem-gold{background:linear-gradient(145deg,#ffeab3,#f2a336,#a95c1f)}
+.community-metric,.community-room-card{transition:transform .2s ease,box-shadow .2s ease}
+.community-metric:hover,.community-room-card:hover{transform:translateY(-2px)}
+.community-room-card{box-shadow:0 4px 16px #4f46e50c}
+.community-room-card:hover{box-shadow:0 9px 24px #4f46e51a}
+.community-primary{background:linear-gradient(115deg,#5850f2,#743ce0);color:white;border-color:transparent;box-shadow:0 3px 0 #35239a,0 6px 14px #5144e52c;transition:transform .16s,box-shadow .16s}
+.community-primary:hover{transform:translateY(-1px);box-shadow:0 4px 0 #35239a,0 8px 16px #5144e53a}
+.community-primary:active{transform:translateY(2px)}
+.community-tab-active{background:linear-gradient(115deg,#5850f2,#743ce0);color:white;border-color:transparent;box-shadow:0 3px 9px #5144e535}
+@keyframes community-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes community-spark{0%,100%{opacity:.45}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.community-art-float,.community-art-spark{animation:none}.community-metric,.community-room-card,.community-primary{transition:none}.community-metric:hover,.community-room-card:hover,.community-primary:hover,.community-primary:active{transform:none}}

@@ -249,7 +249,7 @@ export const CommunityHubPage: React.FC = () => {
     incomingFriendRequests.length;
 
   return (
-    <div data-testid="community-hub-page" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <div data-testid="community-hub-page" className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6">
       {/* 1. Header with gaming lobby visual & 4 real status metrics */}
       <div data-tour-target="community.header">
         <CommunityHeader metrics={overviewMetrics} />
@@ -276,7 +276,7 @@ export const CommunityHubPage: React.FC = () => {
       {/* 2. Unified Navigation Bar: Discover | My Rooms | Friends | Invitations */}
       <div
         data-tour-target="community.tabs"
-        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b-2 border-slate-900 pb-4 dark:border-sky-500/30"
+        className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-3 shadow-sm xl:flex-row xl:items-center xl:justify-between"
       >
         <div className="flex flex-wrap items-center gap-2">
           {/* Discover */}
@@ -285,7 +285,7 @@ export const CommunityHubPage: React.FC = () => {
             onClick={() => setActiveTab('discover')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
               activeTab === 'discover'
-                ? 'border-2 border-slate-900 bg-sky-500 text-white shadow-[2px_2px_0px_0px_#0284c7] dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300 dark:shadow-[2px_2px_0px_0px_#38bdf8]'
+                ? 'community-tab-active border'
                 : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
             }`}
           >
@@ -299,13 +299,13 @@ export const CommunityHubPage: React.FC = () => {
             onClick={() => setActiveTab('my_rooms')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
               activeTab === 'my_rooms'
-                ? 'border-2 border-slate-900 bg-violet-600 text-white shadow-[2px_2px_0px_0px_#7c3aed] dark:border-violet-400 dark:bg-violet-500/20 dark:text-violet-300 dark:shadow-[2px_2px_0px_0px_#8b5cf6]'
+                ? 'community-tab-active border'
                 : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <DoorOpen className="h-4 w-4" />
             <span>{t('community.tabs.myRooms') || 'My Rooms'}</span>
-            <span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-bold dark:bg-white/10">
+            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold">
               {myCreatedRooms.length + myJoinedRooms.length}
             </span>
           </button>
@@ -316,13 +316,13 @@ export const CommunityHubPage: React.FC = () => {
             onClick={() => setActiveTab('friends')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
               activeTab === 'friends'
-                ? 'border-2 border-slate-900 bg-emerald-600 text-white shadow-[2px_2px_0px_0px_#059669] dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-300 dark:shadow-[2px_2px_0px_0px_#34d399]'
+                ? 'community-tab-active border'
                 : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             <Users className="h-4 w-4" />
             <span>{t('community.tabs.friends') || 'Friends'}</span>
-            <span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-bold dark:bg-white/10">
+            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold">
               {friends.length}
             </span>
           </button>
@@ -333,7 +333,7 @@ export const CommunityHubPage: React.FC = () => {
             onClick={() => setActiveTab('invitations')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
               activeTab === 'invitations'
-                ? 'border-2 border-slate-900 bg-amber-500 text-slate-950 shadow-[2px_2px_0px_0px_#d97706] dark:border-amber-400 dark:bg-amber-500/20 dark:text-amber-300 dark:shadow-[2px_2px_0px_0px_#fbbf24]'
+                ? 'community-tab-active border'
                 : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
             }`}
           >
@@ -371,7 +371,7 @@ export const CommunityHubPage: React.FC = () => {
             type="button"
             data-tour-target="community.create-room"
             onClick={handleOpenCreate}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-900 bg-gradient-to-r from-sky-500 to-indigo-600 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[3px_3px_0px_0px_#0284c7] transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-sky-400 dark:shadow-[3px_3px_0px_0px_#38bdf8]"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border community-primary px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-transform hover:-translate-y-0.5 active:translate-y-0 dark:border-border shadow-sm"
           >
             <Plus className="h-4 w-4" />
             <span>{t('community.createRoomBtn') || 'Create Study Room'}</span>
@@ -391,12 +391,12 @@ export const CommunityHubPage: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('community.searchPlaceholder') || 'Search rooms by name or Room ID...'}
-                className="w-full rounded-xl border-2 border-slate-900 bg-surface pl-10 pr-4 py-2.5 text-xs font-medium text-foreground placeholder:text-muted focus:border-sky-500 focus:outline-none dark:border-sky-500/40"
+                className="w-full rounded-xl border border-border bg-surface pl-10 pr-4 py-2.5 text-xs font-medium text-foreground placeholder:text-muted focus:border-primary focus:outline-none dark:border-border"
               />
             </div>
             <button
               type="submit"
-              className="rounded-xl border-2 border-slate-900 bg-surface-elevated px-4 py-2.5 text-xs font-bold text-foreground hover:bg-surface-hover dark:border-sky-500/40"
+              className="rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-xs font-bold text-foreground hover:bg-surface-hover dark:border-border"
             >
               {t('common.search') || 'Search'}
             </button>
@@ -404,8 +404,8 @@ export const CommunityHubPage: React.FC = () => {
 
           {/* Rooms Grid */}
           {discoverRooms.length === 0 ? (
-            <div className="rounded-2xl border-2 border-dashed border-border p-12 text-center">
-              <Compass className="mx-auto h-12 w-12 text-muted" />
+            <div className="rounded-2xl border border-dashed border-primary/25 bg-surface p-8 text-center">
+              <span className="community-gem community-gem-violet mx-auto !size-14 !rounded-2xl"><Compass className="size-7"/></span>
               <h3 className="mt-3 text-base font-bold text-foreground">{t('community.room.noRooms') || 'No Study Rooms Found'}</h3>
               <p className="mt-1 text-xs text-foreground-soft">
                 {searchQuery
@@ -415,7 +415,7 @@ export const CommunityHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleOpenCreate}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[2px_2px_0px_0px_#0284c7]"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border community-primary px-4 py-2 text-xs font-bold text-white shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t('community.createRoomBtn') || 'Create Study Room'}</span>
@@ -430,10 +430,10 @@ export const CommunityHubPage: React.FC = () => {
                 return (
                   <div
                     key={room.id}
-                    className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 p-5 transition-transform hover:-translate-y-1 ${
+                    className={`community-room-card relative flex flex-col justify-between overflow-hidden rounded-2xl border p-4 ${
                       room.isOfficialAdmin
-                        ? 'border-indigo-600 bg-gradient-to-b from-indigo-50/50 to-surface shadow-[4px_4px_0px_0px_#4f46e5] dark:border-indigo-400 dark:from-indigo-950/20 dark:to-surface dark:shadow-[4px_4px_0px_0px_#818cf8]'
-                        : 'border-slate-900 bg-surface shadow-[4px_4px_0px_0px_#0284c7] dark:border-sky-500/40 dark:shadow-[4px_4px_0px_0px_#38bdf8]'
+                        ? 'border-indigo-600 bg-gradient-to-b from-indigo-50/50 to-surface shadow-sm dark:border-indigo-400 dark:from-indigo-950/20 dark:to-surface shadow-sm'
+                        : 'border-border bg-surface shadow-sm dark:border-border shadow-sm'
                     }`}
                   >
                     <div>
@@ -449,7 +449,7 @@ export const CommunityHubPage: React.FC = () => {
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                               room.visibility === 'public'
-                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                ? 'bg-primary/10 text-primary'
                                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                             }`}
                           >
@@ -467,9 +467,7 @@ export const CommunityHubPage: React.FC = () => {
                       </div>
 
                       {/* Room Name & Host */}
-                      <h3 className="mt-3 text-base font-black text-foreground">
-                        {room.name}
-                      </h3>
+                      <h3 className="mt-3 flex items-center gap-2 text-base font-black text-foreground"><span className="community-gem community-gem-violet !size-9"><DoorOpen className="size-5"/></span><span className="min-w-0 break-words">{room.name}</span></h3>
                       <p className="mt-0.5 text-xs text-foreground-soft">
                         Host: <span className="font-bold text-foreground">{room.hostDisplayName}</span>
                         {room.hostLevel && (
@@ -487,7 +485,7 @@ export const CommunityHubPage: React.FC = () => {
                       {/* Study interval & participants info */}
                       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-[11px] font-medium text-foreground-soft">
                         <span className="inline-flex items-center gap-1 rounded bg-surface-elevated px-2 py-1">
-                          <Clock className="h-3 w-3 text-sky-600 dark:text-cyan-400" />
+                          <Clock className="h-3 w-3 text-primary" />
                           <span>{room.focusDurationMinutes}m Focus / {room.breakDurationMinutes}m Break</span>
                         </span>
                         <span className="inline-flex items-center gap-1 rounded bg-surface-elevated px-2 py-1">
@@ -501,10 +499,10 @@ export const CommunityHubPage: React.FC = () => {
                     <div className="mt-5 pt-3">
                       <Link
                         to={`/app/community/rooms/${room.id}`}
-                        className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-slate-900 py-2.5 text-xs font-black uppercase tracking-wider transition-all shadow-[2px_2px_0px_0px_#0284c7] active:translate-y-0 dark:border-sky-400 dark:shadow-[2px_2px_0px_0px_#38bdf8] ${
+                        className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2.5 text-xs font-black uppercase tracking-wider transition-all shadow-sm active:translate-y-0 dark:border-border shadow-sm ${
                           isHost || isJoined
                             ? 'bg-violet-600 text-white hover:bg-violet-700'
-                            : 'bg-sky-500 text-white hover:bg-sky-600'
+                            : 'community-primary text-white'
                         }`}
                       >
                         <DoorOpen className="h-4 w-4" />
@@ -523,7 +521,7 @@ export const CommunityHubPage: React.FC = () => {
       {activeTab === 'my_rooms' && (
         <div className="space-y-8">
           {/* Creation quota limit info */}
-          <div className="flex flex-col gap-3 rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#0284c7] sm:flex-row sm:items-center sm:justify-between dark:border-sky-500/40 dark:shadow-[4px_4px_0px_0px_#38bdf8]">
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-border shadow-sm">
             <div className="space-y-0.5">
               <h3 className="text-sm font-black text-foreground">Room Hosting Limits</h3>
               <p className="text-xs text-foreground-soft">
@@ -534,7 +532,7 @@ export const CommunityHubPage: React.FC = () => {
             </div>
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-bold text-foreground">
-                <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-cyan-400" />
+                <Globe className="h-3.5 w-3.5 text-primary" />
                 <span>Public: {publicCreatedCount}/{isAdmin ? '∞' : '1'}</span>
               </div>
               <div className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-bold text-foreground">
@@ -556,14 +554,14 @@ export const CommunityHubPage: React.FC = () => {
                 {myCreatedRooms.map((room) => (
                   <div
                     key={room.id}
-                    className="flex flex-col justify-between rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#7c3aed] dark:border-violet-500/40 dark:shadow-[4px_4px_0px_0px_#8b5cf6]"
+                    className="community-room-card flex flex-col justify-between rounded-2xl border border-border bg-surface p-4 shadow-sm dark:border-border shadow-sm"
                   >
                     <div>
                       <div className="flex items-center justify-between">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                             room.visibility === 'public'
-                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                              ? 'bg-primary/10 text-primary'
                               : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                           }`}
                         >
@@ -588,7 +586,7 @@ export const CommunityHubPage: React.FC = () => {
                     <div className="mt-5 flex items-center gap-2 border-t border-border pt-4">
                       <Link
                         to={`/app/community/rooms/${room.id}`}
-                        className="flex-1 rounded-xl border-2 border-slate-900 bg-violet-600 py-2 text-center text-xs font-bold text-white shadow-[2px_2px_0px_0px_#7c3aed] hover:bg-violet-700"
+                        className="flex-1 rounded-xl border border-border community-primary py-2 text-center text-xs font-bold text-white shadow-sm hover:bg-violet-700"
                       >
                         {t('community.room.enter') || 'Enter'}
                       </Link>
@@ -627,7 +625,7 @@ export const CommunityHubPage: React.FC = () => {
                 {myJoinedRooms.map((room) => (
                   <div
                     key={room.id}
-                    className="flex flex-col justify-between rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#0284c7] dark:border-sky-500/40 dark:shadow-[4px_4px_0px_0px_#38bdf8]"
+                    className="community-room-card flex flex-col justify-between rounded-2xl border border-border bg-surface p-4 shadow-sm dark:border-border shadow-sm"
                   >
                     <div>
                       <div className="flex items-center justify-between">
@@ -642,7 +640,7 @@ export const CommunityHubPage: React.FC = () => {
                     <div className="mt-5 border-t border-border pt-4">
                       <Link
                         to={`/app/community/rooms/${room.id}`}
-                        className="block w-full rounded-xl border-2 border-slate-900 bg-sky-500 py-2 text-center text-xs font-bold text-white shadow-[2px_2px_0px_0px_#0284c7] hover:bg-sky-600"
+                        className="block w-full rounded-xl border community-primary py-2 text-center text-xs font-bold text-white shadow-sm hover:bg-sky-600"
                       >
                         {t('community.room.enter') || 'Enter Room'}
                       </Link>
@@ -679,7 +677,7 @@ export const CommunityHubPage: React.FC = () => {
           {/* Add Friend by ID */}
           <form
             onSubmit={handleSendFriend}
-            className="flex flex-col gap-3 rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#059669] sm:flex-row sm:items-center dark:border-emerald-500/40 dark:shadow-[4px_4px_0px_0px_#34d399]"
+            className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-sm sm:flex-row sm:items-center dark:border-border shadow-sm"
           >
             <div className="flex-1 space-y-1">
               <label htmlFor="student-id-input" className="text-xs font-bold text-foreground">{t('community.friends.addFriend') || 'Send Friend Request by Student ID'}</label>
@@ -704,7 +702,7 @@ export const CommunityHubPage: React.FC = () => {
             </div>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-slate-900 bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-[2px_2px_0px_0px_#059669] hover:bg-emerald-700"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
             >
               <UserPlus className="h-4 w-4" />
               <span>{t('community.friends.sendRequest') || 'Add Friend'}</span>
@@ -727,7 +725,7 @@ export const CommunityHubPage: React.FC = () => {
                   return (
                     <div
                       key={f.id}
-                      className="flex items-center justify-between rounded-xl border-2 border-slate-900 bg-surface p-4 shadow-[2px_2px_0px_0px_#059669] dark:border-emerald-500/40"
+                      className="flex items-center justify-between rounded-xl border border-border bg-surface p-4 shadow-sm dark:border-border"
                     >
                       <div>
                         <div className="text-xs font-black text-foreground">{friendName}</div>
@@ -772,7 +770,7 @@ export const CommunityHubPage: React.FC = () => {
                   .map((inv) => (
                     <div
                       key={inv.id}
-                      className="flex flex-col gap-3 rounded-xl border-2 border-slate-900 bg-surface p-4 shadow-[3px_3px_0px_0px_#d97706] sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/40"
+                      className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-border"
                     >
                       <div>
                         <div className="text-xs font-bold text-foreground">
@@ -831,7 +829,7 @@ export const CommunityHubPage: React.FC = () => {
                 {incomingFriendRequests.map((req) => (
                   <div
                     key={req.id}
-                    className="flex flex-col gap-3 rounded-xl border-2 border-slate-900 bg-surface p-4 shadow-[3px_3px_0px_0px_#059669] sm:flex-row sm:items-center sm:justify-between dark:border-emerald-500/40"
+                    className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-border"
                   >
                     <div>
                       <div className="text-xs font-bold text-foreground">
@@ -918,7 +916,7 @@ export const CommunityHubPage: React.FC = () => {
       {/* CREATE ROOM MODAL */}
       {isCreateOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border-2 border-slate-900 bg-surface p-6 shadow-[6px_6px_0px_0px_#0284c7] dark:border-sky-400 dark:shadow-[6px_6px_0px_0px_#38bdf8]">
+          <div className="max-h-[90dvh] overflow-y-auto w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-sm dark:border-border shadow-sm">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-lg font-black text-foreground">{t('community.modal.createTitle') || 'Create Study Room'}</h3>
               <button
@@ -971,7 +969,7 @@ export const CommunityHubPage: React.FC = () => {
                     onClick={() => setCreateVisibility('public')}
                     className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 text-xs font-bold transition-all ${
                       createVisibility === 'public'
-                        ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                        ? 'border-sky-500 bg-primary/10 text-primary'
                         : 'border-border bg-surface-elevated text-foreground-soft'
                     }`}
                   >
@@ -1062,7 +1060,7 @@ export const CommunityHubPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl border-2 border-slate-900 bg-sky-500 px-5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#0284c7] hover:bg-sky-600"
+                  className="rounded-xl border community-primary px-5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-sky-600"
                 >
                   {t('community.createRoomBtn') || 'Create & Enter'}
                 </button>
@@ -1075,7 +1073,7 @@ export const CommunityHubPage: React.FC = () => {
       {/* EDIT ROOM MODAL */}
       {editingRoom && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border-2 border-slate-900 bg-surface p-6 shadow-[6px_6px_0px_0px_#7c3aed] dark:border-violet-400">
+          <div className="max-h-[90dvh] overflow-y-auto w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-sm dark:border-border">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-lg font-black text-foreground">{t('community.modal.editTitle') || 'Edit Study Room'}</h3>
               <button
@@ -1122,7 +1120,7 @@ export const CommunityHubPage: React.FC = () => {
                     onClick={() => setEditVisibility('public')}
                     className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 text-xs font-bold ${
                       editVisibility === 'public'
-                        ? 'border-sky-500 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                        ? 'border-sky-500 bg-primary/10 text-primary'
                         : 'border-border bg-surface-elevated text-foreground-soft'
                     }`}
                   >
@@ -1169,7 +1167,7 @@ export const CommunityHubPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl border-2 border-slate-900 bg-violet-600 px-5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#7c3aed] hover:bg-violet-700"
+                  className="rounded-xl border border-border community-primary px-5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-violet-700"
                 >
                   {t('community.modal.saveChanges') || 'Save Changes'}
                 </button>
@@ -1182,7 +1180,7 @@ export const CommunityHubPage: React.FC = () => {
       {/* DELETE ROOM CONFIRMATION MODAL */}
       {deletingRoom && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border-2 border-rose-600 bg-surface p-6 shadow-[6px_6px_0px_0px_#e11d48]">
+          <div className="max-h-[90dvh] overflow-y-auto w-full max-w-md rounded-2xl border-2 border-rose-600 bg-surface p-6 shadow-sm">
             <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
               <AlertTriangle className="h-6 w-6" />
               <h3 className="text-base font-black">{t('community.modal.deleteTitle') || 'Delete Study Room?'}</h3>
@@ -1204,7 +1202,7 @@ export const CommunityHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDeleteConfirm}
-                className="rounded-xl border-2 border-slate-900 bg-rose-600 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#e11d48] hover:bg-rose-700"
+                className="rounded-xl border border-border bg-rose-600 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-rose-700"
               >
                 {t('community.modal.deleteBtn') || 'Confirm Delete'}
               </button>

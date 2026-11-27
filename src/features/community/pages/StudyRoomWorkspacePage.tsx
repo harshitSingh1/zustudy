@@ -1,3 +1,4 @@
+import '../components/communityPremium.css';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -331,14 +332,14 @@ export const StudyRoomWorkspacePage: React.FC = () => {
   if (!room || !session) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 px-4 py-8">
-        <div className="rounded-2xl border-2 border-slate-900 bg-surface p-8 text-center shadow-[4px_4px_0px_0px_#0284c7] dark:border-sky-500/40">
+        <div className="rounded-2xl border border-border bg-surface p-8 text-center shadow-sm dark:border-border">
           <h2 className="text-lg font-black text-foreground">Study Room Not Found or Ended</h2>
           <p className="mt-1 text-xs text-foreground-soft">
             This Study Room does not exist, has ended, or requires an active invitation.
           </p>
           <Link
             to={ROUTES.community}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[2px_2px_0px_0px_#0284c7]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border community-primary px-4 py-2 text-xs font-bold text-white shadow-sm"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Community</span>
@@ -477,15 +478,15 @@ export const StudyRoomWorkspacePage: React.FC = () => {
   });
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6">
       {/* ROOM HEADER */}
-      <div className="relative overflow-hidden rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#0284c7] dark:border-sky-500/40 dark:shadow-[4px_4px_0px_0px_#38bdf8]">
+      <div className="relative overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-sm dark:border-border shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 to={ROUTES.community}
-                className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-cyan-400"
+                className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>{t('community.workspace.back') || 'Study Community'}</span>
@@ -527,7 +528,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsInviteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-sky-500 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#0284c7] hover:bg-sky-600"
+              className="inline-flex items-center gap-1.5 rounded-xl border community-primary px-3.5 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:opacity-95"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>{t('community.workspace.inviteFriends') || 'Invite Friends'}</span>
@@ -573,13 +574,13 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       )}
 
       {/* THREE PRIMARY TABS: Focus Room | Participants | Discussion */}
-      <div className="flex items-center gap-2 border-b-2 border-slate-900 pb-3 dark:border-sky-500/30">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-surface p-2 shadow-sm">
         <button
           type="button"
           onClick={() => setActiveTab('focus')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
             activeTab === 'focus'
-              ? 'border-2 border-slate-900 bg-sky-500 text-white shadow-[2px_2px_0px_0px_#0284c7] dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300 dark:shadow-[2px_2px_0px_0px_#38bdf8]'
+              ? 'community-tab-active border'
               : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
           }`}
         >
@@ -592,7 +593,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
           onClick={() => setActiveTab('participants')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
             activeTab === 'participants'
-              ? 'border-2 border-slate-900 bg-violet-600 text-white shadow-[2px_2px_0px_0px_#7c3aed] dark:border-violet-400 dark:bg-violet-500/20 dark:text-violet-300 dark:shadow-[2px_2px_0px_0px_#8b5cf6]'
+              ? 'community-tab-active border'
               : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
           }`}
         >
@@ -605,7 +606,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
           onClick={() => setActiveTab('discussion')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-all ${
             activeTab === 'discussion'
-              ? 'border-2 border-slate-900 bg-emerald-600 text-white shadow-[2px_2px_0px_0px_#059669] dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-300 dark:shadow-[2px_2px_0px_0px_#34d399]'
+              ? 'community-tab-active border'
               : 'border border-border bg-surface text-foreground-soft hover:bg-surface-hover hover:text-foreground'
           }`}
         >
@@ -621,7 +622,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Left 2 Columns: Circular Glowing Ring Timer */}
           <div className="lg:col-span-2 space-y-6">
-            <div className="relative overflow-hidden rounded-3xl border-2 border-sky-200 bg-gradient-to-br from-white via-sky-50/60 to-indigo-50/40 p-8 text-center text-slate-900 shadow-[6px_6px_0px_0px_#0284c7] dark:border-sky-400 dark:bg-gradient-to-br dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 dark:text-white dark:shadow-[6px_6px_0px_0px_#38bdf8]">
+            <div className="relative overflow-hidden rounded-3xl border-2 border-sky-200 bg-gradient-to-br from-white via-sky-50/60 to-indigo-50/40 p-8 text-center text-slate-900 shadow-sm dark:border-border dark:bg-gradient-to-br dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 dark:text-white shadow-sm">
               {/* Background ambient light effects */}
               <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-sky-400/15 blur-3xl dark:bg-cyan-500/20" />
               <div className="pointer-events-none absolute -bottom-16 -left-16 h-56 w-56 rounded-full bg-indigo-400/15 blur-3xl dark:bg-violet-500/25" />
@@ -634,7 +635,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                   snapshot.phase === 'focus'
                     ? 'border-sky-400 bg-sky-100 text-sky-900 dark:border-cyan-400 dark:bg-cyan-500/20 dark:text-cyan-300'
                     : snapshot.phase === 'break'
-                    ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-400 dark:bg-amber-500/20 dark:text-amber-300'
+                    ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-border dark:bg-amber-500/20 dark:text-amber-300'
                     : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-300'
                 }`}
               >
@@ -668,7 +669,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                     cx="140"
                     cy="140"
                     r="115"
-                    className="stroke-sky-100/90 dark:stroke-slate-800/80 transition-colors"
+                    className="stroke-indigo-100 dark:stroke-slate-800 transition-colors"
                     strokeWidth="14"
                     fill="transparent"
                   />
@@ -701,11 +702,11 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                     aria-live="polite"
                     aria-label={`Study room countdown ${snapshot.formattedCountdown}`}
                     data-testid="shared-room-countdown"
-                    className="font-mono text-5xl font-black tracking-tight text-slate-900 dark:text-white sm:text-6xl"
+                    className="font-mono text-5xl font-black tracking-tight text-foreground sm:text-6xl"
                   >
                     {snapshot.formattedCountdown}
                   </div>
-                  <span className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <span className="mt-1 text-xs font-bold uppercase tracking-wider text-foreground-soft">
                     {snapshot.phase === 'focus'
                       ? t('community.workspace.deepFocus') || 'Deep Focus'
                       : snapshot.phase === 'break'
@@ -714,13 +715,13 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                       ? t('community.workspace.timerPaused') || 'Timer Paused'
                       : t('community.workspace.intervalReady') || 'Interval Ready'}
                   </span>
-                  <span className="mt-0.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                  <span className="mt-0.5 text-[11px] font-semibold text-foreground-soft">
                     {t('community.workspace.elapsed', { percent: Math.round(snapshot.progressPercent) }) || `${Math.round(snapshot.progressPercent)}% elapsed`}
                   </span>
                 </div>
               </div>
 
-              <p className="relative z-10 mt-4 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <p className="relative z-10 mt-4 text-xs font-medium text-foreground-soft">
                 Configured: {session.focusDurationMinutes}m Focus / {session.breakDurationMinutes}m Break • Version v{session.version}
               </p>
 
@@ -731,7 +732,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTimerAction('start_focus')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-sky-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#0284c7] hover:bg-sky-400 dark:bg-cyan-400 dark:text-slate-950 dark:shadow-[2px_2px_0px_0px_#0284c7] dark:hover:bg-cyan-300"
+                      className="inline-flex items-center gap-1.5 rounded-xl border community-primary px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:opacity-95 dark:text-white shadow-sm "
                     >
                       <Play className="h-4 w-4" />
                       <span>{t('community.workspace.startFocus') || 'Start Focus Interval'}</span>
@@ -742,7 +743,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTimerAction('pause')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-amber-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#d97706] hover:bg-amber-400 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-amber-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-amber-400 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
                     >
                       <Pause className="h-4 w-4" />
                       <span>{t('community.workspace.pauseTimer') || 'Pause Timer'}</span>
@@ -753,7 +754,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTimerAction('resume')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-emerald-600 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#059669] hover:bg-emerald-500 dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-emerald-600 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-emerald-500 dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
                     >
                       <Play className="h-4 w-4" />
                       <span>{t('community.workspace.resumeTimer') || 'Resume Timer'}</span>
@@ -792,7 +793,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <div className="relative z-10 mt-5 text-xs text-slate-500 dark:text-slate-400">
+                <div className="relative z-10 mt-5 text-xs text-foreground-soft">
                   {t('community.workspace.hostSynced', { host: room.hostDisplayName }) || `Timer is host-synchronized (${room.hostDisplayName}). You follow along automatically!`}
                 </div>
               )}
@@ -801,7 +802,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
 
           {/* Right Column: "What are you studying?" individual subject tracker */}
           <div className="space-y-4">
-            <div className="rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-[4px_4px_0px_0px_#0284c7] dark:border-sky-500/40 dark:bg-surface">
+            <div className="rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-sm dark:border-border dark:bg-surface">
               <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-sky-700 dark:text-cyan-400">
                 <BookOpen className="h-4 w-4" />
                 <span>{t('community.workspace.whatAreYouStudying') || 'What are you studying?'}</span>
@@ -820,7 +821,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                       onClick={() => handleSelectSubject(sub.id)}
                       className={`flex w-full items-center justify-between rounded-xl border-2 p-3 text-left transition-all ${
                         isSelected
-                          ? 'border-sky-500 bg-sky-50 shadow-[2px_2px_0px_0px_#0284c7] dark:border-cyan-400 dark:bg-cyan-500/15'
+                          ? 'border-sky-500 bg-sky-50 shadow-sm dark:border-cyan-400 dark:bg-cyan-500/15'
                           : 'border-slate-200 bg-slate-50/70 hover:border-sky-300 hover:bg-sky-50/40 text-slate-800 dark:border-border dark:bg-surface-elevated dark:text-foreground dark:hover:border-border-strong'
                       }`}
                     >
@@ -830,14 +831,14 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                           {sub.category || 'Core Subject'} • {sub.dailyTargetMinutes ? `${sub.dailyTargetMinutes}m daily target` : 'Daily Target'}
                         </div>
                       </div>
-                      {isSelected && <Check className="h-4 w-4 text-sky-600 dark:text-cyan-400" />}
+                      {isSelected && <Check className="h-4 w-4 text-primary" />}
                     </button>
                   );
                 })}
               </div>
 
               {selectedSubjectId ? (
-                <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-border dark:bg-emerald-500/10 dark:text-emerald-300">
                   <span className="font-bold">{t('community.workspace.activeTracking') || 'Active Tracking'}: </span>
                   {t('community.workspace.activeTrackingMsg') || 'Focus minutes in this room will automatically record to'}{' '}
                   <span className="font-semibold underline">
@@ -846,7 +847,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                   .
                 </div>
               ) : (
-                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-border dark:bg-amber-500/10 dark:text-amber-300">
                   {t('community.workspace.selectSubjectPrompt') || 'Select a subject above to track your minutes.'}
                 </div>
               )}
@@ -886,8 +887,8 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                   key={p.userId}
                   className={`flex flex-col justify-between rounded-2xl border-2 p-4 ${
                     isThisHost
-                      ? 'border-indigo-600 bg-indigo-50/40 shadow-[3px_3px_0px_0px_#4f46e5] dark:border-indigo-400 dark:bg-indigo-950/20'
-                      : 'border-slate-900 bg-surface shadow-[3px_3px_0px_0px_#0284c7] dark:border-sky-500/40'
+                      ? 'border-indigo-600 bg-indigo-50/40 shadow-sm dark:border-indigo-400 dark:bg-indigo-950/20'
+                      : 'border-border bg-surface shadow-sm dark:border-border'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -919,7 +920,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                         <span>{p.todayStudyMinutes ?? 0}m studied today</span>
                       </div>
                       {p.activeSubjectName && (
-                        <div className="mt-1 text-[10px] font-bold text-sky-600 dark:text-cyan-400">
+                        <div className="mt-1 text-[10px] font-bold text-primary">
                           {t('community.workspace.studyingBadge') || 'Studying'}: {p.activeSubjectName}
                         </div>
                       )}
@@ -961,7 +962,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                               );
                             }
                           }}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-cyan-400"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
                         >
                           <UserPlus className="h-3.5 w-3.5" />
                           <span>{t('community.workspace.addFriendAction') || 'Add Friend'}</span>
@@ -978,7 +979,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
 
       {/* TAB 3: DISCUSSION TAB */}
       {activeTab === 'discussion' && (
-        <div className="rounded-2xl border-2 border-slate-900 bg-surface p-5 shadow-[4px_4px_0px_0px_#059669] dark:border-emerald-500/40">
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm dark:border-border">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h3 className="text-sm font-black text-foreground">{t('community.tabs.discussion') || 'Study Room Chat'}</h3>
             <span className="text-[11px] text-muted">Strict academic moderation active</span>
@@ -992,7 +993,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
             ) : (
               messages.map((msg) => (
                 <div key={msg.id} className="text-xs">
-                  <span className="font-bold text-sky-600 dark:text-cyan-400">
+                  <span className="font-bold text-primary">
                     {msg.senderDisplayName}:{' '}
                   </span>
                   <span className="text-foreground">{msg.content}</span>
@@ -1013,7 +1014,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-emerald-600 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#059669] hover:bg-emerald-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-emerald-600 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-emerald-700"
             >
               <Send className="h-4 w-4" />
               <span>{t('community.workspace.send') || 'Send'}</span>
@@ -1025,7 +1026,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       {/* INVITE FRIENDS DIALOG */}
       {isInviteOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border-2 border-slate-900 bg-surface p-6 shadow-[6px_6px_0px_0px_#0284c7] dark:border-sky-400">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm dark:border-border">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-base font-black text-foreground">{t('community.workspace.inviteFriends') || 'Invite Friends to Room'}</h3>
               <button
@@ -1066,7 +1067,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                               err instanceof Error ? err.message : 'Unable to deliver invitation.',
                             ));
                         }}
-                        className="rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:bg-sky-600"
+                        className="rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:opacity-95"
                       >
                         {t('community.workspace.inviteFriends') || 'Invite'}
                       </button>
@@ -1082,7 +1083,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       {/* EDIT ROOM MODAL */}
       {isEditOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border-2 border-slate-900 bg-surface p-6 shadow-[6px_6px_0px_0px_#0284c7] dark:border-sky-400">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm dark:border-border">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-base font-black text-foreground">{t('community.modal.editTitle') || 'Edit Study Room'}</h3>
               <button
@@ -1128,7 +1129,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl border-2 border-slate-900 bg-sky-500 px-5 py-2 text-xs font-bold text-white shadow-[2px_2px_0px_0px_#0284c7]"
+                  className="rounded-xl border community-primary px-5 py-2 text-xs font-bold text-white shadow-sm"
                 >
                   {t('community.modal.saveChanges') || 'Save'}
                 </button>
@@ -1141,7 +1142,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
       {/* DELETE ROOM MODAL */}
       {isDeleteOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border-2 border-rose-600 bg-surface p-6 shadow-[6px_6px_0px_0px_#e11d48]">
+          <div className="w-full max-w-md rounded-2xl border-2 border-rose-600 bg-surface p-6 shadow-sm">
             <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
               <AlertTriangle className="h-6 w-6" />
               <h3 className="text-base font-black">{t('community.modal.deleteTitle') || 'Delete Study Room?'}</h3>
@@ -1163,7 +1164,7 @@ export const StudyRoomWorkspacePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDeleteRoom}
-                className="rounded-xl border-2 border-slate-900 bg-rose-600 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-[2px_2px_0px_0px_#e11d48] hover:bg-rose-700"
+                className="rounded-xl border border-border bg-rose-600 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm hover:bg-rose-700"
               >
                 {t('community.modal.deleteBtn') || 'Confirm Delete'}
               </button>
