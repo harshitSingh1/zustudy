@@ -16702,3 +16702,1046 @@ CREATE POLICY league_participations_select_submitted_or_own
  USING (user_id=auth.uid() OR public.is_admin());
 
 COMMIT;
+-- Preserve single-entry security. An abandoned exam is not a scored submission.
+BEGIN;
+CREATE OR REPLACE FUNCTION public.get_my_league_exam_states()
+RETURNS TABLE(season_id text, state text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+ SELECT e.season_id, CASE WHEN p.attempt_status='submitted' AND p.submitted_at IS NOT NULL THEN 'submitted'
+ WHEN e.state='active' AND (clock_timestamp()>e.deadline_at OR clock_timestamp()-e.last_seen_at>interval '45 seconds') THEN 'forfeited'
+ WHEN e.state='submitted' THEN 'forfeited' ELSE e.state END
+ FROM public.league_secure_exam_sessions e
+ LEFT JOIN public.league_participations p ON p.season_id=e.season_id AND p.user_id=e.user_id
+ WHERE e.user_id=auth.uid()
+ UNION ALL
+ SELECT p.season_id, CASE WHEN p.attempt_status='submitted' AND p.submitted_at IS NOT NULL THEN 'submitted' ELSE 'forfeited' END
+ FROM public.league_participations p WHERE p.user_id=auth.uid()
+ AND NOT EXISTS(SELECT 1 FROM public.league_secure_exam_sessions e WHERE e.season_id=p.season_id AND e.user_id=p.user_id);
+$$;
+REVOKE ALL ON FUNCTION public.get_my_league_exam_states() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_my_league_exam_states() TO authenticated;
+
+-- Only public display names for students who actually submitted; no email or answer data.
+CREATE OR REPLACE FUNCTION public.get_league_display_names()
+RETURNS TABLE(user_id uuid, display_name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+ SELECT DISTINCT p.user_id, COALESCE(NULLIF(trim(pr.display_name),''),'Student')
+ FROM public.league_participations p LEFT JOIN public.profiles pr ON pr.id=p.user_id
+ WHERE auth.uid() IS NOT NULL AND p.attempt_status='submitted' AND p.submitted_at IS NOT NULL;
+$$;
+REVOKE ALL ON FUNCTION public.get_league_display_names() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.get_league_display_names() TO authenticated;
+
+-- INSERT ... ON CONFLICT DO UPDATE runs both BEFORE triggers. Do not consume
+-- the secure session in the INSERT phase when the existing row will be updated.
+CREATE OR REPLACE FUNCTION public.enforce_secure_league_submission()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE v_exam public.league_secure_exam_sessions%ROWTYPE; v_now timestamptz:=clock_timestamp();
+BEGIN
+ IF auth.role()='service_role' THEN RETURN NEW; END IF;
+ IF TG_OP='INSERT' AND EXISTS(SELECT 1 FROM public.league_participations p
+ WHERE p.season_id=NEW.season_id AND p.user_id=NEW.user_id) THEN
+   RETURN NEW;
+ END IF;
+ IF TG_OP='UPDATE' AND OLD.attempt_status='submitted' THEN RETURN OLD; END IF;
+ SELECT * INTO v_exam FROM public.league_secure_exam_sessions
+ WHERE season_id=NEW.season_id AND user_id=NEW.user_id FOR UPDATE;
+ IF NOT FOUND THEN
+   IF TG_OP='INSERT' THEN RAISE EXCEPTION 'Begin the secure League exam before submitting answers' USING ERRCODE='42501'; END IF;
+   -- Historic unfinished rows cannot be turned into fresh ranked results.
+   RAISE EXCEPTION 'Historic attempt cannot be reopened' USING ERRCODE='42501';
+ END IF;
+ IF v_exam.state <> 'active'
+ OR (v_now>v_exam.deadline_at AND (NEW.attempt_status<>'submitted' OR v_now>v_exam.deadline_at+interval '10 seconds'))
+ OR v_now-v_exam.last_seen_at>interval '45 seconds' THEN
+ RAISE EXCEPTION 'League exam forfeited or timed out; re-entry is prohibited' USING ERRCODE='42501';
+ END IF;
+ IF NEW.attempt_status='submitted' THEN
+ UPDATE public.league_secure_exam_sessions SET state='submitted',ended_at=v_now
+ WHERE season_id=NEW.season_id AND user_id=NEW.user_id;
+ END IF;
+ RETURN NEW;
+END; $$;
+REVOKE ALL ON FUNCTION public.enforce_secure_league_submission() FROM PUBLIC,anon,authenticated;
+COMMIT;
+BEGIN;
+-- All writes use the existing server scoring trigger; never accept client scores.
+CREATE OR REPLACE FUNCTION public.verify_league_participation_score()
+RETURNS TRIGGER LANGUAGE plpgsql
+SECURITY DEFINER SET search_path=public,auth,pg_catalog
+AS $$
+DECLARE
+  v_season public.league_seasons%ROWTYPE;
+  v_bank TEXT;
+  v_qid TEXT;
+  v_q public.league_questions%ROWTYPE;
+  v_count INTEGER:=0;
+  v_right INTEGER:=0;
+  v_wrong INTEGER:=0;
+  v_blank INTEGER:=0;
+  v_raw_answer TEXT;
+  v_answer TEXT;
+  v_started TIMESTAMPTZ;
+  v_deadline TIMESTAMPTZ;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' AND
+     (auth.uid() IS NULL OR NEW.user_id IS DISTINCT FROM auth.uid()) THEN
+    RAISE EXCEPTION 'Cannot submit another student League result'
+      USING ERRCODE='42501';
+  END IF;
+  IF TG_OP='UPDATE' THEN
+    -- Immutable once submitted; even an upsert cannot change a scored exam.
+    IF OLD.attempt_status='submitted' THEN
+      RETURN OLD;
+    END IF;
+    NEW.started_at:=OLD.started_at;
+  ELSE
+    NEW.started_at:=now();
+  END IF;
+  IF NEW.attempt_status <> 'submitted' THEN
+    NEW.score:=0;
+    NEW.correct_count:=0;
+    NEW.incorrect_count:=0;
+    NEW.unanswered_count:=40;
+    NEW.submitted_at:=NULL;
+    RETURN NEW;
+  END IF;
+  SELECT * INTO v_season FROM public.league_seasons
+  WHERE id=NEW.season_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'League season not found'; END IF;
+  SELECT deadline_at INTO v_deadline FROM public.league_secure_exam_sessions WHERE season_id=NEW.season_id AND user_id=NEW.user_id;
+  IF v_deadline IS NULL AND (now() < v_season.start_at OR now() > v_season.end_at) THEN
+    RAISE EXCEPTION 'League season is not open for submissions';
+  END IF;
+  IF jsonb_typeof(v_season.question_ids) IS DISTINCT FROM 'array'
+     OR jsonb_array_length(v_season.question_ids) <> 40 THEN
+    RAISE EXCEPTION 'League season needs exactly 40 server-assigned questions';
+  END IF;
+  v_bank:=CASE WHEN v_season.type='biweekly'
+    THEN 'biweekly_league' ELSE 'weekly_league' END;
+  FOR v_qid IN SELECT jsonb_array_elements_text(v_season.question_ids) LOOP
+    v_count:=v_count+1;
+    SELECT q.* INTO v_q FROM public.league_questions q
+    WHERE q.bank_id=v_bank AND q.status='published'
+      AND (q.id=v_qid OR q.external_question_id=v_qid)
+    ORDER BY CASE WHEN q.id=v_qid THEN 0 ELSE 1 END LIMIT 1;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'League season has a question missing from its published server bank';
+    END IF;
+    v_raw_answer:=COALESCE(
+      NEW.responses->v_qid->>'selectedOptionId',
+      NEW.responses->v_q.external_question_id->>'selectedOptionId',
+      NEW.responses->v_q.id->>'selectedOptionId'
+    );
+    v_answer:=UPPER(regexp_replace(COALESCE(v_raw_answer,''),'^opt_','','i'));
+    IF v_answer NOT IN ('A','B','C','D') THEN
+      v_blank:=v_blank+1;
+    ELSIF v_answer=v_q.correct_option THEN
+      v_right:=v_right+1;
+    ELSE
+      v_wrong:=v_wrong+1;
+    END IF;
+  END LOOP;
+  IF v_count<>40 OR (v_right+v_wrong+v_blank)<>40 THEN
+    RAISE EXCEPTION 'League server question count mismatch';
+  END IF;
+  NEW.correct_count:=v_right;
+  NEW.incorrect_count:=v_wrong;
+  NEW.unanswered_count:=v_blank;
+  NEW.score:=GREATEST(0,v_right*2.5-v_wrong*0.5);
+  NEW.completion_time_ms:=GREATEST(1000,
+    LEAST(604800000,
+      (EXTRACT(EPOCH FROM (COALESCE(v_deadline,now())-NEW.started_at))*1000)::INTEGER));
+  NEW.submitted_at:=COALESCE(v_deadline,now());
+  RETURN NEW;
+END;
+$$;
+
+
+CREATE OR REPLACE FUNCTION public.enforce_secure_league_submission()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE e public.league_secure_exam_sessions%ROWTYPE;
+BEGIN
+ IF TG_OP='UPDATE' AND OLD.attempt_status='submitted' THEN RETURN OLD; END IF;
+ SELECT * INTO e FROM public.league_secure_exam_sessions WHERE season_id=NEW.season_id AND user_id=NEW.user_id FOR UPDATE;
+ IF NOT FOUND OR e.state<>'active' THEN RAISE EXCEPTION 'No resumable exam' USING ERRCODE='42501'; END IF;
+ IF NEW.attempt_status='submitted' THEN
+   IF clock_timestamp()<e.deadline_at THEN RAISE EXCEPTION 'Final submission is only available at the deadline'; END IF;
+   IF TG_OP<>'UPDATE' THEN RAISE EXCEPTION 'Finalize the saved attempt, not a new entry'; END IF;
+   NEW.responses:=OLD.responses;
+   UPDATE public.league_secure_exam_sessions SET state='submitted',ended_at=clock_timestamp() WHERE season_id=e.season_id AND user_id=e.user_id;
+ ELSE
+   IF clock_timestamp()>=e.deadline_at THEN RAISE EXCEPTION 'Exam deadline passed'; END IF;
+ END IF;
+ NEW.started_at:=e.started_at;
+ RETURN NEW;
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.start_secure_league_exam(p_season_id text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE u uuid:=auth.uid(); s public.league_seasons%ROWTYPE; e public.league_secure_exam_sessions%ROWTYPE; p public.league_participations%ROWTYPE; n timestamptz:=clock_timestamp();
+BEGIN
+ IF u IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_season_id||u::text,0));
+ SELECT * INTO s FROM public.league_seasons WHERE id=p_season_id FOR SHARE;
+ IF NOT FOUND OR s.status<>'active' OR n<s.start_at OR n>=s.end_at OR jsonb_typeof(s.question_ids) IS DISTINCT FROM 'array' OR jsonb_array_length(s.question_ids)<>40 THEN RAISE EXCEPTION 'This League season is not open'; END IF;
+ SELECT * INTO e FROM public.league_secure_exam_sessions WHERE season_id=s.id AND user_id=u FOR UPDATE;
+ IF FOUND THEN
+   IF e.state<>'active' OR n>=e.deadline_at THEN RAISE EXCEPTION 'Attempt ended; refresh standings or contact administrator'; END IF;
+ ELSE
+   IF EXISTS(SELECT 1 FROM public.league_participations WHERE season_id=s.id AND user_id=u) THEN RAISE EXCEPTION 'Historical attempt requires administrator reset'; END IF;
+   IF s.end_at<n+interval '30 minutes' THEN RAISE EXCEPTION 'Less than 30 minutes remain in this season'; END IF;
+   INSERT INTO public.league_secure_exam_sessions(season_id,user_id,started_at,deadline_at,last_seen_at) VALUES(s.id,u,n,n+interval '30 minutes',n) RETURNING * INTO e;
+ END IF;
+ SELECT * INTO p FROM public.league_participations WHERE season_id=s.id AND user_id=u;
+ IF NOT FOUND THEN
+   INSERT INTO public.league_participations(season_id,user_id,student_id,league_tier,started_at)
+   SELECT s.id,u,l.student_id,l.tier,e.started_at FROM public.league_profiles l WHERE l.user_id=u RETURNING * INTO p;
+   IF p.id IS NULL THEN RAISE EXCEPTION 'League profile missing'; END IF;
+ END IF;
+ RETURN jsonb_build_object('startedAt',e.started_at,'deadlineAt',e.deadline_at,'state',e.state,'participationId',p.id,'responses',p.responses);
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.secure_league_exam_event(p_season_id text,p_event text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE e public.league_secure_exam_sessions%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR p_event NOT IN ('heartbeat','hidden','fullscreen_exit','page_exit','copy','paste','cut','contextmenu','restricted_shortcut') THEN RAISE EXCEPTION 'Invalid exam event'; END IF;
+ UPDATE public.league_secure_exam_sessions SET last_seen_at=clock_timestamp(),incident_count=incident_count+CASE WHEN p_event='heartbeat' THEN 0 ELSE 1 END,last_incident=CASE WHEN p_event='heartbeat' THEN last_incident ELSE p_event END
+ WHERE season_id=p_season_id AND user_id=auth.uid() AND state='active' RETURNING * INTO e;
+ IF NOT FOUND THEN SELECT * INTO e FROM public.league_secure_exam_sessions WHERE season_id=p_season_id AND user_id=auth.uid(); END IF;
+ RETURN jsonb_build_object('state',COALESCE(e.state,'forfeited'),'incidents',e.incident_count,'deadlineAt',e.deadline_at);
+END; $$;
+
+-- A scoped write with an attempt ID prevents a stale tab from modifying a reset attempt.
+CREATE OR REPLACE FUNCTION public.save_resumable_league_progress(p_season_id text,p_attempt_id uuid,p_responses jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL OR jsonb_typeof(p_responses)<>'object' THEN RAISE EXCEPTION 'Invalid exam progress'; END IF;
+ UPDATE public.league_participations SET responses=p_responses WHERE season_id=p_season_id AND user_id=auth.uid() AND id=p_attempt_id AND attempt_status='in_progress';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Attempt no longer exists or has ended'; END IF;
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.finalize_due_my_league_exams()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+ UPDATE public.league_participations p SET attempt_status='submitted'
+ FROM public.league_secure_exam_sessions e WHERE p.season_id=e.season_id AND p.user_id=e.user_id AND p.user_id=auth.uid()
+ AND p.attempt_status='in_progress' AND e.state='active' AND e.deadline_at<=clock_timestamp();
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.get_my_league_exam_states()
+RETURNS TABLE(season_id text,state text) LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ PERFORM public.finalize_due_my_league_exams();
+ RETURN QUERY SELECT p.season_id,CASE WHEN p.attempt_status='submitted' THEN 'submitted' ELSE COALESCE(e.state,'forfeited') END
+ FROM public.league_participations p LEFT JOIN public.league_secure_exam_sessions e ON e.season_id=p.season_id AND e.user_id=p.user_id WHERE p.user_id=auth.uid();
+END; $$;
+
+-- No correct options or explanations returned to the examinee.
+CREATE OR REPLACE FUNCTION public.get_my_ranked_league_questions(p_season_id text)
+RETURNS TABLE(question_index integer,question_id text,category text,difficulty text,statement_en text,statement_hi text,options_json jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+ SELECT (j.ord-1)::integer,j.id,q.category,q.difficulty,en.statement,hi.statement,
+ (SELECT jsonb_agg(jsonb_build_object('letter',o.option_letter,'text_en',o.text_en,'text_hi',o.text_hi) ORDER BY o.option_letter) FROM public.league_question_options o WHERE o.question_id=q.id)
+ FROM public.league_seasons s CROSS JOIN LATERAL jsonb_array_elements_text(s.question_ids) WITH ORDINALITY j(id,ord)
+ JOIN LATERAL (SELECT * FROM public.league_questions x WHERE x.bank_id=CASE WHEN s.type='weekly' THEN 'weekly_league' ELSE 'biweekly_league' END AND x.status='published' AND (x.id=j.id OR x.external_question_id=j.id) ORDER BY (x.id=j.id) DESC LIMIT 1) q ON true
+ JOIN public.league_question_translations en ON en.question_id=q.id AND en.lang='en'
+ JOIN public.league_question_translations hi ON hi.question_id=q.id AND hi.lang='hi'
+ WHERE s.id=p_season_id AND EXISTS(SELECT 1 FROM public.league_secure_exam_sessions e WHERE e.season_id=s.id AND e.user_id=auth.uid() AND e.state='active' AND e.deadline_at>clock_timestamp())
+ ORDER BY j.ord;
+$$;
+
+CREATE TABLE IF NOT EXISTS public.league_attempt_reset_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,admin_id uuid NOT NULL,user_id uuid NOT NULL,season_id text NOT NULL,reason text NOT NULL,previous_result jsonb,previous_session jsonb,reset_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE public.league_attempt_reset_audit ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.league_attempt_reset_audit FROM PUBLIC,anon,authenticated;
+CREATE OR REPLACE FUNCTION public.admin_reset_ranked_league_attempt(p_user_id uuid,p_season_id text,p_reason text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501'; END IF;
+ IF length(trim(coalesce(p_reason,''))) NOT BETWEEN 3 AND 500 THEN RAISE EXCEPTION 'Reason required'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.league_seasons WHERE id=p_season_id AND status='active' AND start_at<=now() AND end_at>=now()+interval '30 minutes') THEN RAISE EXCEPTION 'Reset is limited to current open seasons'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_season_id||p_user_id::text,0));
+ INSERT INTO public.league_attempt_reset_audit(admin_id,user_id,season_id,reason,previous_result,previous_session)
+ VALUES(auth.uid(),p_user_id,p_season_id,trim(p_reason),(SELECT to_jsonb(p) FROM public.league_participations p WHERE p.season_id=p_season_id AND p.user_id=p_user_id),(SELECT to_jsonb(e) FROM public.league_secure_exam_sessions e WHERE e.season_id=p_season_id AND e.user_id=p_user_id));
+ DELETE FROM public.league_participations WHERE season_id=p_season_id AND user_id=p_user_id;
+ DELETE FROM public.league_secure_exam_sessions WHERE season_id=p_season_id AND user_id=p_user_id;
+END; $$;
+-- Disallow legacy client writes, which cannot identify a reset attempt.
+REVOKE INSERT,UPDATE,DELETE ON public.league_participations FROM authenticated,anon;
+REVOKE EXECUTE ON FUNCTION public.record_league_participation(uuid,text,text,integer,text,timestamptz,timestamptz,jsonb,uuid,text,text,text,text,numeric,integer,integer,integer,integer,jsonb,timestamptz,timestamptz) FROM authenticated,anon,PUBLIC;
+REVOKE ALL ON FUNCTION public.save_resumable_league_progress(text,uuid,jsonb),public.finalize_due_my_league_exams(),public.get_my_ranked_league_questions(text),public.admin_reset_ranked_league_attempt(uuid,text,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.save_resumable_league_progress(text,uuid,jsonb),public.finalize_due_my_league_exams(),public.get_my_ranked_league_questions(text),public.admin_reset_ranked_league_attempt(uuid,text,text) TO authenticated;
+COMMIT;
+-- Reviewed arithmetic templates, 40 distinct bilingual questions, no old question reuse.
+-- Fixed cycle 47: 2026-11-23 to 2026-11-30 UTC.
+BEGIN;
+INSERT INTO public.league_questions(id,bank_id,external_question_id,category,difficulty,correct_option,status,published_at) VALUES
+('wl47_001','weekly_league','WL-S47-001','Percentage','easy','A','published',now()),
+('wl47_002','weekly_league','WL-S47-002','Rate','easy','B','published',now()),
+('wl47_003','weekly_league','WL-S47-003','Sequences','easy','C','published',now()),
+('wl47_004','weekly_league','WL-S47-004','Mensuration','easy','D','published',now()),
+('wl47_005','weekly_league','WL-S47-005','Algebra','easy','A','published',now()),
+('wl47_006','weekly_league','WL-S47-006','Percentage','easy','B','published',now()),
+('wl47_007','weekly_league','WL-S47-007','Rate','easy','C','published',now()),
+('wl47_008','weekly_league','WL-S47-008','Sequences','easy','D','published',now()),
+('wl47_009','weekly_league','WL-S47-009','Mensuration','easy','A','published',now()),
+('wl47_010','weekly_league','WL-S47-010','Algebra','easy','B','published',now()),
+('wl47_011','weekly_league','WL-S47-011','Percentage','easy','C','published',now()),
+('wl47_012','weekly_league','WL-S47-012','Rate','easy','D','published',now()),
+('wl47_013','weekly_league','WL-S47-013','Sequences','medium','A','published',now()),
+('wl47_014','weekly_league','WL-S47-014','Mensuration','medium','B','published',now()),
+('wl47_015','weekly_league','WL-S47-015','Algebra','medium','C','published',now()),
+('wl47_016','weekly_league','WL-S47-016','Percentage','medium','D','published',now()),
+('wl47_017','weekly_league','WL-S47-017','Rate','medium','A','published',now()),
+('wl47_018','weekly_league','WL-S47-018','Sequences','medium','B','published',now()),
+('wl47_019','weekly_league','WL-S47-019','Mensuration','medium','C','published',now()),
+('wl47_020','weekly_league','WL-S47-020','Algebra','medium','D','published',now()),
+('wl47_021','weekly_league','WL-S47-021','Percentage','medium','A','published',now()),
+('wl47_022','weekly_league','WL-S47-022','Rate','medium','B','published',now()),
+('wl47_023','weekly_league','WL-S47-023','Sequences','medium','C','published',now()),
+('wl47_024','weekly_league','WL-S47-024','Mensuration','medium','D','published',now()),
+('wl47_025','weekly_league','WL-S47-025','Algebra','medium','A','published',now()),
+('wl47_026','weekly_league','WL-S47-026','Percentage','medium','B','published',now()),
+('wl47_027','weekly_league','WL-S47-027','Rate','medium','C','published',now()),
+('wl47_028','weekly_league','WL-S47-028','Sequences','medium','D','published',now()),
+('wl47_029','weekly_league','WL-S47-029','Mensuration','medium','A','published',now()),
+('wl47_030','weekly_league','WL-S47-030','Algebra','medium','B','published',now()),
+('wl47_031','weekly_league','WL-S47-031','Percentage','medium','C','published',now()),
+('wl47_032','weekly_league','WL-S47-032','Rate','medium','D','published',now()),
+('wl47_033','weekly_league','WL-S47-033','Sequences','hard','A','published',now()),
+('wl47_034','weekly_league','WL-S47-034','Mensuration','hard','B','published',now()),
+('wl47_035','weekly_league','WL-S47-035','Algebra','hard','C','published',now()),
+('wl47_036','weekly_league','WL-S47-036','Percentage','hard','D','published',now()),
+('wl47_037','weekly_league','WL-S47-037','Rate','hard','A','published',now()),
+('wl47_038','weekly_league','WL-S47-038','Sequences','hard','B','published',now()),
+('wl47_039','weekly_league','WL-S47-039','Mensuration','hard','C','published',now()),
+('wl47_040','weekly_league','WL-S47-040','Algebra','hard','D','published',now())
+ON CONFLICT DO NOTHING;
+INSERT INTO public.league_question_translations(question_id,lang,statement,explanation) VALUES
+('wl47_001','en','Calculate 12% of 240.','240 × 12/100 = 28.8.'),
+('wl47_001','hi','240 का 12% ज्ञात कीजिए।','240 × 12/100 = 28.8।'),
+('wl47_002','en','A printer produces 18 pages per minute. How many pages in 12 minutes?','Pages = 18 × 12 = 216.'),
+('wl47_002','hi','एक प्रिंटर प्रति मिनट 18 पृष्ठ छापता है। 12 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 18 × 12 = 216।'),
+('wl47_003','en','Find the seventh term of an arithmetic sequence with first term 16 and common difference 2.','a₇ = 16 + 6 × 2 = 28.'),
+('wl47_003','hi','प्रथम पद 16 और सार्व अंतर 2 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 16 + 6 × 2 = 28।'),
+('wl47_004','en','A rectangular box measures 4 cm by 5 cm by 3 cm. Find its volume in cubic centimetres.','Volume = 4 × 5 × 3 = 60.'),
+('wl47_004','hi','एक घनाभ की लंबाई 4, चौड़ाई 5 और ऊँचाई 3 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 4 × 5 × 3 = 60।'),
+('wl47_005','en','If x = 3, evaluate 7x + 13.','7 × 3 + 13 = 34.'),
+('wl47_005','hi','यदि x = 3, तो 7x + 13 का मान ज्ञात करें।','7 × 3 + 13 = 34।'),
+('wl47_006','en','Calculate 15% of 275.','275 × 15/100 = 41.25.'),
+('wl47_006','hi','275 का 15% ज्ञात कीजिए।','275 × 15/100 = 41.25।'),
+('wl47_007','en','A printer produces 20 pages per minute. How many pages in 15 minutes?','Pages = 20 × 15 = 300.'),
+('wl47_007','hi','एक प्रिंटर प्रति मिनट 20 पृष्ठ छापता है। 15 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 20 × 15 = 300।'),
+('wl47_008','en','Find the seventh term of an arithmetic sequence with first term 19 and common difference 3.','a₇ = 19 + 6 × 3 = 37.'),
+('wl47_008','hi','प्रथम पद 19 और सार्व अंतर 3 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 19 + 6 × 3 = 37।'),
+('wl47_009','en','A rectangular box measures 5 cm by 7 cm by 4 cm. Find its volume in cubic centimetres.','Volume = 5 × 7 × 4 = 140.'),
+('wl47_009','hi','एक घनाभ की लंबाई 5, चौड़ाई 7 और ऊँचाई 4 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 5 × 7 × 4 = 140।'),
+('wl47_010','en','If x = 4, evaluate 8x + 15.','8 × 4 + 15 = 47.'),
+('wl47_010','hi','यदि x = 4, तो 8x + 15 का मान ज्ञात करें।','8 × 4 + 15 = 47।'),
+('wl47_011','en','Calculate 18% of 310.','310 × 18/100 = 55.8.'),
+('wl47_011','hi','310 का 18% ज्ञात कीजिए।','310 × 18/100 = 55.8।'),
+('wl47_012','en','A printer produces 22 pages per minute. How many pages in 18 minutes?','Pages = 22 × 18 = 396.'),
+('wl47_012','hi','एक प्रिंटर प्रति मिनट 22 पृष्ठ छापता है। 18 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 22 × 18 = 396।'),
+('wl47_013','en','Find the seventh term of an arithmetic sequence with first term 22 and common difference 4.','a₇ = 22 + 6 × 4 = 46.'),
+('wl47_013','hi','प्रथम पद 22 और सार्व अंतर 4 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 22 + 6 × 4 = 46।'),
+('wl47_014','en','A rectangular box measures 6 cm by 9 cm by 5 cm. Find its volume in cubic centimetres.','Volume = 6 × 9 × 5 = 270.'),
+('wl47_014','hi','एक घनाभ की लंबाई 6, चौड़ाई 9 और ऊँचाई 5 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 6 × 9 × 5 = 270।'),
+('wl47_015','en','If x = 5, evaluate 9x + 17.','9 × 5 + 17 = 62.'),
+('wl47_015','hi','यदि x = 5, तो 9x + 17 का मान ज्ञात करें।','9 × 5 + 17 = 62।'),
+('wl47_016','en','Calculate 21% of 345.','345 × 21/100 = 72.45.'),
+('wl47_016','hi','345 का 21% ज्ञात कीजिए।','345 × 21/100 = 72.45।'),
+('wl47_017','en','A printer produces 24 pages per minute. How many pages in 21 minutes?','Pages = 24 × 21 = 504.'),
+('wl47_017','hi','एक प्रिंटर प्रति मिनट 24 पृष्ठ छापता है। 21 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 24 × 21 = 504।'),
+('wl47_018','en','Find the seventh term of an arithmetic sequence with first term 25 and common difference 5.','a₇ = 25 + 6 × 5 = 55.'),
+('wl47_018','hi','प्रथम पद 25 और सार्व अंतर 5 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 25 + 6 × 5 = 55।'),
+('wl47_019','en','A rectangular box measures 7 cm by 11 cm by 6 cm. Find its volume in cubic centimetres.','Volume = 7 × 11 × 6 = 462.'),
+('wl47_019','hi','एक घनाभ की लंबाई 7, चौड़ाई 11 और ऊँचाई 6 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 7 × 11 × 6 = 462।'),
+('wl47_020','en','If x = 6, evaluate 10x + 19.','10 × 6 + 19 = 79.'),
+('wl47_020','hi','यदि x = 6, तो 10x + 19 का मान ज्ञात करें।','10 × 6 + 19 = 79।'),
+('wl47_021','en','Calculate 24% of 380.','380 × 24/100 = 91.2.'),
+('wl47_021','hi','380 का 24% ज्ञात कीजिए।','380 × 24/100 = 91.2।'),
+('wl47_022','en','A printer produces 26 pages per minute. How many pages in 24 minutes?','Pages = 26 × 24 = 624.'),
+('wl47_022','hi','एक प्रिंटर प्रति मिनट 26 पृष्ठ छापता है। 24 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 26 × 24 = 624।'),
+('wl47_023','en','Find the seventh term of an arithmetic sequence with first term 28 and common difference 6.','a₇ = 28 + 6 × 6 = 64.'),
+('wl47_023','hi','प्रथम पद 28 और सार्व अंतर 6 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 28 + 6 × 6 = 64।'),
+('wl47_024','en','A rectangular box measures 8 cm by 13 cm by 7 cm. Find its volume in cubic centimetres.','Volume = 8 × 13 × 7 = 728.'),
+('wl47_024','hi','एक घनाभ की लंबाई 8, चौड़ाई 13 और ऊँचाई 7 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 8 × 13 × 7 = 728।'),
+('wl47_025','en','If x = 7, evaluate 11x + 21.','11 × 7 + 21 = 98.'),
+('wl47_025','hi','यदि x = 7, तो 11x + 21 का मान ज्ञात करें।','11 × 7 + 21 = 98।'),
+('wl47_026','en','Calculate 27% of 415.','415 × 27/100 = 112.05.'),
+('wl47_026','hi','415 का 27% ज्ञात कीजिए।','415 × 27/100 = 112.05।'),
+('wl47_027','en','A printer produces 28 pages per minute. How many pages in 27 minutes?','Pages = 28 × 27 = 756.'),
+('wl47_027','hi','एक प्रिंटर प्रति मिनट 28 पृष्ठ छापता है। 27 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 28 × 27 = 756।'),
+('wl47_028','en','Find the seventh term of an arithmetic sequence with first term 31 and common difference 7.','a₇ = 31 + 6 × 7 = 73.'),
+('wl47_028','hi','प्रथम पद 31 और सार्व अंतर 7 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 31 + 6 × 7 = 73।'),
+('wl47_029','en','A rectangular box measures 9 cm by 15 cm by 8 cm. Find its volume in cubic centimetres.','Volume = 9 × 15 × 8 = 1080.'),
+('wl47_029','hi','एक घनाभ की लंबाई 9, चौड़ाई 15 और ऊँचाई 8 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 9 × 15 × 8 = 1080।'),
+('wl47_030','en','If x = 8, evaluate 12x + 23.','12 × 8 + 23 = 119.'),
+('wl47_030','hi','यदि x = 8, तो 12x + 23 का मान ज्ञात करें।','12 × 8 + 23 = 119।'),
+('wl47_031','en','Calculate 30% of 450.','450 × 30/100 = 135.'),
+('wl47_031','hi','450 का 30% ज्ञात कीजिए।','450 × 30/100 = 135।'),
+('wl47_032','en','A printer produces 30 pages per minute. How many pages in 30 minutes?','Pages = 30 × 30 = 900.'),
+('wl47_032','hi','एक प्रिंटर प्रति मिनट 30 पृष्ठ छापता है। 30 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 30 × 30 = 900।'),
+('wl47_033','en','Find the seventh term of an arithmetic sequence with first term 34 and common difference 8.','a₇ = 34 + 6 × 8 = 82.'),
+('wl47_033','hi','प्रथम पद 34 और सार्व अंतर 8 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 34 + 6 × 8 = 82।'),
+('wl47_034','en','A rectangular box measures 10 cm by 17 cm by 9 cm. Find its volume in cubic centimetres.','Volume = 10 × 17 × 9 = 1530.'),
+('wl47_034','hi','एक घनाभ की लंबाई 10, चौड़ाई 17 और ऊँचाई 9 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 10 × 17 × 9 = 1530।'),
+('wl47_035','en','If x = 9, evaluate 13x + 25.','13 × 9 + 25 = 142.'),
+('wl47_035','hi','यदि x = 9, तो 13x + 25 का मान ज्ञात करें।','13 × 9 + 25 = 142।'),
+('wl47_036','en','Calculate 33% of 485.','485 × 33/100 = 160.05.'),
+('wl47_036','hi','485 का 33% ज्ञात कीजिए।','485 × 33/100 = 160.05।'),
+('wl47_037','en','A printer produces 32 pages per minute. How many pages in 33 minutes?','Pages = 32 × 33 = 1056.'),
+('wl47_037','hi','एक प्रिंटर प्रति मिनट 32 पृष्ठ छापता है। 33 मिनट में कितने पृष्ठ छपेंगे?','पृष्ठ = 32 × 33 = 1056।'),
+('wl47_038','en','Find the seventh term of an arithmetic sequence with first term 37 and common difference 9.','a₇ = 37 + 6 × 9 = 91.'),
+('wl47_038','hi','प्रथम पद 37 और सार्व अंतर 9 वाली समांतर श्रेणी का सातवाँ पद ज्ञात करें।','सातवाँ पद = 37 + 6 × 9 = 91।'),
+('wl47_039','en','A rectangular box measures 11 cm by 19 cm by 10 cm. Find its volume in cubic centimetres.','Volume = 11 × 19 × 10 = 2090.'),
+('wl47_039','hi','एक घनाभ की लंबाई 11, चौड़ाई 19 और ऊँचाई 10 सेमी है। आयतन घन सेमी में ज्ञात करें।','आयतन = 11 × 19 × 10 = 2090।'),
+('wl47_040','en','If x = 10, evaluate 14x + 27.','14 × 10 + 27 = 167.'),
+('wl47_040','hi','यदि x = 10, तो 14x + 27 का मान ज्ञात करें।','14 × 10 + 27 = 167।')
+ON CONFLICT DO NOTHING;
+INSERT INTO public.league_question_options(question_id,option_letter,text_en,text_hi) VALUES
+('wl47_001','A','28.8','28.8'),
+('wl47_001','B','40.8','40.8'),
+('wl47_001','C','52.8','52.8'),
+('wl47_001','D','20.8','20.8'),
+('wl47_002','A','234','234'),
+('wl47_002','B','216','216'),
+('wl47_002','C','204','204'),
+('wl47_002','D','240','240'),
+('wl47_003','A','26','26'),
+('wl47_003','B','30','30'),
+('wl47_003','C','28','28'),
+('wl47_003','D','32','32'),
+('wl47_004','A','80','80'),
+('wl47_004','B','40','40'),
+('wl47_004','C','75','75'),
+('wl47_004','D','60','60'),
+('wl47_005','A','34','34'),
+('wl47_005','B','37','37'),
+('wl47_005','C','27','27'),
+('wl47_005','D','47','47'),
+('wl47_006','A','53.25','53.25'),
+('wl47_006','B','41.25','41.25'),
+('wl47_006','C','65.25','65.25'),
+('wl47_006','D','33.25','33.25'),
+('wl47_007','A','320','320'),
+('wl47_007','B','285','285'),
+('wl47_007','C','300','300'),
+('wl47_007','D','330','330'),
+('wl47_008','A','34','34'),
+('wl47_008','B','40','40'),
+('wl47_008','C','43','43'),
+('wl47_008','D','37','37'),
+('wl47_009','A','140','140'),
+('wl47_009','B','175','175'),
+('wl47_009','C','105','105'),
+('wl47_009','D','168','168'),
+('wl47_010','A','51','51'),
+('wl47_010','B','47','47'),
+('wl47_010','C','39','39'),
+('wl47_010','D','62','62'),
+('wl47_011','A','67.8','67.8'),
+('wl47_011','B','79.8','79.8'),
+('wl47_011','C','55.8','55.8'),
+('wl47_011','D','47.8','47.8'),
+('wl47_012','A','418','418'),
+('wl47_012','B','378','378'),
+('wl47_012','C','432','432'),
+('wl47_012','D','396','396'),
+('wl47_013','A','46','46'),
+('wl47_013','B','42','42'),
+('wl47_013','C','50','50'),
+('wl47_013','D','54','54'),
+('wl47_014','A','324','324'),
+('wl47_014','B','270','270'),
+('wl47_014','C','216','216'),
+('wl47_014','D','315','315'),
+('wl47_015','A','67','67'),
+('wl47_015','B','53','53'),
+('wl47_015','C','62','62'),
+('wl47_015','D','79','79'),
+('wl47_016','A','84.45','84.45'),
+('wl47_016','B','96.45','96.45'),
+('wl47_016','C','64.45','64.45'),
+('wl47_016','D','72.45','72.45'),
+('wl47_017','A','504','504'),
+('wl47_017','B','528','528'),
+('wl47_017','C','483','483'),
+('wl47_017','D','546','546'),
+('wl47_018','A','50','50'),
+('wl47_018','B','55','55'),
+('wl47_018','C','60','60'),
+('wl47_018','D','65','65'),
+('wl47_019','A','539','539'),
+('wl47_019','B','385','385'),
+('wl47_019','C','462','462'),
+('wl47_019','D','528','528'),
+('wl47_020','A','85','85'),
+('wl47_020','B','69','69'),
+('wl47_020','C','98','98'),
+('wl47_020','D','79','79'),
+('wl47_021','A','91.2','91.2'),
+('wl47_021','B','103.2','103.2'),
+('wl47_021','C','115.2','115.2'),
+('wl47_021','D','83.2','83.2'),
+('wl47_022','A','650','650'),
+('wl47_022','B','624','624'),
+('wl47_022','C','600','600'),
+('wl47_022','D','672','672'),
+('wl47_023','A','58','58'),
+('wl47_023','B','70','70'),
+('wl47_023','C','64','64'),
+('wl47_023','D','76','76'),
+('wl47_024','A','832','832'),
+('wl47_024','B','624','624'),
+('wl47_024','C','819','819'),
+('wl47_024','D','728','728'),
+('wl47_025','A','98','98'),
+('wl47_025','B','105','105'),
+('wl47_025','C','87','87'),
+('wl47_025','D','119','119'),
+('wl47_026','A','124.05','124.05'),
+('wl47_026','B','112.05','112.05'),
+('wl47_026','C','136.05','136.05'),
+('wl47_026','D','104.05','104.05'),
+('wl47_027','A','784','784'),
+('wl47_027','B','729','729'),
+('wl47_027','C','756','756'),
+('wl47_027','D','810','810'),
+('wl47_028','A','66','66'),
+('wl47_028','B','80','80'),
+('wl47_028','C','87','87'),
+('wl47_028','D','73','73'),
+('wl47_029','A','1080','1080'),
+('wl47_029','B','1215','1215'),
+('wl47_029','C','945','945'),
+('wl47_029','D','1200','1200'),
+('wl47_030','A','127','127'),
+('wl47_030','B','119','119'),
+('wl47_030','C','107','107'),
+('wl47_030','D','142','142'),
+('wl47_031','A','147','147'),
+('wl47_031','B','159','159'),
+('wl47_031','C','135','135'),
+('wl47_031','D','127','127'),
+('wl47_032','A','930','930'),
+('wl47_032','B','870','870'),
+('wl47_032','C','960','960'),
+('wl47_032','D','900','900'),
+('wl47_033','A','82','82'),
+('wl47_033','B','74','74'),
+('wl47_033','C','90','90'),
+('wl47_033','D','98','98'),
+('wl47_034','A','1700','1700'),
+('wl47_034','B','1530','1530'),
+('wl47_034','C','1360','1360'),
+('wl47_034','D','1683','1683'),
+('wl47_035','A','151','151'),
+('wl47_035','B','129','129'),
+('wl47_035','C','142','142'),
+('wl47_035','D','167','167'),
+('wl47_036','A','172.05','172.05'),
+('wl47_036','B','184.05','184.05'),
+('wl47_036','C','152.05','152.05'),
+('wl47_036','D','160.05','160.05'),
+('wl47_037','A','1056','1056'),
+('wl47_037','B','1088','1088'),
+('wl47_037','C','1023','1023'),
+('wl47_037','D','1122','1122'),
+('wl47_038','A','82','82'),
+('wl47_038','B','91','91'),
+('wl47_038','C','100','100'),
+('wl47_038','D','109','109'),
+('wl47_039','A','2299','2299'),
+('wl47_039','B','1881','1881'),
+('wl47_039','C','2090','2090'),
+('wl47_039','D','2280','2280'),
+('wl47_040','A','177','177'),
+('wl47_040','B','153','153'),
+('wl47_040','C','194','194'),
+('wl47_040','D','167','167')
+ON CONFLICT DO NOTHING;
+DO $$
+DECLARE ids jsonb;
+BEGIN
+ SELECT jsonb_agg(q.id ORDER BY q.id) INTO ids FROM public.league_questions q WHERE q.bank_id='weekly_league' AND q.status='published' AND q.id IN ('wl47_001','wl47_002','wl47_003','wl47_004','wl47_005','wl47_006','wl47_007','wl47_008','wl47_009','wl47_010','wl47_011','wl47_012','wl47_013','wl47_014','wl47_015','wl47_016','wl47_017','wl47_018','wl47_019','wl47_020','wl47_021','wl47_022','wl47_023','wl47_024','wl47_025','wl47_026','wl47_027','wl47_028','wl47_029','wl47_030','wl47_031','wl47_032','wl47_033','wl47_034','wl47_035','wl47_036','wl47_037','wl47_038','wl47_039','wl47_040');
+ IF jsonb_array_length(ids) IS DISTINCT FROM 40 THEN RAISE EXCEPTION 'Expected 40 fresh weekly questions'; END IF;
+ IF EXISTS(SELECT 1 FROM public.league_seasons s CROSS JOIN LATERAL jsonb_array_elements_text(s.question_ids) j(id) WHERE s.id<>'league_weekly_s47' AND j.id IN ('wl47_001','wl47_002','wl47_003','wl47_004','wl47_005','wl47_006','wl47_007','wl47_008','wl47_009','wl47_010','wl47_011','wl47_012','wl47_013','wl47_014','wl47_015','wl47_016','wl47_017','wl47_018','wl47_019','wl47_020','wl47_021','wl47_022','wl47_023','wl47_024','wl47_025','wl47_026','wl47_027','wl47_028','wl47_029','wl47_030','wl47_031','wl47_032','wl47_033','wl47_034','wl47_035','wl47_036','wl47_037','wl47_038','wl47_039','wl47_040')) THEN RAISE EXCEPTION 'Question reuse detected'; END IF;
+ INSERT INTO public.league_seasons(id,type,season_number,title,start_at,end_at,status,question_ids,is_locked)
+ VALUES('league_weekly_s47','weekly',47,'Weekly League - Season 47','2026-11-23T00:00:00Z','2026-11-30T00:00:00Z','active',ids,false)
+ ON CONFLICT DO NOTHING;
+ IF NOT EXISTS(SELECT 1 FROM public.league_seasons WHERE id='league_weekly_s47' AND question_ids=ids) THEN RAISE EXCEPTION 'Existing season 47 has a different assignment; review manually'; END IF;
+ UPDATE public.league_seasons SET status='completed' WHERE status='active' AND end_at<=now();
+END $$;
+COMMIT;
+BEGIN;
+-- Admin-only, explicitly scoped session metadata; no answers or private auth data.
+CREATE OR REPLACE FUNCTION public.admin_get_student_league_sessions(p_user_id uuid)
+RETURNS TABLE(season_id text,state text,deadline_at timestamptz,incident_count integer,last_incident text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501'; END IF;
+ RETURN QUERY SELECT e.season_id,e.state,e.deadline_at,e.incident_count,e.last_incident FROM public.league_secure_exam_sessions e WHERE e.user_id=p_user_id;
+END; $$;
+REVOKE ALL ON FUNCTION public.admin_get_student_league_sessions(uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.admin_get_student_league_sessions(uuid) TO authenticated;
+COMMIT;
+BEGIN;
+CREATE OR REPLACE FUNCTION public.verify_league_participation_score()
+RETURNS TRIGGER LANGUAGE plpgsql
+SECURITY DEFINER SET search_path=public,auth,pg_catalog
+AS $$
+DECLARE
+  v_season public.league_seasons%ROWTYPE;
+  v_bank TEXT;
+  v_qid TEXT;
+  v_q public.league_questions%ROWTYPE;
+  v_count INTEGER:=0;
+  v_right INTEGER:=0;
+  v_wrong INTEGER:=0;
+  v_blank INTEGER:=0;
+  v_raw_answer TEXT;
+  v_answer TEXT;
+  v_started TIMESTAMPTZ;
+  v_deadline TIMESTAMPTZ;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' AND
+     (auth.uid() IS NULL OR NEW.user_id IS DISTINCT FROM auth.uid()) THEN
+    RAISE EXCEPTION 'Cannot submit another student League result'
+      USING ERRCODE='42501';
+  END IF;
+  IF TG_OP='UPDATE' THEN
+    -- Immutable once submitted; even an upsert cannot change a scored exam.
+    IF OLD.attempt_status='submitted' THEN
+      RETURN OLD;
+    END IF;
+    NEW.started_at:=OLD.started_at;
+  ELSE
+    NEW.started_at:=COALESCE(NEW.started_at,now());
+  END IF;
+  IF NEW.attempt_status <> 'submitted' THEN
+    NEW.score:=0;
+    NEW.correct_count:=0;
+    NEW.incorrect_count:=0;
+    NEW.unanswered_count:=40;
+    NEW.submitted_at:=NULL;
+    RETURN NEW;
+  END IF;
+  SELECT * INTO v_season FROM public.league_seasons
+  WHERE id=NEW.season_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'League season not found'; END IF;
+  SELECT deadline_at INTO v_deadline FROM public.league_secure_exam_sessions WHERE season_id=NEW.season_id AND user_id=NEW.user_id;
+  IF v_deadline IS NULL AND (now() < v_season.start_at OR now() > v_season.end_at) THEN
+    RAISE EXCEPTION 'League season is not open for submissions';
+  END IF;
+  IF jsonb_typeof(v_season.question_ids) IS DISTINCT FROM 'array'
+     OR jsonb_array_length(v_season.question_ids) <> 40 THEN
+    RAISE EXCEPTION 'League season needs exactly 40 server-assigned questions';
+  END IF;
+  v_bank:=CASE WHEN v_season.type='biweekly'
+    THEN 'biweekly_league' ELSE 'weekly_league' END;
+  FOR v_qid IN SELECT jsonb_array_elements_text(v_season.question_ids) LOOP
+    v_count:=v_count+1;
+    SELECT q.* INTO v_q FROM public.league_questions q
+    WHERE q.bank_id=v_bank AND q.status='published'
+      AND (q.id=v_qid OR q.external_question_id=v_qid)
+    ORDER BY CASE WHEN q.id=v_qid THEN 0 ELSE 1 END LIMIT 1;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'League season has a question missing from its published server bank';
+    END IF;
+    v_raw_answer:=COALESCE(
+      NEW.responses->v_qid->>'selectedOptionId',
+      NEW.responses->v_q.external_question_id->>'selectedOptionId',
+      NEW.responses->v_q.id->>'selectedOptionId'
+    );
+    v_answer:=UPPER(regexp_replace(COALESCE(v_raw_answer,''),'^opt_','','i'));
+    IF v_answer NOT IN ('A','B','C','D') THEN
+      v_blank:=v_blank+1;
+    ELSIF v_answer=v_q.correct_option THEN
+      v_right:=v_right+1;
+    ELSE
+      v_wrong:=v_wrong+1;
+    END IF;
+  END LOOP;
+  IF v_count<>40 OR (v_right+v_wrong+v_blank)<>40 THEN
+    RAISE EXCEPTION 'League server question count mismatch';
+  END IF;
+  NEW.correct_count:=v_right;
+  NEW.incorrect_count:=v_wrong;
+  NEW.unanswered_count:=v_blank;
+  NEW.score:=GREATEST(0,v_right*2.5-v_wrong*0.5);
+  NEW.completion_time_ms:=GREATEST(1000,
+    LEAST(604800000,
+      (EXTRACT(EPOCH FROM (LEAST(COALESCE(v_deadline,clock_timestamp()),clock_timestamp())-NEW.started_at))*1000)::INTEGER));
+  NEW.submitted_at:=LEAST(COALESCE(v_deadline,clock_timestamp()),clock_timestamp());
+  RETURN NEW;
+END;
+$$;
+
+
+
+CREATE OR REPLACE FUNCTION public.enforce_secure_league_submission()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE e public.league_secure_exam_sessions%ROWTYPE;
+BEGIN
+ IF TG_OP='UPDATE' AND OLD.attempt_status='submitted' THEN RETURN OLD; END IF;
+ SELECT * INTO e FROM public.league_secure_exam_sessions WHERE season_id=NEW.season_id AND user_id=NEW.user_id FOR UPDATE;
+ IF NOT FOUND OR e.state<>'active' THEN RAISE EXCEPTION 'No resumable exam' USING ERRCODE='42501'; END IF;
+ IF NEW.attempt_status='submitted' THEN
+   
+   IF TG_OP<>'UPDATE' THEN RAISE EXCEPTION 'Finalize the saved attempt, not a new entry'; END IF;
+   NEW.responses:=OLD.responses;
+   IF clock_timestamp()<e.deadline_at AND EXISTS (SELECT 1 FROM public.league_seasons s CROSS JOIN LATERAL jsonb_array_elements_text(s.question_ids) q(id) WHERE s.id=NEW.season_id AND COALESCE(NEW.responses->q.id->>'selectedOptionId','') NOT IN ('opt_a','opt_b','opt_c','opt_d')) THEN RAISE EXCEPTION 'Answer all 40 questions before early submission'; END IF;
+   UPDATE public.league_secure_exam_sessions SET state='submitted',ended_at=clock_timestamp() WHERE season_id=e.season_id AND user_id=e.user_id;
+ ELSE
+   IF clock_timestamp()>=e.deadline_at THEN RAISE EXCEPTION 'Exam deadline passed'; END IF;
+ END IF;
+ NEW.started_at:=e.started_at;
+ RETURN NEW;
+END; $$;
+
+
+CREATE OR REPLACE FUNCTION public.submit_my_ranked_league(p_season_id text,p_attempt_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+ UPDATE public.league_participations SET attempt_status='submitted'
+ WHERE season_id=p_season_id AND user_id=auth.uid() AND id=p_attempt_id AND attempt_status='in_progress';
+ IF NOT FOUND AND NOT EXISTS(SELECT 1 FROM public.league_participations WHERE season_id=p_season_id AND user_id=auth.uid() AND id=p_attempt_id AND attempt_status='submitted') THEN RAISE EXCEPTION 'Attempt not found or reset'; END IF;
+END; $$;
+REVOKE ALL ON FUNCTION public.submit_my_ranked_league(text,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.submit_my_ranked_league(text,uuid) TO authenticated;
+-- Reset both the canonical result and the legacy leaderboard projection.
+CREATE OR REPLACE FUNCTION public.admin_reset_ranked_league_attempt(p_user_id uuid,p_season_id text,p_reason text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501'; END IF;
+ IF length(trim(coalesce(p_reason,''))) NOT BETWEEN 3 AND 500 THEN RAISE EXCEPTION 'Reason required'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.league_seasons WHERE id=p_season_id AND type IN ('weekly','biweekly') AND status='active' AND start_at<=now() AND end_at>=now()+interval '30 minutes') THEN RAISE EXCEPTION 'Reset is limited to current open seasons'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_season_id||p_user_id::text,0));
+ PERFORM 1 FROM public.league_participations WHERE season_id=p_season_id AND user_id=p_user_id FOR UPDATE;
+ PERFORM 1 FROM public.league_secure_exam_sessions WHERE season_id=p_season_id AND user_id=p_user_id FOR UPDATE;
+ INSERT INTO public.league_attempt_reset_audit(admin_id,user_id,season_id,reason,previous_result,previous_session)
+ VALUES(auth.uid(),p_user_id,p_season_id,trim(p_reason),(SELECT to_jsonb(p) FROM public.league_participations p WHERE p.season_id=p_season_id AND p.user_id=p_user_id),(SELECT to_jsonb(e) FROM public.league_secure_exam_sessions e WHERE e.season_id=p_season_id AND e.user_id=p_user_id));
+ DELETE FROM public.league_season_leaderboard WHERE season_id=p_season_id AND user_id=p_user_id;
+ DELETE FROM public.league_participations WHERE season_id=p_season_id AND user_id=p_user_id;
+ DELETE FROM public.league_secure_exam_sessions WHERE season_id=p_season_id AND user_id=p_user_id;
+END; $$;
+REVOKE ALL ON FUNCTION public.admin_reset_ranked_league_attempt(uuid,text,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.admin_reset_ranked_league_attempt(uuid,text,text) TO authenticated;
+NOTIFY pgrst, 'reload schema';
+COMMIT;
+BEGIN;
+ALTER TABLE public.league_matches ADD COLUMN IF NOT EXISTS is_friendly boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS public.knockout_friend_invites(
+ code text PRIMARY KEY CHECK(code ~ '^[A-F0-9]{10}$'),
+ host_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+ guest_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+ match_id uuid REFERENCES public.league_matches(id) ON DELETE SET NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes',
+ cancelled boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS knockout_friend_invites_host_idx ON public.knockout_friend_invites(host_id,created_at DESC);
+ALTER TABLE public.knockout_friend_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.knockout_friend_invites FROM PUBLIC,anon,authenticated;
+-- All invite operations are scoped to authenticated participants.
+CREATE OR REPLACE FUNCTION public.create_knockout_friend_invite()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE u uuid:=auth.uid(); i public.knockout_friend_invites%ROWTYPE; c text;
+BEGIN
+ IF u IS NULL THEN RAISE EXCEPTION 'Sign in to invite a friend'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+ IF NOT EXISTS(SELECT 1 FROM public.league_profiles WHERE user_id=u) THEN RAISE EXCEPTION 'League profile required'; END IF;
+ IF EXISTS(SELECT 1 FROM public.league_matches WHERE (participant_one_id=u OR participant_two_id=u) AND status='in_progress' AND ends_at>now()) OR EXISTS(SELECT 1 FROM public.matchmaking_queue WHERE user_id=u AND status='searching' AND expires_at>now()) THEN RAISE EXCEPTION 'Finish or cancel your current match first'; END IF;
+ SELECT * INTO i FROM public.knockout_friend_invites WHERE host_id=u AND guest_id IS NULL AND NOT cancelled AND expires_at>now() ORDER BY created_at DESC LIMIT 1;
+ IF NOT FOUND THEN
+   c:=upper(left(replace(gen_random_uuid()::text,'-',''),10));
+   INSERT INTO public.knockout_friend_invites(code,host_id) VALUES(c,u) RETURNING * INTO i;
+ END IF;
+ RETURN jsonb_build_object('code',i.code,'expires_at',i.expires_at,'status','waiting');
+END; $$;
+CREATE OR REPLACE FUNCTION public.join_knockout_friend_invite(p_code text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE u uuid:=auth.uid(); i public.knockout_friend_invites%ROWTYPE; h public.league_profiles%ROWTYPE; g public.league_profiles%ROWTYPE; m public.league_matches%ROWTYPE; q jsonb; n timestamptz:=clock_timestamp();
+BEGIN
+ IF u IS NULL THEN RAISE EXCEPTION 'Sign in to join'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+ SELECT * INTO i FROM public.knockout_friend_invites WHERE code=upper(trim(p_code)) FOR UPDATE;
+ IF NOT FOUND OR i.cancelled OR i.expires_at<=n THEN RAISE EXCEPTION 'Invite code is invalid or expired'; END IF;
+ IF i.host_id=u THEN RAISE EXCEPTION 'Share this code with another student'; END IF;
+ IF i.guest_id IS NOT NULL THEN
+   IF i.guest_id=u AND i.match_id IS NOT NULL THEN RETURN jsonb_build_object('status','matched','match_id',i.match_id); END IF;
+   RAISE EXCEPTION 'Invite has already been used';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.league_matches WHERE (participant_one_id IN (u,i.host_id) OR participant_two_id IN (u,i.host_id)) AND status='in_progress' AND ends_at>n) OR EXISTS(SELECT 1 FROM public.matchmaking_queue WHERE user_id IN (u,i.host_id) AND status='searching' AND expires_at>n) THEN RAISE EXCEPTION 'One player is already in matchmaking or a match'; END IF;
+ SELECT * INTO h FROM public.league_profiles WHERE user_id=i.host_id;
+ SELECT * INTO g FROM public.league_profiles WHERE user_id=u;
+ IF h.user_id IS NULL OR g.user_id IS NULL THEN RAISE EXCEPTION 'Both students need League profiles'; END IF;
+ IF COALESCE((SELECT enabled FROM public.knockout_v2_config WHERE singleton),false) THEN q:='[]'::jsonb;
+ ELSE q:=public._pick_knockout_question_ids('[]'::jsonb); END IF;
+ INSERT INTO public.league_matches(participant_one_id,participant_one_student_id,participant_two_id,participant_two_student_id,is_virtual_opponent,is_friendly,question_ids,status,lifecycle_state,countdown_ends_at,started_at,ends_at,bank_id)
+ VALUES(h.user_id,h.student_id,g.user_id,g.student_id,false,true,q,'in_progress','countdown',n+interval '3 seconds',n+interval '3 seconds',n+interval '123 seconds','knockout_1v1') RETURNING * INTO m;
+ IF jsonb_array_length(m.question_ids)<>15 THEN RAISE EXCEPTION 'Friend match question set unavailable'; END IF;
+ UPDATE public.knockout_friend_invites SET guest_id=u,match_id=m.id WHERE code=i.code;
+ UPDATE public.knockout_friend_invites SET cancelled=true WHERE guest_id IS NULL AND host_id IN (u,i.host_id) AND code<>i.code;
+ RETURN jsonb_build_object('status','matched','match_id',m.id);
+END; $$;
+CREATE OR REPLACE FUNCTION public.get_knockout_friend_invite(p_code text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE i public.knockout_friend_invites%ROWTYPE;
+BEGIN
+ SELECT * INTO i FROM public.knockout_friend_invites WHERE code=upper(trim(p_code)) AND (host_id=auth.uid() OR guest_id=auth.uid());
+ IF NOT FOUND THEN RAISE EXCEPTION 'Invite not found'; END IF;
+ RETURN jsonb_build_object('code',i.code,'expires_at',i.expires_at,'match_id',i.match_id,'status',CASE WHEN i.match_id IS NOT NULL THEN 'matched' WHEN i.cancelled OR i.expires_at<=now() THEN 'expired' ELSE 'waiting' END);
+END; $$;
+CREATE OR REPLACE FUNCTION public.cancel_knockout_friend_invite(p_code text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+DECLARE i public.knockout_friend_invites%ROWTYPE;
+BEGIN
+ PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+ SELECT * INTO i FROM public.knockout_friend_invites WHERE code=upper(trim(p_code)) AND host_id=auth.uid() FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Invite not found'; END IF;
+ IF i.match_id IS NOT NULL THEN RETURN jsonb_build_object('status','matched','match_id',i.match_id); END IF;
+ UPDATE public.knockout_friend_invites SET cancelled=true WHERE code=i.code;
+ RETURN jsonb_build_object('status','expired');
+END; $$;
+REVOKE ALL ON FUNCTION public.create_knockout_friend_invite(),public.join_knockout_friend_invite(text),public.get_knockout_friend_invite(text),public.cancel_knockout_friend_invite(text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.create_knockout_friend_invite(),public.join_knockout_friend_invite(text),public.get_knockout_friend_invite(text),public.cancel_knockout_friend_invite(text) TO authenticated;
+CREATE OR REPLACE FUNCTION public.finish_knockout_match_server(
+  p_match_id UUID,
+  p_forfeit BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_m public.league_matches%ROWTYPE;
+  v_now TIMESTAMPTZ := timezone('utc', now());
+  v_p1_score INTEGER := 0;
+  v_p2_score INTEGER := 0;
+  v_p1_count INTEGER := 0;
+  v_p2_count INTEGER := 0;
+  v_p1 public.league_profiles%ROWTYPE;
+  v_p2 public.league_profiles%ROWTYPE;
+  v_winner TEXT := NULL;
+  v_out1 TEXT;
+  v_out2 TEXT;
+  v_reason TEXT;
+  v_delta1 INTEGER := 0;
+  v_delta2 INTEGER := 0;
+  v_after1 INTEGER;
+  v_after2 INTEGER;
+  v_actual1 NUMERIC;
+  v_actual2 NUMERIC;
+  v_p2_score_placeholder INTEGER := 400;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('zustudy_knockout_matchmaking_v1'));
+  SELECT * INTO v_m FROM public.league_matches WHERE id = p_match_id FOR UPDATE;
+  IF NOT FOUND OR (v_uid IS DISTINCT FROM v_m.participant_one_id AND v_uid IS DISTINCT FROM v_m.participant_two_id) THEN
+    RAISE EXCEPTION 'Match not found for this student' USING ERRCODE = '42501';
+  END IF;
+  IF v_m.status <> 'in_progress' THEN
+    RETURN jsonb_build_object('status', v_m.status, 'match_id', v_m.id);
+  END IF;
+  IF v_m.is_virtual_opponent THEN
+    PERFORM public._advance_virtual_knockout_answers(p_match_id);
+  END IF;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p1_score, v_p1_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = v_m.participant_one_id::TEXT;
+  SELECT COALESCE(SUM(points_awarded),0)::INTEGER, COUNT(*)::INTEGER
+  INTO v_p2_score, v_p2_count FROM public.league_match_answers
+  WHERE match_id = p_match_id AND participant_id = CASE WHEN v_m.is_virtual_opponent
+    THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+    ELSE v_m.participant_two_id::TEXT END;
+
+  -- A match that never delivered any usable answers must not count as a
+  -- competitive 0-0 draw or change either player's rating.
+  IF NOT p_forfeit AND v_p1_count = 0
+     AND (v_m.is_virtual_opponent OR v_p2_count = 0)
+     AND v_now >= v_m.ends_at THEN
+    UPDATE public.league_matches
+    SET status = 'abandoned',
+        lifecycle_state = 'match_completed',
+        finalization_lock = true,
+        ended_reason = 'timer_expired',
+        ended_at = v_m.ends_at,
+        finalized_at = v_now
+    WHERE id = p_match_id;
+    RETURN jsonb_build_object('status','abandoned','match_id',p_match_id,'reason','no_verified_answers');
+  END IF;
+
+  -- Score a real server bot only when it has completed its 15-answer schedule
+  -- or the timer expires. Unlike a placeholder draw, only the human rating
+  -- changes; a bot has no personal League rating history.
+  IF v_m.is_virtual_opponent THEN
+    IF NOT p_forfeit AND v_now < v_m.ends_at
+       AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+            OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+      RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+    END IF;
+    v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                     WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                     ELSE 'all_answered' END;
+    v_winner := CASE
+      WHEN p_forfeit THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      WHEN v_p1_score > v_p2_score THEN v_m.participant_one_id::TEXT
+      WHEN v_p2_score > v_p1_score THEN COALESCE(v_m.virtual_opponent_id,'virtual_'||v_m.id::TEXT)
+      ELSE NULL END;
+    v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                   WHEN v_winner=v_m.participant_one_id::TEXT THEN 'win'
+                   ELSE 'loss' END;
+    SELECT * INTO v_p1 FROM public.league_profiles
+      WHERE user_id=v_m.participant_one_id FOR UPDATE;
+    IF v_p1.user_id IS NULL THEN
+      RAISE EXCEPTION 'Player League profile missing';
+    END IF;
+    SELECT rating INTO v_p2_score_placeholder
+    FROM public.virtual_opponents WHERE id=v_m.virtual_opponent_id;
+    v_p2_score_placeholder := COALESCE(v_p2_score_placeholder,400);
+    v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+    v_delta1 := ROUND((32*(v_actual1-
+      1.0/(1.0+POWER(10::NUMERIC,
+        (v_p2_score_placeholder-v_p1.rating)::NUMERIC/400))))::NUMERIC)::INTEGER;
+    IF v_out1='win' THEN v_delta1:=GREATEST(v_delta1,8);
+    ELSIF v_out1='loss' THEN v_delta1:=LEAST(v_delta1,-8); END IF;
+    v_after1:=GREATEST(0,v_p1.rating+v_delta1);
+    UPDATE public.league_matches
+      SET status='completed',lifecycle_state='result_displayed',
+          finalization_lock=true,ended_reason=v_reason,ended_at=v_now,
+          finalized_at=v_now,winner_id=v_winner,
+          final_scores=jsonb_build_object(
+            'participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+          rating_changes=jsonb_build_object(
+            'playerOneRatingBefore',v_p1.rating,
+            'playerOneRatingAfter',v_after1,
+            'playerTwoRatingBefore',v_p2_score_placeholder,
+            'playerTwoRatingAfter',v_p2_score_placeholder,
+            'playerOneTierBefore',v_p1.tier,
+            'playerTwoTierBefore',public.calculate_league_tier(v_p2_score_placeholder))
+    WHERE id=p_match_id;
+    INSERT INTO public.league_rating_history(
+      user_id,match_id,previous_rating,new_rating,change_amount,
+      previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+    ) VALUES(
+      v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,
+      v_p1.tier,public.calculate_league_tier(v_after1),v_out1,
+      v_m.participant_two_student_id,v_p2_score_placeholder
+    ) ON CONFLICT(user_id,match_id) DO NOTHING;
+    UPDATE public.league_profiles
+      SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+          wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+          losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+          draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+          updated_at=v_now
+    WHERE user_id=v_p1.user_id;
+    RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+      'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+  END IF;
+
+  IF NOT p_forfeit AND v_now < v_m.ends_at
+     AND (v_p1_count < jsonb_array_length(v_m.question_ids)
+          OR v_p2_count < jsonb_array_length(v_m.question_ids)) THEN
+    RETURN jsonb_build_object('status','in_progress','match_id',p_match_id);
+  END IF;
+
+  v_reason := CASE WHEN p_forfeit THEN 'forfeit'
+                   WHEN v_now >= v_m.ends_at THEN 'timer_expired'
+                   ELSE 'all_answered' END;
+  IF p_forfeit THEN
+    v_winner := CASE WHEN v_uid = v_m.participant_one_id
+                     THEN v_m.participant_two_id::TEXT
+                     ELSE v_m.participant_one_id::TEXT END;
+  ELSIF v_p1_score > v_p2_score THEN v_winner := v_m.participant_one_id::TEXT;
+  ELSIF v_p2_score > v_p1_score THEN v_winner := v_m.participant_two_id::TEXT;
+  END IF;
+  v_out1 := CASE WHEN v_winner IS NULL THEN 'draw'
+                 WHEN v_winner = v_m.participant_one_id::TEXT THEN 'win'
+                 ELSE 'loss' END;
+  v_out2 := CASE WHEN v_out1 = 'win' THEN 'loss'
+                 WHEN v_out1 = 'loss' THEN 'win' ELSE 'draw' END;
+
+  SELECT * INTO v_p1 FROM public.league_profiles WHERE user_id = v_m.participant_one_id FOR UPDATE;
+  SELECT * INTO v_p2 FROM public.league_profiles WHERE user_id = v_m.participant_two_id FOR UPDATE;
+  IF v_p1.user_id IS NULL OR v_p2.user_id IS NULL THEN
+    RAISE EXCEPTION 'Both players must have League profiles';
+  END IF;
+  IF v_m.is_friendly THEN
+    UPDATE public.league_matches SET status='completed',lifecycle_state='result_displayed',
+      finalization_lock=true,ended_reason=v_reason,ended_at=v_now,finalized_at=v_now,winner_id=v_winner,
+      final_scores=jsonb_build_object('participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+      rating_changes=jsonb_build_object('playerOneRatingBefore',v_p1.rating,'playerOneRatingAfter',v_p1.rating,
+        'playerTwoRatingBefore',v_p2.rating,'playerTwoRatingAfter',v_p2.rating,
+        'playerOneTierBefore',v_p1.tier,'playerTwoTierBefore',v_p2.tier)
+    WHERE id=p_match_id;
+    RETURN jsonb_build_object('status','completed','match_id',p_match_id,'winner_id',v_winner,
+      'player_one_score',v_p1_score,'player_two_score',v_p2_score,'is_friendly',true);
+  END IF;
+  v_actual1 := CASE v_out1 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_actual2 := CASE v_out2 WHEN 'win' THEN 1 WHEN 'draw' THEN 0.5 ELSE 0 END;
+  v_delta1 := ROUND((32 * (v_actual1 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p2.rating - v_p1.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  v_delta2 := ROUND((32 * (v_actual2 - 1.0 / (1.0 + POWER(10::NUMERIC, (v_p1.rating - v_p2.rating)::NUMERIC / 400))))::NUMERIC)::INTEGER;
+  IF v_out1 = 'win' THEN v_delta1 := GREATEST(v_delta1,8);
+  ELSIF v_out1 = 'loss' THEN v_delta1 := LEAST(v_delta1,-8); END IF;
+  IF v_out2 = 'win' THEN v_delta2 := GREATEST(v_delta2,8);
+  ELSIF v_out2 = 'loss' THEN v_delta2 := LEAST(v_delta2,-8); END IF;
+  v_after1 := GREATEST(0,v_p1.rating + v_delta1);
+  v_after2 := GREATEST(0,v_p2.rating + v_delta2);
+
+  UPDATE public.league_matches SET status = 'completed',
+    lifecycle_state = 'result_displayed', finalization_lock = true,
+    ended_reason = v_reason, ended_at = v_now, finalized_at = v_now,
+    winner_id = v_winner,
+    final_scores = jsonb_build_object('participant_one_score',v_p1_score,'participant_two_score',v_p2_score),
+    rating_changes = jsonb_build_object('playerOneRatingBefore',v_p1.rating,
+      'playerOneRatingAfter',v_after1,'playerTwoRatingBefore',v_p2.rating,
+      'playerTwoRatingAfter',v_after2,'playerOneTierBefore',v_p1.tier,
+      'playerTwoTierBefore',v_p2.tier)
+  WHERE id = p_match_id;
+
+  INSERT INTO public.league_rating_history(
+    user_id,match_id,previous_rating,new_rating,change_amount,previous_tier,new_tier,outcome,opponent_student_id,opponent_rating
+  ) VALUES
+    (v_p1.user_id,p_match_id,v_p1.rating,v_after1,v_after1-v_p1.rating,v_p1.tier,public.calculate_league_tier(v_after1),v_out1,v_p2.student_id,v_p2.rating),
+    (v_p2.user_id,p_match_id,v_p2.rating,v_after2,v_after2-v_p2.rating,v_p2.tier,public.calculate_league_tier(v_after2),v_out2,v_p1.student_id,v_p1.rating)
+  ON CONFLICT (user_id,match_id) DO NOTHING;
+
+  UPDATE public.league_profiles SET rating=v_after1,tier=public.calculate_league_tier(v_after1),
+    wins=wins+CASE WHEN v_out1='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out1='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out1='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p1.user_id;
+  UPDATE public.league_profiles SET rating=v_after2,tier=public.calculate_league_tier(v_after2),
+    wins=wins+CASE WHEN v_out2='win' THEN 1 ELSE 0 END,
+    losses=losses+CASE WHEN v_out2='loss' THEN 1 ELSE 0 END,
+    draws=draws+CASE WHEN v_out2='draw' THEN 1 ELSE 0 END,
+    updated_at=v_now WHERE user_id=v_p2.user_id;
+
+  RETURN jsonb_build_object('status','completed','match_id',p_match_id,
+    'winner_id',v_winner,'player_one_score',v_p1_score,'player_two_score',v_p2_score);
+END;
+$$;
+
+
+REVOKE ALL ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.finish_knockout_match_server(UUID,BOOLEAN) TO authenticated,service_role;
+
+
+-- Protect rating history even if another writer accidentally attempts to rate a friendly match.
+CREATE OR REPLACE FUNCTION public.reject_friendly_knockout_rating()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_catalog AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.league_matches WHERE id=NEW.match_id AND is_friendly) THEN RAISE EXCEPTION 'Friendly matches cannot be rated'; END IF;
+ RETURN NEW;
+END; $$;
+DROP TRIGGER IF EXISTS trg_reject_friendly_knockout_rating ON public.league_rating_history;
+CREATE TRIGGER trg_reject_friendly_knockout_rating BEFORE INSERT OR UPDATE ON public.league_rating_history FOR EACH ROW EXECUTE FUNCTION public.reject_friendly_knockout_rating();
+NOTIFY pgrst,'reload schema';
+COMMIT;

@@ -174,7 +174,7 @@ describe('Study Rooms Consolidated Redesign — Verification', () => {
   });
 
   describe('5. UI Circular Animation, Light Mode Colors & Subject Display', () => {
-    it('verifies CommunityHeader renders light mode classes and Find your study squad tagline', async () => {
+    it('verifies CommunityHeader renders premium theme and live study metrics', async () => {
       const { render, screen } = await import('@testing-library/react');
       const { CommunityHeader } = await import(
         '@/features/community/components/CommunityHeader'
@@ -191,11 +191,13 @@ describe('Study Rooms Consolidated Redesign — Verification', () => {
       expect(screen.getByText('Find your study squad.')).toBeInTheDocument();
       expect(screen.getByText('Study Community')).toBeInTheDocument();
 
-      // Check light mode color classes on the header card
+      // Check the redesigned theme, decorative artwork, and actual metric values
       const headerCard = container.firstChild as HTMLElement;
-      expect(headerCard.className).toContain('bg-gradient-to-br');
-      expect(headerCard.className).toContain('from-sky-50/90');
-      expect(headerCard.className).toContain('text-slate-900');
+      expect(headerCard.className).toContain('community-hero');
+      expect(headerCard.className).toContain('text-white');
+      expect(headerCard.querySelector('.community-squad-art')).toHaveAttribute('aria-hidden','true');
+      expect(headerCard.querySelectorAll('.community-metric')).toHaveLength(4);
+      for (const value of ['1','2','45m','3']) expect(screen.getByText(value)).toBeInTheDocument();
     });
 
     it('verifies StudyRoomWorkspacePage renders circular animation and user enrolled subjects', async () => {
