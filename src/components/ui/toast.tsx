@@ -9,6 +9,7 @@ export function Toaster() {
   return (
     <SonnerToaster
       position="bottom-right"
+      duration={4000}
       closeButton
       gap={8}
       visibleToasts={4}

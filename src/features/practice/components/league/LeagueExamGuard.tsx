@@ -143,9 +143,9 @@ export function LeagueExamGuard({
 
   return (
     <div className="space-y-3" data-testid="secure-league-exam">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="status">
-        <span>{copy.banner}</span>
-        <strong className="font-mono" data-testid="secure-league-timer">
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs sm:gap-3 sm:p-3 sm:text-sm" role="status">
+        <span className="min-w-0 flex-1 leading-snug">{copy.banner}</span>
+        <strong className="shrink-0 font-mono text-sm tabular-nums sm:text-base" data-testid="secure-league-timer">
           {minutes}:{String(seconds).padStart(2, '0')}
         </strong>
       </div>

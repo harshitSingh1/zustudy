@@ -283,14 +283,13 @@ export const GamificationHubPage: React.FC = () => {
   return (
     <PageContainer className="space-y-6 pb-10" data-testid="gamification-hub-page">
       {/* Keep all 5 core Achievements navigation tabs intact while avoiding duplicate top XP banner */}
-      <div data-tour-target="gamification.nav">
+      <div>
         <GamificationHeaderNav hideBanner />
       </div>
 
       {/* 1. MAIN PROGRESSION HERO */}
       <section
         data-testid="gamification-header-banner"
-        data-tour-target="gamification.xp-level"
         className="relative overflow-hidden rounded-3xl border-2 border-slate-900/15 bg-gradient-to-br from-indigo-50 via-white to-amber-50/80 p-5 shadow-[0_8px_0_rgba(15,23,42,0.08)] sm:p-6 dark:border-slate-700/80 dark:from-indigo-950/90 dark:via-slate-900 dark:to-purple-950/80"
       >
         {/* Subtle Decorative Hypercolor Glow */}
@@ -457,7 +456,6 @@ export const GamificationHubPage: React.FC = () => {
       {/* 2. RANK PROGRESSION ROADMAP (LEVELS 1–100) */}
       <section
         data-testid="rank-progression-roadmap"
-        data-tour-target="gamification.roadmap"
         className="rounded-3xl border-2 border-slate-900/10 bg-surface p-5 shadow-card dark:border-slate-800"
       >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

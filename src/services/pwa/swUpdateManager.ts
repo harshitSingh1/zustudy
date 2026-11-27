@@ -25,6 +25,7 @@ interface PersistedSWUpdateRecord {
 
 const ACTIVATED_STORAGE_KEY = `${STORAGE_PREFIX}pwa.sw_update_state`;
 const DISMISSED_SESSION_KEY = `${STORAGE_PREFIX}pwa.sw_dismissed_version`;
+const UPDATE_CHECK_THROTTLE_MS = 5 * 60 * 1000;
 
 export interface ServiceWorkerLike {
   scriptURL: string;
@@ -117,7 +118,6 @@ export async function resolveWorkerVersionId(
 
   const scriptURL = worker.scriptURL || '/sw.js';
 
-  // If the scriptURL includes a version query or custom path, preserve it directly
   try {
     const parsedUrl = new URL(
       scriptURL,
@@ -130,7 +130,6 @@ export async function resolveWorkerVersionId(
     // Ignore URL parsing error and continue
   }
 
-  // Optionally fetch the script text to compute a deterministic build fingerprint
   if (scriptFetcher) {
     try {
       const text = await scriptFetcher(scriptURL);
@@ -149,7 +148,6 @@ async function defaultScriptFetcher(url: string): Promise<string | null> {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
     return null;
   }
-  // Do not fetch in vitest/jsdom unless explicitly mocked
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) {
     return null;
   }
@@ -182,8 +180,12 @@ class SWUpdateManager {
   private externalUpdateCallback: (() => Promise<void>) | null = null;
   private initialized = false;
   private controllerChangeAttached = false;
-  private userRequestedUpdate = false;
+  private visibilityListenerAttached = false;
+  private hadControllerOnInit = false;
+  private lastUpdateCheckAt = 0;
+  private pendingReload = false;
   private hasReloaded = false;
+  private deferredFocusUnsubscribe: (() => void) | null = null;
   private reloadHandler: () => void = () => {
     if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
       try {
@@ -240,7 +242,7 @@ class SWUpdateManager {
   }
 
   /**
-   * Initializes the singleton service worker update listener once for the application lifetime.
+   * Initializes the singleton service worker auto-update listener once for the application lifetime.
    */
   public initialize(): void {
     if (this.initialized) return;
@@ -249,10 +251,11 @@ class SWUpdateManager {
     }
 
     this.initialized = true;
+    this.hadControllerOnInit = Boolean(navigator.serviceWorker.controller);
     this.syncFromStorage();
     this.attachControllerChangeListener();
+    this.attachVisibilityUpdateCheck();
 
-    // Inspect existing registration if present
     if (typeof navigator.serviceWorker.getRegistration === 'function') {
       void navigator.serviceWorker
         .getRegistration()
@@ -266,11 +269,11 @@ class SWUpdateManager {
         });
     }
 
-    // Register via virtual:pwa-register once
+    // Register via virtual:pwa-register with immediate auto-update
     import('virtual:pwa-register')
       .then(({ registerSW }) => {
         const updateSW = registerSW({
-          immediate: false,
+          immediate: true,
           onRegisteredSW: (_swUrl, reg) => {
             if (reg) {
               void this.attachRegistration(reg as unknown as ServiceWorkerRegistrationLike);
@@ -290,12 +293,28 @@ class SWUpdateManager {
         });
 
         this.externalUpdateCallback = async () => {
-          await updateSW(false);
+          await updateSW(true);
         };
       })
       .catch(() => {
         // Fallback for environments without virtual:pwa-register
       });
+  }
+
+  private attachVisibilityUpdateCheck(): void {
+    if (this.visibilityListenerAttached || typeof document === 'undefined') return;
+    this.visibilityListenerAttached = true;
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - this.lastUpdateCheckAt < UPDATE_CHECK_THROTTLE_MS) return;
+      this.lastUpdateCheckAt = now;
+
+      if (this.currentRegistration?.update) {
+        void this.currentRegistration.update().catch(() => undefined);
+      }
+    });
   }
 
   private attachControllerChangeListener(): void {
@@ -310,9 +329,24 @@ class SWUpdateManager {
     });
   }
 
+  private scheduleAutoActivateAfterFocus(): void {
+    if (this.deferredFocusUnsubscribe) return;
+    this.deferredFocusUnsubscribe = useFocusStore.subscribe((state) => {
+      if (state.activeTimer?.status !== 'running') {
+        const unsub = this.deferredFocusUnsubscribe;
+        this.deferredFocusUnsubscribe = null;
+        unsub?.();
+        if (this.waitingWorker || this.snapshot.pendingVersionId) {
+          void this.triggerUpdate();
+        }
+      }
+    });
+  }
+
   /**
    * Handles controllerchange when a new service worker takes control of the page.
-   * Only reloads if the user explicitly clicked "Update now", preventing unexpected reloads or loops.
+   * Automatically reloads once to display the latest version without prompting the user,
+   * while strictly preventing reload loops and protecting active focus sessions.
    */
   public handleControllerChange(): void {
     const activatedVersion = this.snapshot.pendingVersionId ?? this.snapshot.activatedVersionId;
@@ -331,9 +365,17 @@ class SWUpdateManager {
       dismissedVersionId: null,
     });
 
-    if (this.userRequestedUpdate && !this.hasReloaded) {
+    const isFocusActive = Boolean(
+      useFocusStore.getState().activeTimer?.status === 'running',
+    );
+    const shouldReload =
+      (this.pendingReload || (this.initialized && this.hadControllerOnInit)) &&
+      !this.hasReloaded &&
+      !isFocusActive;
+
+    if (shouldReload) {
       this.hasReloaded = true;
-      this.userRequestedUpdate = false;
+      this.pendingReload = false;
       this.reloadHandler();
     }
   }
@@ -353,7 +395,6 @@ class SWUpdateManager {
 
         installing.addEventListener?.('statechange', () => {
           if (installing.state === 'installed') {
-            // Only treat as an update if there is already an active controller/worker
             const hasExistingController = Boolean(
               (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
                 (registration.active && registration.active !== installing),
@@ -389,7 +430,6 @@ class SWUpdateManager {
     this.currentRegistration = reg;
 
     if (!reg.waiting) {
-      // No waiting worker exists; ensure false update notifications are cleared
       if (this.snapshot.needRefresh && !this.snapshot.isActivating) {
         this.waitingWorker = null;
         this.emit({
@@ -401,7 +441,6 @@ class SWUpdateManager {
       return;
     }
 
-    // Do not prompt if there is no existing active controller (first-time installation)
     const hasExistingController = Boolean(
       (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
         (reg.active && reg.active !== reg.waiting),
@@ -414,8 +453,8 @@ class SWUpdateManager {
   }
 
   /**
-   * Evaluates a waiting service worker to determine whether it is a genuinely new version,
-   * an already activated version, or a version dismissed by the user in this session.
+   * Evaluates a waiting service worker and automatically activates genuinely new versions
+   * so users immediately receive the updated site without being asked to update.
    */
   public async evaluateWaitingWorker(
     worker: ServiceWorkerLike | null,
@@ -425,7 +464,7 @@ class SWUpdateManager {
       return;
     }
 
-    // Ignore dev-sw.js in Vite development server to prevent false random-revision prompts
+    // Ignore dev-sw.js in Vite development server
     if (worker.scriptURL && worker.scriptURL.includes('dev-sw.js')) {
       return;
     }
@@ -441,9 +480,8 @@ class SWUpdateManager {
 
     const versionId = await resolveWorkerVersionId(worker, this.scriptFetcher);
     const activatedVersionId = readActivatedVersionId() ?? this.snapshot.activatedVersionId;
-    const dismissedVersionId = readDismissedVersionId() ?? this.snapshot.dismissedVersionId;
 
-    // 1. If this exact worker version was already activated by the user, do not prompt again.
+    // 1. If this exact worker version was already activated, skip re-reloading to avoid loops.
     if (activatedVersionId && versionId === activatedVersionId) {
       try {
         worker.postMessage({ type: 'SKIP_WAITING' });
@@ -459,32 +497,23 @@ class SWUpdateManager {
       return;
     }
 
-    // 2. If this exact worker version was dismissed ("Later" or "X") in this session, keep hidden.
-    if (dismissedVersionId && versionId === dismissedVersionId) {
-      this.emit({
-        status: 'dismissed',
-        needRefresh: false,
-        pendingVersionId: versionId,
-        dismissedVersionId,
-      });
-      return;
-    }
-
-    // 3. Genuine new version waiting -> display notification once.
+    // 2. Genuine new version waiting -> record version and auto-activate silently without prompting.
     this.emit({
       status: 'available',
-      needRefresh: true,
+      needRefresh: false,
       pendingVersionId: versionId,
       activatedVersionId,
-      dismissedVersionId,
+      dismissedVersionId: null,
       isActivating: false,
     });
+
+    const activated = await this.triggerUpdate();
+    if (!activated) {
+      // Deferred silently because a focus timer session is actively running
+      this.scheduleAutoActivateAfterFocus();
+    }
   }
 
-  /**
-   * Dismisses the update notification for the current session ("Later" or "X")
-   * while preserving the pending update worker so it is not falsely marked as installed.
-   */
   public dismissUpdate(): void {
     const versionToDismiss = this.snapshot.pendingVersionId ?? 'sw-pending-dismissed';
     writeDismissedVersionId(versionToDismiss);
@@ -497,12 +526,11 @@ class SWUpdateManager {
   }
 
   /**
-   * Activates the waiting service worker when the user clicks "Update now".
-   * Protects active focus timer sessions, sends SKIP_WAITING, records the activated version,
-   * and reloads once when the worker takes control.
+   * Silently activates the waiting service worker.
+   * Protects active running focus timer sessions, sends SKIP_WAITING, records the activated
+   * version to guarantee no loops, and reloads once when the worker takes control.
    */
   public async triggerUpdate(): Promise<boolean> {
-    // Critical safety rule: Never interrupt an active running focus timer session
     const isFocusActive = Boolean(
       useFocusStore.getState().activeTimer?.status === 'running',
     );
@@ -519,11 +547,10 @@ class SWUpdateManager {
       this.snapshot.pendingVersionId ??
       (waiting ? await resolveWorkerVersionId(waiting, this.scriptFetcher) : 'sw-activated');
 
-    // Persist activated version so this version never prompts again after reload
     writeActivatedVersionId(targetVersionId);
     writeDismissedVersionId(null);
 
-    this.userRequestedUpdate = true;
+    this.pendingReload = true;
     this.emit({
       status: 'activating',
       needRefresh: false,
@@ -533,7 +560,6 @@ class SWUpdateManager {
     });
 
     if (!waiting) {
-      // No waiting worker reference (e.g., already activated externally)
       if (this.externalUpdateCallback) {
         await this.externalUpdateCallback();
       }
@@ -569,7 +595,6 @@ class SWUpdateManager {
         void this.externalUpdateCallback().catch(() => undefined);
       }
 
-      // Safe fallback timeout in case controllerchange/statechange is not emitted by the environment
       setTimeout(finish, 400);
     });
 
@@ -580,7 +605,7 @@ class SWUpdateManager {
     if (value) {
       this.emit({
         status: 'available',
-        needRefresh: true,
+        needRefresh: false,
         pendingVersionId: versionId,
         isActivating: false,
       });
@@ -594,12 +619,16 @@ class SWUpdateManager {
   }
 
   public resetForTesting(): void {
+    this.deferredFocusUnsubscribe?.();
+    this.deferredFocusUnsubscribe = null;
     this.observedRegistrations = new WeakSet<object>();
     this.currentRegistration = null;
     this.waitingWorker = null;
     this.externalUpdateCallback = null;
     this.initialized = false;
-    this.userRequestedUpdate = false;
+    this.hadControllerOnInit = false;
+    this.lastUpdateCheckAt = 0;
+    this.pendingReload = false;
     this.hasReloaded = false;
     this.scriptFetcher = defaultScriptFetcher;
     this.reloadHandler = () => {

@@ -83,6 +83,12 @@ export const CommunityHubPage: React.FC = () => {
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!errorBanner) return;
+    const timer = window.setTimeout(() => setErrorBanner(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [errorBanner]);
+
   // Create Room modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');

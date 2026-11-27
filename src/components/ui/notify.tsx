@@ -35,13 +35,13 @@ export const notify = {
   },
   warning(title: string, options?: NotifyOptions) {
     return sonnerToast.warning(title, {
-      ...toExternal(options, 6000),
+      ...toExternal(options, 4000),
       icon: <AlertTriangle aria-hidden="true" className={cn(iconClass, 'text-warning')} />,
     });
   },
   error(title: string, options?: NotifyOptions) {
     return sonnerToast.error(title, {
-      ...toExternal(options, Infinity),
+      ...toExternal(options, 4000),
       icon: <XCircle aria-hidden="true" className={cn(iconClass, 'text-danger')} />,
     });
   },

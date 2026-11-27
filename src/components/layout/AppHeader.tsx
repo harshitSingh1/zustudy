@@ -36,7 +36,7 @@ export function AppHeader() {
   }
 
   return (
-    <header className="mobile-safe-header sticky top-0 z-30 flex h-14 min-w-0 items-center justify-between gap-2 border-b border-border bg-background/85 px-2.5 backdrop-blur-md sm:h-16 sm:gap-3 sm:px-4 lg:h-[72px] lg:px-6">
+    <header className="mobile-safe-header sticky top-0 z-30 flex h-14 w-full max-w-full min-w-0 items-center justify-between gap-2 overflow-x-clip border-b border-border bg-background/85 px-2.5 backdrop-blur-md sm:h-16 sm:gap-3 sm:px-4 lg:h-[72px] lg:px-6">
       {/* Left: mobile brand + breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-2.5">
         <BrandLogo
@@ -54,7 +54,11 @@ export function AppHeader() {
           onOpenTour={handleOpenPageTour}
           className="hidden lg:block"
         />
-        <PWAInstallButton variant="compact" className="hidden xl:inline-flex" />
+        <PWAInstallButton
+          variant="compact"
+          alwaysShowOnMobile
+          className="inline-flex"
+        />
         <NotificationCenter />
         <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
         <ThemeToggle />

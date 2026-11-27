@@ -4,6 +4,7 @@ import { LayoutDashboard, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/components/layout/BrandLogo';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
@@ -129,8 +130,9 @@ export function LandingHeader() {
           ))}
         </nav>
 
-        {/* Right (Desktop): Language Selector, Theme Toggle, Auth CTAs */}
+        {/* Right (Desktop): Language Selector, Theme Toggle, Install, Auth CTAs */}
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <PWAInstallButton variant="compact" />
           <LanguageSelector />
           <ThemeToggle />
           <div aria-hidden="true" className="mx-1 h-5 w-px bg-border/80" />
@@ -163,8 +165,13 @@ export function LandingHeader() {
           )}
         </div>
 
-        {/* Right (Mobile Closed State): Dedicated Menu Button */}
-        <div className="flex shrink-0 items-center lg:hidden">
+        {/* Right (Mobile Closed State): Install App Icon & Dedicated Menu Button */}
+        <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          <PWAInstallButton
+            variant="compact"
+            alwaysShowOnMobile
+            className="inline-flex"
+          />
           <Button
             ref={menuButtonRef}
             type="button"

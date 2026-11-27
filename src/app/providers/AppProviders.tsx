@@ -2,6 +2,8 @@ import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { MobileInstallPopup } from '@/components/pwa/MobileInstallPopup';
+import { PWAUpdatePrompt } from '@/components/pwa/PWAUpdatePrompt';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
   applyThemeToDocument,
@@ -45,6 +47,8 @@ export function AppProviders({ children }: AppProvidersProps) {
     <MotionConfig reducedMotion={motionSettingByPreference[reducedMotion]}>
       <TooltipProvider delayDuration={300}>
         {children}
+        <MobileInstallPopup />
+        <PWAUpdatePrompt />
         <Toaster />
       </TooltipProvider>
     </MotionConfig>

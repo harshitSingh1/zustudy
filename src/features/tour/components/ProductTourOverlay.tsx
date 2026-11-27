@@ -18,7 +18,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { getTourModule } from '@/features/tour/tourSteps';
+import { getTourModule, isTourDisabledRoute } from '@/features/tour/tourSteps';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { useAdminStore } from '@/store/useAdminStore';
@@ -99,9 +99,11 @@ export function ProductTourOverlay() {
     void hydrateTourProgress(authUser.id);
   }, [authUser?.id, isTourHydrated, hydratedForUserId, hydrateTourProgress]);
 
+  const isAchievementRoute = isTourDisabledRoute(location.pathname);
+
   // Automatic first-visit detection for page tours (runs only after authoritative hydration)
   useEffect(() => {
-    if (isOverlayOpen) return;
+    if (isOverlayOpen || isAchievementRoute) return;
     if (authUser?.id && (!isTourHydrated || hydratedForUserId !== authUser.id)) {
       return;
     }
@@ -115,6 +117,7 @@ export function ProductTourOverlay() {
     return () => window.clearTimeout(timer);
   }, [
     location.pathname,
+    isAchievementRoute,
     isAdmin,
     isDeferred,
     isOverlayOpen,
@@ -146,7 +149,7 @@ export function ProductTourOverlay() {
 
   // Navigate to step route when needed
   useEffect(() => {
-    if (!isOverlayOpen || !currentStep) return;
+    if (!isOverlayOpen || !currentStep || isAchievementRoute) return;
 
     const cleanCurrent = location.pathname.split('?')[0];
     if (
@@ -156,7 +159,7 @@ export function ProductTourOverlay() {
     ) {
       navigate(currentStep.route);
     }
-  }, [isOverlayOpen, currentStep, location.pathname, navigate]);
+  }, [isOverlayOpen, currentStep, isAchievementRoute, location.pathname, navigate]);
 
   // Measure target element and compute anchored coachmark position
   const {
@@ -166,7 +169,7 @@ export function ProductTourOverlay() {
     coachmark,
     coachmarkRef,
   } = useTourTargetMeasurement({
-    enabled: Boolean(isOverlayOpen && currentStep),
+    enabled: Boolean(isOverlayOpen && currentStep && !isAchievementRoute),
     stepId: currentStep?.id ?? 'none',
     pathname: location.pathname,
     targetSelector: currentStep?.targetSelector,
@@ -176,7 +179,7 @@ export function ProductTourOverlay() {
 
   // Keyboard navigation
   useEffect(() => {
-    if (!isOverlayOpen) return;
+    if (!isOverlayOpen || isAchievementRoute) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -190,9 +193,9 @@ export function ProductTourOverlay() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOverlayOpen, skipTour, nextStep, prevStep]);
+  }, [isOverlayOpen, isAchievementRoute, skipTour, nextStep, prevStep]);
 
-  if (!isOverlayOpen || !currentStep) {
+  if (!isOverlayOpen || !currentStep || isAchievementRoute) {
     return null;
   }
 

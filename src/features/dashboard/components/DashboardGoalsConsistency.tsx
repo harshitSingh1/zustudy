@@ -68,12 +68,12 @@ export function DashboardGoalsConsistency({
         }
       />
 
-      <Card className="border-border bg-surface/95 shadow-card">
-        <CardContent className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-12">
+      <Card className="overflow-hidden border-border bg-surface/95 shadow-card">
+        <CardContent className="grid grid-cols-1 gap-5 p-3.5 sm:gap-6 sm:p-5 lg:grid-cols-12">
           {/* Left: Streak & Weekly Goal Summary */}
-          <div className="flex flex-col justify-between gap-4 lg:col-span-5">
+          <div className="flex min-w-0 flex-col justify-between gap-4 lg:col-span-5">
             {/* Current Streak */}
-            <div className="flex items-center gap-3.5 rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent p-4">
+            <div className="flex min-w-0 items-center gap-3.5 rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent p-3.5 sm:p-4">
               <span
                 className={cn(
                   'flex size-12 shrink-0 items-center justify-center rounded-2xl border shadow-sm',
@@ -84,7 +84,7 @@ export function DashboardGoalsConsistency({
               >
                 <Flame aria-hidden="true" className="size-6" />
               </span>
-              <div className="flex flex-col">
+              <div className="flex min-w-0 flex-col">
                 <span className="text-xs font-semibold uppercase tracking-wider text-foreground-soft">
                   {t('dashboard.goals.streakLabel')}
                 </span>
@@ -113,13 +113,13 @@ export function DashboardGoalsConsistency({
             </div>
 
             {/* Weekly Goal Progress Bar */}
-            <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-background/50 p-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-border bg-background/50 p-3.5 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground-soft">
-                  <Target aria-hidden="true" className="size-3.5 text-primary" />
+                  <Target aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
                   {t('dashboard.goals.weeklyTarget')}
                 </span>
-                <Badge variant="primary" icon={<Trophy className="size-3" />}>
+                <Badge variant="primary" icon={<Trophy className="size-3" />} className="max-w-full truncate">
                   {primaryGoalOption ? t(primaryGoalOption.labelKey) : goalsSummary.primaryGoal}
                 </Badge>
               </div>
@@ -132,7 +132,7 @@ export function DashboardGoalsConsistency({
                 tone="secondary"
               />
 
-              <div className="flex items-center justify-between text-xs text-foreground-soft">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-foreground-soft">
                 <span>
                   {t('dashboard.goals.weeklyProgress')
                     .replace('{actual}', weeklyActualFormatted)
@@ -146,20 +146,20 @@ export function DashboardGoalsConsistency({
           </div>
 
           {/* Right: 7-Day Visual Activity Chart */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-background/40 p-4 lg:col-span-7">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CalendarCheck2 aria-hidden="true" className="size-4 text-primary" />
-                <h3 className="font-heading text-sm font-bold text-foreground sm:text-base">
+          <div className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border bg-background/40 p-3 sm:p-4 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <CalendarCheck2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                <h3 className="truncate font-heading text-sm font-bold text-foreground sm:text-base">
                   {t('dashboard.goals.weeklyActivityTitle')}
                 </h3>
               </div>
-              <span className="text-xs font-semibold text-foreground-soft numeric-tabular">
+              <span className="shrink-0 text-xs font-semibold text-foreground-soft numeric-tabular">
                 {weeklyActualFormatted} / {weeklyTargetFormatted}
               </span>
             </div>
 
-            <div className="grid grid-cols-7 gap-2 pt-1">
+            <div className="grid grid-cols-7 gap-1 pt-1 sm:gap-2">
               {goalsSummary.weeklyDays.map((dayItem) => {
                 const weekdayMeta = WEEKDAYS.find((w) => w.day === dayItem.dayOfWeek);
                 const label = weekdayMeta ? t(weekdayMeta.shortKey) : String(dayItem.dayOfWeek);
@@ -177,7 +177,7 @@ export function DashboardGoalsConsistency({
                   <div
                     key={dayItem.date}
                     className={cn(
-                      'flex flex-col items-center gap-2 rounded-xl border p-2.5 transition-colors',
+                      'flex min-w-0 flex-col items-center gap-1.5 rounded-xl border px-1 py-2 transition-colors sm:gap-2 sm:p-2.5',
                       dayItem.hasActivity
                         ? 'border-primary/35 bg-primary/8'
                         : 'border-border bg-surface/75',
@@ -188,11 +188,11 @@ export function DashboardGoalsConsistency({
                         : t('dashboard.goals.restDay')
                     }
                   >
-                    <span className="text-xs font-bold text-foreground-soft">
+                    <span className="max-w-full truncate text-[10px] font-bold text-foreground-soft sm:text-xs">
                       {label}
                     </span>
 
-                    <div className="relative flex h-24 w-4 items-end overflow-hidden rounded-full bg-surface-hover">
+                    <div className="relative flex h-24 w-3 items-end overflow-hidden rounded-full bg-surface-hover sm:w-4">
                       <div
                         className={cn(
                           'w-full rounded-full transition-all duration-standard',
@@ -211,7 +211,7 @@ export function DashboardGoalsConsistency({
                       />
                     </div>
 
-                    <span className="text-[11px] font-semibold text-foreground-subtle numeric-tabular">
+                    <span className="max-w-full truncate text-[10px] font-semibold text-foreground-subtle numeric-tabular sm:text-[11px]">
                       {dayItem.actualMinutes > 0
                         ? formatDuration(dayItem.actualMinutes * 60_000)
                         : dayItem.isScheduledStudyDay

@@ -4,7 +4,6 @@ import { AppSidebar } from '@/components/layout/AppSidebar';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { MobileBottomNavigation } from '@/components/layout/MobileBottomNavigation';
 import { NetworkStatusIndicator } from '@/components/pwa/NetworkStatusIndicator';
-import { PWAUpdatePrompt } from '@/components/pwa/PWAUpdatePrompt';
 import { ActiveFocusSessionBanner } from '@/features/focus/components/ActiveFocusSessionBanner';
 import { LevelUpCelebrationDialog } from '@/features/gamification/components/LevelUpCelebrationDialog';
 import { ProductTourOverlay } from '@/features/tour/components/ProductTourOverlay';
@@ -120,7 +119,7 @@ export function AppLayout() {
   }, [authUser?.id]);
 
   return (
-    <div className="mobile-app-shell flex min-h-dvh min-w-0 bg-background">
+    <div className="mobile-app-shell flex min-h-svh min-w-0 max-w-full overflow-x-clip bg-background">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
@@ -134,7 +133,7 @@ export function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] focus:outline-none lg:pb-0"
+          className="min-w-0 flex-1 overflow-x-clip pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] focus:outline-none lg:pb-0"
         >
           <Outlet />
         </main>
@@ -144,7 +143,6 @@ export function AppLayout() {
       <ProFeatureDialog />
       <ProductTourOverlay />
       <NetworkStatusIndicator />
-      <PWAUpdatePrompt />
     </div>
   );
 }

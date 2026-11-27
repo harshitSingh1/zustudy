@@ -33,7 +33,7 @@ export function LandingPage() {
   }, [location.hash, location.pathname]);
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="min-h-svh max-w-full overflow-x-clip bg-background text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-4 focus:py-2"
@@ -41,7 +41,7 @@ export function LandingPage() {
         {t('landing.skip')}
       </a>
       <LandingHeader />
-      <main id="main-content">
+      <main id="main-content" className="overflow-x-clip">
         <HeroSection />
         <HowItWorksSection />
         <FeaturesSection />

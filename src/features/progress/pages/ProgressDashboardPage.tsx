@@ -1,9 +1,7 @@
 import React, { useEffect } from 'react';
 import {
-  Check,
   Lock,
   Play,
-  RotateCcw,
   Trophy,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,11 +9,6 @@ import { ProBadge } from '@/components/membership/ProBadge';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { canLaunchSpeedMathEndlessSurvival } from '@/services/membership/membershipGates';
-import {
-  ALL_MAIN_SPEED_MATH_TOPIC_IDS,
-  getLocalizedMainTopicLabel,
-  SPEED_MATH_MAIN_TOPICS,
-} from '@/services/iq-arena/engine/topicRegistry';
 import { useIqArenaStore } from '@/store/useIqArenaStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
@@ -24,6 +17,7 @@ import { GridRecallView } from '../components/GridRecallView';
 import { IqArenaArtwork3D } from '../components/IqArenaArtwork3D';
 import { getIqArenaCopy } from '../components/iqArenaCopy';
 import { PatternForgeView } from '../components/PatternForgeView';
+import { SpeedMathConfigControls } from '../components/SpeedMathConfigControls';
 import { SpeedMathSprintView } from '../components/SpeedMathSprintView';
 import { WordHuntView } from '../components/WordHuntView';
 
@@ -43,6 +37,7 @@ export const ProgressDashboardPage: React.FC = () => {
     selectedMainTopics,
     toggleMainTopic,
     resetMainTopics,
+    clearTopics,
     getBestForGameMode,
   } = useIqArenaStore();
 
@@ -80,7 +75,7 @@ export const ProgressDashboardPage: React.FC = () => {
     return (
       <div
         data-testid="progress-dashboard-page"
-        className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8"
+        className="mx-auto w-full max-w-6xl px-2.5 py-3 sm:px-6 sm:py-6 lg:px-8"
       >
         <SpeedMathSprintView
           language={language}
@@ -132,13 +127,10 @@ export const ProgressDashboardPage: React.FC = () => {
     );
   }
 
-  const hasDeselectedTopics =
-    selectedMainTopics.length < ALL_MAIN_SPEED_MATH_TOPIC_IDS.length;
-
   return (
     <div
       data-testid="progress-dashboard-page"
-      className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8"
+      className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8"
     >
 
       {/* SECTION 1: SPEED MATH SPRINT */}
@@ -146,20 +138,20 @@ export const ProgressDashboardPage: React.FC = () => {
         aria-label={copy.speedMathTitle}
         data-testid="featured-speed-math-card"
         data-tour-target="iq-arena.speed-math"
-        className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-md dark:border-slate-800 dark:bg-slate-900/95 sm:p-8 space-y-6"
+        className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-md sm:space-y-6 sm:rounded-3xl sm:p-8 dark:border-slate-800 dark:bg-slate-900/95"
       >
         {/* Short Heading */}
         <div className="space-y-1">
-          <h2 className="font-heading text-[22px] font-black tracking-tight text-slate-900 dark:text-white sm:text-[26px]">
+          <h2 className="font-heading text-xl font-black tracking-tight text-slate-900 sm:text-[26px] dark:text-white">
             {copy.speedMathTitle}
           </h2>
-          <p className="text-[15px] text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-slate-600 sm:text-[15px] dark:text-slate-300">
             {copy.speedMathSub}
           </p>
         </div>
 
         {/* Two Dedicated Side-by-Side Game-Mode Panels */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
           {/* Panel 1: Time Attack */}
           <div
             role="button"
@@ -173,41 +165,41 @@ export const ProgressDashboardPage: React.FC = () => {
               }
             }}
             className={cn(
-              'group flex flex-col justify-between rounded-2xl border-2 p-5 text-left transition-all duration-200 cursor-pointer',
+              'group flex flex-col justify-between rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer sm:p-5',
               'border-cyan-500/35 bg-gradient-to-b from-cyan-50/60 via-white to-violet-50/40 hover:border-cyan-500 hover:shadow-lg',
               'dark:border-cyan-500/30 dark:from-slate-900 dark:via-slate-900 dark:to-cyan-950/30 dark:hover:border-cyan-400',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500',
             )}
           >
-            <div className="space-y-4">
+            <div className="space-y-3 sm:space-y-4">
               <IqArenaArtwork3D
                 variant="speed_math_time_attack"
-                className="h-36 w-full sm:h-40"
+                className="h-28 w-full sm:h-40"
               />
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
+              <div className="space-y-1.5 sm:space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-heading text-lg font-black text-slate-900 sm:text-[22px] dark:text-white">
                     {copy.timeAttackLabel}
                   </h3>
-                  <span className="rounded-lg bg-cyan-500/15 px-3 py-1 font-mono text-[13px] font-bold text-cyan-800 dark:bg-cyan-400/15 dark:text-cyan-200">
+                  <span className="rounded-lg bg-cyan-500/15 px-2.5 py-1 font-mono text-xs font-bold text-cyan-800 sm:px-3 sm:text-[13px] dark:bg-cyan-400/15 dark:text-cyan-200">
                     {copy.timeAttackLimitBadge}
                   </span>
                 </div>
 
-                <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
+                <p className="text-sm leading-relaxed text-slate-600 sm:text-[15px] dark:text-slate-300">
                   {copy.timeAttackDesc}
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 space-y-3.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
-              <div className="flex items-center justify-between text-[14px]">
+            <div className="mt-4 space-y-3 border-t border-slate-200/80 pt-3.5 sm:mt-5 sm:space-y-3.5 sm:pt-4 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs sm:text-[14px]">
                 <span className="font-semibold text-slate-500 dark:text-slate-400">
                   {copy.bestScoreLabel}
                 </span>
                 {timeAttackBest ? (
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                     {timeAttackBest.bestScore} pts
                     {timeAttackBest.bestAccuracy != null
                       ? ` • ${Math.round(timeAttackBest.bestAccuracy)}%`
@@ -227,7 +219,7 @@ export const ProgressDashboardPage: React.FC = () => {
                   e.stopPropagation();
                   launchSpeedMathMode('time_attack');
                 }}
-                className="w-full gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 py-3 text-[15px] font-bold text-white shadow-sm hover:from-cyan-500 hover:to-blue-500"
+                className="min-h-[44px] w-full gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 py-2.5 text-sm font-bold text-white shadow-sm hover:from-cyan-500 hover:to-blue-500 sm:py-3 sm:text-[15px]"
               >
                 <Play className="h-4 w-4 fill-current" />
                 {copy.startTimeAttackBtn}
@@ -248,22 +240,22 @@ export const ProgressDashboardPage: React.FC = () => {
               }
             }}
             className={cn(
-              'group flex flex-col justify-between rounded-2xl border-2 p-5 text-left transition-all duration-200 cursor-pointer',
+              'group flex flex-col justify-between rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer sm:p-5',
               'border-violet-500/35 bg-gradient-to-b from-violet-50/60 via-white to-lime-50/30 hover:border-violet-500 hover:shadow-lg',
               'dark:border-violet-500/30 dark:from-slate-900 dark:via-slate-900 dark:to-violet-950/30 dark:hover:border-violet-400',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500',
             )}
           >
-            <div className="space-y-4">
+            <div className="space-y-3 sm:space-y-4">
               <IqArenaArtwork3D
                 variant="speed_math_endless_survival"
-                className="h-36 w-full sm:h-40"
+                className="h-28 w-full sm:h-40"
               />
 
-              <div className="space-y-2">
+              <div className="space-y-1.5 sm:space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
+                    <h3 className="font-heading text-lg font-black text-slate-900 sm:text-[22px] dark:text-white">
                       {copy.endlessSurvivalLabel}
                     </h3>
                     <ProBadge
@@ -271,24 +263,24 @@ export const ProgressDashboardPage: React.FC = () => {
                       variant={isProMember ? 'active' : 'default'}
                     />
                   </div>
-                  <span className="rounded-lg bg-violet-500/15 px-3 py-1 font-mono text-[13px] font-bold text-violet-800 dark:bg-violet-400/15 dark:text-violet-200">
+                  <span className="rounded-lg bg-violet-500/15 px-2.5 py-1 font-mono text-xs font-bold text-violet-800 sm:px-3 sm:text-[13px] dark:bg-violet-400/15 dark:text-violet-200">
                     {copy.endlessSurvivalLimitBadge}
                   </span>
                 </div>
 
-                <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
+                <p className="text-sm leading-relaxed text-slate-600 sm:text-[15px] dark:text-slate-300">
                   {copy.endlessSurvivalDesc}
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 space-y-3.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
-              <div className="flex items-center justify-between text-[14px]">
+            <div className="mt-4 space-y-3 border-t border-slate-200/80 pt-3.5 sm:mt-5 sm:space-y-3.5 sm:pt-4 dark:border-slate-800">
+              <div className="flex items-center justify-between text-xs sm:text-[14px]">
                 <span className="font-semibold text-slate-500 dark:text-slate-400">
                   {copy.bestStreakLabel}
                 </span>
                 {endlessBest ? (
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                     {endlessBest.bestStreak} streak
                   </span>
                 ) : (
@@ -307,7 +299,7 @@ export const ProgressDashboardPage: React.FC = () => {
                   launchSpeedMathMode('endless_survival');
                 }}
                 className={cn(
-                  'w-full gap-2 rounded-xl py-3 text-[15px] font-bold text-white shadow-sm',
+                  'min-h-[44px] w-full gap-2 rounded-xl py-2.5 text-sm font-bold text-white shadow-sm sm:py-3 sm:text-[15px]',
                   canPlayEndlessSurvival
                     ? 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500'
                     : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600',
@@ -329,118 +321,17 @@ export const ProgressDashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Simplified 10-Topic Selector & Answer Format */}
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-5 dark:border-slate-800 dark:bg-slate-950/50 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-[16px] font-bold text-slate-900 dark:text-white">
-              {copy.selectTopicsHeading}
-            </h3>
-
-            {hasDeselectedTopics && (
-              <button
-                type="button"
-                data-testid="speed-math-reset-topics"
-                onClick={resetMainTopics}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-[13px] font-bold text-cyan-800 hover:bg-cyan-500/20 dark:text-cyan-200"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {copy.resetTopicsBtn}
-              </button>
-            )}
-          </div>
-
-          <div
-            data-testid="speed-math-main-topics-grid"
-            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
-          >
-            {SPEED_MATH_MAIN_TOPICS.map((topic) => {
-              const isSelected = selectedMainTopics.includes(topic.id);
-              return (
-                <button
-                  key={topic.id}
-                  type="button"
-                  data-testid={`speed-math-topic-${topic.id}`}
-                  aria-pressed={isSelected}
-                  onClick={() => toggleMainTopic(topic.id)}
-                  className={cn(
-                    'flex items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-[15px] font-bold transition-all duration-150',
-                    'hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500',
-                    isSelected
-                      ? 'border-cyan-500 bg-gradient-to-br from-cyan-500/15 to-violet-500/15 text-slate-900 shadow-2xs dark:border-cyan-400 dark:from-cyan-500/20 dark:to-violet-500/20 dark:text-white'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400',
-                  )}
-                >
-                  <span className="leading-snug">
-                    {getLocalizedMainTopicLabel(topic, language)}
-                  </span>
-                  <span
-                    className={cn(
-                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-extrabold',
-                      isSelected
-                        ? 'bg-cyan-600 text-white dark:bg-cyan-400 dark:text-slate-950'
-                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-                    )}
-                  >
-                    {isSelected ? (
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
-                    ) : (
-                      topic.symbol
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedMainTopics.length === 0 && (
-            <p
-              role="alert"
-              className="text-[14px] font-semibold text-amber-600 dark:text-amber-400"
-            >
-              {copy.selectAtLeastOneTopicWarning}
-            </p>
-          )}
-
-          {/* Answer Format Segmented Control */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
-            <span className="text-[15px] font-bold text-slate-800 dark:text-slate-200">
-              {copy.answerFormatLabel}
-            </span>
-
-            <div
-              role="group"
-              aria-label={copy.answerFormatLabel}
-              className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900"
-            >
-              <button
-                type="button"
-                data-testid="format-toggle-numeric"
-                onClick={() => setSelectedAnswerFormat('numeric')}
-                className={cn(
-                  'rounded-lg px-4 py-2 text-[14px] font-bold transition-all',
-                  selectedAnswerFormat === 'numeric'
-                    ? 'bg-cyan-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300',
-                )}
-              >
-                {copy.numericInputLabel}
-              </button>
-              <button
-                type="button"
-                data-testid="format-toggle-mcq"
-                onClick={() => setSelectedAnswerFormat('mcq')}
-                className={cn(
-                  'rounded-lg px-4 py-2 text-[14px] font-bold transition-all',
-                  selectedAnswerFormat === 'mcq'
-                    ? 'bg-cyan-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300',
-                )}
-              >
-                {copy.mcqInputLabel}
-              </button>
-            </div>
-          </div>
-        </div>
+        {/* Answer Format (above) + Topics (below; multiselect dropdown on mobile) */}
+        <SpeedMathConfigControls
+          language={language}
+          copy={copy}
+          selectedAnswerFormat={selectedAnswerFormat}
+          onChangeAnswerFormat={setSelectedAnswerFormat}
+          selectedMainTopics={selectedMainTopics}
+          onToggleMainTopic={toggleMainTopic}
+          onResetMainTopics={resetMainTopics}
+          onClearTopics={clearTopics}
+        />
       </section>
 
       {/* SECTION 2: MORE GAMES (Pattern Forge, Grid Recall, Word Hunt) */}

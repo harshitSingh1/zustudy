@@ -1,6 +1,12 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PWAUpdatePrompt } from '@/components/pwa/PWAUpdatePrompt';
+import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import {
+  MobileInstallPopup,
+  MOBILE_INSTALL_POPUP_AUTO_HIDE_MS,
+} from '@/components/pwa/MobileInstallPopup';
+import { resetPWAInstallStateForTesting } from '@/hooks/usePWAInstall';
 import {
   swUpdateManager,
   type ServiceWorkerLike,
@@ -12,6 +18,23 @@ import { translate } from '@/i18n';
 import { enPwa } from '@/i18n/locales/en/pwa';
 import { hiPwa } from '@/i18n/locales/hi/pwa';
 import { hinglishPwa } from '@/i18n/locales/hinglish/pwa';
+
+function mockMatchMedia(matchesMap: Record<string, boolean>) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: Boolean(matchesMap[query]),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
 
 function createMockWorker(options?: {
   scriptURL?: string;
@@ -56,14 +79,24 @@ function createMockWorker(options?: {
   return worker;
 }
 
-describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests', () => {
+describe('PWA Auto-Update Lifecycle, Mobile Install Icon & First-Time Popup Tests', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.useRealTimers();
     window.localStorage.clear();
     window.sessionStorage.clear();
+    mockMatchMedia({
+      '(display-mode: standalone)': false,
+      '(max-width: 767px)': false,
+    });
     swUpdateManager.resetForTesting();
+    resetPWAInstallStateForTesting();
     useFocusStore.setState({ activeTimer: null });
     await usePreferenceStore.getState().setInterfaceLanguage('en');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('1. Dictionary Verification in All Locales', () => {
@@ -74,106 +107,42 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
       'pwa.updateNow',
       'pwa.updateDeferredFocus',
       'pwa.dismiss',
+      'pwa.mobilePopupTitle',
+      'pwa.mobilePopupDesc',
+      'pwa.installCta',
+      'pwa.installMobileTitle',
     ] as const;
 
-    it('contains all required PWA keys in English dictionary', () => {
-      requiredKeys.forEach((key) => {
-        expect(enPwa[key]).toBeDefined();
-        expect(enPwa[key].length).toBeGreaterThan(0);
-        expect(enPwa[key]).not.toContain('pwa.');
-      });
-      expect(enPwa['pwa.updateAvailableTitle']).toBe('A new version is available');
-      expect(enPwa['pwa.updateAvailableDesc']).toBe(
-        'Update ZUSTUDY to enjoy the latest improvements.',
-      );
-      expect(enPwa['pwa.updateLater']).toBe('Later');
-      expect(enPwa['pwa.updateNow']).toBe('Update now');
-    });
+    it('contains all required PWA keys in English, Hindi, and Hinglish dictionaries', () => {
+      for (const dict of [enPwa, hiPwa, hinglishPwa]) {
+        requiredKeys.forEach((key) => {
+          expect(dict[key]).toBeDefined();
+          expect(dict[key].length).toBeGreaterThan(0);
+          expect(dict[key]).not.toContain('pwa.');
+        });
+      }
 
-    it('contains all required PWA keys in Hindi dictionary', () => {
-      requiredKeys.forEach((key) => {
-        expect(hiPwa[key]).toBeDefined();
-        expect(hiPwa[key].length).toBeGreaterThan(0);
-        expect(hiPwa[key]).not.toContain('pwa.');
-      });
-      expect(hiPwa['pwa.updateAvailableTitle']).toBe('नया संस्करण उपलब्ध है');
-      expect(hiPwa['pwa.updateLater']).toBe('बाद में');
-      expect(hiPwa['pwa.updateNow']).toBe('अभी अपडेट करें');
-    });
-
-    it('contains all required PWA keys in Hinglish dictionary', () => {
-      requiredKeys.forEach((key) => {
-        expect(hinglishPwa[key]).toBeDefined();
-        expect(hinglishPwa[key].length).toBeGreaterThan(0);
-        expect(hinglishPwa[key]).not.toContain('pwa.');
-      });
-      expect(hinglishPwa['pwa.updateAvailableTitle']).toBe('Ek naya version available hai');
-      expect(hinglishPwa['pwa.updateLater']).toBe('Baad mein');
-      expect(hinglishPwa['pwa.updateNow']).toBe('Update karein');
-    });
-
-    it('resolves translations via the translate() function across all three locales', () => {
-      expect(translate('en', 'pwa.updateAvailableTitle')).toBe('A new version is available');
-      expect(translate('hi', 'pwa.updateAvailableTitle')).toBe('नया संस्करण उपलब्ध है');
-      expect(translate('hinglish', 'pwa.updateAvailableTitle')).toBe(
-        'Ek naya version available hai',
-      );
+      expect(translate('en', 'pwa.mobilePopupTitle')).toBe('Install ZUSTUDY App');
+      expect(translate('hi', 'pwa.mobilePopupTitle')).toBe('ZUSTUDY ऐप इंस्टॉल करें');
+      expect(translate('hinglish', 'pwa.mobilePopupTitle')).toBe('ZUSTUDY App install karein');
     });
   });
 
-  describe('2. Component Rendering & Dynamic Locale Switching', () => {
-    it('renders the update notification without displaying any raw pwa.* identifiers', () => {
+  describe('2. Silent Automatic Service Worker Updates (No User Prompt)', () => {
+    it('never renders a manual update prompt UI', () => {
       act(() => {
         swUpdateManager.setNeedRefreshForTesting(true, 'v1.0.1');
       });
 
       render(<PWAUpdatePrompt />);
-
-      const prompt = screen.getByTestId('pwa-update-prompt');
-      expect(prompt).toBeInTheDocument();
-      expect(screen.getByText('A new version is available')).toBeInTheDocument();
-      expect(
-        screen.getByText('Update ZUSTUDY to enjoy the latest improvements.'),
-      ).toBeInTheDocument();
-      expect(screen.getByText('Later')).toBeInTheDocument();
-      expect(screen.getByText('Update now')).toBeInTheDocument();
-
-      expect(prompt.textContent).not.toContain('pwa.updateAvailableTitle');
-      expect(prompt.textContent).not.toContain('pwa.updateAvailableDesc');
-      expect(prompt.textContent).not.toContain('pwa.updateLater');
-      expect(prompt.textContent).not.toContain('pwa.updateNow');
+      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+      expect(swUpdateManager.getSnapshot().needRefresh).toBe(false);
     });
 
-    it('switches text dynamically to Hindi and Hinglish when user preference changes', async () => {
-      act(() => {
-        swUpdateManager.setNeedRefreshForTesting(true, 'v1.0.1');
-      });
+    it('First visit with no active worker does not reload or prompt', async () => {
+      const reloadSpy = vi.fn();
+      swUpdateManager.setReloadHandlerForTesting(reloadSpy);
 
-      const { rerender } = render(<PWAUpdatePrompt />);
-      expect(screen.getByText('A new version is available')).toBeInTheDocument();
-
-      await usePreferenceStore.getState().setInterfaceLanguage('hi');
-      rerender(<PWAUpdatePrompt />);
-
-      await waitFor(() => {
-        expect(screen.getByText('नया संस्करण उपलब्ध है')).toBeInTheDocument();
-        expect(screen.getByText('बाद में')).toBeInTheDocument();
-        expect(screen.getByText('अभी अपडेट करें')).toBeInTheDocument();
-      });
-
-      await usePreferenceStore.getState().setInterfaceLanguage('hinglish');
-      rerender(<PWAUpdatePrompt />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Ek naya version available hai')).toBeInTheDocument();
-        expect(screen.getByText('Baad mein')).toBeInTheDocument();
-        expect(screen.getByText('Update karein')).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('3. Complete 12-Scenario Service Worker Update Lifecycle', () => {
-    it('Case 1: First visit with no waiting worker -> no notification appears', async () => {
       const reg: ServiceWorkerRegistrationLike = {
         waiting: null,
         installing: createMockWorker({ version: '1.0.0', state: 'installing' }),
@@ -186,94 +155,10 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
 
       render(<PWAUpdatePrompt />);
       expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-      expect(swUpdateManager.getSnapshot().needRefresh).toBe(false);
+      expect(reloadSpy).not.toHaveBeenCalled();
     });
 
-    it('Case 2: Returning visit with the same active worker and no waiting worker -> no notification', async () => {
-      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const reg: ServiceWorkerRegistrationLike = {
-        waiting: null,
-        installing: null,
-        active: activeWorker,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(reg);
-      });
-
-      render(<PWAUpdatePrompt />);
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-    });
-
-    it('Case 3: Genuine new worker waiting alongside an active worker -> one notification appears', async () => {
-      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const waitingWorker = createMockWorker({ version: '1.1.0', state: 'installed' });
-      const reg: ServiceWorkerRegistrationLike = {
-        waiting: waitingWorker,
-        installing: null,
-        active: activeWorker,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(reg);
-      });
-
-      render(<PWAUpdatePrompt />);
-      expect(screen.getByTestId('pwa-update-prompt')).toBeInTheDocument();
-      expect(swUpdateManager.getSnapshot().pendingVersionId).toBe('sw-ver:1.1.0');
-    });
-
-    it('Case 4: Clicking Later -> notification disappears without triggering worker activation', async () => {
-      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const waitingWorker = createMockWorker({ version: '1.1.0', state: 'installed' });
-      const reg: ServiceWorkerRegistrationLike = {
-        waiting: waitingWorker,
-        installing: null,
-        active: activeWorker,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(reg);
-      });
-
-      render(<PWAUpdatePrompt />);
-      fireEvent.click(screen.getByTestId('pwa-update-later'));
-
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-      expect(waitingWorker.postMessage).not.toHaveBeenCalled();
-      expect(swUpdateManager.getSnapshot().status).toBe('dismissed');
-      expect(swUpdateManager.getSnapshot().activatedVersionId).toBeNull();
-    });
-
-    it('Case 5: Clicking X close -> notification disappears and does not reopen on rerender or re-check', async () => {
-      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const waitingWorker = createMockWorker({ version: '1.1.0', state: 'installed' });
-      const reg: ServiceWorkerRegistrationLike = {
-        waiting: waitingWorker,
-        installing: null,
-        active: activeWorker,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(reg);
-      });
-
-      const { rerender } = render(<PWAUpdatePrompt />);
-      const dismissBtn = screen.getByTestId('pwa-update-dismiss');
-      expect(dismissBtn).toHaveAttribute('aria-label', 'Dismiss');
-      fireEvent.click(dismissBtn);
-
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-
-      // Re-rendering or re-evaluating the same waiting worker must not re-open the notification
-      rerender(<PWAUpdatePrompt />);
-      await act(async () => {
-        await swUpdateManager.checkRegistrationForWaitingUpdate(reg);
-      });
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-    });
-
-    it('Cases 6, 7 & 12: Clicking Update now activates waiting worker, reloads once, and never prompts again for that installed version', async () => {
+    it('Automatically activates a genuinely new waiting worker, reloads once, and never loops', async () => {
       const reloadSpy = vi.fn();
       swUpdateManager.setReloadHandlerForTesting(reloadSpy);
 
@@ -285,80 +170,35 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
         active: activeWorker,
       };
 
+      render(<PWAUpdatePrompt />);
+
       await act(async () => {
         await swUpdateManager.attachRegistration(reg);
       });
 
-      const { unmount } = render(<PWAUpdatePrompt />);
-      expect(screen.getByTestId('pwa-update-prompt')).toBeInTheDocument();
-
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('pwa-update-now'));
-      });
-
-      // Verify SKIP_WAITING message was sent to the waiting worker
+      // Never prompts user
+      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+      // Automatically sent SKIP_WAITING and reloaded exactly once
       expect(waitingWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-      // Verify reload was called exactly once (no reload loop)
       expect(reloadSpy).toHaveBeenCalledTimes(1);
-      // Even if controllerchange fires again, reload must not be called a second time
+
+      // Duplicate controllerchange does not reload again
       act(() => {
         swUpdateManager.handleControllerChange();
       });
       expect(reloadSpy).toHaveBeenCalledTimes(1);
 
-      // Notification is cleared
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
-      unmount();
-
-      // Simulate subsequent visit / reload where the browser checks version 1.2.0 again
+      // Re-evaluating the exact same already-activated version does not reload again
       await act(async () => {
         await swUpdateManager.evaluateWaitingWorker(
           createMockWorker({ version: '1.2.0', state: 'installed' }),
           reg,
         );
       });
-
-      render(<PWAUpdatePrompt />);
-      // Must NOT show notification for already-activated version 1.2.0
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('Case 8: A later, genuinely newer worker version (v1.3.0) triggers the update notification again', async () => {
-      const reloadSpy = vi.fn();
-      swUpdateManager.setReloadHandlerForTesting(reloadSpy);
-
-      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const workerV120 = createMockWorker({ version: '1.2.0', state: 'installed' });
-      const reg: ServiceWorkerRegistrationLike = {
-        waiting: workerV120,
-        installing: null,
-        active: activeWorker,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(reg);
-        await swUpdateManager.triggerUpdate();
-      });
-      expect(swUpdateManager.getSnapshot().needRefresh).toBe(false);
-
-      // Now a newer version v1.3.0 arrives
-      const workerV130 = createMockWorker({ version: '1.3.0', state: 'installed' });
-      const nextReg: ServiceWorkerRegistrationLike = {
-        waiting: workerV130,
-        installing: null,
-        active: workerV120,
-      };
-
-      await act(async () => {
-        await swUpdateManager.attachRegistration(nextReg);
-      });
-
-      render(<PWAUpdatePrompt />);
-      expect(screen.getByTestId('pwa-update-prompt')).toBeInTheDocument();
-      expect(swUpdateManager.getSnapshot().pendingVersionId).toBe('sw-ver:1.3.0');
-    });
-
-    it('Cases 9 & 10: Preserves authentication tokens and local student study records during update activation', async () => {
+    it('Preserves authentication tokens and local student study records during auto-update', async () => {
       swUpdateManager.setReloadHandlerForTesting(vi.fn());
 
       window.localStorage.setItem('sb-zustudy-auth-token', JSON.stringify({ access_token: 'jwt_123' }));
@@ -374,7 +214,6 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
           installing: null,
           active: activeWorker,
         });
-        await swUpdateManager.triggerUpdate();
       });
 
       expect(window.localStorage.getItem('sb-zustudy-auth-token')).toContain('jwt_123');
@@ -382,14 +221,48 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
       expect(window.localStorage.getItem('zustudy.v1.subjects')).toContain('Physics');
     });
 
-    it('Case 11: Multiple component mounts share singleton state and do not duplicate registration listeners', async () => {
-      const addEventListenerSpy = vi.fn();
+    it('Silently defers auto-update during an active running focus timer and activates once stopped', async () => {
+      const reloadSpy = vi.fn();
+      swUpdateManager.setReloadHandlerForTesting(reloadSpy);
+
+      useFocusStore.setState({
+        activeTimer: {
+          status: 'running',
+        } as never,
+      });
+
       const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
-      const waitingWorker = createMockWorker({ version: '1.5.0', state: 'installed' });
+      const waitingWorker = createMockWorker({ version: '2.1.0', state: 'installed' });
+
+      await act(async () => {
+        await swUpdateManager.attachRegistration({
+          waiting: waitingWorker,
+          installing: null,
+          active: activeWorker,
+        });
+      });
+
+      // Protected active focus session: no reload and no prompt
+      expect(reloadSpy).not.toHaveBeenCalled();
+      expect(waitingWorker.postMessage).not.toHaveBeenCalled();
+
+      // Once focus timer stops, deferred update activates automatically
+      await act(async () => {
+        useFocusStore.setState({ activeTimer: null });
+        await Promise.resolve();
+      });
+
+      expect(waitingWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('Does not duplicate registration updatefound listeners on repeated attach calls', async () => {
+      swUpdateManager.setReloadHandlerForTesting(vi.fn());
+      const addEventListenerSpy = vi.fn();
       const reg: ServiceWorkerRegistrationLike = {
-        waiting: waitingWorker,
+        waiting: null,
         installing: null,
-        active: activeWorker,
+        active: createMockWorker({ version: '1.0.0', state: 'activated' }),
         addEventListener: addEventListenerSpy,
       };
 
@@ -399,38 +272,123 @@ describe('PWA Update Notification, Service Worker Lifecycle & Localization Tests
         await swUpdateManager.attachRegistration(reg);
       });
 
-      // updatefound listener is registered only once on the same registration object
       expect(addEventListenerSpy).toHaveBeenCalledTimes(1);
+    });
+  });
 
-      const { unmount } = render(<PWAUpdatePrompt />);
-      fireEvent.click(screen.getByTestId('pwa-update-later'));
-      unmount();
+  describe('3. Mobile Navbar Install App Icon', () => {
+    it('renders compact install icon on mobile devices when alwaysShowOnMobile is enabled and portals guide modal to document.body', () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': false,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
 
-      // Mounting PWAUpdatePrompt again after route change keeps the dismissed state
-      render(<PWAUpdatePrompt />);
-      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+      const { container } = render(
+        <header>
+          <PWAInstallButton variant="compact" alwaysShowOnMobile />
+        </header>,
+      );
+
+      const installBtn = screen.getByTestId('pwa-install-button');
+      expect(installBtn).toBeInTheDocument();
+
+      fireEvent.click(installBtn);
+      const modal = screen.getByTestId('pwa-install-guide-modal');
+      expect(modal).toBeInTheDocument();
+      // Portaled to document.body so sticky header transforms cannot clip it
+      expect(modal.parentElement).toBe(document.body);
+      expect(container.contains(modal)).toBe(false);
     });
 
-    it('shows deferred focus protection message when update is clicked during an active focus timer session', async () => {
-      useFocusStore.setState({
-        activeTimer: {
-          status: 'running',
-        } as never,
+    it('hides install icon when already running in standalone installed mode', () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': true,
+        '(max-width: 767px)': true,
       });
+      resetPWAInstallStateForTesting();
+
+      render(<PWAInstallButton variant="compact" alwaysShowOnMobile />);
+      expect(screen.queryByTestId('pwa-install-button')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('4. Mobile Install Popup (4s Auto-Dismiss + Shown Whenever App Not Installed)', () => {
+    it('shows on mobile when app is not installed and auto-removes after 4 seconds', () => {
+      vi.useFakeTimers();
+      expect(MOBILE_INSTALL_POPUP_AUTO_HIDE_MS).toBe(4000);
+      mockMatchMedia({
+        '(display-mode: standalone)': false,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      render(<MobileInstallPopup />);
+
+      expect(screen.getByTestId('mobile-install-popup')).toBeInTheDocument();
 
       act(() => {
-        swUpdateManager.setNeedRefreshForTesting(true, 'v2.1.0');
+        vi.advanceTimersByTime(MOBILE_INSTALL_POPUP_AUTO_HIDE_MS - 100);
       });
+      expect(screen.getByTestId('mobile-install-popup')).toBeInTheDocument();
 
-      render(<PWAUpdatePrompt />);
-      fireEvent.click(screen.getByTestId('pwa-update-now'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('pwa-update-blocked-notice')).toBeInTheDocument();
-        expect(
-          screen.getByText('Update postponed to protect your active focus session.'),
-        ).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(150);
       });
+      expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
+    });
+
+    it('closes immediately when the cross (X) button is clicked', () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': false,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      render(<MobileInstallPopup />);
+      expect(screen.getByTestId('mobile-install-popup')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('mobile-install-popup-close'));
+      expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
+    });
+
+    it('appears again when reopening the website on mobile while the app is still not installed', () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': false,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      const { unmount } = render(<MobileInstallPopup />);
+      expect(screen.getByTestId('mobile-install-popup')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('mobile-install-popup-close'));
+      expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
+      unmount();
+
+      // Reopening the website on mobile still shows the popup if app is not installed
+      render(<MobileInstallPopup />);
+      expect(screen.getByTestId('mobile-install-popup')).toBeInTheDocument();
+    });
+
+    it('does not show on desktop screens or when already installed', () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': false,
+        '(max-width: 767px)': false,
+      });
+      resetPWAInstallStateForTesting();
+
+      const { unmount } = render(<MobileInstallPopup />);
+      expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
+      unmount();
+
+      mockMatchMedia({
+        '(display-mode: standalone)': true,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      render(<MobileInstallPopup />);
+      expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
     });
   });
 });

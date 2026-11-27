@@ -287,67 +287,82 @@ export function ZustudyLeagueView() {
         data-testid="zustudy-league-active-quiz"
       >
         {/* Top Competition Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/50 px-5 py-4">
-          <div className="flex items-center gap-3">
-            {(
+        <div className="flex flex-col gap-3 border-b border-border bg-surface-muted/50 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <div className="flex items-center justify-between gap-2 sm:justify-start">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {closeActiveLeagueExam(); if(document.fullscreenElement) void document.exitFullscreen().catch(()=>undefined);}}
-                className="gap-1.5"
+                className="shrink-0 gap-1.5 px-2.5 text-xs sm:px-3 sm:text-sm"
                 data-testid="league-quiz-save-exit-btn"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 Save & Exit
               </Button>
-            )}
-            <div>
-              <div className="flex items-center gap-2">
-                <Badge variant="primary" className="uppercase">
+              <span className="font-mono text-[11px] font-semibold text-text-muted sm:hidden">
+                Season #{activeLeagueSeason.seasonNumber}
+              </span>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <Badge variant="primary" className="text-[11px] uppercase sm:text-xs">
                   {activeLeagueSeason.title}
                 </Badge>
-                <span className="font-mono text-xs font-semibold text-text-muted">
+                <span className="hidden font-mono text-xs font-semibold text-text-muted sm:inline">
                   Season #{activeLeagueSeason.seasonNumber}
                 </span>
               </div>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Progress saved automatically • {answeredCount} of{' '}
-                {questions.length} answered
+              <p className="mt-1 text-[11px] leading-snug text-text-secondary sm:mt-0.5 sm:text-xs">
+                Progress saved automatically ·{' '}
+                <span className="font-semibold tabular-nums text-text-primary">
+                  {answeredCount}/{questions.length}
+                </span>{' '}
+                answered
               </p>
             </div>
           </div>
 
           <Button
-            disabled={secureLeagueRequired && unansweredCount > 0} onClick={handleRequestSubmit}
-            className="gap-2 font-bold"
+            disabled={secureLeagueRequired && unansweredCount > 0}
+            onClick={handleRequestSubmit}
+            size="sm"
+            className="min-h-10 w-full shrink-0 gap-2 text-xs font-bold sm:h-10 sm:w-auto sm:px-4 sm:text-sm"
             data-testid="league-quiz-header-submit-btn"
           >
-            <Send className="h-4 w-4" />
-            {secureLeagueRequired && unansweredCount > 0 ? 'Answer all questions to submit' : 'Submit League Quiz'}
+            <Send className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <span className="truncate">
+              {secureLeagueRequired && unansweredCount > 0 ? 'Answer all questions to submit' : 'Submit League Quiz'}
+            </span>
           </Button>
         </div>
 
         {/* Unstop-inspired Two-Column Layout */}
-        <div className="grid grid-cols-1 gap-6 p-5 sm:p-7 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 p-3.5 sm:gap-6 sm:p-7 lg:grid-cols-12">
           {/* Left Column: Question Stem, 4 Options & Prev/Next */}
-          <div className="space-y-6 lg:col-span-8">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <span className="text-sm font-black uppercase tracking-wider text-primary">
+          <div className="space-y-4 sm:space-y-6 lg:col-span-8">
+            <div className="flex flex-col gap-1.5 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-xs font-black uppercase tracking-wider text-primary sm:text-sm">
                 Question {currentIndex + 1} of {questions.length}
               </span>
-              <Badge variant="default" className="uppercase text-xs">
-                {currentQ.difficulty} • +2.5 Correct / -0.5 Wrong
-              </Badge>
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-border bg-surface-muted/60 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-text-secondary tabular-nums sm:text-xs">
+                <span>{currentQ.difficulty}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-600 dark:text-emerald-400">+2.5 Correct</span>
+                <span aria-hidden="true">/</span>
+                <span className="text-rose-600 dark:text-rose-400">-0.5 Wrong</span>
+              </span>
             </div>
 
             <h3
-              className="text-lg sm:text-xl font-bold leading-relaxed text-text-primary"
+              className="text-base sm:text-xl font-bold leading-relaxed text-text-primary break-words"
               data-testid="league-quiz-question-stem"
             >
               {statementText}
             </h3>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5 sm:space-y-3">
               {currentQ.options.map((opt, optIdx) => {
                 const isSelected = currentResponse?.selectedOptionId === opt.id;
                 const optionLabel = String.fromCharCode(65 + optIdx);
@@ -366,7 +381,7 @@ export function ZustudyLeagueView() {
                         currentQuestionIndex: currentIndex,
                       })
                     }
-                    className={`flex w-full items-center gap-3.5 rounded-xl border-2 p-4 text-left transition-all ${
+                    className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl border-2 p-3 text-left transition-all sm:gap-3.5 sm:p-4 ${
                       isSelected
                         ? 'border-primary bg-primary/10 shadow-sm'
                         : 'border-border bg-surface hover:border-primary/50 hover:bg-surface-muted/40'
@@ -374,7 +389,7 @@ export function ZustudyLeagueView() {
                     data-testid={`league-quiz-option-${optionLabel}`}
                   >
                     <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-sm font-black ${
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black sm:h-9 sm:w-9 sm:text-sm ${
                         isSelected
                           ? 'bg-primary text-white'
                           : 'border border-border bg-surface-muted text-text-primary'
@@ -382,7 +397,7 @@ export function ZustudyLeagueView() {
                     >
                       {optionLabel}
                     </span>
-                    <span className="text-sm sm:text-base font-medium text-text-primary">
+                    <span className="min-w-0 flex-1 break-words text-sm font-medium text-text-primary sm:text-base">
                       {optText}
                     </span>
                   </button>
@@ -391,14 +406,14 @@ export function ZustudyLeagueView() {
             </div>
 
             {/* Bottom Navigation */}
-            <div className="flex items-center justify-between border-t border-border pt-4">
+            <div className="flex items-center justify-between gap-2.5 border-t border-border pt-4">
               <Button
                 variant="outline"
                 disabled={currentIndex === 0}
                 onClick={() =>
                   void navigateSeasonQuestion(Math.max(0, currentIndex - 1))
                 }
-                className="gap-1.5"
+                className="min-h-[42px] gap-1.5 px-3 text-xs sm:px-4 sm:text-sm"
                 data-testid="league-quiz-prev-btn"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -412,7 +427,7 @@ export function ZustudyLeagueView() {
                       Math.min(questions.length - 1, currentIndex + 1),
                     )
                   }
-                  className="gap-1.5"
+                  className="min-h-[42px] gap-1.5 px-4 text-xs sm:px-5 sm:text-sm"
                   data-testid="league-quiz-next-btn"
                 >
                   Next
@@ -421,7 +436,7 @@ export function ZustudyLeagueView() {
               ) : (
                 <Button
                   disabled={secureLeagueRequired && unansweredCount > 0} onClick={handleRequestSubmit}
-                  className="gap-2 font-bold"
+                  className="min-h-[42px] gap-2 px-3 text-xs font-bold sm:px-4 sm:text-sm"
                   data-testid="league-quiz-final-submit-btn"
                 >
                   <Send className="h-4 w-4" />
@@ -432,18 +447,18 @@ export function ZustudyLeagueView() {
           </div>
 
           {/* Right Column: Compact 40-Question Palette */}
-          <div className="rounded-2xl border border-border bg-surface-muted/30 p-4 space-y-4 lg:col-span-4">
+          <div className="space-y-4 rounded-2xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 lg:col-span-4">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-black uppercase tracking-wider text-text-primary">
                 Question Palette (1–{questions.length})
               </h4>
-              <span className="text-xs font-semibold text-text-secondary">
+              <span className="text-xs font-semibold tabular-nums text-text-secondary">
                 {answeredCount}/{questions.length} Answered
               </span>
             </div>
 
             <div
-              className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2"
+              className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 sm:gap-2 lg:grid-cols-5"
               data-testid="league-quiz-question-palette"
             >
               {questions.map((q, idx) => {
@@ -607,7 +622,7 @@ export function ZustudyLeagueView() {
     return (
       <Card
         key={season.id}
-        className={`relative flex flex-col justify-between overflow-hidden border-2 p-6 shadow-lg transition-colors ${
+        className={`relative flex flex-col justify-between overflow-hidden border-2 p-4 sm:p-6 shadow-lg transition-colors ${
           isWeekly
             ? 'border-emerald-500/35 bg-gradient-to-br from-emerald-500/5 via-surface to-surface'
             : 'border-violet-500/35 bg-gradient-to-br from-violet-500/5 via-surface to-surface'
@@ -616,11 +631,11 @@ export function ZustudyLeagueView() {
       >
         <div className="space-y-4">
           {/* Top Row: Trophy + Title + Status Badge */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-4">
+          <div className="flex items-start justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
               <LeagueChampionshipTrophy3D variant={type} />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <Badge
                     variant={season.status === 'active' ? 'success' : 'default'}
                     className="uppercase tracking-wider font-bold"
@@ -633,7 +648,7 @@ export function ZustudyLeagueView() {
                   </span>
                 </div>
                 <h2
-                  className="mt-1 text-xl sm:text-2xl font-black tracking-tight text-text-primary"
+                  className="mt-1 text-lg sm:text-2xl font-black tracking-tight text-text-primary"
                   data-testid={`league-card-title-${type}`}
                 >
                   {isWeekly ? ui.weeklyTitle : ui.biweeklyTitle}
@@ -646,28 +661,28 @@ export function ZustudyLeagueView() {
           </div>
 
           {/* Competition Specs */}
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface-muted/50 p-3 text-center">
-            <div>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-muted/50 p-2.5 text-center sm:gap-2 sm:p-3">
+            <div className="min-w-0 px-0.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
                 Duration
               </p>
-              <p className="text-sm font-black text-text-primary">
+              <p className="text-xs font-black text-text-primary sm:text-sm">
                 {isWeekly ? '7 days' : '14 days'}
               </p>
             </div>
-            <div className="border-x border-border">
+            <div className="min-w-0 border-x border-border px-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
                 Format
               </p>
-              <p className="text-sm font-black text-text-primary">
+              <p className="text-xs font-black text-text-primary sm:text-sm">
                 {questionCount} MCQ/30 min
               </p>
             </div>
-            <div>
+            <div className="min-w-0 px-0.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
                 Total
               </p>
-              <p className="text-sm font-black text-text-primary">
+              <p className="text-xs font-black text-text-primary sm:text-sm">
                 100 marks
               </p>
             </div>
@@ -790,47 +805,46 @@ export function ZustudyLeagueView() {
 
       {/* Live Season Leaderboard */}
       <Card
-        className="overflow-hidden border border-border bg-surface p-6 shadow-md space-y-5"
+        className="overflow-hidden border border-border bg-surface p-3.5 sm:p-6 shadow-md space-y-4 sm:space-y-5"
         data-testid="zustudy-league-leaderboard-card"
       >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3.5 sm:pb-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              <h3 className="text-lg font-black tracking-tight text-text-primary">
+              <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
+              <h3 className="text-base sm:text-lg font-black tracking-tight text-text-primary">
                 {ui.liveLeaderboard}
               </h3>
             </div>
-            <p className="text-xs text-text-secondary mt-0.5">{ui.rankDesc}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">{ui.rankDesc}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-border bg-surface-muted p-1">
+          <div className="flex items-center gap-2">
+            <div className="grid w-full grid-cols-2 rounded-xl border border-border bg-surface-muted p-1 sm:inline-flex sm:w-auto">
               <button
                 type="button"
                 onClick={() => handleSelectLeaderboardTab('weekly')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`truncate rounded-lg px-2.5 py-2 text-[11px] font-bold whitespace-nowrap transition-all sm:px-3 sm:py-1.5 sm:text-xs ${
                   selectedLeaderboardTab === 'weekly'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
                 data-testid="leaderboard-tab-weekly"
               >
-                Weekly League ({weeklyStandings.length})
+                Weekly<span className="hidden sm:inline"> League</span> ({weeklyStandings.length})
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectLeaderboardTab('biweekly')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`truncate rounded-lg px-2.5 py-2 text-[11px] font-bold whitespace-nowrap transition-all sm:px-3 sm:py-1.5 sm:text-xs ${
                   selectedLeaderboardTab === 'biweekly'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
                 data-testid="leaderboard-tab-biweekly"
               >
-                Biweekly League ({biweeklyStandings.length})
+                Biweekly<span className="hidden sm:inline"> League</span> ({biweeklyStandings.length})
               </button>
-
             </div>
             <Button
               type="button"
@@ -838,7 +852,7 @@ export function ZustudyLeagueView() {
               size="sm"
               onClick={() => void refreshSharedLeaderboards()}
               disabled={isRefreshingLeaderboard}
-              className="gap-1.5"
+              className="hidden shrink-0 gap-1.5 sm:inline-flex"
               data-testid="leaderboard-refresh-btn"
             >
               <RefreshCw
@@ -851,7 +865,7 @@ export function ZustudyLeagueView() {
 
         {syncError && (
           <div
-            className="flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300"
+            className="flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 sm:px-4"
             data-testid="league-sync-warning"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -862,12 +876,12 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">Season standings will appear here.</p> : <div className="max-h-[620px] overflow-auto rounded-2xl border border-border">
-          <table className="w-full min-w-[430px] text-left text-sm"><thead className="sticky top-0 z-10 bg-background text-xs uppercase tracking-wide text-text-secondary shadow-sm"><tr><th className="bg-background px-4 py-4">Rank</th><th className="bg-background px-4 py-4">Avatar name</th><th className="bg-background px-4 py-4">Student ID</th><th className="bg-background px-4 py-4 text-right">Score</th></tr></thead>
+        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">Season standings will appear here.</p> : <div className="max-h-[540px] sm:max-h-[620px] overflow-y-auto overflow-x-hidden sm:overflow-x-auto rounded-xl sm:rounded-2xl border border-border">
+          <table className="w-full table-fixed sm:table-auto text-left text-sm"><thead className="sticky top-0 z-10 bg-background text-[11px] sm:text-xs uppercase tracking-wide text-text-secondary shadow-sm"><tr><th className="w-14 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4">Rank</th><th className="bg-background px-2 py-3 sm:px-4 sm:py-4">Player</th><th className="hidden bg-background px-4 py-4 sm:table-cell">Student ID</th><th className="w-16 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4 text-right">Score</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
-          <td className="px-4 py-3 font-black tabular-nums"><span className={`inline-flex min-w-9 justify-center rounded-lg px-2 py-1 ${entry.rank===1?'bg-amber-500/15 text-amber-600':entry.rank===2?'bg-slate-400/15':entry.rank===3?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
-          <td className="px-4 py-3"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><p className="font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="text-[10px] font-medium text-primary">YOU</span>}</div></div></td>
-          <td className="px-4 py-3 font-mono text-xs text-text-secondary">{entry.studentId}</td><td className="px-4 py-3 text-right text-base font-black tabular-nums text-primary">{entry.score}</td></tr>)}</tbody></table>
+          <td className="px-2.5 py-2.5 sm:px-4 sm:py-3 font-black tabular-nums align-middle"><span className={`inline-flex min-w-8 sm:min-w-9 justify-center rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 text-xs sm:text-sm ${entry.rank===1?'bg-amber-500/15 text-amber-600':entry.rank===2?'bg-slate-400/15':entry.rank===3?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
+          <td className="px-2 py-2.5 sm:px-4 sm:py-3 align-middle"><div className="flex min-w-0 items-center gap-2 sm:gap-3"><span aria-hidden="true" className={`grid size-8 sm:size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} text-xs sm:text-sm font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><p className="truncate text-xs sm:text-sm font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="shrink-0 text-[10px] font-bold text-primary">YOU</span>}</div><p className="truncate font-mono text-[10px] text-text-muted sm:hidden">{entry.studentId}</p></div></div></td>
+          <td className="hidden px-4 py-3 font-mono text-xs text-text-secondary sm:table-cell align-middle">{entry.studentId}</td><td className="px-2.5 py-2.5 sm:px-4 sm:py-3 text-right text-sm sm:text-base font-black tabular-nums text-primary whitespace-nowrap align-middle">{entry.score}</td></tr>)}</tbody></table>
         </div>}
       </Card>
       <Dialog open={agreement!==null && agreement.owner===examOwner} onOpenChange={open=>{if(!open){setAgreement(null);setAgreed(false);}}}>

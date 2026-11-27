@@ -933,172 +933,6 @@ export const TOUR_MODULES: TourModuleDefinition[] = [
     ],
   },
   {
-    tourKey: 'gamification_hub',
-    tourVersion: 1,
-    category: 'gamification',
-    titleKey: 'tour.module.gamification_hub.title',
-    subtitleKey: 'tour.module.gamification_hub.subtitle',
-    estimatedMinutes: 2,
-    primaryRoute: '/app/gamification',
-    routePatterns: ['/app/gamification'],
-    autoTriggerOnFirstVisit: true,
-    iconName: 'Trophy',
-    steps: [
-      {
-        id: 'gam_xp_level',
-        titleKey: 'tour.gamification.level.title',
-        descriptionKey: 'tour.gamification.level.desc',
-        targetSelector: '[data-tour-target="gamification.xp-level"]',
-        fallbackSelector: '[data-testid="gamification-header-banner"]',
-        route: '/app/gamification',
-        placement: 'bottom',
-        iconName: 'Trophy',
-      },
-      {
-        id: 'gam_showcase',
-        titleKey: 'tour.gamification.showcase.title',
-        descriptionKey: 'tour.gamification.showcase.desc',
-        targetSelector: '[data-tour-target="gamification.nav"]',
-        fallbackSelector: '[data-testid="gamification-header-banner"]',
-        route: '/app/gamification',
-        placement: 'bottom',
-        iconName: 'Sparkles',
-      },
-      {
-        id: 'gam_ledger',
-        titleKey: 'tour.gamification.ledger.title',
-        descriptionKey: 'tour.gamification.ledger.desc',
-        targetSelector: '[data-tour-target="gamification.roadmap"]',
-        fallbackSelector: '[data-testid="rank-progression-roadmap"]',
-        route: '/app/gamification',
-        placement: 'top',
-        iconName: 'BarChart3',
-      },
-    ],
-  },
-  {
-    tourKey: 'achievements_badges',
-    tourVersion: 1,
-    category: 'gamification',
-    titleKey: 'tour.module.achievements_badges.title',
-    subtitleKey: 'tour.module.achievements_badges.subtitle',
-    estimatedMinutes: 1,
-    primaryRoute: '/app/gamification/achievements',
-    routePatterns: [
-      '/app/gamification/achievements',
-      '/app/gamification/badges',
-    ],
-    autoTriggerOnFirstVisit: true,
-    iconName: 'Trophy',
-    steps: [
-      {
-        id: 'ach_grid',
-        titleKey: 'tour.achievements.grid.title',
-        descriptionKey: 'tour.achievements.grid.desc',
-        targetSelector:
-          '[data-testid="achievements-collection-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/achievements',
-        placement: 'bottom',
-        iconName: 'Trophy',
-      },
-      {
-        id: 'ach_rarity',
-        titleKey: 'tour.achievements.rarity.title',
-        descriptionKey: 'tour.achievements.rarity.desc',
-        targetSelector:
-          '[data-testid="achievements-collection-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/achievements',
-        placement: 'bottom',
-        iconName: 'Sparkles',
-      },
-      {
-        id: 'ach_equip',
-        titleKey: 'tour.achievements.equip.title',
-        descriptionKey: 'tour.achievements.equip.desc',
-        targetSelector:
-          '[data-testid="achievements-collection-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/achievements',
-        placement: 'bottom',
-        iconName: 'UserCheck',
-      },
-    ],
-  },
-  {
-    tourKey: 'rewards_vault',
-    tourVersion: 1,
-    category: 'gamification',
-    titleKey: 'tour.module.rewards_vault.title',
-    subtitleKey: 'tour.module.rewards_vault.subtitle',
-    estimatedMinutes: 1,
-    primaryRoute: '/app/gamification/rewards',
-    routePatterns: ['/app/gamification/rewards'],
-    autoTriggerOnFirstVisit: true,
-    iconName: 'Sparkles',
-    steps: [
-      {
-        id: 'rew_catalog',
-        titleKey: 'tour.rewards.catalog.title',
-        descriptionKey: 'tour.rewards.catalog.desc',
-        targetSelector:
-          '[data-testid="rewards-vault-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/rewards',
-        placement: 'bottom',
-        iconName: 'Sparkles',
-      },
-      {
-        id: 'rew_unlock_equip',
-        titleKey: 'tour.rewards.equip.title',
-        descriptionKey: 'tour.rewards.equip.desc',
-        targetSelector:
-          '[data-testid="rewards-vault-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/rewards',
-        placement: 'bottom',
-        iconName: 'Trophy',
-      },
-    ],
-  },
-  {
-    tourKey: 'avatar_studio',
-    tourVersion: 1,
-    category: 'gamification',
-    titleKey: 'tour.module.avatar_studio.title',
-    subtitleKey: 'tour.module.avatar_studio.subtitle',
-    estimatedMinutes: 1,
-    primaryRoute: '/app/gamification/avatar',
-    routePatterns: ['/app/gamification/avatar'],
-    autoTriggerOnFirstVisit: true,
-    iconName: 'UserCheck',
-    steps: [
-      {
-        id: 'ava_customizer',
-        titleKey: 'tour.avatar.customizer.title',
-        descriptionKey: 'tour.avatar.customizer.desc',
-        targetSelector:
-          '[data-testid="avatar-studio-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/avatar',
-        placement: 'bottom',
-        iconName: 'UserCheck',
-      },
-      {
-        id: 'ava_save_profile',
-        titleKey: 'tour.avatar.save.title',
-        descriptionKey: 'tour.avatar.save.desc',
-        targetSelector:
-          '[data-testid="avatar-studio-page"], [data-tour-target="nav.gamification"]',
-        fallbackSelector: '[data-tour="nav-gamification"]',
-        route: '/app/gamification/avatar',
-        placement: 'bottom',
-        iconName: 'Sparkles',
-      },
-    ],
-  },
-  {
     tourKey: 'community_rooms',
     tourVersion: 1,
     category: 'community',
@@ -1477,6 +1311,16 @@ export function getAvailableTourModules(
   return TOUR_MODULES.filter((m) => !m.adminOnly || isAdmin);
 }
 
+export function isTourDisabledRoute(pathname: string): boolean {
+  const cleanPath = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  return (
+    cleanPath === '/app/gamification' ||
+    cleanPath.startsWith('/app/gamification/') ||
+    cleanPath === '/app/achievements' ||
+    cleanPath.startsWith('/app/achievements/')
+  );
+}
+
 /**
  * Matches a pathname against our route-to-tour registry.
  * Returns null if no tour maps to that route or if the user lacks admin access.
@@ -1487,6 +1331,7 @@ export function resolveRouteTourKey(
   includeManual = false,
 ): TourKey | null {
   const cleanPath = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  if (isTourDisabledRoute(cleanPath)) return null;
 
   for (const mod of TOUR_MODULES) {
     if (!includeManual && !mod.autoTriggerOnFirstVisit) continue;

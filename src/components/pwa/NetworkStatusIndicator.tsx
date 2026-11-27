@@ -36,7 +36,7 @@ export function NetworkStatusIndicator() {
       role="status"
       aria-live="polite"
       className={cn(
-        'fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition-all duration-300',
+        'fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-50 flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition-all duration-300 sm:left-4 sm:right-auto sm:max-w-md lg:bottom-4',
         !isOnline &&
           'border border-amber-500/30 bg-amber-50/95 text-amber-900 shadow-amber-500/10 dark:bg-amber-950/90 dark:text-amber-200 dark:shadow-amber-950/40',
         isOnline &&

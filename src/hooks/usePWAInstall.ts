@@ -1,66 +1,166 @@
 import { useEffect, useState } from 'react';
 
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
 const PWA_PROMPT_DISMISSED_KEY = 'zustudy_pwa_install_dismissed';
 
-export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true
-    );
-  });
-  const [isIOS, setIsIOS] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
-  });
-  const [isDismissed, setIsDismissed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+interface PWAInstallStoreState {
+  deferredPrompt: BeforeInstallPromptEvent | null;
+  isInstalled: boolean;
+  isIOS: boolean;
+  isMobileViewport: boolean;
+  isDismissed: boolean;
+}
+
+function detectStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneMedia =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false;
+  return (
+    standaloneMedia ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
+
+function detectIOS(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+}
+
+function detectMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 767px)').matches;
+  }
+  return window.innerWidth <= 767;
+}
+
+function readSessionDismissed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
     return window.sessionStorage.getItem(PWA_PROMPT_DISMISSED_KEY) === '1';
-  });
+  } catch {
+    return false;
+  }
+}
+
+let storeState: PWAInstallStoreState = {
+  deferredPrompt: null,
+  isInstalled: detectStandalone(),
+  isIOS: detectIOS(),
+  isMobileViewport: detectMobileViewport(),
+  isDismissed: readSessionDismissed(),
+};
+
+const listeners = new Set<() => void>();
+let globalListenersAttached = false;
+
+function notifyListeners() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function updateStore(partial: Partial<PWAInstallStoreState>) {
+  storeState = { ...storeState, ...partial };
+  notifyListeners();
+}
+
+function ensureGlobalListeners() {
+  if (globalListenersAttached || typeof window === 'undefined') return;
+  globalListenersAttached = true;
+
+  const handleBeforeInstallPrompt = (e: Event) => {
+    e.preventDefault();
+    updateStore({
+      deferredPrompt: e as BeforeInstallPromptEvent,
+      isInstalled: detectStandalone(),
+    });
+  };
+
+  const handleAppInstalled = () => {
+    updateStore({
+      isInstalled: true,
+      deferredPrompt: null,
+    });
+  };
+
+  const handleViewportChange = () => {
+    const nextMobile = detectMobileViewport();
+    const nextStandalone = detectStandalone();
+    if (
+      nextMobile !== storeState.isMobileViewport ||
+      nextStandalone !== storeState.isInstalled
+    ) {
+      updateStore({
+        isMobileViewport: nextMobile,
+        isInstalled: nextStandalone,
+      });
+    }
+  };
+
+  window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  window.addEventListener('appinstalled', handleAppInstalled);
+  window.addEventListener('resize', handleViewportChange, { passive: true });
+}
+
+if (typeof window !== 'undefined') {
+  ensureGlobalListeners();
+}
+
+export function resetPWAInstallStateForTesting() {
+  storeState = {
+    deferredPrompt: null,
+    isInstalled: detectStandalone(),
+    isIOS: detectIOS(),
+    isMobileViewport: detectMobileViewport(),
+    isDismissed: readSessionDismissed(),
+  };
+  notifyListeners();
+}
+
+export function usePWAInstall() {
+  const [, forceUpdate] = useState(0);
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+    ensureGlobalListeners();
+    updateStore({
+      isInstalled: detectStandalone(),
+      isIOS: detectIOS(),
+      isMobileViewport: detectMobileViewport(),
+    });
 
-    const isIOSDevice = /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
-    setIsIOS(isIOSDevice);
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    const onStoreChange = () => {
+      forceUpdate((n) => n + 1);
     };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
+    listeners.add(onStoreChange);
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
+      listeners.delete(onStoreChange);
     };
   }, []);
 
-  const install = async (): Promise<boolean> => {
-    if (!deferredPrompt) return false;
+  const dismiss = () => {
     try {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+      window.sessionStorage.setItem(PWA_PROMPT_DISMISSED_KEY, '1');
+    } catch {
+      // ignore
+    }
+    updateStore({ isDismissed: true });
+  };
+
+  const install = async (): Promise<boolean> => {
+    const promptEvent = storeState.deferredPrompt;
+    if (!promptEvent) return false;
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
       if (outcome === 'accepted') {
-        setIsInstalled(true);
-        setDeferredPrompt(null);
+        updateStore({ isInstalled: true, deferredPrompt: null });
         return true;
       } else {
         dismiss();
@@ -71,20 +171,12 @@ export function usePWAInstall() {
     }
   };
 
-  const dismiss = () => {
-    setIsDismissed(true);
-    try {
-      window.sessionStorage.setItem(PWA_PROMPT_DISMISSED_KEY, '1');
-    } catch {
-      // ignore
-    }
-  };
-
   return {
-    isInstallable: Boolean(deferredPrompt) && !isInstalled,
-    isInstalled,
-    isIOS,
-    isDismissed,
+    isInstallable: Boolean(storeState.deferredPrompt) && !storeState.isInstalled,
+    isInstalled: storeState.isInstalled,
+    isIOS: storeState.isIOS,
+    isMobileViewport: storeState.isMobileViewport,
+    isDismissed: storeState.isDismissed,
     install,
     dismiss,
   };

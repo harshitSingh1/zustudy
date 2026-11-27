@@ -105,8 +105,8 @@ export function DashboardPracticeOverview() {
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
-            <span className="text-foreground-subtle">
+          <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
+            <span className="truncate text-foreground-subtle">
               {t('practice.dashboard.attemptedToday')}
             </span>
             <span
@@ -117,8 +117,8 @@ export function DashboardPracticeOverview() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
-            <span className="text-foreground-subtle">
+          <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
+            <span className="truncate text-foreground-subtle">
               {t('practice.dashboard.recentAccuracy')}
             </span>
             <span
@@ -131,8 +131,8 @@ export function DashboardPracticeOverview() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
-            <span className="text-foreground-subtle">
+          <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
+            <span className="truncate text-foreground-subtle">
               {t('practice.dashboard.availableQuestions')}
             </span>
             <span
@@ -143,25 +143,25 @@ export function DashboardPracticeOverview() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
-            <span className="text-foreground-subtle">
+          <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-background/70 p-2.5 text-xs">
+            <span className="truncate text-foreground-subtle">
               {t('practice.dashboard.recentQuizLabel')}
             </span>
             {latestCompleted && latestCompleted.scoreSummary ? (
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex min-w-0 items-center justify-between gap-1">
                 <Link
                   to={`/app/practice/results/${latestCompleted.id}`}
-                  className="truncate font-heading font-bold text-primary hover:underline"
+                  className="min-w-0 truncate font-heading font-bold text-primary hover:underline"
                 >
                   {latestCompleted.config.title}
                 </Link>
-                <Badge variant="success" className="text-[10px]">
+                <Badge variant="success" className="shrink-0 text-[10px]">
                   <CheckCircle2 className="mr-0.5 size-2.5" />
                   {latestCompleted.scoreSummary.accuracyPercentage}%
                 </Badge>
               </div>
             ) : (
-              <span className="text-foreground-soft">
+              <span className="truncate text-foreground-soft">
                 {t('practice.dashboard.noRecentQuiz')}
               </span>
             )}

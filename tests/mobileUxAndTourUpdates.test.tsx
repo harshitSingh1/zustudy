@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { ZustudyLeagueView } from '@/features/practice/components/league/ZustudyLeagueView';
+import { SpeedMathConfigControls } from '@/features/progress/components/SpeedMathConfigControls';
+import { getIqArenaCopy } from '@/features/progress/components/iqArenaCopy';
+import {
+  getAvailableTourModules,
+  isTourDisabledRoute,
+  resolveRouteTourKey,
+} from '@/features/tour/tourSteps';
+import { ALL_MAIN_SPEED_MATH_TOPIC_IDS } from '@/services/iq-arena/engine/topicRegistry';
+import { useTourStore } from '@/store/useTourStore';
+import type { SpeedMathMainTopicId } from '@/types/iqArena';
+
+describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  describe('Achievement page website tour removal', () => {
+    const achievementRoutes = [
+      '/app/gamification',
+      '/app/gamification/achievements',
+      '/app/gamification/badges',
+      '/app/gamification/rewards',
+      '/app/gamification/avatar',
+      '/app/gamification/environments',
+      '/app/achievements',
+    ];
+
+    it('marks all achievement routes as tour-disabled and returns null from resolveRouteTourKey', () => {
+      for (const route of achievementRoutes) {
+        expect(isTourDisabledRoute(route)).toBe(true);
+        expect(resolveRouteTourKey(route, true, false)).toBeNull();
+        expect(resolveRouteTourKey(route, true, true)).toBeNull();
+      }
+    });
+
+    it('excludes achievement and gamification hub modules from available tour modules', () => {
+      const moduleKeys = getAvailableTourModules(true).map((m) => m.tourKey);
+      expect(moduleKeys).not.toContain('gamification_hub');
+      expect(moduleKeys).not.toContain('achievements_badges');
+      expect(moduleKeys).not.toContain('rewards_vault');
+      expect(moduleKeys).not.toContain('avatar_studio');
+    });
+
+    it('never auto-triggers a first-visit tour on any achievement route', () => {
+      const store = useTourStore.getState();
+      store.resetAllTourState();
+
+      for (const route of achievementRoutes) {
+        const triggered = useTourStore.getState().maybeTriggerFirstVisitTour(route, {
+          isAdmin: true,
+          isDeferred: false,
+        });
+        expect(triggered).toBe(false);
+        expect(useTourStore.getState().isOverlayOpen).toBe(false);
+      }
+    });
+  });
+
+  describe('IQ Arena Speed Math Sprint — Answer Format above Topics & Mobile Multiselect Dropdown', () => {
+    it('renders Answer Format above Topics and toggles multiple topics via mobile multiselect dropdown', () => {
+      let selectedTopics: SpeedMathMainTopicId[] = [...ALL_MAIN_SPEED_MATH_TOPIC_IDS];
+      const onChangeFormat = vi.fn();
+      const onToggleTopic = vi.fn((topicId: SpeedMathMainTopicId) => {
+        selectedTopics = selectedTopics.includes(topicId)
+          ? selectedTopics.filter((id) => id !== topicId)
+          : [...selectedTopics, topicId];
+      });
+      const onResetTopics = vi.fn();
+
+      const { rerender } = render(
+        <SpeedMathConfigControls
+          language="en"
+          copy={getIqArenaCopy('en')}
+          selectedAnswerFormat="numeric"
+          onChangeAnswerFormat={onChangeFormat}
+          selectedMainTopics={selectedTopics}
+          onToggleMainTopic={onToggleTopic}
+          onResetMainTopics={onResetTopics}
+        />,
+      );
+
+      const formatSection = screen.getByTestId('speed-math-answer-format-section');
+      const topicsSection = screen.getByTestId('speed-math-topics-section');
+      // DOCUMENT_POSITION_FOLLOWING (4) confirms topicsSection follows formatSection
+      expect(
+        formatSection.compareDocumentPosition(topicsSection) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+
+      const trigger = screen.getByTestId('speed-math-topics-dropdown-trigger');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+      fireEvent.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByTestId('speed-math-topics-dropdown-menu')).toBeInTheDocument();
+
+      // Toggle two topics inside multiselect dropdown
+      fireEvent.click(screen.getByTestId('speed-math-dropdown-topic-addition'));
+      fireEvent.click(screen.getByTestId('speed-math-dropdown-topic-division'));
+      expect(onToggleTopic).toHaveBeenCalledWith('addition');
+      expect(onToggleTopic).toHaveBeenCalledWith('division');
+
+      rerender(
+        <SpeedMathConfigControls
+          language="en"
+          copy={getIqArenaCopy('en')}
+          selectedAnswerFormat="mcq"
+          onChangeAnswerFormat={onChangeFormat}
+          selectedMainTopics={selectedTopics}
+          onToggleMainTopic={onToggleTopic}
+          onResetMainTopics={onResetTopics}
+        />,
+      );
+
+      expect(screen.getByTestId('speed-math-dropdown-topic-addition')).toHaveAttribute(
+        'aria-selected',
+        'false',
+      );
+      expect(screen.getByTestId('speed-math-dropdown-topic-division')).toHaveAttribute(
+        'aria-selected',
+        'false',
+      );
+      expect(
+        screen.getByTestId('speed-math-dropdown-topic-multiplication'),
+      ).toHaveAttribute('aria-selected', 'true');
+    });
+  });
+
+  describe('Live Season Leaderboard mobile responsiveness', () => {
+    it('hides the Refresh button on mobile viewports via responsive classes', () => {
+      render(
+        <MemoryRouter>
+          <ZustudyLeagueView />
+        </MemoryRouter>,
+      );
+
+      const refreshBtn = screen.getByTestId('leaderboard-refresh-btn');
+      expect(refreshBtn.className).toContain('hidden');
+      expect(refreshBtn.className).toContain('sm:inline-flex');
+    });
+  });
+});

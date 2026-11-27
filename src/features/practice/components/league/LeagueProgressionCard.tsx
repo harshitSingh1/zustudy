@@ -253,7 +253,7 @@ export function LeagueProgressionCard({
               </h4>
             </div>
 
-            <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px] font-bold">
+            <div className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-surface p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setGraphFilter('all')}

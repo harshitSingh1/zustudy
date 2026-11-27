@@ -96,6 +96,12 @@ export const StudyRoomWorkspacePage: React.FC = () => {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!errorBanner) return;
+    const timer = window.setTimeout(() => setErrorBanner(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [errorBanner]);
+
   // Invite friends dialog
   const [isInviteOpen, setIsInviteOpen] = useState(false);
 
