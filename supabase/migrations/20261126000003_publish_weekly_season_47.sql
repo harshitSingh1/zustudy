@@ -296,7 +296,26 @@ BEGIN
  INSERT INTO public.league_seasons(id,type,season_number,title,start_at,end_at,status,question_ids,is_locked)
  VALUES('league_weekly_s47','weekly',47,'Weekly League - Season 47','2026-11-23T00:00:00Z','2026-11-30T00:00:00Z','active',ids,false)
  ON CONFLICT DO NOTHING;
- IF NOT EXISTS(SELECT 1 FROM public.league_seasons WHERE id='league_weekly_s47' AND question_ids=ids) THEN RAISE EXCEPTION 'Existing season 47 has a different assignment; review manually'; END IF;
+ -- Preserve an existing assignment, including its order and locked state.
+ -- A different assignment is acceptable only if all 40 distinct questions
+ -- resolve to distinct published questions in the correct bank.
+ IF NOT EXISTS (
+   SELECT 1 FROM public.league_seasons s
+   WHERE s.id='league_weekly_s47' AND s.type='weekly' AND s.season_number=47
+     AND s.start_at='2026-11-23T00:00:00Z'::timestamptz
+     AND s.end_at='2026-11-30T00:00:00Z'::timestamptz
+     AND CASE WHEN jsonb_typeof(s.question_ids)='array' THEN
+       jsonb_array_length(s.question_ids)=40 AND (
+         SELECT count(DISTINCT q.id)=40
+         FROM jsonb_array_elements_text(s.question_ids) j(id)
+         JOIN LATERAL (
+           SELECT x.id FROM public.league_questions x
+           WHERE x.bank_id='weekly_league' AND x.status='published'
+             AND (x.id=j.id OR x.external_question_id=j.id)
+           ORDER BY (x.id=j.id) DESC, x.id LIMIT 1
+         ) q ON true
+       ) ELSE false END
+ ) THEN RAISE EXCEPTION 'Existing season 47 has an invalid assignment or schedule; review manually'; END IF;
  UPDATE public.league_seasons SET status='completed' WHERE status='active' AND end_at<=now();
 END $$;
 COMMIT;
