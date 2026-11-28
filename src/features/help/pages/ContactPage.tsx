@@ -11,9 +11,11 @@ import { submitSupportRequest, supportCategories, type ContactDraft } from '@/fe
 export function ContactPage() {
   const { t } = useTranslation();
   const user = useAuthStore(s => s.user);
+  const authenticated = useAuthStore(s => s.status === 'authenticated');
+  const account = authenticated ? user : null;
   const location = useLocation();
   const inApp = location.pathname.startsWith('/app/');
-  const [draft, setDraft] = useState<ContactDraft>({ name: user?.fullName ?? '', email: user?.email ?? '', category: 'other', subject: '', message: '' });
+  const [draft, setDraft] = useState<ContactDraft>({ name: '', email: '', category: 'other', subject: '', message: '' });
   const [busy, setBusy] = useState(false);
   const [ticket, setTicket] = useState('');
   const [error, setError] = useState('');
@@ -24,7 +26,7 @@ export function ContactPage() {
     event.preventDefault();
     if (submitting.current) return;
     submitting.current = true; setBusy(true); setError('');
-    try { setTicket(await submitSupportRequest(draft)); }
+    try { setTicket(await submitSupportRequest({ ...draft, name: account?.fullName ?? draft.name, email: account?.email ?? draft.email })); }
     catch (e) { setError(t(e instanceof Error && e.message === 'rate_limited' ? 'support.rate' : 'support.failed')); }
     finally { submitting.current = false; setBusy(false); }
   }
@@ -37,8 +39,8 @@ export function ContactPage() {
     {ticket ? <section role="status" className="rounded-2xl border border-success/30 bg-surface p-8 text-center space-y-4"><CheckCircle2 className="mx-auto text-success" size={44}/><h2 className="text-xl font-bold">{t('support.sent')}</h2><p className="text-sm">{t('support.reference')}</p><p className="break-all font-mono text-sm">{ticket}</p><Button onClick={() => { setTicket(''); setDraft(d => ({ ...d, subject: '', message: '' })); }}>{t('support.another')}</Button></section> :
     <form onSubmit={submit} className="space-y-5 rounded-2xl border border-border bg-surface p-5 sm:p-8 shadow-card">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2 text-sm font-semibold">{t('support.name')}<input className={field} required minLength={2} maxLength={100} autoComplete="name" value={draft.name} onChange={e=>change('name',e.target.value)}/></label>
-        <label className="space-y-2 text-sm font-semibold">{t('support.email')}<input className={field} type="email" required maxLength={254} autoComplete="email" value={draft.email} onChange={e=>change('email',e.target.value)}/></label>
+        <label className="space-y-2 text-sm font-semibold">{t('support.name')}<input className={field} required minLength={2} maxLength={100} autoComplete="name" readOnly={Boolean(account)} value={account?.fullName ?? draft.name} onChange={e=>change('name',e.target.value)}/></label>
+        <label className="space-y-2 text-sm font-semibold">{t('support.email')}<input className={field} type="email" required maxLength={254} autoComplete="email" readOnly={Boolean(account)} value={account?.email ?? draft.email} onChange={e=>change('email',e.target.value)}/></label>
       </div>
       <label className="block space-y-2 text-sm font-semibold">{t('support.category')}<select className={field} value={draft.category} onChange={e=>change('category',e.target.value)}>{supportCategories.map(c=><option key={c} value={c}>{t('support.category.'+c)}</option>)}</select></label>
       <label className="block space-y-2 text-sm font-semibold">{t('support.subject')}<input className={field} required minLength={3} maxLength={150} value={draft.subject} onChange={e=>change('subject',e.target.value)}/></label>

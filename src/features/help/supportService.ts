@@ -16,7 +16,11 @@ export async function submitSupportRequest(draft: ContactDraft): Promise<string>
     p_name: draft.name.trim(), p_email: draft.email.trim(), p_category: draft.category,
     p_subject: draft.subject.trim(), p_message: draft.message.trim(),
   });
-  if (error || !data) throw new Error(error?.code === 'P0001' ? 'rate_limited' : 'submit_failed');
+  if (error || !data) {
+    // Log only the backend error code, never the submitted personal information.
+    console.warn('[support] Submission failed', error?.code ?? 'missing_receipt');
+    throw new Error(error?.code === 'P0001' ? 'rate_limited' : 'submit_failed');
+  }
   return data;
 }
 export async function listSupportRequests(status: string, page: number) {
