@@ -4,9 +4,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Award,
   CheckCircle2,
   Clock,
+  Coins,
+  Crown,
   History,
+  Medal,
   Send,
   ShieldCheck,
   Sparkles,
@@ -18,12 +22,15 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
+import { commerceRepository } from '@/services/commerce/commerceRepository';
+import { buildSeasonRewardSnapshot } from '@/services/commerce/zcoinEngine';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { mergeLeagueLeaderboardWithCompetitors } from '@/services/league/leaguePracticeCompetitors';
 import { fetchLeagueExamStates, fetchLeagueDisplayNames, type LeagueExamState, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { LeagueExamGuard } from './LeagueExamGuard';
+import { LeaderboardPodium, type TopThreePrizeMap } from './LeaderboardPodium';
 import { leagueExamCopy } from './leagueExamCopy';
 import './leagueExamPremium.css';
 import type { ZustudyLeagueSeasonRecord, ZustudyLeagueType } from '@/types/league';
@@ -241,6 +248,28 @@ export function ZustudyLeagueView() {
       ) ?? null
     );
   }, [participations, biweeklySeason, profile]);
+
+  const activeLeaderboardSeason =
+    selectedLeaderboardTab === 'weekly' ? weeklySeason : biweeklySeason;
+
+  const topThreeRewards: TopThreePrizeMap = useMemo(() => {
+    const db = commerceRepository.getSnapshot();
+    const frozen = activeLeaderboardSeason
+      ? db.leagueRewardSnapshots[activeLeaderboardSeason.id]
+      : undefined;
+    const snapshot =
+      frozen ??
+      buildSeasonRewardSnapshot({
+        seasonId: activeLeaderboardSeason?.id ?? selectedLeaderboardTab,
+        leagueType: selectedLeaderboardTab,
+        configs: db.coinRewardConfigs,
+      });
+    return {
+      1: snapshot.rank1Coins,
+      2: snapshot.rank2Coins,
+      3: snapshot.rank3To10Coins,
+    };
+  }, [activeLeaderboardSeason, selectedLeaderboardTab]);
 
   // If the student is actively taking a Weekly or Biweekly League 40-MCQ Quiz, render the Unstop-style 2-column Quiz Arena
   if (
@@ -882,13 +911,135 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {rows.length===0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">Season standings will appear here.</p> : <div className="max-h-[540px] sm:max-h-[620px] overflow-y-auto overflow-x-hidden sm:overflow-x-auto rounded-xl sm:rounded-2xl border border-border">
-          <table className="w-full table-fixed sm:table-auto text-left text-sm"><thead className="sticky top-0 z-10 bg-background text-[11px] sm:text-xs uppercase tracking-wide text-text-secondary shadow-sm"><tr><th className="w-14 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4">Rank</th><th className="bg-background px-2 py-3 sm:px-4 sm:py-4">Player</th><th className="hidden bg-background px-4 py-4 sm:table-cell">Student ID</th><th className="w-16 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4 text-right">Score</th></tr></thead>
-          <tbody className="divide-y divide-border">{rows.map((entry,i)=><tr key={entry.userId} data-testid={`leaderboard-row-${entry.studentId}`} className={`transition-colors duration-200 hover:bg-primary/5 ${entry.isCurrentUser?'bg-primary/10':i%2?'bg-surface-muted/20':''}`}>
-          <td className="px-2.5 py-2.5 sm:px-4 sm:py-3 font-black tabular-nums align-middle"><span className={`inline-flex min-w-8 sm:min-w-9 justify-center rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 text-xs sm:text-sm ${entry.rank===1?'bg-amber-500/15 text-amber-600':entry.rank===2?'bg-slate-400/15':entry.rank===3?'bg-orange-500/15 text-orange-600':''}`}>#{entry.rank}</span></td>
-          <td className="px-2 py-2.5 sm:px-4 sm:py-3 align-middle"><div className="flex min-w-0 items-center gap-2 sm:gap-3"><span aria-hidden="true" className={`grid size-8 sm:size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${['from-indigo-500 to-violet-500','from-cyan-500 to-blue-500','from-emerald-500 to-teal-500','from-orange-400 to-pink-500'][i%4]} text-xs sm:text-sm font-bold text-white shadow-sm`}>{entry.name.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div className="min-w-0 flex-1"><div className="flex items-center gap-1.5"><p className="truncate text-xs sm:text-sm font-semibold text-text-primary">{entry.name}</p>{entry.isCurrentUser && <span className="shrink-0 text-[10px] font-bold text-primary">YOU</span>}</div><p className="truncate font-mono text-[10px] text-text-muted sm:hidden">{entry.studentId}</p></div></div></td>
-          <td className="hidden px-4 py-3 font-mono text-xs text-text-secondary sm:table-cell align-middle">{entry.studentId}</td><td className="px-2.5 py-2.5 sm:px-4 sm:py-3 text-right text-sm sm:text-base font-black tabular-nums text-primary whitespace-nowrap align-middle">{entry.score}</td></tr>)}</tbody></table>
-        </div>}
+        {rows.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">
+            Season standings will appear here.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <LeaderboardPodium
+              entries={rows.slice(0, 3)}
+              rewards={topThreeRewards}
+              language={interfaceLanguage}
+            />
+            <div className="max-h-[540px] sm:max-h-[620px] overflow-y-auto overflow-x-hidden sm:overflow-x-auto rounded-xl sm:rounded-2xl border border-border">
+              <table className="w-full table-fixed sm:table-auto text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-background text-[11px] sm:text-xs uppercase tracking-wide text-text-secondary shadow-sm">
+                  <tr>
+                    <th className="w-16 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4">Rank</th>
+                    <th className="bg-background px-2 py-3 sm:px-4 sm:py-4">Name</th>
+                    <th className="hidden bg-background px-4 py-4 sm:table-cell">Student ID</th>
+                    <th className="w-16 sm:w-auto bg-background px-2.5 py-3 sm:px-4 sm:py-4 text-right">Score</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {rows.map((entry, i) => {
+                    const isTopThree = entry.rank === 1 || entry.rank === 2 || entry.rank === 3;
+                    const rowPrize = isTopThree ? topThreeRewards[entry.rank as 1 | 2 | 3] : null;
+                    const rankRowBg = entry.isCurrentUser
+                      ? 'bg-primary/10'
+                      : entry.rank === 1
+                        ? 'bg-amber-500/[0.07] dark:bg-amber-400/[0.08]'
+                        : entry.rank === 2
+                          ? 'bg-slate-400/[0.08] dark:bg-slate-300/[0.07]'
+                          : entry.rank === 3
+                            ? 'bg-orange-500/[0.06] dark:bg-orange-400/[0.07]'
+                            : i % 2
+                              ? 'bg-surface-muted/20'
+                              : '';
+                    const avatarStyle =
+                      entry.rank === 1
+                        ? 'from-amber-400 via-amber-500 to-yellow-600 ring-2 ring-amber-400/75'
+                        : entry.rank === 2
+                          ? 'from-slate-400 via-slate-500 to-slate-600 ring-2 ring-slate-400/70'
+                          : entry.rank === 3
+                            ? 'from-orange-400 via-amber-600 to-orange-700 ring-2 ring-orange-400/70'
+                            : ['from-indigo-500 to-violet-500', 'from-cyan-500 to-blue-500', 'from-emerald-500 to-teal-500', 'from-orange-400 to-pink-500'][i % 4];
+                    const prizeTextStyle =
+                      entry.rank === 1
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : entry.rank === 2
+                          ? 'text-slate-700 dark:text-slate-200'
+                          : 'text-orange-700 dark:text-orange-300';
+                    const initials = entry.name
+                      .trim()
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((n) => n[0]?.toUpperCase() ?? '')
+                      .join('') || 'ST';
+
+                    return (
+                      <tr
+                        key={entry.userId}
+                        data-testid={`leaderboard-row-${entry.studentId}`}
+                        className={`transition-colors duration-200 hover:bg-primary/5 ${rankRowBg}`}
+                      >
+                        <td className="px-2.5 py-2.5 sm:px-4 sm:py-3 font-black tabular-nums align-middle">
+                          <span
+                            className={`inline-flex min-w-10 sm:min-w-12 items-center justify-center gap-1 rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 text-xs sm:text-sm ${
+                              entry.rank === 1
+                                ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300'
+                                : entry.rank === 2
+                                  ? 'bg-slate-400/20 text-slate-700 dark:text-slate-200'
+                                  : entry.rank === 3
+                                    ? 'bg-orange-500/18 text-orange-700 dark:text-orange-300'
+                                    : 'text-text-secondary'
+                            }`}
+                          >
+                            {entry.rank === 1 && <Crown className="size-3.5 shrink-0" aria-hidden="true" />}
+                            {entry.rank === 2 && <Medal className="size-3.5 shrink-0" aria-hidden="true" />}
+                            {entry.rank === 3 && <Award className="size-3.5 shrink-0" aria-hidden="true" />}
+                            <span>#{entry.rank}</span>
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 sm:px-4 sm:py-3 align-middle">
+                          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                            <span
+                              aria-hidden="true"
+                              className={`grid size-8 sm:size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br ${avatarStyle} text-xs sm:text-sm font-bold text-white shadow-sm`}
+                            >
+                              {initials}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <p className={`truncate text-xs sm:text-sm ${isTopThree ? 'font-bold' : 'font-semibold'} text-text-primary`}>
+                                  {entry.name}
+                                </p>
+                                {entry.isCurrentUser && (
+                                  <span className="shrink-0 text-[10px] font-bold text-primary">YOU</span>
+                                )}
+                                {rowPrize !== null && rowPrize > 0 && (
+                                  <span
+                                    data-testid={`leaderboard-row-prize-${entry.rank}`}
+                                    className={`inline-flex shrink-0 items-center gap-1 text-[11px] sm:text-xs font-bold tabular-nums ${prizeTextStyle}`}
+                                  >
+                                    <span aria-hidden="true" className="hidden text-text-muted sm:inline">·</span>
+                                    <Coins className="size-3 shrink-0" aria-hidden="true" />
+                                    <span>{rowPrize.toLocaleString()} Z-Coins</span>
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate font-mono text-[10px] text-text-muted sm:hidden">
+                                {entry.studentId}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="hidden px-4 py-3 font-mono text-xs text-text-secondary sm:table-cell align-middle">
+                          {entry.studentId}
+                        </td>
+                        <td className="px-2.5 py-2.5 sm:px-4 sm:py-3 text-right text-sm sm:text-base font-black tabular-nums text-primary whitespace-nowrap align-middle">
+                          {entry.score}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </Card>
       <Dialog open={agreement!==null && agreement.owner===examOwner} onOpenChange={open=>{if(!open){setAgreement(null);setAgreed(false);}}}>
         <DialogContent size="lg" className="max-h-[92dvh] gap-4 overflow-y-auto border-primary/20 sm:max-w-[min(94vw,920px)] sm:p-6 lg:max-w-[1040px] lg:p-8">
@@ -903,7 +1054,7 @@ export function ZustudyLeagueView() {
             </section>
             <section className="space-y-3 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-surface p-4 sm:p-5">
               <h3 className="flex items-center gap-2 text-base font-black"><Trophy className="size-5 text-amber-500"/>{examCopy.reward}</h3>
-              <div className="grid grid-cols-3 gap-2">{[700,300,100].map((coins,i)=><div key={i} className="league-premium-reward rounded-xl border border-border bg-surface p-3 text-center"><Trophy className={`mx-auto mb-2 size-7 ${['text-amber-500','text-slate-400','text-orange-600'][i]}`}/><p className="text-xs font-semibold">{examCopy.ranks[i]}</p><p className="text-xl font-black tabular-nums text-primary">{coins}</p><p className="text-[10px] text-foreground-muted">Z-Coins</p></div>)}</div>
+              <div className="grid grid-cols-3 gap-2">{[topThreeRewards[1],topThreeRewards[2],topThreeRewards[3]].map((coins,i)=><div key={i} className="league-premium-reward rounded-xl border border-border bg-surface p-3 text-center"><Trophy className={`mx-auto mb-2 size-7 ${['text-amber-500','text-slate-400','text-orange-600'][i]}`}/><p className="text-xs font-semibold">{examCopy.ranks[i]}</p><p className="text-xl font-black tabular-nums text-primary">{coins}</p><p className="text-[10px] text-foreground-muted">Z-Coins</p></div>)}</div>
               <p className="text-xs leading-relaxed text-foreground-muted">{examCopy.rewardNote}</p>
               <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3"><Clock className="size-7 shrink-0 text-primary"/><strong className="font-mono text-2xl text-primary">30:00</strong></div>
             </section>

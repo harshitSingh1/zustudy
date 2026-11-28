@@ -11,6 +11,7 @@ import {
   resolveRouteTourKey,
 } from '@/features/tour/tourSteps';
 import { ALL_MAIN_SPEED_MATH_TOPIC_IDS } from '@/services/iq-arena/engine/topicRegistry';
+import { useLeagueStore } from '@/store/useLeagueStore';
 import { useTourStore } from '@/store/useTourStore';
 import type { SpeedMathMainTopicId } from '@/types/iqArena';
 
@@ -132,25 +133,68 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
   });
 
   describe('Live Season Leaderboard mobile responsiveness', () => {
-    it('removes the Refresh button completely and displays Weekly, Biweekly, and Practice History in one row with compact mobile labels', () => {
-      render(
-        <MemoryRouter>
-          <ZustudyLeagueView />
-        </MemoryRouter>,
-      );
+    it('removes the Refresh button completely, renames Player to Name, and displays Top 3 podium with prize amounts', () => {
+      const prevSeasons = useLeagueStore.getState().seasons;
+      const now = Date.now();
+      useLeagueStore.setState({
+        seasons: [
+          {
+            id: 'weekly-season-test-47',
+            type: 'weekly',
+            seasonNumber: 47,
+            title: 'Weekly League — Season 47',
+            startAt: new Date(now - 86_400_000).toISOString(),
+            endAt: new Date(now + 6 * 86_400_000).toISOString(),
+            status: 'active',
+            questionIds: [],
+            questionSnapshots: [],
+            createdAt: new Date(now - 86_400_000).toISOString(),
+            updatedAt: new Date(now - 86_400_000).toISOString(),
+          },
+        ],
+      });
 
-      expect(screen.queryByTestId('leaderboard-refresh-btn')).not.toBeInTheDocument();
+      try {
+        render(
+          <MemoryRouter>
+            <ZustudyLeagueView />
+          </MemoryRouter>,
+        );
 
-      const historyLink = screen.getByTestId('league-practice-history-link');
-      expect(historyLink).toHaveAttribute('href', '/app/revision?tab=knockout');
-      expect(historyLink.textContent).toContain('Mistakes');
-      expect(historyLink.textContent).toContain('Revise Mistakes');
-      expect(historyLink.textContent).not.toContain('History');
+        expect(screen.queryByTestId('leaderboard-refresh-btn')).not.toBeInTheDocument();
 
-      const weeklyTab = screen.getByTestId('leaderboard-tab-weekly');
-      const biweeklyTab = screen.getByTestId('leaderboard-tab-biweekly');
-      expect(weeklyTab.textContent).toMatch(/Weekly\(\d+\)/);
-      expect(biweeklyTab.textContent).toMatch(/Biweekly\(\d+\)/);
+        const historyLink = screen.getByTestId('league-practice-history-link');
+        expect(historyLink).toHaveAttribute('href', '/app/revision?tab=knockout');
+        expect(historyLink.textContent).toContain('Mistakes');
+        expect(historyLink.textContent).toContain('Revise Mistakes');
+        expect(historyLink.textContent).not.toContain('History');
+
+        const weeklyTab = screen.getByTestId('leaderboard-tab-weekly');
+        const biweeklyTab = screen.getByTestId('leaderboard-tab-biweekly');
+        expect(weeklyTab.textContent).toMatch(/Weekly\(\d+\)/);
+        expect(biweeklyTab.textContent).toMatch(/Biweekly\(\d+\)/);
+
+        // Column heading changed from Player to Name
+        const columnHeaders = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim());
+        expect(columnHeaders).toContain('Name');
+        expect(columnHeaders).not.toContain('Player');
+
+        // Top 3 podium displays 1st, 2nd, 3rd ranking students with winning prize amounts
+        expect(screen.getByTestId('leaderboard-top-three-podium')).toBeInTheDocument();
+        expect(screen.getByTestId('leaderboard-podium-rank-1')).toBeInTheDocument();
+        expect(screen.getByTestId('leaderboard-podium-rank-2')).toBeInTheDocument();
+        expect(screen.getByTestId('leaderboard-podium-rank-3')).toBeInTheDocument();
+        expect(screen.getByTestId('leaderboard-podium-prize-1').textContent).toContain('700 Z-Coins');
+        expect(screen.getByTestId('leaderboard-podium-prize-2').textContent).toContain('300 Z-Coins');
+        expect(screen.getByTestId('leaderboard-podium-prize-3').textContent).toContain('100 Z-Coins');
+
+        // Top 3 rows also show winning prize amounts
+        expect(screen.getByTestId('leaderboard-row-prize-1').textContent).toContain('700 Z-Coins');
+        expect(screen.getByTestId('leaderboard-row-prize-2').textContent).toContain('300 Z-Coins');
+        expect(screen.getByTestId('leaderboard-row-prize-3').textContent).toContain('100 Z-Coins');
+      } finally {
+        useLeagueStore.setState({ seasons: prevSeasons });
+      }
     });
   });
 
