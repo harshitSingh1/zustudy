@@ -17,7 +17,9 @@ CREATE INDEX support_requests_user_created_idx ON public.support_requests(user_i
 ALTER TABLE public.support_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.support_requests FROM PUBLIC, anon, authenticated;
 GRANT SELECT, UPDATE(status) ON public.support_requests TO authenticated;
+DROP POLICY IF EXISTS support_admin_read ON public.support_requests;
 CREATE POLICY support_admin_read ON public.support_requests FOR SELECT TO authenticated USING (public.is_admin());
+DROP POLICY IF EXISTS support_admin_update ON public.support_requests;
 CREATE POLICY support_admin_update ON public.support_requests FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 CREATE FUNCTION public.touch_support_request() RETURNS trigger LANGUAGE plpgsql SET search_path=public,pg_catalog AS $$
 BEGIN NEW.updated_at=now(); RETURN NEW; END; $$;

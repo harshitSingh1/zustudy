@@ -420,7 +420,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
       expect(useAdminStore.getState().authCheckStatus).toBe('unauthorized');
     });
 
-    it('verifies all 67 chronological Supabase migrations, 96 public tables, and dependency order', async () => {
+    it('verifies all 70 chronological Supabase migrations, 97 public tables, and dependency order', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
 
@@ -501,6 +501,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261126000007_verified_email_league_rewards.sql',
         '20261126000008_knockout_matchmaking_rating_band_and_random_window.sql',
         '20261128000001_support_requests.sql',
+        '20261128000002_support_account_identity.sql',
       ]);
 
       const migrationVersions = files.map((file) => file.split('_')[0]);
@@ -523,7 +524,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 97 public tables across all 69 chronological migrations.
+      // Exact 97 public tables across all 70 chronological migrations.
       expect(createdTables.size).toBe(97);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
