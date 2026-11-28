@@ -655,7 +655,7 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
     } catch (error) {
       // Do not log student data or storage keys containing user identifiers.
       console.warn('[onboarding] Completion failed at stage:', completionStage,
-        error instanceof Error ? error.name : 'UnknownError');
+        error instanceof Error ? error.message : 'UnknownError');
       set({ status: 'ready', error: 'errors.storage' });
       return { success: false, errorKey: 'errors.storage' };
     }

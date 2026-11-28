@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
 import { DEMO_USER_ID, STORAGE_PREFIX } from '@/lib/constants/app';
 import { RepositoryError } from '@/services/repositories/errors';
 
@@ -18,6 +19,43 @@ export interface VersionedStore<T> {
 interface StoredEnvelope {
   schemaVersion: number;
   data: unknown;
+}
+
+// Only the large Knockout history store uses the compact format. Other
+// stores retain their original JSON representation.
+const COMPACT_PREFIX = 'lz16:';
+const KNOCKOUT_HISTORY_KEY = 'league.knockout_matches';
+
+function isQuotaError(error: unknown): boolean {
+  return error instanceof Error &&
+    (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+}
+
+function compactEnvelope(raw: string): string {
+  if (raw.startsWith(COMPACT_PREFIX) || raw.length < 1024) return raw;
+  const compact = COMPACT_PREFIX + compressToUTF16(raw);
+  return compact.length < raw.length ? compact : raw;
+}
+
+// Reclaim space losslessly, including history from previous signed-in
+// accounts on this origin. Never remove keys or touch drafts/outbox/auth data.
+function compactExistingKnockoutHistory(): void {
+  const storage = window.localStorage;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key && key.startsWith(STORAGE_PREFIX) &&
+        (key === STORAGE_PREFIX + KNOCKOUT_HISTORY_KEY ||
+         (key.startsWith(STORAGE_PREFIX + 'u.') && key.endsWith('.' + KNOCKOUT_HISTORY_KEY)))) {
+      keys.push(key);
+    }
+  }
+  for (const key of keys) {
+    const raw = storage.getItem(key);
+    if (!raw) continue;
+    const compact = compactEnvelope(raw);
+    if (compact !== raw) storage.setItem(key, compact);
+  }
 }
 
 const PLACEHOLDER_USER_IDS = new Set<string>([
@@ -94,7 +132,11 @@ export function createVersionedStore<T>(
 
       let envelope: StoredEnvelope;
       try {
-        envelope = JSON.parse(raw) as StoredEnvelope;
+        const decoded = raw.startsWith(COMPACT_PREFIX)
+          ? decompressFromUTF16(raw.slice(COMPACT_PREFIX.length))
+          : raw;
+        if (!decoded) return null;
+        envelope = JSON.parse(decoded) as StoredEnvelope;
       } catch {
         return null;
       }
@@ -131,10 +173,22 @@ export function createVersionedStore<T>(
     write(value) {
       const storageKey = resolveStorageKey();
       const envelope: StoredEnvelope = { schemaVersion, data: value };
+      const raw = JSON.stringify(envelope);
+      const encoded = key === KNOCKOUT_HISTORY_KEY ? compactEnvelope(raw) : raw;
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify(envelope));
-      } catch {
-        throw new RepositoryError('storage', `Could not write ${storageKey}`);
+        window.localStorage.setItem(storageKey, encoded);
+      } catch (error) {
+        if (isQuotaError(error)) {
+          try {
+            compactExistingKnockoutHistory();
+            window.localStorage.setItem(storageKey, encoded);
+            return;
+          } catch (retryError) {
+            error = retryError;
+          }
+        }
+        const reason = error instanceof Error ? error.name : 'UnknownError';
+        throw new RepositoryError('storage', `Could not write ${key} (${reason})`);
       }
     },
 
