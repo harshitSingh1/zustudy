@@ -123,6 +123,7 @@ export function LandingFooter() {
                   {t('landing.footer.link.help')}
                 </Link>
               </li>
+              <li><Link to={ROUTES.contact} className="transition-colors hover:text-foreground">{t('support.contact')}</Link></li>
               <li>
                 <a
                   href="#faq"

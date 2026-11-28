@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
+import { HELP_ARTICLES } from '@/features/help/helpData';
 import { ROUTES } from '@/lib/constants/routes';
 import type { TourStepId } from '@/types/tour';
 import { useTourStore } from '@/store/useTourStore';
@@ -131,7 +132,9 @@ export function ContextualHelpButton({
 
   function handleOpenHelpCentre() {
     setIsOpen(false);
-    navigate(relatedRoute ?? ROUTES.appHelp);
+    const article = HELP_ARTICLES.find(a => a.contentKey === contentKey && a.relatedRoute === relatedRoute)
+      ?? HELP_ARTICLES.find(a => a.contentKey === contentKey);
+    navigate(article ? ROUTES.appHelp + '?article=' + encodeURIComponent(article.id) : ROUTES.appHelp);
   }
 
   const popoverNode = isOpen ? (

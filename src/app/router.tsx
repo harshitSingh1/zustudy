@@ -54,6 +54,8 @@ import { RevisionCentrePage } from '@/features/revision/pages/RevisionCentrePage
 import { RevisionQuestionDetailPage } from '@/features/revision/pages/RevisionQuestionDetailPage';
 import { SubjectsPage } from '@/features/subjects/pages/SubjectsPage';
 import { SubjectWorkspacePage } from '@/features/subjects/pages/SubjectWorkspacePage';
+import { ContactPage } from '@/features/help/pages/ContactPage';
+import { AdminSupportPage } from '@/features/admin/pages/AdminSupportPage';
 import { HelpCentrePage } from '@/features/help/pages/HelpCentrePage';
 import { ProductTourPage } from '@/features/tour/pages/ProductTourPage';
 import { NotificationCentrePage } from '@/features/notifications/pages/NotificationCentrePage';
@@ -98,6 +100,7 @@ const authRoutes: RouteObject[] = [
 const publicRoutes: RouteObject[] = [
   placeholder(ROUTES.about, 'page.about'),
   { path: ROUTES.help, element: <HelpCentrePage /> },
+  { path: ROUTES.contact, element: <ContactPage /> },
 ];
 
 const applicationRoutes: RouteObject[] = [
@@ -137,6 +140,7 @@ const applicationRoutes: RouteObject[] = [
       { path: ROUTES.adminNotifications, element: <AdminNotificationsPage /> },
       { path: ROUTES.adminLeague, element: <AdminLeaguePage /> },
       { path: ROUTES.adminCommerce, element: <AdminCommercePage /> },
+      { path: ROUTES.adminSupport, element: <AdminSupportPage /> },
     ],
 
   },
@@ -181,6 +185,7 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.notifications, element: <NotificationCentrePage /> },
   { path: ROUTES.tour, element: <ProductTourPage /> },
   { path: ROUTES.appHelp, element: <HelpCentrePage /> },
+  { path: ROUTES.appContact, element: <ContactPage /> },
   { path: ROUTES.community, element: <CommunityHubPage /> },
   { path: ROUTES.communityDiscover, element: <CommunityHubPage /> },
   { path: ROUTES.communityFriends, element: <CommunityHubPage /> },

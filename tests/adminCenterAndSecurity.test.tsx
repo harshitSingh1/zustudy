@@ -500,6 +500,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         '20261126000006_knockout_friend_challenges.sql',
         '20261126000007_verified_email_league_rewards.sql',
         '20261126000008_knockout_matchmaking_rating_band_and_random_window.sql',
+        '20261128000001_support_requests.sql',
       ]);
 
       const migrationVersions = files.map((file) => file.split('_')[0]);
@@ -522,8 +523,8 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         }
       }
 
-      // Exact 96 public tables across all 67 chronological migrations.
-      expect(createdTables.size).toBe(96);
+      // Exact 97 public tables across all 69 chronological migrations.
+      expect(createdTables.size).toBe(97);
       expect(Array.from(createdTables).sort()).toEqual([
         'academic_profiles',
         'admin_audit_logs',
@@ -604,6 +605,7 @@ describe('ZUSTUDY Admin Center & Security Authorization', () => {
         'study_room_sessions',
         'study_rooms',
         'study_sessions',
+        'support_requests',
         'taxonomy_exams',
         'taxonomy_subjects',
         'taxonomy_topics',

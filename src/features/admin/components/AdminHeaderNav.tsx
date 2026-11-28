@@ -7,6 +7,7 @@ import {
   FolderTree,
   History,
   Megaphone,
+  LifeBuoy,
   PlusCircle,
   ShieldCheck,
   Trophy,
@@ -76,6 +77,12 @@ export function AdminHeaderNav() {
       label: t('admin.tabs.notifications') || 'Notifications',
       icon: Megaphone,
       exact: false,
+    },
+    {
+      to: ROUTES.adminSupport,
+      label: t('support.inbox'),
+      icon: LifeBuoy,
+      exact: true,
     },
     {
       to: ROUTES.adminUsers,

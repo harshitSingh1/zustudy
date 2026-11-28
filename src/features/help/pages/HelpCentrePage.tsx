@@ -7,7 +7,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,7 +15,9 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useTranslation } from '@/hooks/useTranslation';
 import { HELP_ARTICLES, HELP_CATEGORIES } from '@/features/help/helpData';
-import type { HelpArticleDefinition, HelpCategoryId } from '@/types/help';
+import type { HelpCategoryId } from '@/types/help';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { ROUTES } from '@/lib/constants/routes';
 import { useTourStore } from '@/store/useTourStore';
 
 export function HelpCentrePage() {
@@ -26,7 +28,16 @@ export function HelpCentrePage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<HelpCategoryId | 'all'>('all');
-  const [activeArticle, setActiveArticle] = useState<HelpArticleDefinition | null>(null);
+  const location = useLocation();
+  const inApp = location.pathname.startsWith('/app/');
+  const [params, setParams] = useSearchParams();
+  const activeArticle = HELP_ARTICLES.find((article) => article.id === params.get('article')) ?? null;
+  const setActiveArticle = (article: typeof activeArticle) => {
+    const next = new URLSearchParams(params);
+    if (article) next.set('article', article.id);
+    else next.delete('article');
+    setParams(next, { replace: !article });
+  };
 
   const filteredArticles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -88,6 +99,10 @@ export function HelpCentrePage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/25 bg-surface p-5 shadow-card">
+        <div><h2 className="font-heading font-bold text-foreground">{t('support.contact')}</h2><p className="mt-1 text-sm text-foreground-soft">{t('support.intro')}</p></div>
+        <Link className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground" to={inApp ? ROUTES.appContact : ROUTES.contact}>{t('support.contact')} →</Link>
+      </div>
       {/* Product Tour Promo Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-secondary/30 bg-secondary/5 p-4 sm:p-5">
         <div className="flex items-center gap-3">
@@ -108,7 +123,7 @@ export function HelpCentrePage() {
           type="button"
           size="sm"
           data-testid="help-start-tour-btn"
-          onClick={() => startTour()}
+          onClick={() => inApp ? startTour() : navigate(ROUTES.tour)}
           leadingIcon={<Compass className="size-4" />}
         >
           {t('help.takeTourCta')}
@@ -157,63 +172,23 @@ export function HelpCentrePage() {
         </div>
       </div>
 
-      {/* Article Detail Drawer / Modal if active */}
-      {activeArticle && (
-        <Card data-testid="help-article-detail" className="border-primary/40 bg-surface">
-          <CardContent className="flex flex-col gap-4 p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex flex-col gap-1">
-                <Badge variant="outline" className="w-fit text-primary border-primary/30">
-                  {activeArticle.categoryId.replace('_', ' ').toUpperCase()}
-                </Badge>
-                <h2 className="font-heading text-xl font-bold text-foreground">
-                  {t(activeArticle.titleKey)}
-                </h2>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setActiveArticle(null)}
-              >
-                {t('ui.close')}
-              </Button>
+      <Dialog open={Boolean(activeArticle)} onOpenChange={(open) => { if (!open) setActiveArticle(null); }}>
+        {activeArticle && (
+          <DialogContent size="lg" data-testid="help-article-detail">
+            <DialogHeader>
+              <Badge variant="outline" className="w-fit">{t(HELP_CATEGORIES.find((c) => c.id === activeArticle.categoryId)?.titleKey ?? 'help.categories.title')}</Badge>
+              <DialogTitle>{t(activeArticle.titleKey)}</DialogTitle>
+              <DialogDescription>{t(activeArticle.summaryKey)}</DialogDescription>
+            </DialogHeader>
+            <div className="whitespace-pre-line rounded-xl border border-border bg-background p-5 text-sm leading-7 text-foreground">{t(activeArticle.contentKey)}</div>
+            <div className="flex flex-wrap gap-3">
+              {activeArticle.relatedRoute && <Button type="button" onClick={() => navigate(activeArticle.relatedRoute!)} leadingIcon={<ExternalLink className="size-4" />}>{t('help.article.relatedFeature')}</Button>}
+              {activeArticle.relatedTourStepId && inApp && <Button type="button" variant="outline" onClick={() => { setActiveArticle(null); goToStepById(activeArticle.relatedTourStepId!); }} leadingIcon={<Compass className="size-4" />}>{t('help.article.relatedTour')}</Button>}
+              <Link className="self-center text-sm font-semibold text-primary" to={inApp ? ROUTES.appContact : ROUTES.contact}>{t('support.contact')}</Link>
             </div>
-
-            <p className="text-sm leading-relaxed text-foreground-soft">
-              {t(activeArticle.summaryKey)}
-            </p>
-
-            <div className="rounded-xl border border-border bg-background/50 p-4 text-xs leading-relaxed text-foreground">
-              {t(activeArticle.contentKey)}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              {activeArticle.relatedRoute && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => navigate(activeArticle.relatedRoute!)}
-                  leadingIcon={<ExternalLink className="size-3.5" />}
-                >
-                  {t('help.article.relatedFeature')}
-                </Button>
-              )}
-              {activeArticle.relatedTourStepId && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => goToStepById(activeArticle.relatedTourStepId!)}
-                  leadingIcon={<Compass className="size-3.5" />}
-                >
-                  {t('help.article.relatedTour')}
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+          </DialogContent>
+        )}
+      </Dialog>
 
       {/* Articles Grid */}
       <div className="flex flex-col gap-4">
@@ -262,9 +237,9 @@ export function HelpCentrePage() {
                     </p>
                   </div>
 
-                  <span className="text-xs font-semibold text-primary hover:underline">
+                  <button type="button" className="text-left text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" onClick={(event) => { event.stopPropagation(); setActiveArticle(article); }}>
                     {t('help.article.readMore')} →
-                  </span>
+                  </button>
                 </CardContent>
               </Card>
             ))}

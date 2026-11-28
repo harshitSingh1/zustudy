@@ -85,6 +85,8 @@ describe('Prompt 19: Localization, Tour & Help Centre Integration Tests', () => 
       // Click article to open detail
       fireEvent.click(pomodoroCard);
       expect(await screen.findByTestId('help-article-detail')).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('help-article-detail').querySelector('a[href="/app/contact"]')).toBeInTheDocument();
     });
 
     it('renders ContextualHelpButton and opens popover on click', async () => {

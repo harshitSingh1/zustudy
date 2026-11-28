@@ -9,6 +9,12 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      support_requests: {
+        Row: { id: string; user_id: string | null; name: string; email: string; category: string; subject: string; message: string; status: string; created_at: string; updated_at: string };
+        Insert: { id?: string; user_id?: string | null; name: string; email: string; category: string; subject: string; message: string; status?: string; created_at?: string; updated_at?: string };
+        Update: { status?: string };
+        Relationships: [];
+      };
       virtual_opponents: {
         Row: {
           id: string;
@@ -1422,6 +1428,7 @@ export interface Database {
       };
     };
     Functions: {
+      submit_support_request: { Args: { p_name: string; p_email: string; p_category: string; p_subject: string; p_message: string }; Returns: string };
       cancel_study_room_invitation: {
         Args: { p_invitation_id: string };
         Returns: Json;
