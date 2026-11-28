@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/supabase/database.types';
 
 export type SupportRequest = Database['public']['Tables']['support_requests']['Row'];
@@ -6,10 +7,17 @@ export const supportCategories = ['account','technical','billing','feedback','ot
 export const supportStatuses = ['new','in_progress','resolved'] as const;
 export type SupportStatus = typeof supportStatuses[number];
 export interface ContactDraft { name: string; email: string; category: string; subject: string; message: string }
-function client() {
+// The legacy app-wide schema omits GenericSchema metadata for older tables.
+// Narrow the same client to the support schema, whose rows and RPC are typed.
+type SupportDatabase = { public: {
+  Tables: Pick<Database['public']['Tables'], 'support_requests'>;
+  Views: Record<never, never>;
+  Functions: Pick<Database['public']['Functions'], 'submit_support_request'>;
+} };
+function client(): SupabaseClient<SupportDatabase> {
   const c = getSupabaseClient();
   if (!c) throw new Error('Support backend unavailable');
-  return c;
+  return c as unknown as SupabaseClient<SupportDatabase>;
 }
 export async function submitSupportRequest(draft: ContactDraft): Promise<string> {
   const { data, error } = await client().rpc('submit_support_request', {

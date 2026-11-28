@@ -140,6 +140,10 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
         seasons: [
           {
             id: 'weekly-season-test-47',
+            timezone: 'UTC',
+            difficultyDistribution: { easy: 0, medium: 0, hard: 0 },
+            isLocked: true,
+            createdBy: 'test-admin',
             type: 'weekly',
             seasonNumber: 47,
             title: 'Weekly League — Season 47',
