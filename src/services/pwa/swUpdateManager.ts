@@ -26,6 +26,22 @@ interface PersistedSWUpdateRecord {
 const ACTIVATED_STORAGE_KEY = `${STORAGE_PREFIX}pwa.sw_update_state`;
 const DISMISSED_SESSION_KEY = `${STORAGE_PREFIX}pwa.sw_dismissed_version`;
 const UPDATE_CHECK_THROTTLE_MS = 5 * 60 * 1000;
+const STANDALONE_UPDATE_CHECK_THROTTLE_MS = 60 * 1000;
+
+/**
+ * Detects whether the app is currently running as an installed PWA (standalone display mode).
+ */
+export function isStandaloneInstalledApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneMedia =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false;
+  return (
+    standaloneMedia ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
 
 export interface ServiceWorkerLike {
   scriptURL: string;
@@ -301,20 +317,31 @@ class SWUpdateManager {
       });
   }
 
+  private checkForRegistrationUpdate(force = false): void {
+    if (!this.currentRegistration?.update) return;
+    const now = Date.now();
+    const throttleMs = isStandaloneInstalledApp()
+      ? STANDALONE_UPDATE_CHECK_THROTTLE_MS
+      : UPDATE_CHECK_THROTTLE_MS;
+    if (!force && now - this.lastUpdateCheckAt < throttleMs) return;
+    this.lastUpdateCheckAt = now;
+    void this.currentRegistration.update().catch(() => undefined);
+  }
+
   private attachVisibilityUpdateCheck(): void {
     if (this.visibilityListenerAttached || typeof document === 'undefined') return;
     this.visibilityListenerAttached = true;
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (now - this.lastUpdateCheckAt < UPDATE_CHECK_THROTTLE_MS) return;
-      this.lastUpdateCheckAt = now;
-
-      if (this.currentRegistration?.update) {
-        void this.currentRegistration.update().catch(() => undefined);
-      }
+      this.checkForRegistrationUpdate();
     });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        this.checkForRegistrationUpdate(true);
+      });
+    }
   }
 
   private attachControllerChangeListener(): void {
@@ -410,6 +437,11 @@ class SWUpdateManager {
     }
 
     await this.checkRegistrationForWaitingUpdate(registration);
+
+    // For installed standalone apps, proactively check for newer SW builds on startup
+    if (isStandaloneInstalledApp()) {
+      this.checkForRegistrationUpdate();
+    }
   }
 
   public async checkRegistrationForWaitingUpdate(
@@ -497,7 +529,34 @@ class SWUpdateManager {
       return;
     }
 
-    // 2. Genuine new version waiting -> record version and auto-activate silently without prompting.
+    // 2. Installed PWA app (standalone): show bottom "Update Available" popup button
+    // instead of silently force-reloading so installed users can update on demand.
+    if (isStandaloneInstalledApp()) {
+      const dismissedVersionId = readDismissedVersionId() ?? this.snapshot.dismissedVersionId;
+      if (dismissedVersionId && dismissedVersionId === versionId) {
+        this.emit({
+          status: 'dismissed',
+          needRefresh: false,
+          pendingVersionId: versionId,
+          activatedVersionId,
+          dismissedVersionId,
+          isActivating: false,
+        });
+        return;
+      }
+
+      this.emit({
+        status: 'available',
+        needRefresh: true,
+        pendingVersionId: versionId,
+        activatedVersionId,
+        dismissedVersionId: null,
+        isActivating: false,
+      });
+      return;
+    }
+
+    // 3. Regular website visitor: record version and auto-activate silently without prompting.
     this.emit({
       status: 'available',
       needRefresh: false,
@@ -605,8 +664,9 @@ class SWUpdateManager {
     if (value) {
       this.emit({
         status: 'available',
-        needRefresh: false,
+        needRefresh: isStandaloneInstalledApp(),
         pendingVersionId: versionId,
+        dismissedVersionId: null,
         isActivating: false,
       });
     } else {

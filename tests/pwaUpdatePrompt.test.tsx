@@ -391,4 +391,74 @@ describe('PWA Auto-Update Lifecycle, Mobile Install Icon & First-Time Popup Test
       expect(screen.queryByTestId('mobile-install-popup')).not.toBeInTheDocument();
     });
   });
+
+  describe('5. Installed PWA App — Bottom Update Available Popup', () => {
+    it('shows the bottom Update Available popup for installed app users and updates on click', async () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': true,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      const reloadSpy = vi.fn();
+      swUpdateManager.setReloadHandlerForTesting(reloadSpy);
+
+      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
+      const waitingWorker = createMockWorker({ version: '2.5.0', state: 'installed' });
+
+      render(<PWAUpdatePrompt />);
+
+      await act(async () => {
+        await swUpdateManager.attachRegistration({
+          waiting: waitingWorker,
+          installing: null,
+          active: activeWorker,
+        });
+      });
+
+      // Installed app does NOT force-reload silently; it shows the bottom update popup
+      expect(reloadSpy).not.toHaveBeenCalled();
+      expect(screen.getByTestId('pwa-update-prompt')).toBeInTheDocument();
+      const updateBtn = screen.getByTestId('pwa-update-now-btn');
+      expect(updateBtn).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(updateBtn);
+      });
+
+      expect(waitingWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+    });
+
+    it('dismisses the bottom update popup for the current version without reloading', async () => {
+      mockMatchMedia({
+        '(display-mode: standalone)': true,
+        '(max-width: 767px)': true,
+      });
+      resetPWAInstallStateForTesting();
+
+      const reloadSpy = vi.fn();
+      swUpdateManager.setReloadHandlerForTesting(reloadSpy);
+
+      const activeWorker = createMockWorker({ version: '1.0.0', state: 'activated' });
+      const waitingWorker = createMockWorker({ version: '2.6.0', state: 'installed' });
+
+      render(<PWAUpdatePrompt />);
+
+      await act(async () => {
+        await swUpdateManager.attachRegistration({
+          waiting: waitingWorker,
+          installing: null,
+          active: activeWorker,
+        });
+      });
+
+      expect(screen.getByTestId('pwa-update-prompt')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('pwa-update-dismiss-btn'));
+      expect(screen.queryByTestId('pwa-update-prompt')).not.toBeInTheDocument();
+      expect(reloadSpy).not.toHaveBeenCalled();
+    });
+  });
 });

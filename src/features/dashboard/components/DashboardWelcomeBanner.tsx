@@ -312,26 +312,26 @@ export function DashboardWelcomeBanner({
           {/* RIGHT ZONE - Daily study goal */}
           <div
             data-tour-target="dashboard.daily-goal"
-            className="flex flex-col sm:flex-row items-center gap-4 border-t md:border-t-0 md:border-l border-border/60 bg-surface-subtle/50 p-4 sm:p-5 lg:p-6 md:w-[48%] lg:w-[44%] xl:w-[40%] dark:border-slate-800/80 dark:bg-slate-900/60 shrink-0"
+            className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 border-t border-border/60 bg-surface-subtle/50 p-3.5 sm:gap-x-4 sm:gap-y-2 sm:p-5 md:w-[48%] md:border-t-0 md:border-l lg:w-[44%] lg:p-6 xl:w-[40%] dark:border-slate-800/80 dark:bg-slate-900/60 shrink-0"
           >
-            <div className="flex shrink-0 items-center justify-center">
+            <div className="flex shrink-0 items-center justify-center sm:row-span-2">
               <CircularProgress
                 value={overview.completionPercentage}
                 max={100}
-                size={84}
-                strokeWidth={8}
+                size={80}
+                strokeWidth={7}
                 tone={overview.completionPercentage >= 100 ? 'success' : 'primary'}
                 label={t('dashboard.welcome.dailyProgressAria')}
               />
             </div>
 
-            <div className="flex flex-1 flex-col gap-2 w-full min-w-0 text-center sm:text-left">
+            <div className="flex min-w-0 flex-col gap-1 text-left sm:gap-1.5">
               <span className="text-[11px] font-extrabold uppercase tracking-widest text-primary">
                 TODAY'S STUDY GOAL
               </span>
 
-              <div className="flex items-baseline justify-center sm:justify-start gap-1.5">
-                <span className="font-heading text-base font-extrabold tracking-tight text-foreground sm:text-lg numeric-tabular">
+              <div className="flex items-baseline justify-start gap-1.5">
+                <span className="font-heading text-sm font-extrabold leading-snug tracking-tight text-foreground sm:text-lg numeric-tabular">
                   {actualFormatted} / {dailyTargetFormatted} completed
                 </span>
               </div>
@@ -343,33 +343,33 @@ export function DashboardWelcomeBanner({
                   : t('dashboard.overview.goalReached')}
               </span>
 
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
-                <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-surface px-2 py-0.5 text-xs font-semibold text-foreground-soft numeric-tabular dark:border-slate-700/80">
+              <div className="flex flex-wrap items-center justify-start gap-2 pt-0.5">
+                <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground-soft numeric-tabular sm:text-xs dark:border-slate-700/80">
                   <span>Planned Duration: </span>
                   <strong className="font-bold text-foreground">{plannedFormatted}</strong>
                 </span>
                 <span className="sr-only">{actualSplitText}</span>
               </div>
+            </div>
 
-              {/* Start Studying button positioned directly beneath Planned Duration */}
-              <div
-                data-tour-target="dashboard.focus-mode"
-                className="pt-2 flex items-center justify-center sm:justify-start w-full"
+            {/* Focus Mode button in second row on mobile, below spans on desktop */}
+            <div
+              data-tour-target="dashboard.focus-mode"
+              className="col-span-2 flex w-full items-center justify-start pt-0.5 sm:col-span-1 sm:col-start-2 sm:pt-1"
+            >
+              <button
+                type="button"
+                onClick={() => setGoalsDialogOpen(true)}
+                className="sr-only"
               >
-                <button
-                  type="button"
-                  onClick={() => setGoalsDialogOpen(true)}
-                  className="sr-only"
-                >
-                  Review Today's Goals
-                </button>
+                Review Today's Goals
+              </button>
 
-                <FocusModeButton
-                  size="md"
-                  dataTestId="dashboard-hero-start-studying-btn"
-                  className="w-full sm:w-auto h-10 px-5 text-sm"
-                />
-              </div>
+              <FocusModeButton
+                size="md"
+                dataTestId="dashboard-hero-start-studying-btn"
+                className="h-10 w-full px-5 text-sm sm:w-auto"
+              />
             </div>
           </div>
         </div>
