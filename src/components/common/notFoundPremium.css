@@ -22,19 +22,11 @@
 .zu-lost-portal { filter:drop-shadow(0 0 14px #818cf880); }
 .zu-lost-robot,.zu-lost-book { animation:zu-lost-float 3.6s ease-in-out infinite; }
 .zu-lost-book { animation-delay:-1.4s; }
-.zu-lost-coin { position:absolute; top:17%; right:12%; width:56px; height:56px; display:grid; place-items:center; color:#92400e; background:linear-gradient(145deg,#fff7bf,#fbbf24 70%,#f59e0b); border:3px solid #fde68a; border-radius:50%; box-shadow:0 5px 0 #b45309,0 0 24px #fbbf2466; cursor:pointer; animation:zu-lost-float 2.8s ease-in-out infinite; transition:opacity .25s,scale .25s; }
-.zu-lost-coin:hover { scale:1.13; }
-.zu-lost-coin.is-collected { opacity:0; scale:.4; pointer-events:none; }
-.zu-lost-mission { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid #a5b4fc44; border-radius:16px; background:#11162fbb; }
-.zu-lost-mission-icon { display:grid; place-items:center; flex:0 0 38px; height:38px; border-radius:11px; color:#fde68a; background:#fbbf2422; border:1px solid #fbbf2444; }
-.zu-lost-mission strong { font-size:13px; font-weight:800; }
-.zu-lost-mission p { font-family:var(--font-sans); color:#c7d2fe; font-size:11px; line-height:1.5; margin:3px 0 0; }
-.zu-lost-mission-count { margin-left:auto; color:#fde68a; font-size:13px; font-weight:800; white-space:nowrap; }
 .zu-lost-shortcuts { margin-top:36px; display:flex; justify-content:space-between; align-items:center; gap:12px; border-top:1px solid var(--border); padding-top:18px; color:var(--text-secondary); font-size:13px; font-weight:700; }
 .zu-lost-shortcuts span,.zu-lost-shortcuts a { display:flex; align-items:center; gap:8px; }
 .zu-lost-shortcuts a { color:var(--primary); }
 .zu-lost-shortcuts a:hover { text-decoration:underline; }
 @keyframes zu-lost-float { 0%,100% { translate:0 0; } 50% { translate:0 -9px; } }
 @media(max-width:760px) { .zu-lost { min-height:0; padding:24px 16px; } .zu-lost-shell { grid-template-columns:1fr; gap:26px; } .zu-lost-copy { text-align:center; } .zu-lost-description { margin-inline:auto; } .zu-lost-actions { justify-content:center; } .zu-lost-number { font-size:clamp(96px,24vw,140px); } .zu-lost-scene { padding:14px; border-radius:22px; } .zu-lost-svg { max-height:300px; } .zu-lost-shortcuts { margin-top:26px; flex-wrap:wrap; } }
-@media(max-width:380px) { .zu-lost-actions a { width:100%; } .zu-lost-coin { width:44px;height:44px; } }
+@media(max-width:380px) { .zu-lost-actions a { width:100%; } }
 @media(prefers-reduced-motion:reduce) { .zu-lost *, .zu-lost *:before { animation:none!important; transition:none!important; } .zu-lost-art { transform:none!important; } }

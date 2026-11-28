@@ -1,6 +1,6 @@
-import { useId, useState, type PointerEvent } from 'react';
+import { useId, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Compass, Home, LayoutDashboard, LifeBuoy, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, Compass, Home, LayoutDashboard, LifeBuoy } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -9,7 +9,6 @@ import './notFoundPremium.css';
 export function NotFoundPage() {
   const { t } = useTranslation();
   const authenticated = useAuthStore((s) => s.status === 'authenticated');
-  const [collected, setCollected] = useState(false);
   const uid = useId().replace(/:/g, '');
   const gradient = (name: string) => `url(#${uid}-${name})`;
   const handlePointer = (event: PointerEvent<HTMLDivElement>) => {
@@ -87,9 +86,7 @@ export function NotFoundPage() {
               </g>
               <g fill="#a5f3fc"><path d="M117 88v20m-10-10h20" stroke="#a5f3fc" strokeWidth="3" strokeLinecap="round"/><path d="M418 112v26m-13-13h26" stroke="#fef08a" strokeWidth="3" strokeLinecap="round"/><circle cx="99" cy="222" r="4"/><circle cx="441" cy="207" r="5"/><circle cx="373" cy="63" r="3"/><circle cx="190" cy="44" r="4"/></g>
             </svg>
-            <button type="button" className={`zu-lost-coin ${collected ? 'is-collected' : ''}`} onClick={() => setCollected(true)} aria-label={t('notFound.collect')} disabled={collected}><Sparkles size={29} aria-hidden="true"/></button>
           </div>
-          <div className="zu-lost-mission"><div className="zu-lost-mission-icon"><Zap size={20} aria-hidden="true"/></div><div><strong>{t('notFound.mission')}</strong><p role="status">{t(collected ? 'notFound.collected' : 'notFound.missionHint')}</p></div><span className="zu-lost-mission-count">{collected ? '1/1' : '0/1'}</span></div>
         </div>
       </div>
       <div className="zu-lost-shortcuts"><span><BookOpen size={17} aria-hidden="true"/>{t('notFound.resume')}</span><Link to={authenticated ? ROUTES.practice : ROUTES.features}>{t('notFound.explore')} <ArrowRight size={16} aria-hidden="true"/></Link></div>
