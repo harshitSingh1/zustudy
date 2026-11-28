@@ -119,7 +119,7 @@ const hinglishCommonMessages = {
   'auth.signup.title': 'Aapki study journey yahin se shuru hoti hai.',
   'auth.signup.description': 'Apna ZUSTUDY account banayein aur regular study routine build karein.',
   'auth.signup.fullName': 'Full name',
-  'auth.signup.fullNamePlaceholder': 'Aarav Sharma',
+  'auth.signup.fullNamePlaceholder': 'Your name',
   'auth.signup.email': 'Email address',
   'auth.signup.emailPlaceholder': 'name@example.com',
   'auth.signup.password': 'Password',

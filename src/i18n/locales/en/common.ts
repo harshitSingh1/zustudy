@@ -118,7 +118,7 @@ const enCommonMessages = {
   'auth.signup.title': 'Your study journey starts here.',
   'auth.signup.description': 'Create your ZUSTUDY account and start building a study routine that works for you.',
   'auth.signup.fullName': 'Full name',
-  'auth.signup.fullNamePlaceholder': 'Aarav Sharma',
+  'auth.signup.fullNamePlaceholder': 'Your name',
   'auth.signup.email': 'Email address',
   'auth.signup.emailPlaceholder': 'name@example.com',
   'auth.signup.password': 'Password',

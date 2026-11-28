@@ -89,14 +89,7 @@ export function SignupPage() {
     setFormError(null);
 
     if (!supabaseReady) {
-      notify.info(t('auth.signup.prototypeNotice'));
-      navigate(ROUTES.verify, {
-        state: {
-          email: data.email.trim().toLowerCase(),
-          type: 'signup',
-          from: ROUTES.onboarding,
-        },
-      });
+      setFormError(t('auth.signup.prototypeNotice'));
       return;
     }
 

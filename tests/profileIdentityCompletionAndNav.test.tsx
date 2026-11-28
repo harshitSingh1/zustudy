@@ -104,7 +104,7 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       );
     });
 
-    it('removes "Cloud Account" label and shows "Sign Out" for real authenticated users vs "Exit Demo mode" only for demo users', async () => {
+    it('removes "Cloud Account" label and never shows "Exit Demo mode" or demo email', async () => {
       // 1. Authenticated user state
       useAuthStore.setState({
         status: 'authenticated',
@@ -146,7 +146,7 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
 
       unmount();
 
-      // 2. Demo user state
+      // 2. Non-authenticated state never shows Exit Demo mode or demo@zustudy.app
       useAuthStore.getState().enterLocalWorkspace();
       render(
         <MemoryRouter>
@@ -157,8 +157,10 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       fireEvent.keyDown(screen.getByTestId('header-profile-menu-trigger'), {
         key: 'Enter',
       });
-      const demoExitItem = await screen.findByTestId('profile-menu-signout-item');
-      expect(demoExitItem).toHaveTextContent('Exit Demo mode');
+      const fallbackSignOutItem = await screen.findByTestId('profile-menu-signout-item');
+      expect(fallbackSignOutItem).toHaveTextContent('Sign Out');
+      expect(fallbackSignOutItem).not.toHaveTextContent(/Exit Demo mode/i);
+      expect(screen.queryByText('demo@zustudy.app')).not.toBeInTheDocument();
     });
   });
 

@@ -15,7 +15,6 @@ import {
 import { useAuthStore } from '@/store/useAuthStore';
 import { OTPInput } from '../components/OTPInput';
 import { AuthPrototypeNotice } from '../components/AuthPrototypeNotice';
-import { createDemoSession } from '../services/session';
 import type { OtpVerificationFlowType } from '../types/auth';
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -142,16 +141,7 @@ export function VerifyEmailPage() {
     setOtpError(undefined);
 
     if (!supabaseReady) {
-      notify.info(t('auth.otp.prototypeNotice'));
-      if (verificationType === 'recovery') {
-        navigate(ROUTES.resetPassword, {
-          replace: true,
-          state: { email: emailToVerify, verifiedRecovery: true },
-        });
-      } else {
-        createDemoSession();
-        navigate(intendedDestination, { replace: true });
-      }
+      setFormError(t('auth.otp.prototypeNotice'));
       return;
     }
 

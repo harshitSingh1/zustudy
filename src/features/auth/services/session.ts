@@ -13,7 +13,12 @@ export interface ActiveSession {
   avatarUrl?: string | null;
 }
 
+function isTestMode(): boolean {
+  return import.meta.env.MODE === 'test';
+}
+
 export function hasActiveDemoSessionStorage(): boolean {
+  if (!isTestMode()) return false;
   try {
     const raw = window.localStorage.getItem(DEMO_SESSION_KEY);
     if (!raw) return false;
@@ -24,7 +29,11 @@ export function hasActiveDemoSessionStorage(): boolean {
   }
 }
 
-export function createDemoSessionStorage(): ActiveSession {
+export function createDemoSessionStorage(): ActiveSession | null {
+  if (!isTestMode()) {
+    clearDemoSessionStorage();
+    return null;
+  }
   const session: ActiveSession = {
     mode: 'demo',
     createdAt: new Date().toISOString(),
@@ -65,6 +74,11 @@ export function getCurrentSession(): ActiveSession | null {
       };
     }
 
+    // Production/runtime strictly requires real authenticated sessions — no demo bypasses
+    if (!isTestMode()) {
+      return null;
+    }
+
     if (
       authState.status === 'session_expired' ||
       authState.status === 'unauthenticated' ||
@@ -98,7 +112,11 @@ export function getCurrentSession(): ActiveSession | null {
   }
 }
 
-export function createDemoSession(): ActiveSession {
+export function createDemoSession(): ActiveSession | null {
+  if (!isTestMode()) {
+    clearDemoSessionStorage();
+    return null;
+  }
   useAuthStore.getState().enterLocalWorkspace();
   return createDemoSessionStorage();
 }

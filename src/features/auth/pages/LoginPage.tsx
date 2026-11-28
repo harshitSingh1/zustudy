@@ -22,7 +22,6 @@ import {
 import { useAuthStore } from '@/store/useAuthStore';
 import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { AuthDivider } from '../components/AuthDivider';
-import { createDemoSession } from '../services/session';
 import {
   loginPasswordSchema,
   type LoginPasswordSchema,
@@ -85,9 +84,7 @@ export function LoginPage() {
     setUnverifiedEmail(null);
 
     if (!supabaseReady) {
-      createDemoSession();
-      notify.info(t('auth.login.prototypeNotice'));
-      navigate(intendedDestination, { replace: true });
+      setFormError(t('auth.login.prototypeNotice'));
       return;
     }
 
@@ -303,18 +300,7 @@ export function LoginPage() {
         </Button>
       </form>
 
-      <div className="space-y-3 text-center">
-        <button
-          type="button"
-          onClick={() => {
-            createDemoSession();
-            navigate(ROUTES.dashboard);
-          }}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-soft transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-        >
-          {t('auth.login.demoExplore')} →
-        </button>
-
+      <div className="text-center">
         <p className="text-sm text-foreground-soft">
           {t('auth.login.noAccount')}{' '}
           <Link

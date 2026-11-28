@@ -46,7 +46,6 @@ export function ProfileMenu() {
 
   const isAuthenticated =
     authStatus === 'authenticated' && Boolean(authUser?.id);
-  const isDemoMode = !isAuthenticated && authStatus === 'local_only';
 
   const displayName = resolveStudentDisplayName({
     personalizationDisplayName: personalization.displayName,
@@ -56,10 +55,7 @@ export function ProfileMenu() {
     fallback: t('shell.profile.demoName'),
   });
 
-  const emailLabel =
-    isAuthenticated && authUser?.email
-      ? authUser.email
-      : t('shell.profile.demoEmail');
+  const emailLabel = isAuthenticated && authUser?.email ? authUser.email : '';
 
   const completionSummary = calculateAcademicProfileCompletion(
     onboardingProfile,
@@ -109,12 +105,14 @@ export function ProfileMenu() {
                 >
                   {displayName}
                 </p>
-                <p
-                  data-testid="profile-menu-email"
-                  className="truncate text-xs font-normal normal-case text-foreground-subtle"
-                >
-                  {emailLabel}
-                </p>
+                {emailLabel && (
+                  <p
+                    data-testid="profile-menu-email"
+                    className="truncate text-xs font-normal normal-case text-foreground-subtle"
+                  >
+                    {emailLabel}
+                  </p>
+                )}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex w-fit items-center rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-[11px] font-medium normal-case text-primary">
                     Lv. {levelSnapshot.currentLevel} · {levelSnapshot.rank.name}
@@ -208,16 +206,14 @@ export function ProfileMenu() {
 
         <DropdownMenuSeparator />
 
-        {/* 6. Sign Out (for authenticated users) or Exit Demo mode (only for demo sessions) */}
+        {/* 6. Sign Out */}
         <DropdownMenuItem
           variant="destructive"
           data-testid="profile-menu-signout-item"
           onSelect={() => void handleSignOut()}
         >
           <LogOut aria-hidden="true" />
-          {isDemoMode
-            ? t('shell.profile.exitDemoMode')
-            : t('shell.profile.signOut')}
+          {t('shell.profile.signOut')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

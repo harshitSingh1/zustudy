@@ -119,7 +119,7 @@ const hiCommonMessages = {
   'auth.signup.title': 'आपकी पढ़ाई की यात्रा यहीं शुरू होती है।',
   'auth.signup.description': 'अपना ZUSTUDY खाता बनाएँ और अपने लिए सही पढ़ाई की दिनचर्या बनाना शुरू करें।',
   'auth.signup.fullName': 'पूरा नाम',
-  'auth.signup.fullNamePlaceholder': 'आरव शर्मा',
+  'auth.signup.fullNamePlaceholder': 'आपका नाम',
   'auth.signup.email': 'ईमेल पता',
   'auth.signup.emailPlaceholder': 'name@example.com',
   'auth.signup.password': 'पासवर्ड',

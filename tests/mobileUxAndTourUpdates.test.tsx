@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ZustudyLeagueView } from '@/features/practice/components/league/ZustudyLeagueView';
+import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { SpeedMathConfigControls } from '@/features/progress/components/SpeedMathConfigControls';
 import { getIqArenaCopy } from '@/features/progress/components/iqArenaCopy';
 import {
@@ -150,6 +151,19 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
       const biweeklyTab = screen.getByTestId('leaderboard-tab-biweekly');
       expect(weeklyTab.textContent).toMatch(/Weekly\(\d+\)/);
       expect(biweeklyTab.textContent).toMatch(/Biweekly\(\d+\)/);
+    });
+  });
+
+  describe('Demo login removal', () => {
+    it('never renders Explore ZUSTUDY demo or any demo login option on LoginPage', () => {
+      render(
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByText(/Explore ZUSTUDY demo/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /demo/i })).not.toBeInTheDocument();
     });
   });
 });

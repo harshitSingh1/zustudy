@@ -3,18 +3,12 @@ import { isSupabaseConfigured } from '@/lib/supabase/client';
 
 const DEMO_SESSION_KEY = 'zustudy.auth.session.v1';
 
-function hasActiveDemoSessionStorage(): boolean {
-  try {
-    const raw = window.localStorage.getItem(DEMO_SESSION_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { mode?: string };
-    return parsed.mode === 'demo' || parsed.mode === 'authenticated';
-  } catch {
-    return false;
-  }
+function isTestMode(): boolean {
+  return import.meta.env.MODE === 'test';
 }
 
 function createDemoSessionStorage(): void {
+  if (!isTestMode()) return;
   try {
     window.localStorage.setItem(
       DEMO_SESSION_KEY,
@@ -134,10 +128,7 @@ interface AuthStoreState {
 }
 
 function getInitialStatus(): AuthWorkspaceStatus {
-  if (hasActiveDemoSessionStorage()) {
-    return 'local_only';
-  }
-  return isSupabaseConfigured() ? 'initializing' : 'local_only';
+  return isSupabaseConfigured() ? 'initializing' : 'unauthenticated';
 }
 
 function captureErrorState(
@@ -206,11 +197,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
     }
 
     if (event === 'SIGNED_OUT') {
+      clearDemoSessionStorage();
       handleAccountIdentityTransition(null);
       set({
-        status: hasActiveDemoSessionStorage()
-          ? 'local_only'
-          : 'unauthenticated',
+        status: 'unauthenticated',
         workspaceMode: 'local_only',
         isInitialized: true,
         user: null,
@@ -235,17 +225,21 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
 
     initialize: async () => {
       initializeAuthSessionListener(handleAuthLifecycleEvent);
+      if (!isTestMode()) {
+        clearDemoSessionStorage();
+      }
 
       if (!isSupabaseConfigured()) {
         if (get().status === 'authenticated' && get().user) {
           set({ isInitialized: true });
           return;
         }
-        if (!hasActiveDemoSessionStorage()) {
-          createDemoSessionStorage();
+        if (isTestMode() && get().status === 'local_only') {
+          set({ isInitialized: true });
+          return;
         }
         set({
-          status: 'local_only',
+          status: 'unauthenticated',
           workspaceMode: 'local_only',
           isInitialized: true,
           user: null,
@@ -269,7 +263,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
           return;
         }
       } catch {
-        // Fall through to local/unauthenticated fallback when session restore fails
+        // Fall through to unauthenticated state when session restore fails
       }
 
       if (get().status === 'authenticated' && get().user) {
@@ -277,21 +271,17 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
         return;
       }
 
-      if (hasActiveDemoSessionStorage()) {
-        set({
-          status: 'local_only',
-          workspaceMode: 'local_only',
-          isInitialized: true,
-          user: null,
-        });
-      } else {
-        set({
-          status: 'unauthenticated',
-          workspaceMode: 'local_only',
-          isInitialized: true,
-          user: null,
-        });
+      if (isTestMode() && get().status === 'local_only') {
+        set({ isInitialized: true });
+        return;
       }
+
+      set({
+        status: 'unauthenticated',
+        workspaceMode: 'local_only',
+        isInitialized: true,
+        user: null,
+      });
     },
 
     clearError: () =>
@@ -302,6 +292,16 @@ export const useAuthStore = create<AuthStoreState>((set, get) => {
       }),
 
     enterLocalWorkspace: () => {
+      if (!isTestMode()) {
+        clearDemoSessionStorage();
+        set({
+          status: 'unauthenticated',
+          workspaceMode: 'local_only',
+          isInitialized: true,
+          user: null,
+        });
+        return;
+      }
       createDemoSessionStorage();
       handleAccountIdentityTransition(null);
       set({
