@@ -26,7 +26,7 @@ import { useLeagueStore } from '@/store/useLeagueStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 
 export function PracticeArenaPage() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const navigate = useNavigate();
   const arenaExperienceRef = useRef<HTMLElement>(null);
 
@@ -276,20 +276,27 @@ export function PracticeArenaPage() {
         )}
       </section>
 
-      {/* Practice History Action -> Redirects to 1v1 Knockout History & Revision in Revision Page */}
-      <div
-        data-testid="league-utility-actions"
-        className="flex flex-wrap items-center justify-end gap-2.5"
-      >
-        <Link
-          to="/app/revision?tab=knockout"
-          data-testid="league-practice-history-link"
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+      {/* Practice History Action -> Shown below Knockout; ZUSTUDY League places it in the leaderboard header */}
+      {activeCompetitiveTab === 'knockout' && (
+        <div
+          data-testid="league-utility-actions"
+          className="flex flex-wrap items-center justify-end gap-2.5"
         >
-          <History className="size-4 text-primary" />
-          {t('practice.arena.historyButton')}
-        </Link>
-      </div>
+          <Link
+            to="/app/revision?tab=knockout"
+            data-testid="league-practice-history-link"
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            <History className="size-4 text-primary" />
+            <span className="sm:hidden">
+              {language === 'hi' ? 'गलतियाँ' : 'Mistakes'}
+            </span>
+            <span className="hidden sm:inline">
+              {language === 'hi' ? 'गलतियाँ दोहराएँ' : 'Revise Mistakes'}
+            </span>
+          </Link>
+        </div>
+      )}
     </PageContainer>
   );
 }

@@ -131,16 +131,25 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
   });
 
   describe('Live Season Leaderboard mobile responsiveness', () => {
-    it('hides the Refresh button on mobile viewports via responsive classes', () => {
+    it('removes the Refresh button completely and displays Weekly, Biweekly, and Practice History in one row with compact mobile labels', () => {
       render(
         <MemoryRouter>
           <ZustudyLeagueView />
         </MemoryRouter>,
       );
 
-      const refreshBtn = screen.getByTestId('leaderboard-refresh-btn');
-      expect(refreshBtn.className).toContain('hidden');
-      expect(refreshBtn.className).toContain('sm:inline-flex');
+      expect(screen.queryByTestId('leaderboard-refresh-btn')).not.toBeInTheDocument();
+
+      const historyLink = screen.getByTestId('league-practice-history-link');
+      expect(historyLink).toHaveAttribute('href', '/app/revision?tab=knockout');
+      expect(historyLink.textContent).toContain('Mistakes');
+      expect(historyLink.textContent).toContain('Revise Mistakes');
+      expect(historyLink.textContent).not.toContain('History');
+
+      const weeklyTab = screen.getByTestId('leaderboard-tab-weekly');
+      const biweeklyTab = screen.getByTestId('leaderboard-tab-biweekly');
+      expect(weeklyTab.textContent).toMatch(/Weekly\(\d+\)/);
+      expect(biweeklyTab.textContent).toMatch(/Biweekly\(\d+\)/);
     });
   });
 });

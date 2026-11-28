@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clock,
-  RefreshCw,
+  History,
   Send,
   ShieldCheck,
   Sparkles,
   Trophy,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 import { resolveEducationalContentLanguage } from '@/services/questionBank/approvedCurriculum';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -101,9 +103,6 @@ export function ZustudyLeagueView() {
   const seasons = useLeagueStore((s) => s.seasons);
   const seasonAvailability = useLeagueStore((s) => s.seasonAvailability);
   const participations = useLeagueStore((s) => s.participations);
-  const isRefreshingLeaderboard = useLeagueStore(
-    (s) => s.isRefreshingLeaderboard,
-  );
   const syncError = useLeagueStore((s) => s.syncError);
   const activeLeagueParticipation = useLeagueStore(
     (s) => s.activeLeagueParticipation,
@@ -819,47 +818,54 @@ export function ZustudyLeagueView() {
             <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">{ui.rankDesc}</p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="grid w-full grid-cols-2 rounded-xl border border-border bg-surface-muted p-1 sm:inline-flex sm:w-auto">
+          <div
+            data-testid="league-utility-actions"
+            className="flex flex-nowrap items-center gap-1.5 sm:gap-2"
+          >
+            <div className="flex min-w-0 flex-1 items-center rounded-xl border border-border bg-surface-muted p-0.5 sm:inline-flex sm:flex-none sm:p-1">
               <button
                 type="button"
                 onClick={() => handleSelectLeaderboardTab('weekly')}
-                className={`truncate rounded-lg px-2.5 py-2 text-[11px] font-bold whitespace-nowrap transition-all sm:px-3 sm:py-1.5 sm:text-xs ${
+                className={`flex-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-bold whitespace-nowrap transition-all sm:flex-none sm:px-3 sm:py-1.5 sm:text-xs ${
                   selectedLeaderboardTab === 'weekly'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
                 data-testid="leaderboard-tab-weekly"
               >
-                Weekly<span className="hidden sm:inline"> League</span> ({weeklyStandings.length})
+                <span className="sm:hidden">Weekly({weeklyStandings.length})</span>
+                <span className="hidden sm:inline">Weekly League ({weeklyStandings.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectLeaderboardTab('biweekly')}
-                className={`truncate rounded-lg px-2.5 py-2 text-[11px] font-bold whitespace-nowrap transition-all sm:px-3 sm:py-1.5 sm:text-xs ${
+                className={`flex-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-bold whitespace-nowrap transition-all sm:flex-none sm:px-3 sm:py-1.5 sm:text-xs ${
                   selectedLeaderboardTab === 'biweekly'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
                 data-testid="leaderboard-tab-biweekly"
               >
-                Biweekly<span className="hidden sm:inline"> League</span> ({biweeklyStandings.length})
+                <span className="sm:hidden">Biweekly({biweeklyStandings.length})</span>
+                <span className="hidden sm:inline">Biweekly League ({biweeklyStandings.length})</span>
               </button>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refreshSharedLeaderboards()}
-              disabled={isRefreshingLeaderboard}
-              className="hidden shrink-0 gap-1.5 sm:inline-flex"
-              data-testid="leaderboard-refresh-btn"
+            <Link
+              to="/app/revision?tab=knockout"
+              data-testid="league-practice-history-link"
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'h-8 shrink-0 gap-1 px-2 text-[11px] font-bold whitespace-nowrap sm:h-9 sm:gap-1.5 sm:px-3 sm:text-xs',
+              )}
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isRefreshingLeaderboard ? 'animate-spin' : ''}`}
-              />
-              Refresh
-            </Button>
+              <History className="size-3.5 shrink-0 text-primary sm:size-4" />
+              <span className="sm:hidden">
+                {interfaceLanguage === 'hi' ? 'गलतियाँ' : 'Mistakes'}
+              </span>
+              <span className="hidden sm:inline">
+                {interfaceLanguage === 'hi' ? 'गलतियाँ दोहराएँ' : 'Revise Mistakes'}
+              </span>
+            </Link>
           </div>
         </div>
 
