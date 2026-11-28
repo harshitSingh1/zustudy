@@ -545,7 +545,10 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
     }
 
     set({ status: 'saving', error: null });
+    let completionStage = 'profile';
     try {
+      // Drain outstanding draft writes before committing the completed profile.
+      await activeSavePromise;
       const saved = await onboardingRepository.completeOnboarding(candidate, {
         allowOverwriteCompleted: state.isEditingCompleted,
       });
@@ -568,6 +571,7 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         }
       }
 
+      completionStage = 'study targets';
       const resolvedTargets = resolveAuthoritativeStudyTargets({
         profile: saved,
       });
@@ -584,6 +588,7 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
 
       // Provisional subject targets default to 45m until the student generates a Study Plan
       // or explicitly sets a manual per-subject override. Never equal-split or sum provisional targets.
+      completionStage = 'subjects';
       const syncedSubjects = await subjectRepository.syncFromOnboardingSubjects(
         saved.userId,
         saved.subjects,
@@ -596,7 +601,15 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
           : saved.preferredLanguage === 'hinglish'
             ? 'hinglish'
             : 'en';
-      await usePreferenceStore.getState().setInterfaceLanguage(interfaceLang);
+      // Language is already persisted in the academic profile. Do not block
+      // completion on a redundant or unsuccessful interface preference write.
+      if (usePreferenceStore.getState().preference.interfaceLanguage !== interfaceLang) {
+        try {
+          await usePreferenceStore.getState().setInterfaceLanguage(interfaceLang);
+        } catch {
+          console.warn('[onboarding] Interface preference update failed; profile language retained.');
+        }
+      }
 
       const finalSaved = onboardingProfileStore.read() ?? saved;
       try {
@@ -639,7 +652,10 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => ({
         error: null,
       });
       return { success: true };
-    } catch {
+    } catch (error) {
+      // Do not log student data or storage keys containing user identifiers.
+      console.warn('[onboarding] Completion failed at stage:', completionStage,
+        error instanceof Error ? error.name : 'UnknownError');
       set({ status: 'ready', error: 'errors.storage' });
       return { success: false, errorKey: 'errors.storage' };
     }

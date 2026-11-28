@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderRoute } from './renderRoute';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
@@ -298,5 +298,28 @@ describe('ZUSTUDY 4-step student-first onboarding wizard', () => {
     expect(savedProfile?.onboardingCompletedAt).toBeDefined();
     // Auto-suggested subjects for SSC CGL should be saved even if user didn't manually add any
     expect(savedProfile?.subjects.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+
+describe('onboarding completion recovery', () => {
+  it('does not block a saved profile when the optional language preference write fails', async () => {
+    window.localStorage.clear();
+    useOnboardingStore.getState().resetStoreForTests();
+    await useOnboardingStore.getState().load();
+    await useOnboardingStore.getState().updateProfileDraft({
+      fullName: 'Test Student', displayName: 'Student Test',
+      preferredLanguage: usePreferenceStore.getState().preference.interfaceLanguage === 'hi' ? 'en' : 'hi',
+    });
+    const preference = vi.spyOn(usePreferenceStore.getState(), 'setInterfaceLanguage')
+      .mockRejectedValueOnce(new Error('Preference write failed'));
+    try {
+      const result = await useOnboardingStore.getState().completeOnboarding();
+      expect(result.success).toBe(true);
+      expect(useOnboardingStore.getState().profile.onboardingCompleted).toBe(true);
+      expect(preference).toHaveBeenCalledTimes(1);
+    } finally {
+      preference.mockRestore();
+    }
   });
 });
