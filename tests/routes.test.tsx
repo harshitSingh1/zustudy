@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { matchRoutes } from 'react-router-dom';
 import { appRoutes } from '@/app/router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -39,7 +39,12 @@ describe('routing', () => {
 
   it('shows the 404 page for unknown routes', async () => {
     renderRoute('/does-not-exist');
-    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+    const star = screen.getByRole('button', { name: 'Collect the floating star' });
+    fireEvent.click(star);
+    expect(star).toBeDisabled();
+    expect(screen.getByText('1/1')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Get help' })).toHaveAttribute('href', '/help');
   });
 
   it('shows the 404 page for unknown application routes', async () => {
