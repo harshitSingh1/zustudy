@@ -15,12 +15,11 @@ CREATE TABLE IF NOT EXISTS public.league_secure_exam_sessions (
   PRIMARY KEY (season_id,user_id),
   CONSTRAINT league_secure_exam_time_order CHECK (deadline_at > started_at)
 );
-CREATE INDEX league_secure_exam_sessions_expiring
+CREATE INDEX IF NOT EXISTS league_secure_exam_sessions_expiring
  ON public.league_secure_exam_sessions(deadline_at) WHERE state='active';
 ALTER TABLE public.league_secure_exam_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.league_secure_exam_sessions FROM PUBLIC,anon,authenticated;
 GRANT SELECT ON public.league_secure_exam_sessions TO authenticated;
-DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
 DROP POLICY IF EXISTS secure_exam_read_own ON public.league_secure_exam_sessions;
 CREATE POLICY secure_exam_read_own ON public.league_secure_exam_sessions
  FOR SELECT TO authenticated USING (user_id=auth.uid());
