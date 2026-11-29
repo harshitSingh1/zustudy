@@ -14,7 +14,7 @@ describe('Membership dashboard localization and stacking', () => {
   });
   it('appends three successive plans to the previous expiration', () => {
     const now = new Date('2026-11-29T00:00:00Z');
-    let expiry = '2027-11-22T00:00:00Z';
+    let expiry = '2027-11-22T00:00:00.000Z';
     for (const months of [1, 3, 12]) {
       const period = computeProPeriodWindow({ existingTier: 'pro', existingStatus: 'active', existingExpiresAt: expiry, durationMonths: months, now });
       expect(period.startsAt).toBe(expiry);
