@@ -755,7 +755,7 @@ function renderHeadwear(headwear: AvatarHeadwearStyle) {
   }
 }
 
-function renderAccessory(accessory: AvatarAccessoryStyle) {
+export function renderAccessory(accessory: AvatarAccessoryStyle) {
   switch (accessory) {
     case 'none':
       return null;
@@ -954,6 +954,36 @@ function renderCollectibleFrameOrnaments(frameId: AvatarFrameId) {
   }
 }
 
+export function renderAvatarFrame(frameId: AvatarFrameId, metalPaint: string) {
+  const frame = FRAME_STYLES[frameId] ?? FRAME_STYLES.frame_starter_ring;
+  return (<>{frameId !== 'frame_none' && (
+          <>
+            <circle
+              cx="60"
+              cy="60"
+              r="56"
+              fill="none"
+              stroke={metalPaint}
+              strokeWidth="4.2"
+              strokeDasharray={frame.dash}
+            />
+            {frame.outerStroke && (
+              <circle
+                cx="60"
+                cy="60"
+                r="58.5"
+                fill="none"
+                stroke={frame.outerStroke}
+                strokeWidth="2"
+              />
+            )}
+            <circle cx="60" cy="60" r="53.5" fill="none" stroke="#fff" strokeWidth=".65" opacity=".55"/>
+            <path d="M14 32 A54 54 0 0 1 89 14" fill="none" stroke="#fff" strokeWidth="1.1" opacity=".6" strokeLinecap="round"/>
+            {renderCollectibleFrameOrnaments(frameId)}
+          </>
+        )}</>);
+}
+
 export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
   config,
   size = 'md',
@@ -1097,32 +1127,7 @@ export const StudentAvatarRenderer: React.FC<StudentAvatarRendererProps> = ({
         </g>
 
         {/* Avatar Frame Ring & Ornaments */}
-        {config.frameId !== 'frame_none' && (
-          <>
-            <circle
-              cx="60"
-              cy="60"
-              r="56"
-              fill="none"
-              stroke={paint('metal')}
-              strokeWidth="4.2"
-              strokeDasharray={frame.dash}
-            />
-            {frame.outerStroke && (
-              <circle
-                cx="60"
-                cy="60"
-                r="58.5"
-                fill="none"
-                stroke={frame.outerStroke}
-                strokeWidth="2"
-              />
-            )}
-            <circle cx="60" cy="60" r="53.5" fill="none" stroke="#fff" strokeWidth=".65" opacity=".55"/>
-            <path d="M14 32 A54 54 0 0 1 89 14" fill="none" stroke="#fff" strokeWidth="1.1" opacity=".6" strokeLinecap="round"/>
-            {renderCollectibleFrameOrnaments(config.frameId)}
-          </>
-        )}
+        {renderAvatarFrame(config.frameId, paint('metal'))}
       </svg>
     </div>
   );

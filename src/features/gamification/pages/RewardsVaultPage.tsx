@@ -1,7 +1,8 @@
+import { RewardItemArtwork } from '@/features/gamification/components/RewardItemArtwork';
 import { ActualRewardPreview } from '@/features/gamification/components/ActualRewardPreview';
 import { rewardThreshold } from '@/services/gamification/questPresentation';
 import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -99,8 +100,8 @@ export const RewardsVaultPage: React.FC = () => {
   const [ownershipFilter, setOwnershipFilter] =
     useState<OwnershipFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [previewOpened, setPreviewOpened] = useState(false);
-  const selectReward = (id: string) => { setPreviewRewardId(id); setPreviewOpened(true); };
+  const [previewExpanded, setPreviewExpanded] = useState(true);
+  const selectReward = (id: string) => { setPreviewRewardId(id); setPreviewExpanded(true); };
 
   const [previewRewardId, setPreviewRewardId] = useState<string>(() => {
     const firstEquipped = rewards.find((r) => r.isEquipped);
@@ -230,8 +231,14 @@ export const RewardsVaultPage: React.FC = () => {
     }).sort((a,b) => rewardThreshold(a.definition) - rewardThreshold(b.definition));
   }, [rewards, selectedCategory, ownershipFilter, searchQuery, language]);
 
+  useEffect(() => {
+    if (filteredRewards.length && !filteredRewards.some(r => r.definition.id === previewRewardId)) {
+      setPreviewRewardId(filteredRewards[0]!.definition.id);
+    }
+  }, [filteredRewards, previewRewardId]);
+
   return (
-    <PageContainer className="space-y-6 pb-12" data-testid="rewards-vault-page">
+    <PageContainer maxWidth="wide" className="space-y-5 pb-12" data-testid="rewards-vault-page">
       <GamificationHeaderNav hideBanner />
 
       {/* 1. REWARDS VAULT HERO - 3D Treasure Chest + Earned-Only Promise */}
@@ -312,8 +319,6 @@ export const RewardsVaultPage: React.FC = () => {
         </div>
       </section>
 
-      <div className="grid min-w-0 gap-5 pb-36 lg:grid-cols-[minmax(0,1fr)_minmax(260px,320px)] lg:items-start lg:pb-0">
-      <div className="min-w-0 space-y-4">
       {/* 3. CATEGORY TABS & OWNERSHIP FILTERS (All 6 Reward Categories Preserved) */}
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm">
         <div
@@ -417,6 +422,27 @@ export const RewardsVaultPage: React.FC = () => {
         </div>
       </section>
 
+      <div className="space-y-4">
+      {previewReward && (() => {
+        const copy = getLocalizedRewardCopy(previewReward.definition, language);
+        const progress = getRewardUnlockProgress(previewReward);
+        const hi = language === 'hi';
+        return <section data-testid="rewards-preview-studio" className="sticky top-14 z-20 rounded-2xl border-2 border-indigo-400/40 bg-surface p-3 shadow-lg sm:top-16 lg:top-[72px] lg:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-300"><Eye className="size-4"/> {t('gamification.rewards.livePreviewTag')}</p>
+            <button type="button" aria-expanded={previewExpanded} onClick={()=>setPreviewExpanded(v=>!v)} className="rounded-lg border border-border px-2 py-1 text-xs font-bold">{previewExpanded ? (hi ? 'छोटा करें' : 'Minimize') : (hi ? 'प्रीव्यू खोलें' : 'Expand preview')}</button>
+          </div>
+          {previewExpanded ? <div className="mt-2 grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] items-center gap-3 lg:grid-cols-[minmax(160px,1fr)_minmax(0,2fr)_auto] lg:gap-5">
+            <div data-testid="live-reward-appearance" className="flex min-w-0 items-center justify-center rounded-xl border border-border/60 bg-gradient-to-br from-indigo-500/10 via-surface to-violet-500/10 p-2 lg:min-h-28">
+              <ActualRewardPreview reward={previewReward.definition} avatar={profile.avatar} name={copy.name} large/>
+            </div>
+            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-black uppercase tracking-wide text-foreground-soft">{getCategoryLabel(previewReward.definition.category)}</span>{previewReward.definition.unlockRule.kind === 'pro' && <span className="rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">PRO</span>}</div><h2 className="mt-1 break-words text-base font-black lg:text-xl">{copy.name}</h2><p className="hidden text-xs text-foreground-soft sm:block">{copy.description}</p><p className="mt-1 text-xs font-bold text-foreground-soft">{copy.requirementLabel}</p>{!previewReward.isUnlocked && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-indigo-500" style={{width:`${Math.max(0,Math.min(100,progress.percent))}%`}}/></div>}</div>
+            <div className="col-span-2 flex items-center justify-end gap-2 lg:col-span-1">
+            {previewReward.definition.category === 'showcase_slot' ? <Link to={ROUTES.gamificationBadges} className="inline-flex rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">{t('gamification.rewards.openShowcaseCta')}</Link> : previewReward.isEquipped ? <span data-testid="studio-equipped-indicator" className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4"/>{t('gamification.rewards.equipped')}</span> : previewReward.isUnlocked ? <button type="button" data-testid="studio-equip-button" onClick={() => void equipReward(previewReward.definition.id)} className="rounded-xl bg-amber-400 px-4 py-2 text-sm font-black text-slate-950">{t('gamification.rewards.equip')}</button> : <span className="inline-flex items-center gap-1 text-xs font-bold"><Lock className="size-3"/>{progress.currentLabel}</span>}
+            </div>
+          </div> : <p className="mt-1 truncate text-xs font-bold">{copy.name}</p>}
+        </section>;
+      })()}
       {/* 4. 22 COLLECTIBLE REWARD CARDS GRID */}
       <section data-testid="rewards-catalogue-grid">
         {filteredRewards.length === 0 ? (
@@ -427,7 +453,7 @@ export const RewardsVaultPage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
             {filteredRewards.map((reward) => {
               const copy = getLocalizedRewardCopy(reward.definition, language);
               const style = RARITY_STYLES[reward.definition.rarity];
@@ -443,7 +469,7 @@ export const RewardsVaultPage: React.FC = () => {
                   whileHover={{ y: -3 }}
                   onClick={() => selectReward(reward.definition.id)}
                   data-testid={`reward-card-${reward.definition.id}`}
-                  className={`group relative cursor-pointer flex flex-col justify-between overflow-hidden rounded-2xl border-2 transition-all p-4 ${
+                  className={`group relative cursor-pointer flex flex-col justify-between overflow-hidden rounded-2xl border-2 transition-all p-3 sm:p-4 ${
                     isSelected
                       ? 'border-indigo-500 dark:border-indigo-400 bg-surface shadow-[0_0_24px_rgba(99,102,241,0.18)]'
                       : reward.isEquipped
@@ -475,8 +501,8 @@ export const RewardsVaultPage: React.FC = () => {
                     </div>
 
                     <div className="relative z-10 flex flex-col gap-3">
-                      <button type="button" aria-label={`${t('gamification.rewards.previewAction')}: ${copy.name}`} onClick={() => selectReward(reward.definition.id)} className="flex min-h-28 w-full items-center justify-center rounded-xl border border-border/60 bg-background/60 p-3">
-                        <ActualRewardPreview reward={reward.definition} avatar={profile.avatar} name={copy.name}/>
+                      <button type="button" aria-label={`${t('gamification.rewards.previewAction')}: ${copy.name}`} onClick={() => selectReward(reward.definition.id)} className="flex min-h-36 w-full items-center justify-center rounded-xl border border-border/60 bg-gradient-to-br from-background via-surface to-indigo-500/5 p-3">
+                        <RewardItemArtwork reward={reward.definition} name={copy.name}/>
                       </button>
                       <div className="min-w-0 flex-1">
                         {reward.definition.unlockRule.kind === 'pro' && <span className="mr-2 rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">PRO</span>}
@@ -517,7 +543,7 @@ export const RewardsVaultPage: React.FC = () => {
                   </div>
 
                   {/* Single Clear Contextual Action Footer */}
-                  <div className="relative z-10 mt-3.5 pt-2.5 border-t border-border/60 flex items-center justify-between gap-2">
+                  <div className="relative z-10 mt-3.5 pt-2.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
                       <Eye className="h-3 w-3" />
                       <span>{t('gamification.rewards.previewAction')}</span>
@@ -579,19 +605,6 @@ export const RewardsVaultPage: React.FC = () => {
           </div>
         )}
       </section>
-      </div>
-      {previewReward && (() => {
-        const copy = getLocalizedRewardCopy(previewReward.definition, language);
-        return <aside data-testid="rewards-preview-studio" className={`${previewOpened ? 'fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]' : 'hidden'} z-40 max-h-[45dvh] overflow-y-auto rounded-2xl border-2 border-violet-400/40 bg-surface p-3 shadow-xl lg:sticky lg:inset-x-auto lg:top-24 lg:bottom-auto lg:block lg:max-h-[calc(100dvh-7rem)] lg:p-5`}>
-          <p className="mb-2 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-violet-600 dark:text-violet-300"><Eye className="size-4"/> {t('gamification.rewards.livePreviewTag')}<button type="button" aria-label="Close preview" onClick={()=>setPreviewOpened(false)} className="ml-auto rounded-lg p-1 lg:hidden"><X className="size-4"/></button></p>
-          <div className="flex items-center gap-3 lg:flex-col lg:items-stretch">
-            <div className="flex min-w-0 flex-1 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/10 to-violet-500/10 p-2 lg:min-h-40"><ActualRewardPreview reward={previewReward.definition} avatar={profile.avatar} name={copy.name} large/></div>
-            <div className="min-w-0 flex-1"><h2 className="break-words text-sm font-black lg:text-lg">{copy.name}</h2><p className="mt-1 text-xs text-foreground-soft">{copy.requirementLabel}</p>
-            {previewReward.definition.category === 'showcase_slot' ? <Link to={ROUTES.gamificationBadges} className="mt-2 inline-flex rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">{t('gamification.rewards.openShowcaseCta')}</Link> : previewReward.isEquipped ? <span data-testid="studio-equipped-indicator" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-emerald-600"><CheckCircle2 className="size-4"/>{t('gamification.rewards.equipped')}</span> : previewReward.isUnlocked ? <button type="button" data-testid="studio-equip-button" onClick={() => void equipReward(previewReward.definition.id)} className="mt-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-black text-slate-950">{t('gamification.rewards.equip')}</button> : <span className="mt-2 inline-flex items-center gap-1 text-xs font-bold"><Lock className="size-3"/>{getRewardUnlockProgress(previewReward).currentLabel}</span>}
-            </div>
-          </div>
-        </aside>;
-      })()}
       </div>
     </PageContainer>
   );
