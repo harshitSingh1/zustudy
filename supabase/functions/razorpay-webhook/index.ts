@@ -97,7 +97,7 @@ Deno.serve(async (req: Request) => {
       if (insertEventErr) {
         if (insertEventErr.code === '23505') {
           // A concurrent request registered this event; let that request process it.
-          return jsonResponse({ received: true, deduplicated: true }, 200, req);
+          return jsonResponse({ error: 'Concurrent delivery; retry if not processed.' }, 503, req);
         }
         console.error('[razorpay-webhook] Failed to log webhook event:', insertEventErr.code);
         return jsonResponse({ error: 'Unable to record webhook event.' }, 500, req);
@@ -135,8 +135,6 @@ Deno.serve(async (req: Request) => {
     if (order) {
       const nowIso = new Date().toISOString();
       const orderId = String(order.id);
-      const orderUserId = String(order.user_id);
-      const orderPlanCode = String(order.plan_code);
       const orderCurrency = String(order.currency);
       const orderFinalMinor = Number(order.final_amount_minor);
       const orderStatus = String(order.status);
@@ -165,96 +163,27 @@ Deno.serve(async (req: Request) => {
           return jsonResponse({ received: true, mismatch: true }, 200, req);
         }
 
-        if (razorpayPaymentId) {
-          const { error: paymentRecordError } = await supabase.from('membership_payment_records').upsert(
-            {
-              order_id: orderId,
-              user_id: orderUserId,
-              gateway: 'razorpay',
-              razorpay_order_id: razorpayOrderId,
-              razorpay_payment_id: razorpayPaymentId,
-              razorpay_signature_verified: true,
-              payment_method:
-                typeof paymentEntity?.method === 'string'
-                  ? paymentEntity.method
-                  : null,
-              amount_minor: orderFinalMinor,
-              currency: orderCurrency,
-              status: 'captured',
-              raw_payload: payload,
-              verified_at: nowIso,
-            },
-            { onConflict: 'razorpay_payment_id' },
-          );
-          if (paymentRecordError) {
-            console.error('[razorpay-webhook] Payment record write failed:', paymentRecordError.code);
-            return jsonResponse({ error: 'Payment record could not be persisted; delivery must be retried.' }, 500, req);
-          }
+        if (!razorpayPaymentId || !paymentEntity || paymentEntity.status !== 'captured' ||
+            paymentEntity.order_id !== razorpayOrderId || paymentEntity.amount == null || paymentEntity.currency == null) {
+          return jsonResponse({ error: 'Captured payment details required; delivery must be retried.' }, 422, req);
         }
-
-        // Atomic conditional transition: prevents double-stacking with verify-razorpay-payment
-        const { data: transitioned, error: transitionError } = await supabase
-          .from('membership_purchase_orders')
-          .update({
-            status: 'paid',
-            razorpay_payment_id: razorpayPaymentId,
-            completed_at: nowIso,
-            updated_at: nowIso,
-          })
-          .eq('id', orderId)
-          .neq('status', 'paid')
-          .select('id')
-          .maybeSingle();
-
-        if (transitionError) {
-          console.error('[razorpay-webhook] Order transition failed:', transitionError.code);
-          return jsonResponse({ error: 'Order could not be updated; delivery must be retried.' }, 500, req);
-        }
-
-        // Even if the order was marked paid by a prior attempt, ensure that
-        // coupon conversion and membership activation completed. Both RPCs
-        // are idempotent by order_id.
-        if (transitioned || orderStatus === 'paid') {
-          if (order.coupon_code_id) {
-            const { data: converted, error: conversionError } = await supabase.rpc(
-              'convert_coupon_hold_to_redemption',
-              { p_order_id: orderId },
-            );
-            if (conversionError || converted?.converted !== true) {
-              console.error('[razorpay-webhook] Coupon conversion failed:', conversionError?.code);
-              return jsonResponse({ error: 'Coupon conversion pending; delivery must be retried.' }, 500, req);
-            }
-          }
-
-          const planMeta = order.membership_plans as { duration_months?: number } | null;
-          const durationMonths = Number(planMeta?.duration_months ?? 1);
-          const { error: activationError } = await supabase.rpc('activate_pro_membership_period', {
-            p_user_id: orderUserId,
-            p_plan_code: orderPlanCode,
-            p_duration_months: durationMonths,
-            p_source: 'payment',
-            p_order_id: orderId,
-            p_granted_by: null,
-            p_reason: `Activated via verified Razorpay webhook (${eventType})`,
-          });
-          if (activationError) {
-            console.error('[razorpay-webhook] Pro activation failed:', activationError.code);
-            return jsonResponse({ error: 'Membership activation pending; delivery must be retried.' }, 500, req);
-          }
+        const { data: result, error: finalizeError } = await supabase.rpc('finalize_razorpay_capture', {
+          p_order_id: orderId, p_payment_id: razorpayPaymentId,
+          p_amount_minor: reportedAmount, p_currency: reportedCurrency,
+          p_method: typeof paymentEntity.method === 'string' ? paymentEntity.method : null,
+          p_payload: payload,
+        });
+        if (finalizeError || !result || (!result.ignored && result.verified !== true)) {
+          console.error('[razorpay-webhook] Capture finalization failed:', finalizeError?.code);
+          return jsonResponse({ error: 'Capture finalization pending; delivery must be retried.' }, 500, req);
         }
       } else if (eventType === 'payment.failed') {
         // Out-of-order protection: never downgrade an already paid or refunded order
-        if (orderStatus !== 'paid' && orderStatus !== 'refunded') {
-          await supabase
-            .from('membership_purchase_orders')
-            .update({ status: 'failed', updated_at: nowIso })
-            .eq('id', orderId)
-            .neq('status', 'paid');
-          await supabase
-            .from('coupon_reservation_holds')
-            .update({ status: 'released' })
-            .eq('order_id', orderId)
-            .eq('status', 'held');
+        if (orderStatus === 'pending_payment' || orderStatus === 'failed') {
+          const { error: failureError } = await supabase.from('membership_purchase_orders')
+            .update({ status: 'failed', updated_at: nowIso }).eq('id', orderId).in('status', ['pending_payment', 'failed']);
+          if (failureError) return jsonResponse({ error: 'Failure update pending; retry delivery.' }, 500, req);
+          // Preserve coupon hold for another payment attempt on the same order.
         }
       } else if (eventType === 'refund.processed') {
         const { error: refundError } = await supabase.rpc('revoke_membership_period_for_refund', {

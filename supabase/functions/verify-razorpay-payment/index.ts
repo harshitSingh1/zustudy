@@ -110,6 +110,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const paymentObj = await payRes.json();
+    if (paymentObj.status === 'authorized' && paymentObj.order_id === razorpayOrderId && Number(paymentObj.amount) === Number(order.final_amount_minor) && String(paymentObj.currency).toUpperCase() === String(order.currency).toUpperCase()) {
+      return jsonResponse({ error: 'Payment authorized; capture is pending. Do not pay again. Check membership status shortly.' }, 409, req);
+    }
     if (
       paymentObj.status !== 'captured' ||
       paymentObj.order_id !== razorpayOrderId ||
@@ -124,109 +127,17 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 3. Record payment idempotently
-    const nowIso = new Date().toISOString();
-    const { error: recordError } = await supabase.from('membership_payment_records').upsert(
-      {
-        order_id: order.id,
-        user_id: user.id,
-        gateway: 'razorpay',
-        razorpay_order_id: razorpayOrderId,
-        razorpay_payment_id: razorpayPaymentId,
-        razorpay_signature_verified: true,
-        payment_method: paymentObj.method ?? null,
-        amount_minor: Number(order.final_amount_minor),
-        currency: order.currency,
-        status: 'captured',
-        raw_payload: paymentObj,
-        verified_at: nowIso,
-      },
-      { onConflict: 'razorpay_payment_id' },
-    );
-    if (recordError) {
-      console.error('[verify-razorpay-payment] Payment record persistence failed:', recordError.code);
-      return jsonResponse({ error: 'Payment verified but record persistence failed. Please retry.' }, 500, req);
+    const { data: result, error: finalizeError } = await supabase.rpc('finalize_razorpay_capture', {
+      p_order_id: order.id, p_payment_id: razorpayPaymentId,
+      p_amount_minor: Number(paymentObj.amount), p_currency: String(paymentObj.currency).toUpperCase(),
+      p_method: paymentObj.method ?? null, p_payload: paymentObj,
+    });
+    if (finalizeError || !result) {
+      console.error('[verify-razorpay-payment] Finalization failed:', finalizeError?.code);
+      return jsonResponse({ error: 'Payment captured; membership verification pending. Do not pay again.' }, 500, req);
     }
-
-    // 4. Atomic conditional order transition (prevents race with simultaneous webhook)
-    const { data: transitionedOrder, error: transitionError } = await supabase
-      .from('membership_purchase_orders')
-      .update({
-        status: 'paid',
-        razorpay_payment_id: razorpayPaymentId,
-        completed_at: nowIso,
-        updated_at: nowIso,
-      })
-      .eq('id', order.id)
-      .in('status', ['pending_payment', 'failed'])
-      .select('id')
-      .maybeSingle();
-
-    if (transitionError) {
-      console.error('[verify-razorpay-payment] Order transition failed:', transitionError.code);
-      return jsonResponse({ error: 'Payment verified but order update failed. Please retry.' }, 500, req);
-    }
-    if (!transitionedOrder) {
-      // A concurrent webhook may have completed or refunded the order.
-      // Never grant access unless the current persisted state is still paid.
-      const { data: currentOrder, error: currentOrderError } = await supabase
-        .from('membership_purchase_orders')
-        .select('status')
-        .eq('id', order.id)
-        .single();
-      if (currentOrderError || currentOrder?.status !== 'paid') {
-        return jsonResponse({ error: 'Order was changed during verification. Please retry.' }, 409, req);
-      }
-    }
-    // Whether this request updated the order or a concurrent webhook did, 
-    // complete all remaining idempotent steps before returning success.
-
-    // 5. Convert coupon reservation hold to finalized redemption
-    if (order.coupon_code_id) {
-      const { data: converted, error: couponError } = await supabase.rpc(
-        'convert_coupon_hold_to_redemption',
-        { p_order_id: order.id },
-      );
-      if (couponError || converted?.converted !== true) {
-        console.error('[verify-razorpay-payment] Coupon conversion failed:', couponError?.code);
-        return jsonResponse({ error: 'Payment verified but coupon finalization failed. Please retry.' }, 500, req);
-      }
-    }
-
-    // 6. Activate/extend Pro period idempotently in PostgreSQL
-    const durationMonths = Number(order.membership_plans?.duration_months ?? 1);
-    const { data: entitlement, error: rpcError } = await supabase.rpc(
-      'activate_pro_membership_period',
-      {
-        p_user_id: user.id,
-        p_plan_code: order.plan_code,
-        p_duration_months: durationMonths,
-        p_source: 'payment',
-        p_order_id: order.id,
-        p_granted_by: null,
-        p_reason: `Verified Razorpay payment ${razorpayPaymentId}`,
-      },
-    );
-
-    if (rpcError) {
-      console.error('[verify-razorpay-payment] Activation RPC error:', rpcError.code);
-      return jsonResponse(
-        { error: 'Payment was verified, but membership activation encountered a server error. Please contact support.' },
-        500,
-        req,
-      );
-    }
-
-    return jsonResponse(
-      {
-        verified: true,
-        alreadyProcessed: Boolean(entitlement?.already_processed),
-        orderId: order.id,
-        entitlement,
-      },
-      200,
-      req,
-    );
+    if (result.ignored || result.verified !== true) return jsonResponse({ error: 'Purchase no longer eligible for activation.' }, 409, req);
+    return jsonResponse({ verified: true, alreadyProcessed: Boolean(result.entitlement?.already_processed), orderId: order.id, entitlement: result.entitlement }, 200, req);
   } catch (err) {
     console.error('[verify-razorpay-payment] Unhandled error:', err);
     return jsonResponse({ error: 'Payment verification failed.' }, 500, req);
