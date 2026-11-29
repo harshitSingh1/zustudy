@@ -22,6 +22,7 @@ import {
 } from '@/services/gamification/rewardEngine';
 import { hasPermanentCosmeticOwnershipSync } from '@/services/commerce/commerceRepository';
 import { useMembershipStore } from '@/store/useMembershipStore';
+import { resolveProWelcomeProfile } from '@/services/gamification/proWelcomeFrame';
 import {
   consistencyRepository,
   focusSessionRepository,
@@ -70,6 +71,7 @@ interface GamificationStoreState {
     referenceDateKey?: string;
     emitNotifications?: boolean;
   }) => Promise<void>;
+  reconcileProWelcomeFrame: () => Promise<void>;
   acknowledgeLevelUp: () => Promise<void>;
   saveAvatarCustomization: (
     avatar: StudentAvatarConfig,
@@ -404,6 +406,35 @@ export const useGamificationStore = create<GamificationStoreState>()(
       }
     },
 
+    async reconcileProWelcomeFrame() {
+      const { profile, status, unlockedAchievements, unlockedRewards, levelSnapshot } = get();
+      const membership = useMembershipStore.getState();
+      if (status !== 'ready' || membership.isLoading || profile.userId === DEMO_USER_ID ||
+          profile.userId !== resolveEffectiveStudentUserId() ||
+          !Number.isFinite(Date.parse(profile.updatedAt)) || Date.parse(profile.updatedAt) <= 0) return;
+      const next = resolveProWelcomeProfile(profile, {
+        userId: membership.record.userId,
+        isPro: membership.entitlements.isPro && !membership.entitlements.isDevOverrideActive,
+        isHydrated: membership.isHydrated,
+      });
+      if (next === profile) return;
+      // Publish synchronously before awaiting persistence so rerenders cannot equip twice.
+      const updated = { ...next, updatedAt: new Date().toISOString() };
+      set({ profile: updated, evaluatedRewards: evaluateUnlockedRewards({
+        totalXp: levelSnapshot.totalXp, currentLevel: levelSnapshot.currentLevel,
+        unlockedAchievements, existingUnlockedRewards: unlockedRewards, profile: updated,
+      }) });
+      try {
+        const saved = await gamificationRepository.savePersonalizationProfile(updated);
+        if (resolveEffectiveStudentUserId() !== saved.userId || get().profile !== updated) return;
+        await syncEngine.trackMutation('gamification_profile', saved.userId, 'UPDATE', {
+          personalization: saved, unlockedAchievements, unlockedRewards, updatedAt: saved.updatedAt,
+        });
+      } catch {
+        // Preserve the visible selection; normal profile synchronization can retry.
+      }
+    },
+
     async acknowledgeLevelUp() {
       const { profile, levelSnapshot, unlockedAchievements, unlockedRewards } = get();
       const updatedProfile: StudentPersonalizationProfile = {
@@ -465,6 +496,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
       const nextProfile: StudentPersonalizationProfile = {
         ...profile,
         avatar: { ...avatar },
+        ...(useMembershipStore.getState().isPro() ? { proWelcomeFrameApplied: true } : {}),
         updatedAt: new Date().toISOString(),
       };
       const saved =

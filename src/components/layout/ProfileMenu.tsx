@@ -28,6 +28,7 @@ import {
 import { useAuthStore } from '@/store/useAuthStore';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
+import { useMembershipStore } from '@/store/useMembershipStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
 
 export function ProfileMenu() {
@@ -43,6 +44,7 @@ export function ProfileMenu() {
   const authUser = useAuthStore((s) => s.user);
   const authStatus = useAuthStore((s) => s.status);
   const signOut = useAuthStore((s) => s.signOut);
+  const isPro = useMembershipStore((s) => s.isHydrated && !s.isLoading && s.record.userId === authUser?.id && s.entitlements.isPro && !s.entitlements.isDevOverrideActive);
 
   const isAuthenticated =
     authStatus === 'authenticated' && Boolean(authUser?.id);
@@ -81,6 +83,7 @@ export function ProfileMenu() {
             config={personalization.avatar}
             completionPercent={completionPercent}
             size="xs"
+            showProBadge={isPro}
           />
           <ChevronDown
             aria-hidden="true"
@@ -97,6 +100,7 @@ export function ProfileMenu() {
                 config={personalization.avatar}
                 completionPercent={completionPercent}
                 size="sm"
+                showProBadge={isPro}
               />
               <div className="min-w-0 flex-1">
                 <p

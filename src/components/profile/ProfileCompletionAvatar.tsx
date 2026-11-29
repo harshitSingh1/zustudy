@@ -9,6 +9,7 @@ export interface ProfileCompletionAvatarProps {
   completionPercent: number;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   showBadge?: boolean;
+  showProBadge?: boolean;
   className?: string;
 }
 
@@ -25,6 +26,7 @@ export function ProfileCompletionAvatar({
   completionPercent,
   size = 'xs',
   showBadge = false,
+  showProBadge = false,
   className,
 }: ProfileCompletionAvatarProps) {
   const { t } = useTranslation();
@@ -103,7 +105,13 @@ export function ProfileCompletionAvatar({
         className="relative z-10"
       />
 
-      {showBadge && (
+      {showProBadge && (
+        <span data-testid="profile-pro-badge" aria-label="ZUSTUDY Pro"
+          className="absolute -bottom-0.5 left-1/2 z-30 -translate-x-1/2 rounded-full border border-amber-200 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-600 px-1.5 py-px text-[8px] font-black leading-none tracking-wider text-amber-950 shadow-[0_1px_4px_#78350f80]">
+          PRO
+        </span>
+      )}
+      {showBadge && !showProBadge && (
         <span
           data-testid="profile-completion-badge"
           className={cn(

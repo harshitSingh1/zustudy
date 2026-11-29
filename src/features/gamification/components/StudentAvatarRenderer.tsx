@@ -921,7 +921,9 @@ function renderCollectibleFrameOrnaments(frameId: AvatarFrameId) {
           />
           <path d="M12 72C7 60 8 44 16 32" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
           <path d="M108 72C113 60 112 44 104 32" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-          <circle cx="60" cy="116" r="3.4" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1.2" />
+          <path d="M35 104 Q60 112 85 104 L80 115 Q60 120 40 115Z" fill="#78350F" stroke="#FEF08A" strokeWidth="1.5" />
+          <path d="M40 106 Q60 113 80 106" stroke="#FBBF24" strokeWidth="1.4" fill="none" />
+          <text x="60" y="115" textAnchor="middle" fontSize="9" fontWeight="900" letterSpacing="1" fill="#FEF3C7">PRO</text>
         </g>
       );
     case 'frame_grandmaster_halo':

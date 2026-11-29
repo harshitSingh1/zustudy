@@ -137,6 +137,7 @@ const BACKGROUNDS: StudentAvatarConfig['backgroundStyle'][] = [
   'neon_synthwave',
 ];
 const FRAMES: StudentAvatarConfig['frameId'][] = [
+  'frame_golden_elite',
   'frame_none',
   'frame_starter_ring',
   'frame_explorer_compass',
@@ -146,7 +147,6 @@ const FRAMES: StudentAvatarConfig['frameId'][] = [
   'frame_cosmic_nebula',
   'frame_diamond_prism',
   'frame_neon_cyber',
-  'frame_golden_elite',
 ];
 
 function isSameAvatarConfig(

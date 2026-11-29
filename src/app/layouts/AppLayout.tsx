@@ -24,6 +24,15 @@ export function AppLayout() {
 
   const status = useGamificationStore((s) => s.status);
   const hydrateAndSync = useGamificationStore((s) => s.hydrateAndSync);
+  const avatarProfile = useGamificationStore((s) => s.profile);
+  const reconcileProWelcomeFrame = useGamificationStore((s) => s.reconcileProWelcomeFrame);
+  const membershipRecord = useMembershipStore((s) => s.record);
+  const membershipReady = useMembershipStore((s) => s.isHydrated);
+  const membershipLoading = useMembershipStore((s) => s.isLoading);
+  const membershipTier = useMembershipStore((s) => s.effectiveTier);
+  useEffect(() => {
+    if (membershipReady && !membershipLoading && status === 'ready') void reconcileProWelcomeFrame();
+  }, [avatarProfile, membershipRecord, membershipReady, membershipLoading, membershipTier, status, reconcileProWelcomeFrame]);
   const authStatus = useAuthStore((s) => s.status);
   const authUser = useAuthStore((s) => s.user);
   const checkAdminStatus = useAdminStore((s) => s.checkAdminStatus);

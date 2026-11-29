@@ -352,6 +352,8 @@ export interface StudentPersonalizationProfile {
   showcaseAchievementIds: string[];
   avatarId?: string;
   avatar: StudentAvatarConfig;
+  /** Records the one-time Pro welcome frame, without overriding later choices. */
+  proWelcomeFrameApplied?: boolean;
   preferences: GamificationUserPreferences;
   acknowledgedLevelUpLevel: number;
   updatedAt: IsoDateTime;
