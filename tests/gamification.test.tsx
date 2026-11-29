@@ -592,8 +592,8 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(storedProfile.avatar.outfitStyle).toBe('academic_blazer');
     });
 
-    it('preserves all 32 cosmetic rewards across 6 categories, 3-to-6 showcase expansion at 500 XP, and trilingual copy', () => {
-      expect(REWARD_CATALOGUE.length).toBe(32);
+    it('preserves all 34 cosmetic rewards across 6 categories, 3-to-6 showcase expansion at 500 XP, and trilingual copy', () => {
+      expect(REWARD_CATALOGUE.length).toBe(34);
       const rewardCategories = new Set(REWARD_CATALOGUE.map((r) => r.category));
       expect(rewardCategories.size).toBe(6);
 
@@ -609,6 +609,11 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
         .filter((r) => r.isUnlocked)
         .map((r) => r.definition.id);
       expect(baseUnlockedIds).not.toContain('reward_showcase_slot_6');
+      expect(baseUnlockedIds).not.toContain('reward_theme_sakura_dawn');
+      expect(baseUnlockedIds).not.toContain('reward_theme_amethyst_eclipse');
+      const milestoneRewards = evaluateUnlockedRewards({totalXp: 750, currentLevel: 15, unlockedAchievements: [], existingUnlockedRewards: [], profile: baseProfile});
+      expect(milestoneRewards.find(r=>r.definition.id==='reward_theme_sakura_dawn')?.isUnlocked).toBe(true);
+      expect(milestoneRewards.find(r=>r.definition.id==='reward_theme_amethyst_eclipse')?.isUnlocked).toBe(true);
 
       // At 500 XP, 6-Slot Showcase Expansion unlocks and increases capacity from 3 to 6
       const expandedRewards = evaluateUnlockedRewards({
@@ -729,7 +734,7 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       expect(counter).toHaveTextContent('/ 3 badges displayed');
     });
 
-    it('renders readable category names and counts in RewardsVaultPage for all 28 active rewards', async () => {
+    it('renders readable category names and counts in RewardsVaultPage for all 30 active rewards', async () => {
       await useGamificationStore.getState().hydrateAndSync({
         referenceDateKey: '2026-05-10',
       });
@@ -741,11 +746,11 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       );
 
       const categoryTabs = screen.getByTestId('reward-category-tabs');
-      expect(categoryTabs).toHaveTextContent('All Rewards (28)');
+      expect(categoryTabs).toHaveTextContent('All Rewards (30)');
       expect(categoryTabs).toHaveTextContent('Profile Titles (5)');
       expect(categoryTabs).toHaveTextContent('Avatar Frames (9)');
       expect(categoryTabs).toHaveTextContent('Avatar Accessories (8)');
-      expect(categoryTabs).toHaveTextContent('Profile Themes (5)');
+      expect(categoryTabs).toHaveTextContent('Profile Themes (7)');
       expect(categoryTabs).toHaveTextContent('Showcase Expansion (1)');
       expect(categoryTabs).not.toHaveTextContent('Study Spaces');
     });

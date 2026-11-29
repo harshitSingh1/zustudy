@@ -1,4 +1,6 @@
 export function profileRewardTheme(themeId?: string) {
+  if (themeId === 'reward_theme_sakura_dawn') return 'from-rose-100 via-orange-50 to-fuchsia-100 border-rose-400/50 dark:from-rose-950 dark:via-fuchsia-950 dark:to-violet-950 dark:border-rose-400/50';
+  if (themeId === 'reward_theme_amethyst_eclipse') return 'from-violet-100 via-indigo-100 to-sky-100 border-violet-500/50 dark:from-violet-950 dark:via-indigo-950 dark:to-slate-950 dark:border-violet-400/50';
   if (themeId === 'reward_theme_pro_celestial') return 'from-violet-100 via-indigo-50 to-cyan-100 border-violet-500/50 dark:from-violet-950 dark:via-indigo-950 dark:to-cyan-950 dark:border-violet-400/50';
   return themeId === 'reward_theme_grandmaster_gold'
       ? 'from-amber-100 via-orange-50/90 to-yellow-100/90 border-amber-500/40 dark:from-amber-950/90 dark:via-slate-900 dark:to-yellow-950/80 dark:border-amber-500/40'

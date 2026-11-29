@@ -111,6 +111,8 @@ const HINGLISH_REWARD_COPY: Record<
   string,
   { description: string; requirement: string }
 > = {
+  reward_theme_sakura_dawn: { description: 'Rose, peach aur lavender profile banner.', requirement: '750 Total XP earn karein' },
+  reward_theme_amethyst_eclipse: { description: 'Violet aur sapphire jewel-tone profile banner.', requirement: 'Level 15 tak pahuchein' },
   reward_title_dedicated_aspirant: {
     description: 'Har ZUSTUDY student ke liye available starter profile title.',
     requirement: 'Starter Reward',

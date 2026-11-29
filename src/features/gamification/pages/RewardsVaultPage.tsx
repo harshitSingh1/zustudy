@@ -443,7 +443,7 @@ export const RewardsVaultPage: React.FC = () => {
           </div> : <p className="mt-1 truncate text-xs font-bold">{copy.name}</p>}
         </section>;
       })()}
-      {/* 4. 22 COLLECTIBLE REWARD CARDS GRID */}
+      {/* Collectible reward cards */}
       <section data-testid="rewards-catalogue-grid">
         {filteredRewards.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface/60 p-10 text-center">
@@ -453,7 +453,7 @@ export const RewardsVaultPage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
             {filteredRewards.map((reward) => {
               const copy = getLocalizedRewardCopy(reward.definition, language);
               const style = RARITY_STYLES[reward.definition.rarity];
