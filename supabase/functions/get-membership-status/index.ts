@@ -28,26 +28,24 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabase = getServiceSupabase();
-    const [{ data: entitlement }, { data: periods }, { data: orders }] =
-      await Promise.all([
-        supabase
-          .from('user_membership_entitlements')
-          .select('*')
-          .eq('user_id', user.id)
-          .maybeSingle(),
-        supabase
-          .from('membership_periods')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(20),
-        supabase
-          .from('membership_purchase_orders')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-          .limit(20),
-      ]);
+    const { data: entitlement, error: entitlementError } = await supabase
+      .from('user_membership_entitlements').select('*').eq('user_id', user.id).maybeSingle();
+    if (entitlementError) throw entitlementError;
+    const readHistory = async (table: 'membership_periods' | 'membership_purchase_orders') => {
+      const rows: Record<string, unknown>[] = [];
+      const pageSize = 200;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase.from(table).select('*')
+          .eq('user_id', user.id).order('created_at', { ascending: false })
+          .order('id', { ascending: false }).range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        rows.push(...(data ?? []));
+        if (!data || data.length < pageSize) return rows;
+      }
+    };
+    const [periods, orders] = await Promise.all([
+      readHistory('membership_periods'), readHistory('membership_purchase_orders'),
+    ]);
 
     return jsonResponse(
       {

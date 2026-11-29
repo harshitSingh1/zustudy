@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveProWelcomeProfile, PRO_WELCOME_FRAME } from '@/services/gamification/proWelcomeFrame';
-import { createDefaultPersonalizationProfile } from '@/services/gamification/rewardEngine';
-const profile = () => ({ ...createDefaultPersonalizationProfile(), userId: 'student-a' });
+import type { StudentPersonalizationProfile } from '@/types/domain';
+const profile = (): StudentPersonalizationProfile => ({ userId: 'student-a', avatar: { frameId: 'frame_starter_ring' } } as StudentPersonalizationProfile);
 const pro = { userId: 'student-a', isPro: true, isHydrated: true };
 describe('Pro welcome avatar frame', () => {
   it('equips the existing Golden Elite reward once', () => {

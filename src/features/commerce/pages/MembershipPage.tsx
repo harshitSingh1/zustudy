@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   Crown,
   Globe,
   Receipt,
+  RefreshCw,
+  Layers3,
   ShieldCheck,
   Sparkles,
   Tag,
@@ -35,6 +37,9 @@ import {
   formatMinorCurrency,
   resolveRegionFromCountry,
 } from '@/services/commerce/pricingEngine';
+import { commerceRepository } from '@/services/commerce/commerceRepository';
+import { computeProPeriodWindow, PLAN_DURATION_MONTHS } from '@/services/commerce/calendarDuration';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { isDevMembershipOverrideAllowed } from '@/services/membership/entitlementService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
@@ -132,7 +137,11 @@ function ProHeroEmblem() {
 }
 
 export const MembershipPage: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const tr = (key: string, params?: Record<string, string | number>) => t('commerce.pro.' + key, params);
+  const locale = language === 'hi' ? 'hi-IN' : 'en-IN';
+  const dateLabel = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const monthsLabel = (count: number) => tr(count === 1 ? 'month' : 'months', { count });
   const authUser = useAuthStore((s) => s.user);
   const entitlements = useMembershipStore((s) => s.entitlements);
   const membershipRecord = useMembershipStore((s) => s.record);
@@ -163,12 +172,50 @@ export const MembershipPage: React.FC = () => {
     useState<CouponValidationResult | null>(null);
   const [summary, setSummary] = useState<CheckoutSummaryResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof commerceRepository.fetchMembershipHistory>> | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [pricingError, setPricingError] = useState(false);
+  const [visibleHistory, setVisibleHistory] = useState(8);
+  const cloud = isSupabaseConfigured();
+  const userId = authUser?.id;
+  const historyForUser = history?.entitlement.userId === userId ? history : null;
+  const refreshHistory = useCallback(async () => {
+    if (!cloud || !userId) return;
+    setHistoryLoading(true);
+    setHistoryError(false);
+    try {
+      const snapshot = await commerceRepository.fetchMembershipHistory(userId);
+      if (useAuthStore.getState().user?.id !== userId) return;
+      setHistory(snapshot);
+      useMembershipStore.getState().setMembershipRecord(snapshot.entitlement);
+    } catch {
+      if (useAuthStore.getState().user?.id === userId) setHistoryError(true);
+    } finally {
+      if (useAuthStore.getState().user?.id === userId) setHistoryLoading(false);
+    }
+  }, [cloud, userId]);
+  useEffect(() => {
+    setHistory(null);
+    setHistoryError(false);
+    setHistoryLoading(false);
+    setVisibleHistory(8);
+    void refreshHistory();
+  }, [refreshHistory]);
+  useEffect(() => {
+    if (!cloud || !userId) return;
+    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void refreshHistory(); }, 30000);
+    window.addEventListener('focus', refreshHistory);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshHistory); };
+  }, [cloud, userId, refreshHistory]);
+  const membershipKnown = !cloud || Boolean(historyForUser);
+  const isPro = membershipKnown && entitlements.isPro && (!cloud || membershipRecord.userId === userId);
 
   const isDevSandboxAvailable = isDevMembershipOverrideAllowed();
 
   useEffect(() => {
     if (!isHydrated) {
-      void hydrateCommerce(authUser?.id, authUser?.fullName);
+      void hydrateCommerce(authUser?.id, authUser?.fullName).catch(() => setPricingError(true));
     }
   }, [isHydrated, hydrateCommerce, authUser?.id, authUser?.fullName]);
 
@@ -181,25 +228,28 @@ export const MembershipPage: React.FC = () => {
     return [...plans]
       .filter((p) => p.isActive)
       .sort((a, b) => a.displayOrder - b.displayOrder)
-      .map((plan) => {
+      .flatMap((plan) => {
         const price =
           prices.find(
             (pr) =>
               pr.planCode === plan.code &&
               pr.regionCode === regionCode &&
-              pr.currency === currency,
-          ) ?? prices[0]!;
-        return evaluatePlanPricing({
+              pr.currency === currency && pr.isActive,
+          );
+        if (!price) return [];
+        return [evaluatePlanPricing({
           plan,
           price,
           priceHistory,
           promotions,
-        });
+        })];
       });
   }, [plans, prices, priceHistory, promotions, regionCode, currency]);
 
   useEffect(() => {
     let active = true;
+    setSummary(null);
+    setPricingError(false);
     void getCheckoutSummary({
       planCode: selectedPlanCode,
       couponCode: appliedCouponCode,
@@ -207,7 +257,7 @@ export const MembershipPage: React.FC = () => {
       if (!active) return;
       setSummary(res.summary);
       setCouponValidation(res.couponValidation);
-    });
+    }).catch(() => { if (active) setPricingError(true); });
     return () => {
       active = false;
     };
@@ -222,10 +272,10 @@ export const MembershipPage: React.FC = () => {
   ]);
 
   const remainingDays = useMemo(() => {
-    if (!entitlements.isPro || !entitlements.expiresAt) return null;
+    if (!isPro || !entitlements.expiresAt) return null;
     const diffMs = new Date(entitlements.expiresAt).getTime() - Date.now();
     return Math.max(0, Math.ceil(diffMs / 86_400_000));
-  }, [entitlements.isPro, entitlements.expiresAt]);
+  }, [isPro, entitlements.expiresAt]);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,10 +289,10 @@ export const MembershipPage: React.FC = () => {
     setCouponValidation(res.couponValidation);
     if (res.couponValidation?.valid) {
       setAppliedCouponCode(res.couponValidation.normalizedCode);
-      notify.success(`Coupon ${res.couponValidation.normalizedCode} applied.`);
+      notify.success(tr('couponApplied', { code: res.couponValidation.normalizedCode }));
     } else {
       setAppliedCouponCode(null);
-      notify.error(res.couponValidation?.errorMessage || 'Coupon is not valid.');
+      notify.error(tr('couponInvalid'));
     }
   };
 
@@ -262,7 +312,8 @@ export const MembershipPage: React.FC = () => {
       });
 
       if (latestSummary.finalAmountMinor === 0 && order.status === 'paid') {
-        notify.success('ZUSTUDY Pro activated via 100% coupon.');
+        notify.success(tr('paymentSuccess'));
+        void refreshHistory();
         setAppliedCouponCode(null);
         setCouponInput('');
         return;
@@ -303,15 +354,13 @@ export const MembershipPage: React.FC = () => {
                   razorpaySignature: response.razorpay_signature,
                   signatureVerified: true,
                 });
-                notify.success('Payment verified. ZUSTUDY Pro is now active.');
+                notify.success(tr('paymentSuccess'));
+                void refreshHistory();
                 setAppliedCouponCode(null);
                 setCouponInput('');
-              } catch (verificationError) {
-                notify.error(
-                  verificationError instanceof Error
-                    ? verificationError.message
-                    : 'Payment verification is pending. Contact support if charged.',
-                );
+              } catch {
+                notify.error(tr('paymentPending'));
+                void refreshHistory();
               }
             })();
           },
@@ -319,69 +368,49 @@ export const MembershipPage: React.FC = () => {
         return;
       }
       throw new Error('Secure checkout is not enabled for this plan or region. No payment was started.');
-    } catch (err) {
-      notify.error(
-        err instanceof Error ? err.message : 'Unable to initialize checkout.',
-      );
+    } catch {
+      notify.error(tr('checkoutError'));
     } finally {
       setIsProcessing(false);
     }
   };
 
   const userOrders = useMemo(
-    () => orders.filter((o) => o.userId === activeUserId),
-    [orders, activeUserId],
+    () => cloud ? historyForUser?.orders ?? [] : orders.filter((o) => o.userId === activeUserId),
+    [cloud, historyForUser, orders, activeUserId],
   );
   const userPeriods = useMemo(
-    () => membershipPeriods.filter((p) => p.userId === activeUserId),
-    [membershipPeriods, activeUserId],
+    () => cloud ? historyForUser?.periods ?? [] : membershipPeriods.filter((p) => p.userId === activeUserId),
+    [cloud, historyForUser, membershipPeriods, activeUserId],
   );
 
-  // Unified history rows combining purchase orders & coin/admin granted periods
-  const historyRows = useMemo(() => {
-    const orderRows = userOrders.map((ord) => {
-      const linkedPeriod = userPeriods.find((p) => p.orderId === ord.id);
-      return {
-        id: ord.id,
-        date: ord.createdAt,
-        plan: ord.planCode,
-        durationLabel: linkedPeriod
-          ? `${linkedPeriod.durationMonths} mo`
-          : ord.planCode === 'pro_annual'
-            ? '12 mo'
-            : ord.planCode === 'pro_quarterly'
-              ? '3 mo'
-              : '1 mo',
-        amountLabel: formatMinorCurrency(ord.finalAmountMinor, ord.currency),
-        method: ord.couponCodeSnapshot
-          ? `${ord.gateway} (${ord.couponCodeSnapshot})`
-          : ord.gateway,
-        status: ord.status,
-        windowLabel: linkedPeriod
-          ? `${new Date(linkedPeriod.startsAt).toLocaleDateString()} -> ${new Date(linkedPeriod.endsAt).toLocaleDateString()}`
-          : '-',
-        refId: ord.razorpayPaymentId || ord.razorpayOrderId || ord.id,
-      };
-    });
-
-    const periodOnlyRows = userPeriods
-      .filter((p) => !p.orderId)
-      .map((p) => ({
-        id: p.id,
-        date: p.createdAt,
-        plan: p.planCode || 'pro_custom',
-        durationLabel: `${p.durationMonths} mo`,
-        amountLabel: p.source === 'coin_redemption' ? 'Z-Coins' : 'Granted',
-        method: p.source.replace(/_/g, ' '),
-        status: p.status,
-        windowLabel: `${new Date(p.startsAt).toLocaleDateString()} -> ${new Date(p.endsAt).toLocaleDateString()}`,
-        refId: p.id,
-      }));
-
-    return [...orderRows, ...periodOnlyRows].sort(
-      (a, b) => Date.parse(b.date) - Date.parse(a.date),
-    );
-  }, [userOrders, userPeriods]);
+  const historyRows = [
+    ...userOrders.map(ord => {
+      const period = userPeriods.find(p => p.orderId === ord.id);
+      return { id: 'order-' + ord.id, date: ord.completedAt || ord.createdAt, plan: ord.planCode,
+        duration: period?.durationMonths ?? PLAN_DURATION_MONTHS[ord.planCode],
+        amount: formatMinorCurrency(ord.finalAmountMinor, ord.currency),
+        method: tr(ord.gateway) + (ord.couponCodeSnapshot ? ' · ' + ord.couponCodeSnapshot : ''),
+        status: ord.status, start: period?.startsAt, end: period?.endsAt,
+        ref: ord.razorpayPaymentId || ord.razorpayOrderId || ord.id };
+    }),
+    ...userPeriods.filter(p => !p.orderId || !userOrders.some(o => o.id === p.orderId)).map(p => ({
+      id: 'period-' + p.id, date: p.createdAt, plan: p.planCode || 'pro_custom', duration: p.durationMonths,
+      amount: p.source === 'coin_redemption' ? 'Z-Coins' : tr('granted'), method: tr(p.source),
+      status: p.status, start: p.startsAt, end: p.endsAt, ref: p.id,
+    })),
+  ].sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
+  const timeline = userPeriods.filter(p => ['active','extended'].includes(p.status) && Date.parse(p.endsAt) > Date.now())
+    .sort((a,b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const estimate = membershipKnown ? computeProPeriodWindow({
+    existingTier: isPro ? 'pro' : 'free', existingStatus: membershipRecord.status,
+    existingExpiresAt: entitlements.expiresAt, durationMonths: PLAN_DURATION_MONTHS[selectedPlanCode],
+  }).endsAt : null;
+  const statusClass = (status: string) => ['paid','active','extended'].includes(status)
+    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+    : ['failed','refunded','revoked','cancelled','expired'].includes(status)
+      ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300';
 
   const comparisonRows = [
     {
@@ -434,9 +463,9 @@ export const MembershipPage: React.FC = () => {
   ];
 
   return (
-    <PageContainer className="space-y-8 pb-16" data-testid="membership-page">
+    <PageContainer className="min-w-0 space-y-5 pb-24 sm:space-y-8" data-testid="membership-page">
       {/* Expressive ZUSTUDY 2.0 Pro Hero */}
-      <section className="surface-hero relative overflow-hidden rounded-3xl border border-primary/25 p-6 shadow-md sm:p-8 lg:p-10">
+      <section className="relative isolate overflow-hidden rounded-[2rem] border border-violet-300/40 bg-gradient-to-br from-violet-100 via-white to-amber-100 p-4 shadow-lg dark:from-indigo-950 dark:via-slate-950 dark:to-amber-950/40 sm:p-8 lg:p-10">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-violet-500/20 blur-3xl"
@@ -448,14 +477,14 @@ export const MembershipPage: React.FC = () => {
 
         <div className="relative grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
           <div className="space-y-4 lg:col-span-8">
-            <div className="flex items-start gap-4 sm:items-center">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-4">
               <ProHeroEmblem />
               <div className="space-y-1.5">
                 <p className="font-display text-xs font-extrabold uppercase tracking-[0.16em] text-amber-600 dark:text-amber-300">
                   {t('commerce.membership.eyebrow')}
                 </p>
                 <h1 className="font-display text-2xl font-black leading-[1.12] tracking-tight text-foreground sm:text-4xl">
-                  {t('commerce.membership.title')}
+                  {tr('heading')}
                 </h1>
               </div>
             </div>
@@ -507,13 +536,13 @@ export const MembershipPage: React.FC = () => {
           {/* Current Entitlement Status Card */}
           <div
             data-testid="membership-status-card"
-            className="rounded-2xl border border-border bg-surface/95 p-5 shadow-card backdrop-blur-md lg:col-span-4"
+            className={cn('min-w-0 rounded-3xl border p-5 shadow-lg backdrop-blur-md lg:col-span-4', isPro ? 'border-amber-400/60 bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/70 dark:to-slate-950' : 'border-border bg-surface/95')}
           >
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-foreground-muted">
                 {t('commerce.membership.currentStatusTitle')}
               </p>
-              {entitlements.isPro && <ProBadge size="sm" />}
+              {isPro && <ProBadge size="sm" />}
             </div>
 
             <div className="mt-2.5 flex items-baseline justify-between gap-2">
@@ -521,9 +550,7 @@ export const MembershipPage: React.FC = () => {
                 data-testid="membership-current-tier"
                 className="font-display text-2xl font-black tracking-tight text-foreground"
               >
-                {entitlements.isPro
-                  ? t('membership.tier.pro')
-                  : t('membership.tier.free')}
+                {!membershipKnown ? tr(userId ? 'loading' : 'signIn') : isPro ? t('membership.tier.pro') : t('membership.tier.free')}
               </span>
               {remainingDays !== null && (
                 <span className="font-mono text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -539,33 +566,38 @@ export const MembershipPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2 text-foreground-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarClock className="h-3.5 w-3.5 text-primary" />
-                  Expiry
+                  {tr('expiry')}
                 </span>
                 <span className="font-mono font-semibold tabular-nums text-foreground">
-                  {entitlements.isPro && entitlements.expiresAt
-                    ? new Date(entitlements.expiresAt).toLocaleDateString()
-                    : t('commerce.membership.noActiveExpiry')}
+                  {isPro && entitlements.expiresAt ? dateLabel(entitlements.expiresAt) : membershipKnown ? tr('noExpiry') : '—'}
                 </span>
               </div>
-              {entitlements.isPro && membershipRecord?.startedAt && (
+              {isPro && membershipRecord?.startedAt && (
                 <div className="flex items-center justify-between gap-2 text-foreground-soft">
-                  <span>Activated</span>
+                  <span>{tr('activated')}</span>
                   <span className="font-mono tabular-nums text-foreground">
-                    {new Date(membershipRecord.startedAt).toLocaleDateString()}
+                    {dateLabel(membershipRecord.startedAt)}
                   </span>
                 </div>
               )}
               {entitlements.isPro && membershipRecord?.source && (
                 <div className="flex items-center justify-between gap-2 text-foreground-soft">
-                  <span>Source</span>
+                  <span>{tr('source')}</span>
                   <span className="font-mono text-[11px] uppercase text-primary">
-                    {membershipRecord.source.replace(/_/g, ' ')}
+                    {tr(membershipRecord.source) || '—'}
                   </span>
                 </div>
               )}
             </div>
+            {membershipKnown && !isPro && <p className="mt-3 text-sm text-foreground-soft">{tr('freeNote')}</p>}
+            {historyError && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{tr('historyError')}</p>}
+            {cloud && userId && <Button type="button" variant="outline" size="sm" className="mt-4 w-full gap-2" disabled={historyLoading} onClick={() => void refreshHistory()}><RefreshCw className={cn('h-4 w-4', historyLoading && 'animate-spin')} />{tr('refresh')}</Button>}
           </div>
         </div>
+      </section>
+      <section className="min-w-0 rounded-3xl border border-violet-300/50 bg-surface p-4 shadow-card sm:p-6">
+        <div className="flex items-start gap-3"><div className="rounded-2xl bg-violet-500/15 p-3 text-violet-600 dark:text-violet-300"><Layers3 className="h-6 w-6"/></div><div><h2 className="font-display text-lg font-black text-foreground">{tr('stackTitle')}</h2><p className="mt-1 text-sm text-foreground-soft">{tr('stackNote')}</p></div></div>
+        {isPro && timeline.length > 0 && <div className="mt-5 space-y-2" data-testid="membership-access-timeline"><h3 className="text-xs font-bold uppercase tracking-wide text-foreground-muted">{tr('timeline')}</h3>{timeline.map(p => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background p-3"><div><p className="text-sm font-bold">{tr(p.planCode || 'pro_custom')} · {monthsLabel(p.durationMonths)}</p><p className="text-xs text-foreground-soft">{dateLabel(p.startsAt)} – {dateLabel(p.endsAt)}</p></div><span className="rounded-full bg-violet-500/10 px-2 py-1 text-xs font-bold text-violet-700 dark:text-violet-300">{tr(Date.parse(p.startsAt) > Date.now() ? 'queued' : 'current')}</span></div>)}</div>}
       </section>
 
       {/* Regional Currency Selector */}
@@ -579,9 +611,7 @@ export const MembershipPage: React.FC = () => {
               {t('commerce.membership.billingCountryLabel')}
             </p>
             <p className="text-[11px] text-foreground-muted">
-              {regionCode === 'IN'
-                ? 'Showing India regional pricing in Indian Rupees (INR).'
-                : 'Showing International pricing in US Dollars (USD).'}
+              {regionCode === 'IN' ? t('commerce.membership.regionIndia') : t('commerce.membership.regionIntl')}
             </p>
           </div>
         </div>
@@ -590,7 +620,7 @@ export const MembershipPage: React.FC = () => {
           data-testid="billing-country-select"
           value={selectedBillingCountry}
           onChange={(e) => setSelectedBillingCountry(e.target.value)}
-          className="h-10 rounded-xl border border-border bg-background px-3.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
         >
           {BILLING_COUNTRIES.map((c) => (
             <option key={c.code} value={c.code}>
@@ -601,9 +631,9 @@ export const MembershipPage: React.FC = () => {
       </section>
 
       {/* Plan Selector + Checkout Summary Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left: 3 Distinct Plan Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-8">
+        <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 xl:col-span-8">
           {evaluatedPlans.map((item) => {
             const isSelected = selectedPlanCode === item.plan.code;
             const isAnnual = item.plan.code === 'pro_annual';
@@ -615,7 +645,7 @@ export const MembershipPage: React.FC = () => {
                 data-testid={`plan-card-${item.plan.code}`}
                 onClick={() => setSelectedPlanCode(item.plan.code)}
                 className={cn(
-                  'relative flex cursor-pointer flex-col justify-between rounded-2xl border-2 p-5 transition-all duration-fast',
+                  'relative min-w-0 flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border-2 p-4 transition-all duration-fast hover:shadow-lg sm:p-5',
                   isSelected
                     ? 'border-primary bg-surface shadow-elevated -translate-y-0.5'
                     : isAnnual
@@ -628,8 +658,7 @@ export const MembershipPage: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-foreground-muted">
-                      {item.plan.durationMonths}{' '}
-                      {item.plan.durationMonths === 1 ? 'Month' : 'Months'}
+                      {monthsLabel(item.plan.durationMonths)}
                     </span>
                     {isAnnual ? (
                       <span className="text-[11px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-300">
@@ -643,10 +672,10 @@ export const MembershipPage: React.FC = () => {
                   </div>
 
                   <h2 className="mt-2 font-display text-lg font-black tracking-tight text-foreground">
-                    {item.plan.name.replace('ZUSTUDY ', '')}
+                    {tr(item.plan.code)}
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-foreground-soft">
-                    {item.plan.description}
+                    {tr(isAnnual ? 'annualDesc' : isQuarterly ? 'quarterlyDesc' : 'monthlyDesc')}
                   </p>
 
                   {/* Price display strictly obeying 30-day lowest-price compliance */}
@@ -726,7 +755,7 @@ export const MembershipPage: React.FC = () => {
                       <Check className="h-4 w-4" />
                       <span>{t('commerce.membership.selectedPlan')}</span>
                     </>
-                  ) : entitlements.isPro ? (
+                  ) : isPro ? (
                     t('commerce.membership.extendPro')
                   ) : (
                     t('commerce.membership.selectPlan')
@@ -740,7 +769,7 @@ export const MembershipPage: React.FC = () => {
         {/* Right: Order Summary & Coupon Checkout Panel */}
         <aside
           data-testid="checkout-summary-panel"
-          className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-card lg:col-span-4"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-violet-300/50 bg-surface p-4 shadow-lg sm:p-5 xl:col-span-4"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -796,7 +825,7 @@ export const MembershipPage: React.FC = () => {
                   data-testid="checkout-coupon-error"
                   className="text-xs font-semibold text-red-600 dark:text-red-400"
                 >
-                  {couponValidation.errorMessage}
+                  {tr('couponInvalid')}
                 </p>
               )}
               {couponValidation?.valid && (
@@ -804,7 +833,7 @@ export const MembershipPage: React.FC = () => {
                   data-testid="checkout-coupon-success"
                   className="text-xs font-semibold text-emerald-600 dark:text-emerald-400"
                 >
-                  Applied {couponValidation.normalizedCode} (-
+                  {tr('couponApplied', { code: couponValidation.normalizedCode })} (-
                   {formatMinorCurrency(
                     couponValidation.discountAmountMinor,
                     currency,
@@ -893,19 +922,21 @@ export const MembershipPage: React.FC = () => {
                 className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>{summary.gatewayNotice}</span>
+                <span>{tr('gatewayPaused')}</span>
               </div>
             )}
           </div>
 
           <div className="mt-5 space-y-2.5">
+            {estimate && <div className="rounded-xl bg-violet-500/10 p-3 text-sm"><p className="text-xs text-foreground-soft">{tr('nextExpiry')}</p><p className="mt-1 font-bold text-foreground">{dateLabel(estimate)}</p></div>}
+            {pricingError && <p role="alert" className="text-xs text-rose-600">{tr('pricingError')}</p>}
             {summary && summary.finalAmountMinor === 0 ? (
               <Button
                 type="button"
                 variant="primary"
                 size="md"
                 className="w-full"
-                disabled={isProcessing}
+                disabled={isProcessing || (cloud && (!userId || !membershipKnown))}
                 onClick={() => void handleStartCheckout(false)}
                 data-testid="checkout-free-coupon-btn"
               >
@@ -918,7 +949,7 @@ export const MembershipPage: React.FC = () => {
                 variant="primary"
                 size="md"
                 className="w-full"
-                disabled={isProcessing || !summary?.gatewayAvailable}
+                disabled={isProcessing || !summary?.gatewayAvailable || (cloud && (!userId || !membershipKnown))}
                 onClick={() => void handleStartCheckout(false)}
                 data-testid="checkout-razorpay-btn"
               >
@@ -993,67 +1024,20 @@ export const MembershipPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Membership & Purchase History */}
-      <section className="rounded-2xl border border-border bg-surface p-6">
-        <div className="flex items-center gap-2">
-          <Receipt className="h-4 w-4 text-primary" />
-          <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
-            {t('commerce.checkout.historyTitle')}
-          </h2>
-        </div>
-
-        {historyRows.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-border bg-background/40 p-6 text-center text-xs text-foreground-muted">
-            {t('commerce.checkout.historyEmpty')}
-          </div>
-        ) : (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-border bg-surface-elevated text-[11px] font-bold uppercase text-foreground-muted">
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Plan</th>
-                  <th className="px-4 py-2.5">Duration</th>
-                  <th className="px-4 py-2.5">Amount</th>
-                  <th className="px-4 py-2.5">Method / Source</th>
-                  <th className="px-4 py-2.5">Active Window</th>
-                  <th className="px-4 py-2.5">Ref ID</th>
-                  <th className="px-4 py-2.5 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {historyRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-surface-hover/40">
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-foreground-soft whitespace-nowrap">
-                      {new Date(row.date).toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold text-foreground">
-                      {row.plan}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-foreground-soft">
-                      {row.durationLabel}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono font-bold tabular-nums text-foreground">
-                      {row.amountLabel}
-                    </td>
-                    <td className="px-4 py-2.5 capitalize text-foreground-soft">
-                      {row.method}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] tabular-nums text-foreground-soft whitespace-nowrap">
-                      {row.windowLabel}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-foreground-muted">
-                      {row.refId}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-bold uppercase text-emerald-600 dark:text-emerald-400">
-                      {row.status}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section className="min-w-0 rounded-3xl border border-border bg-surface p-4 shadow-card sm:p-6" data-testid="membership-purchase-history">
+        <div className="flex items-center gap-2"><Receipt className="h-5 w-5 text-primary"/><h2 className="font-display text-lg font-black">{t('commerce.checkout.historyTitle')}</h2></div>
+        <p className="mt-1 text-xs text-foreground-soft">{tr('historyNote')}</p>
+        {cloud && !userId ? <p className="mt-4 text-sm">{tr('signIn')}</p> : historyError ? <p role="alert" className="mt-4 text-sm text-rose-600">{tr('historyError')}</p> : cloud && !historyForUser ? <p className="mt-4 text-sm">{tr('loading')}</p> : historyRows.length === 0 ? <p className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm">{t('commerce.checkout.historyEmpty')}</p> : (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {historyRows.slice(0,visibleHistory).map(row => <article key={row.id} className="min-w-0 rounded-2xl border border-border bg-background/60 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold text-foreground">{tr(row.plan)}</p><p className="text-xs text-foreground-muted">{dateLabel(row.date)} · {monthsLabel(row.duration)}</p></div><span className={cn('rounded-full px-2.5 py-1 text-xs font-bold', statusClass(row.status))}>{tr(row.status)}</span></div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-foreground-soft">{row.method}</span><strong className="text-lg tabular-nums">{row.amount}</strong></div>
+              {row.start && row.end && <div className="mt-3 rounded-xl bg-surface p-2.5"><p className="text-xs text-foreground-muted">{tr('window')}</p><p className="text-sm font-semibold">{dateLabel(row.start)} – {dateLabel(row.end)}</p></div>}
+              <p className="mt-3 break-all border-t border-border pt-2 text-[11px] text-foreground-muted">{tr('reference')}: {row.ref}</p>
+            </article>)}
           </div>
         )}
+        {historyRows.length > 8 && <Button variant="outline" className="mt-4 w-full" onClick={() => setVisibleHistory(n => n >= historyRows.length ? 8 : n + 8)}>{tr(visibleHistory >= historyRows.length ? 'showLess' : 'showMore')}</Button>}
       </section>
 
       {/* FAQ */}

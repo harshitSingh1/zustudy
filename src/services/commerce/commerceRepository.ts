@@ -365,6 +365,33 @@ export const commerceRepository = {
     return readDb();
   },
 
+  async fetchMembershipHistory(userId: string): Promise<{
+    entitlement: UserMembershipEntitlementRecord;
+    orders: MembershipPurchaseOrderRecord[];
+    periods: MembershipPeriodRecord[];
+  }> {
+    const client = getSupabaseClient();
+    if (!client) throw new Error('Membership server unavailable');
+    const { data, error } = await client.functions.invoke<{
+      userId: string; entitlement: CouponApiRow; orders: CouponApiRow[]; periods: CouponApiRow[];
+    }>('get-membership-status', { body: {} });
+    if (error || !data || data.userId !== userId || !data.entitlement ||
+        !Array.isArray(data.orders) || !Array.isArray(data.periods)) {
+      throw new Error('Unable to verify membership history');
+    }
+    return {
+      entitlement: mapServerEntitlement(data.entitlement, userId),
+      orders: data.orders.filter(row => row.user_id === userId).map(row => mapServerPurchaseOrder(row, userId)),
+      periods: data.periods.filter(row => row.user_id === userId).map(row => ({
+        id: String(row.id), userId, planCode: (row.plan_code ?? null) as MembershipPeriodRecord['planCode'],
+        source: row.source as MembershipPeriodRecord['source'], orderId: row.order_id == null ? null : String(row.order_id),
+        durationMonths: Number(row.duration_months), startsAt: String(row.starts_at), endsAt: String(row.ends_at),
+        status: row.status as MembershipPeriodRecord['status'], reason: row.reason == null ? null : String(row.reason),
+        grantedBy: row.granted_by == null ? null : String(row.granted_by), createdAt: String(row.created_at),
+      })),
+    };
+  },
+
   async fetchSharedPricingSnapshot(): Promise<{
     prices: MembershipPriceRecord[];
     history: MembershipPriceHistoryRecord[];
@@ -473,7 +500,8 @@ export const commerceRepository = {
           p.planCode === plan.code &&
           p.regionCode === regionCode &&
           p.currency === currency,
-      ) ?? db.prices[0]!;
+      );
+    if (!price || !price.isActive) throw new Error('Pricing unavailable for this plan and region');
 
     const evaluatedPricing = evaluatePlanPricing({
       plan,
