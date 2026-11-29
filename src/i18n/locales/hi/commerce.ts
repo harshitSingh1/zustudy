@@ -157,6 +157,7 @@ export const hiCommerce: Record<keyof typeof enCommerce, string> = {
   'commerce.admin.tabRewardsCatalog': 'रिवॉर्ड्स कैटलॉग',
   'commerce.admin.tabCoinLedger': 'कॉइन लेन-देन',
   'commerce.admin.tabAudit': 'ऑडिट लॉग्स',
+  'commerce.pro.otherCountry': "अन्य देश",
   'commerce.pro.heading': "बेहतर पढ़ें, आगे बढ़ें।",
   'commerce.pro.expiry': "सदस्यता की अंतिम तिथि",
   'commerce.pro.activated': "सक्रिय होने की तिथि",

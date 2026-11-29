@@ -404,6 +404,7 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
       allowDevSandboxBypass,
     });
 
+    if (isSupabaseConfigured() && useAuthStore.getState().user?.id !== state.activeUserId) throw new Error('Account changed during checkout');
     if (res.activatedEntitlement) {
       useMembershipStore.getState().setMembershipRecord(res.activatedEntitlement);
       void useGamificationStore.getState().hydrateAndSync({ emitNotifications: false });
@@ -414,10 +415,12 @@ export const useCommerceStore = create<CommerceStoreState>((set, get) => ({
   },
 
   completeVerifiedOrder: async (params) => {
+    const userId = get().activeUserId;
     const res = await commerceRepository.finalizeVerifiedPayment(params);
+    if (isSupabaseConfigured() && (useAuthStore.getState().user?.id !== userId || res.entitlement.userId !== userId)) return;
     useMembershipStore.getState().setMembershipRecord(res.entitlement);
     void useGamificationStore.getState().hydrateAndSync({ emitNotifications: false });
-    await get().hydrateCommerce(get().activeUserId);
+    await get().hydrateCommerce(userId);
   },
 
   redeemReward: async (rewardItemId: string) => {

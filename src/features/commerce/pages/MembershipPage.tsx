@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -40,7 +40,7 @@ import {
 import { commerceRepository } from '@/services/commerce/commerceRepository';
 import { computeProPeriodWindow, PLAN_DURATION_MONTHS } from '@/services/commerce/calendarDuration';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
-import { isDevMembershipOverrideAllowed } from '@/services/membership/entitlementService';
+import { isDevMembershipOverrideAllowed, resolveEffectiveTierFromRecord } from '@/services/membership/entitlementService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
@@ -60,6 +60,7 @@ type RazorpayCheckoutConstructor = new (options: {
   order_id: string;
   prefill?: { email?: string };
   handler: (response: RazorpayCheckoutResponse) => void;
+  modal?: { ondismiss: () => void };
 }) => { open(): void };
 
 async function loadRazorpayCheckout(): Promise<RazorpayCheckoutConstructor> {
@@ -177,22 +178,30 @@ export const MembershipPage: React.FC = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [pricingError, setPricingError] = useState(false);
   const [visibleHistory, setVisibleHistory] = useState(8);
+  const historyEpoch = useRef(0);
+  const checkoutLock = useRef(false);
+  const historyRefreshInFlight = useRef(false);
   const cloud = isSupabaseConfigured();
   const userId = authUser?.id;
   const historyForUser = history?.entitlement.userId === userId ? history : null;
   const refreshHistory = useCallback(async () => {
     if (!cloud || !userId) return;
+    const epoch = ++historyEpoch.current;
+    historyRefreshInFlight.current = true;
     setHistoryLoading(true);
     setHistoryError(false);
     try {
       const snapshot = await commerceRepository.fetchMembershipHistory(userId);
-      if (useAuthStore.getState().user?.id !== userId) return;
+      if (historyEpoch.current !== epoch || useAuthStore.getState().user?.id !== userId) return;
       setHistory(snapshot);
       useMembershipStore.getState().setMembershipRecord(snapshot.entitlement);
     } catch {
-      if (useAuthStore.getState().user?.id === userId) setHistoryError(true);
+      if (historyEpoch.current === epoch && useAuthStore.getState().user?.id === userId) setHistoryError(true);
     } finally {
-      if (useAuthStore.getState().user?.id === userId) setHistoryLoading(false);
+      if (historyEpoch.current === epoch) {
+        historyRefreshInFlight.current = false;
+        if (useAuthStore.getState().user?.id === userId) setHistoryLoading(false);
+      }
     }
   }, [cloud, userId]);
   useEffect(() => {
@@ -201,23 +210,27 @@ export const MembershipPage: React.FC = () => {
     setHistoryLoading(false);
     setVisibleHistory(8);
     void refreshHistory();
+    return () => { historyEpoch.current++; historyRefreshInFlight.current = false; };
   }, [refreshHistory]);
   useEffect(() => {
     if (!cloud || !userId) return;
-    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void refreshHistory(); }, 30000);
-    window.addEventListener('focus', refreshHistory);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshHistory); };
+    const refreshWhenIdle = () => { if (!historyRefreshInFlight.current && !checkoutLock.current && document.visibilityState !== 'hidden') void refreshHistory(); };
+    const timer = window.setInterval(refreshWhenIdle, 30000);
+    window.addEventListener('focus', refreshWhenIdle);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshWhenIdle); };
   }, [cloud, userId, refreshHistory]);
   const membershipKnown = !cloud || Boolean(historyForUser);
-  const isPro = membershipKnown && entitlements.isPro && (!cloud || membershipRecord.userId === userId);
+  const shownRecord = cloud ? historyForUser?.entitlement : membershipRecord;
+  const isPro = cloud ? resolveEffectiveTierFromRecord(shownRecord) === 'pro' : entitlements.isPro;
+  const expiry = cloud ? shownRecord?.expiresAt ?? null : entitlements.expiresAt;
 
   const isDevSandboxAvailable = isDevMembershipOverrideAllowed();
 
   useEffect(() => {
-    if (!isHydrated) {
+    if (!isHydrated || (cloud && userId && activeUserId !== userId)) {
       void hydrateCommerce(authUser?.id, authUser?.fullName).catch(() => setPricingError(true));
     }
-  }, [isHydrated, hydrateCommerce, authUser?.id, authUser?.fullName]);
+  }, [isHydrated, hydrateCommerce, authUser?.id, authUser?.fullName, cloud, userId, activeUserId]);
 
   const { regionCode, currency } = useMemo(
     () => resolveRegionFromCountry(selectedBillingCountry),
@@ -250,6 +263,7 @@ export const MembershipPage: React.FC = () => {
     let active = true;
     setSummary(null);
     setPricingError(false);
+    if (cloud && (!userId || activeUserId !== userId)) return;
     void getCheckoutSummary({
       planCode: selectedPlanCode,
       couponCode: appliedCouponCode,
@@ -269,22 +283,26 @@ export const MembershipPage: React.FC = () => {
     promotions,
     flags,
     getCheckoutSummary,
+    cloud, userId, activeUserId,
   ]);
 
   const remainingDays = useMemo(() => {
-    if (!isPro || !entitlements.expiresAt) return null;
-    const diffMs = new Date(entitlements.expiresAt).getTime() - Date.now();
+    if (!isPro || !expiry || !Number.isFinite(Date.parse(expiry))) return null;
+    const diffMs = Date.parse(expiry) - Date.now();
     return Math.max(0, Math.ceil(diffMs / 86_400_000));
-  }, [isPro, entitlements.expiresAt]);
+  }, [isPro, expiry]);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = couponInput.trim();
     if (!trimmed) return;
-    const res = await getCheckoutSummary({
-      planCode: selectedPlanCode,
-      couponCode: trimmed,
-    });
+    let res;
+    try {
+      res = await getCheckoutSummary({ planCode: selectedPlanCode, couponCode: trimmed });
+    } catch {
+      notify.error(tr('pricingError'));
+      return;
+    }
     setSummary(res.summary);
     setCouponValidation(res.couponValidation);
     if (res.couponValidation?.valid) {
@@ -303,7 +321,11 @@ export const MembershipPage: React.FC = () => {
   };
 
   const handleStartCheckout = async (sandboxSimulate = false) => {
+    if (checkoutLock.current || !summary || summary.planCode !== selectedPlanCode || summary.billingCountry !== selectedBillingCountry || (cloud && (!userId || !membershipKnown || historyError))) return;
+    checkoutLock.current = true;
     setIsProcessing(true);
+    let modalOpened = false;
+    const unlock = () => { checkoutLock.current = false; setIsProcessing(false); };
     try {
       const { order, summary: latestSummary, razorpayKeyId } = await createOrderAndCheckout({
         planCode: selectedPlanCode,
@@ -328,7 +350,7 @@ export const MembershipPage: React.FC = () => {
           signatureVerified: true,
           paymentMethod: 'upi_sandbox',
         });
-        notify.success('Dev sandbox payment verified and ZUSTUDY Pro activated.');
+        notify.success(tr('paymentSuccess'));
         setAppliedCouponCode(null);
         setCouponInput('');
         return;
@@ -336,6 +358,8 @@ export const MembershipPage: React.FC = () => {
 
       if (order.gateway === 'razorpay' && order.razorpayOrderId && razorpayKeyId) {
         const Razorpay = await loadRazorpayCheckout();
+        if (cloud && useAuthStore.getState().user?.id !== userId) return;
+        modalOpened = true;
         new Razorpay({
           key: razorpayKeyId,
           amount: order.finalAmountMinor,
@@ -344,9 +368,11 @@ export const MembershipPage: React.FC = () => {
           description: 'ZUSTUDY Pro Membership',
           order_id: order.razorpayOrderId,
           prefill: { email: authUser?.email ?? undefined },
+          modal: { ondismiss: () => { unlock(); void refreshHistory(); } },
           handler: (response) => {
             void (async () => {
               try {
+                if (cloud && useAuthStore.getState().user?.id !== userId) return;
                 await completeVerifiedOrder({
                   orderId: order.id,
                   razorpayOrderId: response.razorpay_order_id,
@@ -361,7 +387,7 @@ export const MembershipPage: React.FC = () => {
               } catch {
                 notify.error(tr('paymentPending'));
                 void refreshHistory();
-              }
+              } finally { unlock(); }
             })();
           },
         }).open();
@@ -369,9 +395,10 @@ export const MembershipPage: React.FC = () => {
       }
       throw new Error('Secure checkout is not enabled for this plan or region. No payment was started.');
     } catch {
+      modalOpened = false;
       notify.error(tr('checkoutError'));
     } finally {
-      setIsProcessing(false);
+      if (!modalOpened) unlock();
     }
   };
 
@@ -403,8 +430,8 @@ export const MembershipPage: React.FC = () => {
   const timeline = userPeriods.filter(p => ['active','extended'].includes(p.status) && Date.parse(p.endsAt) > Date.now())
     .sort((a,b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const estimate = membershipKnown ? computeProPeriodWindow({
-    existingTier: isPro ? 'pro' : 'free', existingStatus: membershipRecord.status,
-    existingExpiresAt: entitlements.expiresAt, durationMonths: PLAN_DURATION_MONTHS[selectedPlanCode],
+    existingTier: isPro ? 'pro' : 'free', existingStatus: shownRecord?.status ?? 'active',
+    existingExpiresAt: expiry, durationMonths: PLAN_DURATION_MONTHS[selectedPlanCode],
   }).endsAt : null;
   const statusClass = (status: string) => ['paid','active','extended'].includes(status)
     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
@@ -545,7 +572,7 @@ export const MembershipPage: React.FC = () => {
               {isPro && <ProBadge size="sm" />}
             </div>
 
-            <div className="mt-2.5 flex items-baseline justify-between gap-2">
+            <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
               <span
                 data-testid="membership-current-tier"
                 className="font-display text-2xl font-black tracking-tight text-foreground"
@@ -569,22 +596,22 @@ export const MembershipPage: React.FC = () => {
                   {tr('expiry')}
                 </span>
                 <span className="font-mono font-semibold tabular-nums text-foreground">
-                  {isPro && entitlements.expiresAt ? dateLabel(entitlements.expiresAt) : membershipKnown ? tr('noExpiry') : '—'}
+                  {isPro && expiry ? dateLabel(expiry) : membershipKnown ? tr('noExpiry') : '—'}
                 </span>
               </div>
-              {isPro && membershipRecord?.startedAt && (
+              {isPro && shownRecord?.startedAt && (
                 <div className="flex items-center justify-between gap-2 text-foreground-soft">
                   <span>{tr('activated')}</span>
                   <span className="font-mono tabular-nums text-foreground">
-                    {dateLabel(membershipRecord.startedAt)}
+                    {dateLabel(shownRecord.startedAt)}
                   </span>
                 </div>
               )}
-              {entitlements.isPro && membershipRecord?.source && (
+              {isPro && shownRecord?.source && (
                 <div className="flex items-center justify-between gap-2 text-foreground-soft">
                   <span>{tr('source')}</span>
                   <span className="font-mono text-[11px] uppercase text-primary">
-                    {tr(membershipRecord.source) || '—'}
+                    {tr(shownRecord.source) || '—'}
                   </span>
                 </div>
               )}
@@ -619,12 +646,13 @@ export const MembershipPage: React.FC = () => {
           aria-label={t('commerce.membership.billingCountryLabel')}
           data-testid="billing-country-select"
           value={selectedBillingCountry}
+          disabled={isProcessing}
           onChange={(e) => setSelectedBillingCountry(e.target.value)}
           className="h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
         >
           {BILLING_COUNTRIES.map((c) => (
             <option key={c.code} value={c.code}>
-              {c.label} ({c.currency})
+              {c.code === 'OTHER' ? tr('otherCountry') : new Intl.DisplayNames([locale], { type: 'region' }).of(c.code) || c.label} ({c.currency})
             </option>
           ))}
         </select>
@@ -643,7 +671,7 @@ export const MembershipPage: React.FC = () => {
               <div
                 key={item.plan.code}
                 data-testid={`plan-card-${item.plan.code}`}
-                onClick={() => setSelectedPlanCode(item.plan.code)}
+                onClick={() => { if (!isProcessing) setSelectedPlanCode(item.plan.code); }}
                 className={cn(
                   'relative min-w-0 flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border-2 p-4 transition-all duration-fast hover:shadow-lg sm:p-5',
                   isSelected
@@ -744,10 +772,10 @@ export const MembershipPage: React.FC = () => {
                   type="button"
                   variant={isSelected ? 'primary' : 'outline'}
                   size="sm"
-                  className="mt-6 w-full"
+                  className="mt-6 min-h-11 w-full whitespace-normal"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSelectedPlanCode(item.plan.code);
+                    if (!isProcessing) setSelectedPlanCode(item.plan.code);
                   }}
                 >
                   {isSelected ? (
@@ -797,7 +825,7 @@ export const MembershipPage: React.FC = () => {
                   value={couponInput}
                   onChange={(e) => setCouponInput(e.target.value)}
                   placeholder={t('commerce.checkout.couponPlaceholder')}
-                  className="font-mono text-xs uppercase"
+                  className="min-w-0 font-mono text-xs uppercase"
                 />
                 {appliedCouponCode ? (
                   <Button
@@ -936,7 +964,7 @@ export const MembershipPage: React.FC = () => {
                 variant="primary"
                 size="md"
                 className="w-full"
-                disabled={isProcessing || (cloud && (!userId || !membershipKnown))}
+                disabled={isProcessing || (cloud && (!userId || !membershipKnown || historyError))}
                 onClick={() => void handleStartCheckout(false)}
                 data-testid="checkout-free-coupon-btn"
               >
@@ -987,7 +1015,7 @@ export const MembershipPage: React.FC = () => {
       </div>
 
       {/* Free vs Pro Comparison Matrix */}
-      <section className="rounded-2xl border border-border bg-surface p-6">
+      <section className="min-w-0 rounded-3xl border border-border bg-surface p-4 sm:p-6">
         <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
           {t('membership.dialog.comparisonHeading')}
         </h2>

@@ -168,6 +168,30 @@ describe('Cloud commerce never falls back to browser-local Pro authority', () =>
     expect(commerceRepository.getSnapshot().prices.find(p => p.id === 'price_in_monthly')?.offerAmountMinor).toBe(9900);
   });
 
+  it('loads authoritative purchase amounts and stacked membership windows without leaking another account', async () => {
+    const own = { user_id: TEST_USER_ID, id: 'order-a', plan_code: 'pro_monthly', currency: 'INR', final_amount_minor: 900, gateway: 'razorpay', status: 'paid', created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z' };
+    injectConnectedBackend(async (name) => {
+      expect(name).toBe('get-membership-status');
+      return { error: null, data: {
+        userId: TEST_USER_ID,
+        entitlement: { user_id: TEST_USER_ID, tier: 'pro', status: 'active', expires_at: '2027-12-22T00:00:00Z' },
+        orders: [own, { ...own, id: 'other-order', user_id: 'another-user' }],
+        periods: [{ id: 'period-a', user_id: TEST_USER_ID, order_id: 'order-a', plan_code: 'pro_monthly', source: 'payment', duration_months: 1, starts_at: '2027-11-22T00:00:00Z', ends_at: '2027-12-22T00:00:00Z', status: 'extended', created_at: own.created_at }],
+      } };
+    });
+    const result = await commerceRepository.fetchMembershipHistory(TEST_USER_ID);
+    expect(result.orders).toHaveLength(1);
+    expect(result.orders[0].finalAmountMinor).toBe(900);
+    expect(result.periods[0].orderId).toBe('order-a');
+    expect(result.periods[0].startsAt).toBe('2027-11-22T00:00:00Z');
+    expect(result.entitlement.expiresAt).toBe(result.periods[0].endsAt);
+  });
+
+  it('rejects mismatched history responses instead of showing local purchases', async () => {
+    injectConnectedBackend(async () => ({ error: null, data: { userId: 'another-user', entitlement: {}, orders: [], periods: [] } }));
+    await expect(commerceRepository.fetchMembershipHistory(TEST_USER_ID)).rejects.toThrow('Unable to verify membership history');
+  });
+
   it('rejects local admin grants when the backend is configured', async () => {
     injectConnectedBackend(async () => ({ data: null, error: null }));
     await expect(

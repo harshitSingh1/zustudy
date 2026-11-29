@@ -157,6 +157,7 @@ export const hinglishCommerce: Record<keyof typeof enCommerce, string> = {
   'commerce.admin.tabRewardsCatalog': 'Rewards Catalog',
   'commerce.admin.tabCoinLedger': 'Coin Transactions',
   'commerce.admin.tabAudit': 'Audit Logs',
+  'commerce.pro.otherCountry': "Koi aur country",
   'commerce.pro.heading': "Smart study karo, aage badho.",
   'commerce.pro.expiry': "Access kab tak valid hai",
   'commerce.pro.activated': "Activation date",
