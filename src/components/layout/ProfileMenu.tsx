@@ -71,7 +71,7 @@ export function ProfileMenu() {
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -91,7 +91,7 @@ export function ProfileMenu() {
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent align="end" collisionPadding={12} className="w-72 max-w-[calc(100vw-24px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain">
         <DropdownMenuLabel className="p-3">
           <div className="flex flex-col gap-3">
             {/* 1. User avatar + circular progress ring + saved display name + 2. Email */}

@@ -1,3 +1,4 @@
+import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -749,6 +750,7 @@ export const RewardsVaultPage: React.FC = () => {
                         size="md"
                       />
                       <div className="min-w-0 flex-1">
+                        <NewUnlockTag itemId={`reward:${reward.definition.id}`} />
                         <h3 className="text-sm font-black text-text-primary line-clamp-1">
                           {copy.name}
                         </h3>

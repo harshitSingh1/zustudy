@@ -1,3 +1,4 @@
+import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -1096,6 +1097,7 @@ export const AvatarStudioPage: React.FC = () => {
                           )}
                         >
                           <AccessoryArtwork kind="accessory" item={opt}/>
+                          {evaluatedRewards.filter(r => r.isUnlocked && r.definition.assetKey === opt).map(r => <NewUnlockTag key={r.definition.id} itemId={`reward:${r.definition.id}`} />)}
                           <div className="min-w-0 flex-1"><span className="block break-words text-xs font-bold leading-tight">{getOptionLabel('accessory', opt)}</span>
                           {!isUnlocked && reqLabel && <span className="mt-0.5 block break-words text-[10px] leading-tight text-text-secondary">{isProOpt ? t('membership.avatar.clickToPreview') : reqLabel}</span>}</div>
                           <div className="flex shrink-0 flex-col items-center gap-1">
@@ -1286,6 +1288,7 @@ export const AvatarStudioPage: React.FC = () => {
                               <div className="text-xs font-bold text-text-primary truncate">
                                 {getOptionLabel('frameId', frameKey)}
                               </div>
+                              {evaluatedRewards.filter(r => r.isUnlocked && r.definition.assetKey === frameKey).map(r => <NewUnlockTag key={r.definition.id} itemId={`reward:${r.definition.id}`} />)}
                               {!isUnlocked && reqLabel && (
                                 <div className="text-[10px] text-text-secondary truncate mt-0.5">
                                   {isProOpt

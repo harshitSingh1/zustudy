@@ -1,3 +1,4 @@
+import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -599,6 +600,7 @@ export const AchievementsCollectionPage: React.FC = () => {
                         </span>
                       </div>
 
+                      <NewUnlockTag itemId={`achievement:${item.definition.id}`} />
                       <h3 className="mt-1.5 truncate text-base font-black text-foreground">
                         {copy.name}
                       </h3>

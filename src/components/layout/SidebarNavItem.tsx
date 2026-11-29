@@ -1,3 +1,7 @@
+import { useUnreadRewardsStore } from '@/store/useUnreadRewardsStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { DEMO_USER_ID } from '@/lib/constants/app';
+import { ROUTES } from '@/lib/constants/routes';
 import { NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -17,6 +21,8 @@ export function SidebarNavItem({ item, collapsed }: SidebarNavItemProps) {
   const Icon: LucideIcon = item.icon;
   const active = isNavItemActive(location.pathname, item);
   const label = t(item.labelKey);
+  const userId = useAuthStore(s => s.user?.id) ?? DEMO_USER_ID;
+  const unreadCount = useUnreadRewardsStore(s => s.userId === userId ? s.unread.length : 0);
 
     const tourAttr = item.route.replace('/app/', 'nav-').replace('/', '-');
     const tourTargetAttr = `nav.${item.route.replace('/app/', '').replace(/\//g, '-')}`;
@@ -47,6 +53,7 @@ export function SidebarNavItem({ item, collapsed }: SidebarNavItemProps) {
         className={cn('size-5 shrink-0 transition-transform duration-micro ease-standard group-hover:scale-110', active && 'text-primary')}
       />
       {!collapsed && <span className="truncate">{label}</span>}
+      {item.route === ROUTES.gamification && unreadCount > 0 && <span data-testid="achievement-unread-count" className={cn("flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums", collapsed ? "absolute right-0 top-0" : "ml-auto")}>{unreadCount}</span>}
     </NavLink>
   );
 

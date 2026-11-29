@@ -1,3 +1,4 @@
+import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -586,6 +587,7 @@ export const BadgesShowcasePage: React.FC = () => {
                         <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                           {t('gamification.badges.badgeTitleLabel')}
                         </div>
+                        {item.isUnlocked && <NewUnlockTag itemId={`badge:${item.definition.id}`} />}
                         <h3 className="text-sm font-black text-text-primary truncate">
                           {copy.badgeTitle}
                         </h3>

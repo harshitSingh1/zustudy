@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useUnreadRewardsStore } from '@/store/useUnreadRewardsStore';
 import { notify } from '@/components/ui/notify';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getAuthenticatedSupabaseUserId, getSupabaseClient } from '@/lib/supabase/client';
@@ -204,6 +205,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
           todayDateKey,
         });
 
+        if (resolveEffectiveStudentUserId() !== activeUserId) return;
         // Persist newly added transactions, achievements, or rewards under the active user
         if (syncRes.newlyAddedTransactions.length > 0) {
           await gamificationRepository.saveLedger(syncRes.ledger, activeUserId);
@@ -287,6 +289,25 @@ export const useGamificationStore = create<GamificationStoreState>()(
           // Non-fatal offline sync queue enqueue
         }
 
+        if (resolveEffectiveStudentUserId() !== activeUserId) return;
+        const achievementKeys = syncRes.unlockedAchievements.flatMap(a => [`achievement:${a.achievementId}`, `badge:${a.achievementId}`]);
+        const rewardKeys = syncRes.evaluatedRewards.filter(r => r.isUnlocked && r.definition.unlockRule.kind !== 'starter' && r.definition.category !== 'study_environment').map(r => `reward:${r.definition.id}`);
+        const freshKeys = [
+          ...syncRes.newlyUnlockedAchievements.flatMap(a => [`achievement:${a.definition.id}`, `badge:${a.definition.id}`]),
+          ...syncRes.newlyUnlockedRewards.filter(r => r.category !== 'study_environment').map(r => `reward:${r.id}`),
+        ];
+        useUnreadRewardsStore.getState().reconcile(activeUserId, [...achievementKeys, ...rewardKeys], freshKeys);
+        // Send newly earned achievements to the main notification inbox as well.
+        if (syncRes.newlyUnlockedAchievements.length && sanitizedProfile.preferences.achievementNotificationsEnabled) {
+          try {
+            const { useNotificationStore } = await import('@/store/useNotificationStore');
+            if (resolveEffectiveStudentUserId() !== activeUserId) return;
+            await useNotificationStore.getState().addAchievementUnlocks(activeUserId, syncRes.newlyUnlockedAchievements.map(a => ({
+              id: a.definition.id, name: a.definition.name, xp: a.definition.xpReward,
+            })));
+          } catch { /* notification failure must not discard earned progress */ }
+        }
+        if (resolveEffectiveStudentUserId() !== activeUserId) return;
         // Emit deduplicated notifications when enabled
         if (
           emitNotifications &&
@@ -365,7 +386,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
               ...storedNotifications,
             ].slice(0, 60);
             await consistencyRepository.saveNotifications(
-              DEMO_USER_ID,
+              activeUserId,
               updatedNotifications,
             );
             if (sanitizedProfile.preferences.celebrationsEnabled) {
@@ -379,6 +400,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
           }
         }
 
+        if (resolveEffectiveStudentUserId() !== activeUserId) return;
         set({
           status: 'ready',
           ledger: syncRes.ledger,

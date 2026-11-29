@@ -20,6 +20,7 @@ import {
   timetableRepository,
 } from '@/services/repositories';
 import { isQuietHoursActive, synthesizeDailyDigest } from '@/services/notifications/digestEngine';
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
 import {
@@ -47,6 +48,7 @@ interface NotificationStoreState {
 
   // Notification actions
   addNotification: (item: NotificationItem) => Promise<void>;
+  addAchievementUnlocks: (userId: string, items: { id: string; name: string; xp: number }[]) => Promise<void>;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
@@ -260,6 +262,28 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
       // reminders or break the Notification Center.
       console.warn('[notifications] Social inbox synchronization failed:', error);
     }
+  },
+
+  addAchievementUnlocks: async (userId, items) => {
+    if (resolveEffectiveStudentUserId() !== userId) return;
+    const [existing, prefs] = await Promise.all([notificationRepository.getNotifications(), notificationRepository.getPreferences()]);
+    if (resolveEffectiveStudentUserId() !== userId || !prefs.inAppNotificationsEnabled || !prefs.gamificationRemindersEnabled) return;
+    const keys = new Set(existing.map(n => n.deduplicationKey));
+    const fresh: NotificationItem[] = [];
+    for (const item of items) {
+      const id = `achievement_unlock_${item.id}`;
+      if (keys.has(id)) continue;
+      keys.add(id);
+      fresh.push({ id, type: 'achievement_unlocked', category: 'achievements_rewards',
+        titleKey: 'gamification.notifications.achievementUnlockedTitle',
+        descriptionKey: 'gamification.notifications.achievementUnlockedDesc',
+        params: { name: item.name, xp: item.xp }, createdAt: new Date().toISOString(),
+        readAt: null, isRead: false, priority: 'normal', actionUrl: `/app/gamification/achievements?highlight=${encodeURIComponent(item.id)}`,
+        sourceEntityId: item.id, deduplicationKey: id });
+    }
+    if (!fresh.length) return;
+    const saved = await notificationRepository.saveNotifications([...fresh, ...existing].slice(0, 20));
+    if (resolveEffectiveStudentUserId() === userId) set({ notifications: saved });
   },
 
   addNotification: async (item: NotificationItem) => {
