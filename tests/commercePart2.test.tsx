@@ -948,7 +948,7 @@ describe('ZUSTUDY 2.0 Part 2 - Complete Monetization, Pricing, Razorpay, Coupons
       );
       expect(screen.getByTestId('membership-page')).toBeInTheDocument();
       expect(
-        screen.getByText(/Go deeper on every subject, without losing fair play\./i),
+        screen.getByRole('heading', { name: /Study smarter\. Go further\./i }),
       ).toBeInTheDocument();
       expect(
         screen.getByText(
