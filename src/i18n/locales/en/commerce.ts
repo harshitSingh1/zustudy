@@ -163,7 +163,8 @@ export const enCommerce = {
   'commerce.admin.tabRewardsCatalog': 'Rewards Catalog',
   'commerce.admin.tabCoinLedger': 'Coin Transactions',
   'commerce.admin.tabAudit': 'Audit Logs',
-} as const;  'commerce.pro.otherCountry': "Other international country",
+
+  'commerce.pro.otherCountry': "Other international country",
   'commerce.pro.heading': "Study smarter. Go further.",
   'commerce.pro.expiry': "Access valid until",
   'commerce.pro.activated': "Activated",
@@ -228,4 +229,4 @@ export const enCommerce = {
   'commerce.pro.showMore': "Show more purchases",
   'commerce.pro.showLess': "Show fewer purchases",
   'commerce.pro.historyNote': "Amounts reflect the original purchase, not today's plan price.",
-
+} as const;
