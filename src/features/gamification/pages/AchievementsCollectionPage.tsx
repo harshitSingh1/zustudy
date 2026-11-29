@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Search,
   Sparkles,
-  Trophy,
   X,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -117,6 +116,23 @@ export const AchievementsCollectionPage: React.FC = () => {
     (s) => s.toggleShowcaseAchievement,
   );
 
+  const questRoute = (definition: EvaluatedAchievementItem['definition']) => {
+    if (definition.id === 'ach_organized_mind') return ROUTES.timetable;
+    if (definition.id === 'ach_goal_setter') return ROUTES.missions;
+    if (definition.id === 'ach_first_quiz') return ROUTES.practice;
+    if (definition.id === 'ach_first_revision') return ROUTES.revision;
+    if (definition.id === 'ach_first_step') return ROUTES.focus;
+    switch (definition.category) {
+      case 'focus_mastery': return ROUTES.focus;
+      case 'practice_excellence': return ROUTES.practice;
+      case 'revision_mastery': return ROUTES.revision;
+      case 'subject_explorer': return ROUTES.subjects;
+      case 'goal_crusher': return ROUTES.missions;
+      case 'study_consistency':
+      case 'streak_legends': return ROUTES.consistency;
+      default: return ROUTES.dashboard;
+    }
+  };
   const [categoryFilter, setCategoryFilter] = useState<
     AchievementCategory | 'all'
   >('all');
@@ -299,7 +315,7 @@ export const AchievementsCollectionPage: React.FC = () => {
         return <section className="flex flex-wrap items-center gap-4 rounded-3xl border-2 border-amber-400/50 bg-gradient-to-br from-amber-50 to-orange-50 p-4 dark:from-amber-950/40 dark:to-slate-900 sm:p-5">
           <AchievementBadge3D category={next.definition.category} rarity={next.definition.rarity} iconName={next.definition.iconKey} isUnlocked={false} size="lg"/>
           <div className="min-w-0 flex-1"><p className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">{copyText('Your next quest','आपका अगला लक्ष्य','Tumhara next quest')}</p><h2 className="text-xl font-black">{copy.name}</h2><p className="text-sm text-foreground-soft">{copy.description}</p><p className="mt-2 text-xs font-bold text-amber-700 dark:text-amber-300">+{next.definition.xpReward} XP · {next.progressPercentage}%</p></div>
-          <button type="button" onClick={() => setSelectedAchievementId(next.definition.id)} className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_3px_0_#b45309]">{copyText('View quest','लक्ष्य देखें','Quest dekho')}</button>
+          <Link to={questRoute(next.definition)} className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_3px_0_#b45309]">{copyText('Start quest','लक्ष्य शुरू करें','Quest shuru karo')}</Link>
         </section>;
       })()}
       <div className="flex flex-wrap gap-2">
@@ -547,7 +563,6 @@ export const AchievementsCollectionPage: React.FC = () => {
                       </div>
 
                       <NewUnlockTag itemId={`achievement:${item.definition.id}`} />
-                      <NewUnlockTag itemId={`badge:${item.definition.id}`} />
                       <h3 className="mt-1.5 truncate text-base font-black text-foreground">
                         {copy.name}
                       </h3>
@@ -590,7 +605,7 @@ export const AchievementsCollectionPage: React.FC = () => {
                             : rarityStyle.progressGradient,
                         )}
                         style={{
-                          width: `${Math.max(item.currentValue > 0 ? 5 : 0, item.progressPercentage)}%`,
+                          width: `${Math.max(0, Math.min(100, item.progressPercentage))}%`,
                         }}
                       />
                     </div>

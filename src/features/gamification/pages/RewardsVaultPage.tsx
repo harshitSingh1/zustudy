@@ -99,6 +99,8 @@ export const RewardsVaultPage: React.FC = () => {
   const [ownershipFilter, setOwnershipFilter] =
     useState<OwnershipFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [previewOpened, setPreviewOpened] = useState(false);
+  const selectReward = (id: string) => { setPreviewRewardId(id); setPreviewOpened(true); };
 
   const [previewRewardId, setPreviewRewardId] = useState<string>(() => {
     const firstEquipped = rewards.find((r) => r.isEquipped);
@@ -310,7 +312,7 @@ export const RewardsVaultPage: React.FC = () => {
         </div>
       </section>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,320px)] lg:items-start">
+      <div className="grid min-w-0 gap-5 pb-36 lg:grid-cols-[minmax(0,1fr)_minmax(260px,320px)] lg:items-start lg:pb-0">
       <div className="min-w-0 space-y-4">
       {/* 3. CATEGORY TABS & OWNERSHIP FILTERS (All 6 Reward Categories Preserved) */}
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm">
@@ -439,7 +441,7 @@ export const RewardsVaultPage: React.FC = () => {
                 <motion.div
                   key={reward.definition.id}
                   whileHover={{ y: -3 }}
-                  onClick={() => setPreviewRewardId(reward.definition.id)}
+                  onClick={() => selectReward(reward.definition.id)}
                   data-testid={`reward-card-${reward.definition.id}`}
                   className={`group relative cursor-pointer flex flex-col justify-between overflow-hidden rounded-2xl border-2 transition-all p-4 ${
                     isSelected
@@ -473,7 +475,7 @@ export const RewardsVaultPage: React.FC = () => {
                     </div>
 
                     <div className="relative z-10 flex flex-col gap-3">
-                      <button type="button" aria-label={`${t('gamification.rewards.previewAction')}: ${copy.name}`} onClick={() => setPreviewRewardId(reward.definition.id)} className="flex min-h-28 w-full items-center justify-center rounded-xl border border-border/60 bg-background/60 p-3">
+                      <button type="button" aria-label={`${t('gamification.rewards.previewAction')}: ${copy.name}`} onClick={() => selectReward(reward.definition.id)} className="flex min-h-28 w-full items-center justify-center rounded-xl border border-border/60 bg-background/60 p-3">
                         <ActualRewardPreview reward={reward.definition} avatar={profile.avatar} name={copy.name}/>
                       </button>
                       <div className="min-w-0 flex-1">
@@ -551,7 +553,7 @@ export const RewardsVaultPage: React.FC = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setPreviewRewardId(reward.definition.id);
+                            selectReward(reward.definition.id);
                             equipReward(reward.definition.id);
                           }}
                           data-testid={`reward-equip-btn-${reward.definition.id}`}
@@ -580,8 +582,8 @@ export const RewardsVaultPage: React.FC = () => {
       </div>
       {previewReward && (() => {
         const copy = getLocalizedRewardCopy(previewReward.definition, language);
-        return <aside data-testid="rewards-preview-studio" className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 rounded-2xl border-2 border-violet-400/40 bg-surface p-3 shadow-xl lg:top-24 lg:bottom-auto lg:p-5">
-          <p className="mb-2 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-violet-600 dark:text-violet-300"><Eye className="size-4"/> {t('gamification.rewards.livePreviewTag')}</p>
+        return <aside data-testid="rewards-preview-studio" className={`${previewOpened ? 'fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]' : 'hidden'} z-40 max-h-[45dvh] overflow-y-auto rounded-2xl border-2 border-violet-400/40 bg-surface p-3 shadow-xl lg:sticky lg:inset-x-auto lg:top-24 lg:bottom-auto lg:block lg:max-h-[calc(100dvh-7rem)] lg:p-5`}>
+          <p className="mb-2 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-violet-600 dark:text-violet-300"><Eye className="size-4"/> {t('gamification.rewards.livePreviewTag')}<button type="button" aria-label="Close preview" onClick={()=>setPreviewOpened(false)} className="ml-auto rounded-lg p-1 lg:hidden"><X className="size-4"/></button></p>
           <div className="flex items-center gap-3 lg:flex-col lg:items-stretch">
             <div className="flex min-w-0 flex-1 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/10 to-violet-500/10 p-2 lg:min-h-40"><ActualRewardPreview reward={previewReward.definition} avatar={profile.avatar} name={copy.name} large/></div>
             <div className="min-w-0 flex-1"><h2 className="break-words text-sm font-black lg:text-lg">{copy.name}</h2><p className="mt-1 text-xs text-foreground-soft">{copy.requirementLabel}</p>
