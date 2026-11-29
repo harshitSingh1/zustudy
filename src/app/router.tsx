@@ -18,7 +18,6 @@ import { FocusPage } from '@/features/focus/pages/FocusPage';
 import { AchievementsCollectionPage } from '@/features/gamification/pages/AchievementsCollectionPage';
 import { AvatarStudioPage } from '@/features/gamification/pages/AvatarStudioPage';
 import { BadgesShowcasePage } from '@/features/gamification/pages/BadgesShowcasePage';
-import { GamificationHubPage } from '@/features/gamification/pages/GamificationHubPage';
 import { RewardsVaultPage } from '@/features/gamification/pages/RewardsVaultPage';
 import { SettingsPage } from '@/features/gamification/pages/SettingsPage';
 import { StudentProfilePage } from '@/features/gamification/pages/StudentProfilePage';
@@ -169,13 +168,13 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.progressMonthly, element: <Navigate to={ROUTES.progress} replace /> },
   { path: ROUTES.progressSubjects, element: <Navigate to={ROUTES.progress} replace /> },
   { path: ROUTES.progressReports, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.gamification, element: <GamificationHubPage /> },
+  { path: ROUTES.gamification, element: <AchievementsCollectionPage /> },
   { path: ROUTES.gamificationAchievements, element: <AchievementsCollectionPage /> },
   { path: ROUTES.gamificationBadges, element: <BadgesShowcasePage /> },
   { path: ROUTES.gamificationRewards, element: <RewardsVaultPage /> },
   { path: ROUTES.gamificationAvatar, element: <AvatarStudioPage /> },
   { path: ROUTES.gamificationEnvironments, element: <Navigate to={ROUTES.gamification} replace /> },
-  { path: ROUTES.achievements, element: <GamificationHubPage /> },
+  { path: ROUTES.achievements, element: <AchievementsCollectionPage /> },
   { path: ROUTES.profile, element: <StudentProfilePage /> },
   { path: ROUTES.membership, element: <MembershipPage /> },
   { path: ROUTES.wallet, element: <WalletPage /> },

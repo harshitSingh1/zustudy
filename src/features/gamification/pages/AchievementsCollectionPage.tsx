@@ -1,6 +1,6 @@
 import { NewUnlockTag } from '@/features/gamification/components/NewUnlockTag';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Gift,
@@ -20,6 +20,9 @@ import {
 import { GamificationHeaderNav } from '@/features/gamification/components/GamificationHeaderNav';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
+import { ROUTES } from '@/lib/constants/routes';
+import { QUEST_TIERS, questTier } from '@/services/gamification/questPresentation';
+import { getLocalizedRewardCopy } from '@/features/gamification/components/GamificationArtwork3D';
 import { REWARD_CATALOGUE } from '@/services/gamification/rewardEngine';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import type {
@@ -100,6 +103,8 @@ const RARITY_STYLES: Record<
 export const AchievementsCollectionPage: React.FC = () => {
   const { t, language } = useTranslation();
   const isHi = language === 'hi';
+  const copyText = (en: string, hi: string, mix: string) => language === 'hi' ? hi : language === 'hinglish' ? mix : en;
+  const level = useGamificationStore(s => s.levelSnapshot);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const status = useGamificationStore((s) => s.status);
@@ -181,29 +186,9 @@ export const AchievementsCollectionPage: React.FC = () => {
     () => evaluatedAchievements.filter((a) => a.isUnlocked).length,
     [evaluatedAchievements],
   );
-  const totalCount = evaluatedAchievements.length || 45;
+  const totalCount = evaluatedAchievements.length;
   const completionPct =
     totalCount > 0 ? Math.round((unlockedCount / totalCount) * 100) : 0;
-
-  const rarityCounts = useMemo(() => {
-    const counts: Record<
-      AchievementRarity,
-      { unlocked: number; total: number }
-    > = {
-      bronze: { unlocked: 0, total: 0 },
-      silver: { unlocked: 0, total: 0 },
-      gold: { unlocked: 0, total: 0 },
-      diamond: { unlocked: 0, total: 0 },
-    };
-    for (const item of evaluatedAchievements) {
-      const r = item.definition.rarity;
-      counts[r].total += 1;
-      if (item.isUnlocked) {
-        counts[r].unlocked += 1;
-      }
-    }
-    return counts;
-  }, [evaluatedAchievements]);
 
   const filteredAndSorted = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -243,11 +228,13 @@ export const AchievementsCollectionPage: React.FC = () => {
     });
 
     return [...filtered].sort((a, b) => {
+      const difficulty = QUEST_TIERS.indexOf(questTier(a.definition)) - QUEST_TIERS.indexOf(questTier(b.definition));
+      if (difficulty) return difficulty;
       if (sortBy === 'closest') {
         if (a.isUnlocked !== b.isUnlocked) {
           return a.isUnlocked ? 1 : -1;
         }
-        return b.progressPercentage - a.progressPercentage;
+        return b.progressPercentage - a.progressPercentage || a.definition.xpReward - b.definition.xpReward;
       }
       if (sortBy === 'recent') {
         if (a.isUnlocked !== b.isUnlocked) {
@@ -287,85 +274,38 @@ export const AchievementsCollectionPage: React.FC = () => {
       {/* Keep all 5 core Achievements navigation tabs intact while avoiding duplicate top XP banner */}
       <GamificationHeaderNav hideBanner />
 
-      {/* 1. COLLECTION HERO HEADER */}
-      <section className="relative overflow-hidden rounded-3xl border-2 border-slate-900/15 bg-gradient-to-br from-amber-50/90 via-white to-indigo-50/85 p-5 shadow-[0_8px_0_rgba(15,23,42,0.07)] sm:p-6 dark:border-slate-700/80 dark:from-slate-900 dark:via-indigo-950/80 dark:to-purple-950/75">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-4 sm:items-center">
-            <AchievementBadge3D
-              category="special_milestones"
-              rarity="gold"
-              iconName="Crown"
-              isUnlocked={true}
-              size="lg"
-              className="shrink-0"
-            />
-            <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-0.5 text-xs font-extrabold text-amber-800 dark:text-amber-300">
-                <Trophy className="h-3.5 w-3.5" />
-                <span>
-                  {unlockedCount} / {totalCount}{' '}
-                  {t('gamification.achievements.unlocked')}
-                </span>
-              </div>
-              <h1 className="mt-1.5 text-2xl font-black tracking-tight text-foreground sm:text-3xl dark:text-white">
-                {t('gamification.achievements.title')}
-              </h1>
-              <p className="mt-0.5 text-xs font-medium text-foreground-soft sm:text-sm dark:text-slate-300">
-                {t('gamification.achievements.subtitle')}
-              </p>
+      <section className="relative overflow-hidden rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 p-5 text-white shadow-[0_8px_0_rgba(79,70,229,.22)] sm:p-7">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-violet-500/25 blur-3xl"/>
+        <div className="relative grid gap-6 lg:grid-cols-[1fr_340px] lg:items-center">
+          <div className="flex items-center gap-4">
+            <AchievementBadge3D category="special_milestones" rarity="gold" iconName="Crown" isUnlocked size="lg" className="shrink-0"/>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[.2em] text-amber-300">{t('gamification.hub.levelLabel')} {level.currentLevel} · {isHi ? level.rank.nameHi : level.rank.name}</p>
+              <h1 className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">{copyText('Quest Hub','क्वेस्ट हब','Quest Hub')}</h1>
+              <p className="mt-1 text-sm text-indigo-100">{copyText('Study. Earn XP. Unlock your next badge.','पढ़ें, XP कमाएँ और नया बैज पाएँ।','Padho, XP kamao, next badge unlock karo.')}</p>
             </div>
           </div>
-
-          {/* Collection Completion Bar + Rarity Breakdown Chips */}
-          <div className="flex w-full flex-col gap-3 rounded-2xl border-2 border-slate-900/10 bg-white/90 p-4 lg:max-w-md dark:border-slate-700/80 dark:bg-slate-800/85">
-            <div className="flex items-center justify-between text-xs font-extrabold text-foreground">
-              <span>
-                {unlockedCount} / {totalCount}{' '}
-                {t('gamification.achievements.unlocked')}
-              </span>
-              <span className="text-amber-600 dark:text-amber-400">
-                {completionPct}%
-              </span>
-            </div>
-
-            <div className="h-3 w-full overflow-hidden rounded-full border border-slate-900/10 bg-slate-200 p-0.5 dark:border-slate-700 dark:bg-slate-700">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-amber-500 via-fuchsia-500 to-cyan-400 transition-all duration-700"
-                style={{ width: `${Math.max(4, completionPct)}%` }}
-              />
-            </div>
-
-            {/* Rarity Quick Filter Pills */}
-            <div className="grid grid-cols-4 gap-1.5 pt-0.5">
-              {(['bronze', 'silver', 'gold', 'diamond'] as const).map((r) => {
-                const isSelected = rarityFilter === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() =>
-                      setRarityFilter(isSelected ? 'all' : r)
-                    }
-                    className={cn(
-                      'rounded-xl border px-2 py-1.5 text-center transition',
-                      RARITY_STYLES[r].badge,
-                      isSelected &&
-                        'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900',
-                    )}
-                  >
-                    <div className="text-xs font-black">
-                      {rarityCounts[r].unlocked}/{rarityCounts[r].total}
-                    </div>
-                    <div className="truncate text-[10px] font-bold uppercase">
-                      {t(`gamification.rarity.${r}`)}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+            <div className="flex items-center justify-between gap-2"><strong className="text-2xl text-amber-300">{level.totalXp.toLocaleString()} XP</strong><span className="text-xs">{level.isMaxLevel ? t('gamification.hub.maxLevelReached') : `${level.xpNeededForNextLevel} ${t('gamification.hub.xpToNextLevel')}`}</span></div>
+            <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-violet-400 to-amber-300" style={{width: `${level.progressPercentage}%`}}/></div>
+            <div className="mt-3 flex justify-between text-xs"><span>{unlockedCount}/{totalCount} {t('gamification.achievements.unlocked')}</span><span>{completionPct}%</span></div>
           </div>
         </div>
       </section>
+      {(() => {
+        const next = [...evaluatedAchievements].filter(a => !a.isUnlocked).sort((a,b) => QUEST_TIERS.indexOf(questTier(a.definition)) - QUEST_TIERS.indexOf(questTier(b.definition)) || b.progressPercentage - a.progressPercentage || a.definition.xpReward - b.definition.xpReward)[0];
+        if (!next) return null;
+        const copy = getLocalizedAchievementCopy(next.definition, language);
+        return <section className="flex flex-wrap items-center gap-4 rounded-3xl border-2 border-amber-400/50 bg-gradient-to-br from-amber-50 to-orange-50 p-4 dark:from-amber-950/40 dark:to-slate-900 sm:p-5">
+          <AchievementBadge3D category={next.definition.category} rarity={next.definition.rarity} iconName={next.definition.iconKey} isUnlocked={false} size="lg"/>
+          <div className="min-w-0 flex-1"><p className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">{copyText('Your next quest','आपका अगला लक्ष्य','Tumhara next quest')}</p><h2 className="text-xl font-black">{copy.name}</h2><p className="text-sm text-foreground-soft">{copy.description}</p><p className="mt-2 text-xs font-bold text-amber-700 dark:text-amber-300">+{next.definition.xpReward} XP · {next.progressPercentage}%</p></div>
+          <button type="button" onClick={() => setSelectedAchievementId(next.definition.id)} className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_3px_0_#b45309]">{copyText('View quest','लक्ष्य देखें','Quest dekho')}</button>
+        </section>;
+      })()}
+      <div className="flex flex-wrap gap-2">
+        <Link to={ROUTES.gamificationBadges} className="rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold">{copyText('My badge showcase','मेरे बैज','Mere badges')}</Link>
+        <Link to={ROUTES.gamificationRewards} className="rounded-xl border border-violet-400/40 bg-violet-500/10 px-4 py-2 text-sm font-bold text-violet-700 dark:text-violet-300">{copyText('Explore XP, level & Pro rewards','XP, स्तर और प्रो रिवॉर्ड्स','XP, level aur Pro rewards')}</Link>
+      </div>
 
       {/* 2. COMPACT SEARCH & FILTER CONTROLS */}
       <section className="space-y-3 rounded-3xl border-2 border-slate-900/10 bg-surface p-4 shadow-card dark:border-slate-800">
@@ -537,8 +477,14 @@ export const AchievementsCollectionPage: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredAndSorted.map((item) => {
+        <div className="space-y-7">
+          {QUEST_TIERS.map((tier, index) => {
+            const items = filteredAndSorted.filter(item => questTier(item.definition) === tier);
+            if (!items.length) return null;
+            return <section key={tier} data-testid={`quest-tier-${tier}`} className="space-y-3">
+              <div className="flex items-center gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-700 text-lg font-black text-white shadow-md">{index+1}</span><div className="min-w-0 flex-1"><h2 className="text-xl font-black">{tier === 'easy' ? copyText('Easy · Quick wins','आसान लक्ष्य','Easy · Quick wins') : tier === 'medium' ? copyText('Medium · Build momentum','मध्यम लक्ष्य','Medium · Momentum banao') : copyText('Hard · Master challenges','कठिन चुनौतियाँ','Hard · Master challenges')}</h2><p className="text-xs text-foreground-soft">{items.filter(a=>a.isUnlocked).length}/{items.length} {t('gamification.achievements.unlocked')}</p></div></div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map((item) => {
             const isPinned = (profile.showcaseAchievementIds ?? []).includes(
               item.definition.id,
             );
@@ -601,6 +547,7 @@ export const AchievementsCollectionPage: React.FC = () => {
                       </div>
 
                       <NewUnlockTag itemId={`achievement:${item.definition.id}`} />
+                      <NewUnlockTag itemId={`badge:${item.definition.id}`} />
                       <h3 className="mt-1.5 truncate text-base font-black text-foreground">
                         {copy.name}
                       </h3>
@@ -619,6 +566,7 @@ export const AchievementsCollectionPage: React.FC = () => {
                   <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-foreground-soft">
                     {copy.description}
                   </p>
+                  {REWARD_CATALOGUE.filter(r => r.category !== 'study_environment' && r.unlockRule.kind === 'achievement' && r.unlockRule.achievementId === item.definition.id).map(r => <p key={r.id} className="mt-2 rounded-xl bg-violet-500/10 px-3 py-2 text-xs font-bold text-violet-700 dark:text-violet-300"><Gift className="mr-1 inline size-4"/> {getLocalizedRewardCopy(r, language).name}</p>)}
                 </div>
 
                 {/* Bottom Progress & Unlock Status / Pin Button */}
@@ -697,6 +645,9 @@ export const AchievementsCollectionPage: React.FC = () => {
                 </div>
               </div>
             );
+          })}
+              </div>
+            </section>;
           })}
         </div>
       )}

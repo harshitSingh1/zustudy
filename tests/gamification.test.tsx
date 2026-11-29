@@ -693,7 +693,7 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
   });
 
   describe('6. UI Cleanup: Study Spaces Removal, Badges Interpolation, Rewards Filters & Student Profile Redesign', () => {
-    it('renders only the 5 core Achievements tabs in GamificationHeaderNav without Study Spaces, Student Profile, or Settings', () => {
+    it('renders only the 3 core gamification tabs in GamificationHeaderNav without Study Spaces, Student Profile, or Settings', () => {
       render(
         <MemoryRouter>
           <GamificationHeaderNav hideBanner />
@@ -701,10 +701,10 @@ describe('ZUSTUDY Prompt 18 — Gamification, Achievements & Student Personaliza
       );
 
       const nav = screen.getByTestId('gamification-subnav');
-      expect(nav).toHaveTextContent('Overview Hub');
-      expect(nav).toHaveTextContent('Achievements');
-      expect(nav).toHaveTextContent('Badges & Showcase');
-      expect(nav).toHaveTextContent('Rewards Vault');
+      expect(nav).toHaveTextContent('Quest Hub');
+      expect(nav).not.toHaveTextContent('Overview Hub');
+      expect(nav).not.toHaveTextContent('Badges & Showcase');
+      expect(nav).toHaveTextContent('Rewards');
       expect(nav).toHaveTextContent('Avatar Studio');
 
       expect(nav).not.toHaveTextContent('Study Spaces');

@@ -1,10 +1,8 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
-  Award,
   Gift,
   Palette,
-  Shield,
   ShoppingBag,
   Trophy,
   Zap,
@@ -32,6 +30,8 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
 }) => {
   const { t, language } = useTranslation();
   const isHi = language === 'hi';
+  const location = useLocation();
+  const questActive = [ROUTES.gamification, ROUTES.gamificationAchievements, ROUTES.gamificationBadges].some(path => path === location.pathname);
   const levelSnapshot = useGamificationStore((s) => s.levelSnapshot);
   const profile = useGamificationStore((s) => s.profile);
   const evaluatedRewards = useGamificationStore((s) => s.evaluatedRewards);
@@ -69,22 +69,12 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
     {
       to: ROUTES.gamification,
       end: true,
-      label: t('gamification.tabs.overview'),
+      label: isHi ? 'क्वेस्ट हब' : 'Quest Hub',
       icon: Trophy,
     },
     {
-      to: ROUTES.gamificationAchievements,
-      label: t('gamification.tabs.achievements'),
-      icon: Award,
-    },
-    {
-      to: ROUTES.gamificationBadges,
-      label: t('gamification.tabs.badges'),
-      icon: Shield,
-    },
-    {
       to: ROUTES.gamificationRewards,
-      label: t('gamification.tabs.rewards'),
+      label: isHi ? 'रिवॉर्ड्स' : 'Rewards',
       icon: Gift,
     },
     {
@@ -181,7 +171,7 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
               className={({ isActive }) =>
                 cn(
                   'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors sm:text-sm',
-                  isActive
+                  (isActive || (item.to === ROUTES.gamification && questActive))
                     ? 'bg-sky-600 text-white shadow-2xs dark:bg-sky-500'
                     : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                 )
