@@ -49,7 +49,7 @@ export function ProfileCompletionAvatar({
   return (
     <span
       role="img"
-      aria-label={ariaLabel}
+      aria-label={showProBadge ? `${ariaLabel} · ZUSTUDY Pro` : ariaLabel}
       data-testid="profile-completion-avatar"
       data-completion-percent={clampedPercent}
       style={{ width: outerPx, height: outerPx }}
@@ -107,7 +107,7 @@ export function ProfileCompletionAvatar({
 
       {showProBadge && (
         <span data-testid="profile-pro-badge" aria-label="ZUSTUDY Pro"
-          className="absolute -bottom-0.5 left-1/2 z-30 -translate-x-1/2 rounded-full border border-amber-200 bg-gradient-to-b from-amber-100 via-amber-400 to-amber-600 px-1.5 py-px text-[8px] font-black leading-none tracking-wider text-amber-950 shadow-[0_1px_4px_#78350f80]">
+          className="absolute -bottom-1 -right-1 z-30 rounded-md border border-amber-200 bg-gradient-to-br from-amber-50 via-amber-300 to-amber-500 px-1.5 py-0.5 text-[9px] font-black italic leading-none tracking-wide text-amber-950 shadow-[0_2px_5px_#78350f80] ring-1 ring-amber-700/40">
           PRO
         </span>
       )}

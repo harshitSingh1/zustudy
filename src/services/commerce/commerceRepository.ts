@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import { createVersionedStore } from '@/services/storage/versionedStore';
@@ -372,10 +373,38 @@ export const commerceRepository = {
   }> {
     const client = getSupabaseClient();
     if (!client) throw new Error('Membership server unavailable');
-    const { data, error } = await client.functions.invoke<{
-      userId: string; entitlement: CouponApiRow; orders: CouponApiRow[]; periods: CouponApiRow[];
-    }>('get-membership-status', { body: {} });
-    if (error || !data || data.userId !== userId || !data.entitlement ||
+    type HistoryResponse = { userId: string; entitlement: CouponApiRow; orders: CouponApiRow[]; periods: CouponApiRow[] };
+    let data: HistoryResponse | null = null;
+    try {
+      const result = await client.functions.invoke<HistoryResponse>('get-membership-status', { body: {} });
+      if (!result.error) data = result.data;
+    } catch {
+      // Recover through authenticated row-level security reads.
+    }
+    if (!data) {
+      const { data: auth, error: authError } = await client.auth.getUser();
+      if (authError || auth.user?.id !== userId) throw new Error('Unable to verify membership history');
+      const db = client as unknown as SupabaseClient;
+      const readRows = async (table: 'membership_periods' | 'membership_purchase_orders') => {
+        const rows: CouponApiRow[] = [];
+        for (let offset = 0; ; offset += 200) {
+          const { data: page, error } = await db.from(table).select('*').eq('user_id', userId)
+            .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 199);
+          if (error) throw error;
+          rows.push(...(page ?? []));
+          if (!page || page.length < 200) return rows;
+        }
+      };
+      const [entitlement, orders, periods] = await Promise.all([
+        db.from('user_membership_entitlements').select('*').eq('user_id', userId).maybeSingle(),
+        readRows('membership_purchase_orders'), readRows('membership_periods'),
+      ]);
+      if (entitlement.error) throw entitlement.error;
+      const { data: current, error: currentError } = await client.auth.getUser();
+      if (currentError || current.user?.id !== userId) throw new Error('Unable to verify membership history');
+      data = { userId, entitlement: entitlement.data ?? { user_id: userId, tier: 'free', status: 'active', source: 'default_free' }, orders, periods };
+    }
+    if (data.userId !== userId || !data.entitlement || data.entitlement.user_id !== userId ||
         !Array.isArray(data.orders) || !Array.isArray(data.periods)) {
       throw new Error('Unable to verify membership history');
     }

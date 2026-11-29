@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
   ArrowRight,
   CalendarClock,
+  ChevronDown,
   Check,
   CheckCircle2,
   Crown,
@@ -577,7 +577,7 @@ export const MembershipPage: React.FC = () => {
                 data-testid="membership-current-tier"
                 className="font-display text-2xl font-black tracking-tight text-foreground"
               >
-                {!membershipKnown ? tr(userId ? 'loading' : 'signIn') : isPro ? t('membership.tier.pro') : t('membership.tier.free')}
+                {!membershipKnown ? tr(userId ? historyError ? 'statusUnavailable' : 'loading' : 'signIn') : isPro ? t('membership.tier.pro') : t('membership.tier.free')}
               </span>
               {remainingDays !== null && (
                 <span className="font-mono text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -617,7 +617,7 @@ export const MembershipPage: React.FC = () => {
               )}
             </div>
             {membershipKnown && !isPro && <p className="mt-3 text-sm text-foreground-soft">{tr('freeNote')}</p>}
-            {historyError && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{tr('historyError')}</p>}
+            {historyError && <p role="status" className="mt-3 text-xs text-foreground-muted">{tr('historyError')}</p>}
             {cloud && userId && <Button type="button" variant="outline" size="sm" className="mt-4 w-full gap-2" disabled={historyLoading} onClick={() => void refreshHistory()}><RefreshCw className={cn('h-4 w-4', historyLoading && 'animate-spin')} />{tr('refresh')}</Button>}
           </div>
         </div>
@@ -963,10 +963,10 @@ export const MembershipPage: React.FC = () => {
             {summary?.gatewayNotice && summary.finalAmountMinor > 0 && (
               <div
                 data-testid="checkout-gateway-notice"
-                className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+                className="flex items-start gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs text-foreground-soft"
               >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>{tr('gatewayPaused')}</span>
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>{!flags.commerceLiveEnabled ? tr('checkoutComingSoon') : tr('gatewayPaused')}</span>
               </div>
             )}
           </div>
@@ -993,7 +993,7 @@ export const MembershipPage: React.FC = () => {
                 variant="primary"
                 size="md"
                 className="w-full"
-                disabled={isProcessing || !summary?.gatewayAvailable || (cloud && (!userId || !membershipKnown))}
+                disabled={isProcessing || !summary?.gatewayAvailable || (cloud && (!userId || !membershipKnown || historyError))}
                 onClick={() => void handleStartCheckout(false)}
                 data-testid="checkout-razorpay-btn"
               >
@@ -1001,7 +1001,7 @@ export const MembershipPage: React.FC = () => {
                 <span>
                   {summary?.gatewayAvailable
                     ? t('commerce.checkout.payWithRazorpay')
-                    : t('commerce.checkout.checkoutUnavailable')}
+                    : !flags.commerceLiveEnabled ? tr('checkoutComingSoonShort') : t('commerce.checkout.checkoutUnavailable')}
                 </span>
               </Button>
             )}
@@ -1071,7 +1071,7 @@ export const MembershipPage: React.FC = () => {
       <section className="min-w-0 rounded-3xl border border-border bg-surface p-4 shadow-card sm:p-6" data-testid="membership-purchase-history">
         <div className="flex items-center gap-2"><Receipt className="h-5 w-5 text-primary"/><h2 className="font-display text-lg font-black">{t('commerce.checkout.historyTitle')}</h2></div>
         <p className="mt-1 text-xs text-foreground-soft">{tr('historyNote')}</p>
-        {cloud && !userId ? <p className="mt-4 text-sm">{tr('signIn')}</p> : historyError ? <p role="alert" className="mt-4 text-sm text-rose-600">{tr('historyError')}</p> : cloud && !historyForUser ? <p className="mt-4 text-sm">{tr('loading')}</p> : historyRows.length === 0 ? <p className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm">{t('commerce.checkout.historyEmpty')}</p> : (
+        {cloud && !userId ? <p className="mt-4 text-sm">{tr('signIn')}</p> : historyError ? <p className="mt-4 text-sm text-foreground-muted">{tr('historyUnavailable')}</p> : cloud && !historyForUser ? <p className="mt-4 text-sm">{tr('loading')}</p> : historyRows.length === 0 ? <p className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm">{t('commerce.checkout.historyEmpty')}</p> : (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {historyRows.slice(0,visibleHistory).map(row => <article key={row.id} className="min-w-0 rounded-2xl border border-border bg-background/60 p-4">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold text-foreground">{tr(row.plan)}</p><p className="text-xs text-foreground-muted">{dateLabel(row.date)} · {monthsLabel(row.duration)}</p></div><span className={cn('rounded-full px-2.5 py-1 text-xs font-bold', statusClass(row.status))}>{tr(row.status)}</span></div>
@@ -1089,19 +1089,15 @@ export const MembershipPage: React.FC = () => {
         <h2 className="font-display text-lg font-extrabold tracking-tight text-foreground">
           {t('commerce.faq.title')}
         </h2>
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="mt-4 space-y-2">
           {faqItems.map((item) => (
-            <div
-              key={item.q}
-              className="rounded-xl border border-border bg-background/60 p-4"
-            >
-              <h3 className="font-display text-xs font-extrabold text-foreground">
-                {item.q}
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-foreground-soft">
-                {item.a}
-              </p>
-            </div>
+            <details key={item.q} name="membership-faq" className="group rounded-2xl border border-border bg-background/60 open:border-primary/40">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+                <span>{item.q}</span>
+                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-primary transition-transform group-open:rotate-180"/>
+              </summary>
+              <p className="border-t border-border/60 px-4 py-3 text-sm leading-relaxed text-foreground-soft">{item.a}</p>
+            </details>
           ))}
         </div>
       </section>
