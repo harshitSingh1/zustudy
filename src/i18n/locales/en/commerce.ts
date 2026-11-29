@@ -165,6 +165,9 @@ export const enCommerce = {
   'commerce.admin.tabAudit': 'Audit Logs',
 
   'commerce.pro.otherCountry': "Other international country",
+  'commerce.pro.referencePrice': "Reference price (not previous selling price)",
+  'commerce.pro.saveAmount': "Save {amount}",
+  'commerce.pro.saveVsMonthly': "Save {amount} vs buying monthly",
   'commerce.pro.heading': "Study smarter. Go further.",
   'commerce.pro.expiry': "Access valid until",
   'commerce.pro.activated': "Activated",

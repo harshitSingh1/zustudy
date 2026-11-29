@@ -666,6 +666,11 @@ export const MembershipPage: React.FC = () => {
             const isSelected = selectedPlanCode === item.plan.code;
             const isAnnual = item.plan.code === 'pro_annual';
             const isQuarterly = item.plan.code === 'pro_quarterly';
+            const monthlyPrice = evaluatedPlans.find(p => p.plan.code === 'pro_monthly');
+            const monthlyEquivalentTotal = (monthlyPrice?.effectiveAmountMinor ?? 0) * item.plan.durationMonths;
+            const monthlySavings = monthlyEquivalentTotal - item.effectiveAmountMinor;
+            const hasVerifiedDiscount = item.canDisplayStrikeThroughDiscount && (item.compliantDiscountPercent ?? 0) > 0;
+            const hasLaunchReference = !hasVerifiedDiscount && item.displayLabelType === 'introductory_launch' && item.price.referenceAmountMinor > item.effectiveAmountMinor;
 
             return (
               <div
@@ -708,12 +713,11 @@ export const MembershipPage: React.FC = () => {
 
                   {/* Price display strictly obeying 30-day lowest-price compliance */}
                   <div className="mt-5 space-y-1.5 border-t border-border/80 pt-4">
-                    {item.canDisplayStrikeThroughDiscount &&
-                    item.compliantDiscountPercent ? (
+                    {hasVerifiedDiscount ? (
                       <div className="flex items-center gap-2">
                         <span
                           data-testid={`plan-ref-price-${item.plan.code}`}
-                          className="font-mono text-xs text-foreground-muted line-through tabular-nums"
+                          className="font-mono text-base text-foreground-muted line-through tabular-nums"
                         >
                           {formatMinorCurrency(
                             item.referenceAmountMinor,
@@ -722,7 +726,7 @@ export const MembershipPage: React.FC = () => {
                         </span>
                         <span
                           data-testid={`plan-discount-badge-${item.plan.code}`}
-                          className="text-xs font-black text-emerald-600 dark:text-emerald-400"
+                          className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                         >
                           {t('commerce.membership.savePercent').replace(
                             '{percent}',
@@ -741,9 +745,15 @@ export const MembershipPage: React.FC = () => {
                       </p>
                     )}
 
+                    {hasLaunchReference && (
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-foreground-soft" data-testid={`plan-launch-reference-${item.plan.code}`}>
+                        <span>{tr('referencePrice')}</span>
+                        <strong className="text-sm tabular-nums">{formatMinorCurrency(item.price.referenceAmountMinor, item.currency)}</strong>
+                      </p>
+                    )}
                     <div
                       data-testid={`plan-offer-price-${item.plan.code}`}
-                      className="font-mono text-3xl font-black tracking-tight text-foreground tabular-nums"
+                      className="font-display text-4xl font-black tracking-tight text-foreground tabular-nums"
                     >
                       {formatMinorCurrency(item.effectiveAmountMinor, item.currency)}
                     </div>
@@ -758,6 +768,12 @@ export const MembershipPage: React.FC = () => {
                       )}
                     </p>
 
+                    {hasVerifiedDiscount && <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{tr('saveAmount', { amount: formatMinorCurrency(item.referenceAmountMinor - item.effectiveAmountMinor, item.currency) })}</p>}
+                    {!hasVerifiedDiscount && item.plan.durationMonths > 1 && monthlyPrice && monthlySavings > 0 && (
+                      <p className="rounded-xl bg-emerald-500/10 p-2 text-xs font-bold text-emerald-700 dark:text-emerald-300" data-testid={`plan-monthly-savings-${item.plan.code}`}>
+                        {tr('saveVsMonthly', { amount: formatMinorCurrency(monthlySavings, item.currency) })}
+                      </p>
+                    )}
                     {item.activePromotion && (
                       <p className="pt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                         <Tag className="mr-1 inline h-3 w-3" />
