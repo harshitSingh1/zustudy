@@ -22,7 +22,7 @@ export function LanguageSelector() {
   const setInterfaceLanguage = usePreferenceStore((state) => state.setInterfaceLanguage);
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -33,7 +33,7 @@ export function LanguageSelector() {
           <Languages aria-hidden="true" className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" collisionPadding={12} className="max-w-[calc(100vw-24px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain">
         <DropdownMenuLabel>{t('shell.language.label')}</DropdownMenuLabel>
         {languages.map((lang) => (
           <DropdownMenuItem

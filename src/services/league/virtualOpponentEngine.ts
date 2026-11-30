@@ -441,45 +441,25 @@ export function selectCalibratedVirtualOpponent(params: {
   excludeOpponentIds?: ReadonlySet<string>;
   seed?: string;
 }): VirtualOpponentRecord {
-  const tolerance = Math.max(60, params.ratingSpreadTolerance ?? 150);
-  const activePool = params.pool.filter(
-    (v) => v.isActive && !params.excludeOpponentIds?.has(v.id),
-  );
-  const effectivePool =
-    activePool.length > 0
-      ? activePool
-      : buildDefaultVirtualOpponentsPool();
-
-  // Strictly prioritize opponents within ±tolerance rating (same tier first, then adjacent tier within ±tolerance)
-  const sameTierMatches = effectivePool.filter(
-    (v) =>
-      v.tier === params.playerTier &&
-      Math.abs(v.rating - params.playerRating) <= tolerance,
-  );
-
-  const closeMatches =
-    sameTierMatches.length > 0
-      ? sameTierMatches
-      : effectivePool.filter(
-          (v) => Math.abs(v.rating - params.playerRating) <= tolerance,
-        );
-
-  const candidates =
-    closeMatches.length > 0
-      ? closeMatches
-      : [...effectivePool]
-          .sort(
-            (a, b) =>
-              Math.abs(a.rating - params.playerRating) -
-              Math.abs(b.rating - params.playerRating),
-          )
-          .slice(0, 6);
-
-  const rng = params.seed
-    ? createSeededRng(params.seed)
-    : () => Math.random();
-  const pickIdx = Math.floor(rng() * candidates.length);
-  return candidates[pickIdx] ?? effectivePool[0]!;
+  // Fresh fictional identity for each local/demo match. Production uses the
+  // authoritative SQL generator and the match's persisted identity instead.
+  const rng = params.seed ? createSeededRng(params.seed) : Math.random;
+  const min = Math.max(0, Math.floor(params.playerRating) - 150);
+  const max = Math.max(min, Math.floor(params.playerRating) + 150);
+  const rating = min + Math.floor(rng() * (max - min + 1));
+  const tier = getLeagueTierName(rating);
+  const calibration = params.pool.find(v => v.tier === tier && v.isActive && !v.id.startsWith('generated_'));
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const first = VIRTUAL_OPPONENT_FIRST_NAMES[Math.floor(rng() * 50)]!;
+    const last = VIRTUAL_OPPONENT_SURNAMES[Math.floor(rng() * 50)]!;
+    const suffix = 1000 + Math.floor(rng() * 9000);
+    const studentId = `${first}${last}${suffix}`.toLowerCase();
+    const id = `generated_${studentId}`;
+    if (params.excludeOpponentIds?.has(id) || params.pool.some(v => v.studentId === studentId)) continue;
+    return { id, studentId, displayIdentity: `${first} ${last} ${suffix}`, rating, tier,
+      skillProfile: { ...(calibration?.skillProfile ?? TIER_SKILL_PROFILES[tier]) }, isActive: true, createdAt: new Date().toISOString() };
+  }
+  throw new Error('Unable to generate a unique practice opponent');
 }
 
 /**

@@ -275,12 +275,12 @@ export const leagueRepository = {
     if (server && adminMeta) {
       const botTable = server.from('virtual_opponents') as unknown as {
         update: (values: Record<string, unknown>) => {
-          eq: (field: string, value: string) => Promise<{ error: { message: string } | null }>;
+          eq: (field: string, value: string) => { like: (field: string, value: string) => Promise<{ error: { message: string } | null }> };
         };
       };
       const { error } = await botTable
         .update({ skill_profile: nextTierProfile })
-        .eq('tier', tier);
+        .eq('tier', tier).like('id', 'vopp_%');
       if (error) throw new Error(error.message || 'Unable to save server opponent calibration');
     }
 
@@ -309,17 +309,17 @@ export const leagueRepository = {
     if (client) {
       try {
         const botTable = client.from('virtual_opponents') as unknown as {
-          select: (columns: string) => Promise<{
+          select: (columns: string) => { like: (field: string, value: string) => Promise<{
             data: Array<{
               id: string; student_id: string; display_identity: string;
               rating: number; tier: string; skill_profile: unknown;
               is_active: boolean; created_at: string;
             }> | null;
             error: { message: string } | null;
-          }>;
+          }> };
         };
         const { data, error } = await botTable
-          .select('id,student_id,display_identity,rating,tier,skill_profile,is_active,created_at');
+          .select('id,student_id,display_identity,rating,tier,skill_profile,is_active,created_at').like('id', 'vopp_%');
         if (!error && data && data.length > 0) {
           const remote = data.map((bot): VirtualOpponentRecord => {
             const tier = bot.tier as LeagueTierName;
@@ -1347,7 +1347,7 @@ export const leagueRepository = {
     );
     const opponentAnswers = hydrateServerKnockoutAnswers(match.id,
       actorIsP1 ? state.participant_two_answers : state.participant_one_answers,
-      match.participantTwoId,
+      actorIsP1 ? serverP2 : serverP1,
     );
     const serverQuestionIds = Array.isArray(row.question_ids) ? row.question_ids.map(String) : [];
     // Only a fully hydrated snapshot from the *same* server match is reusable.
