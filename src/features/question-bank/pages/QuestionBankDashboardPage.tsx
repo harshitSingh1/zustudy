@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
-  ClipboardCheck,
   Copy,
   Edit3,
   Eye,
@@ -329,20 +328,7 @@ export function QuestionBankDashboardPage() {
               </div>
             </Link>
 
-            <Link
-              to={ROUTES.adminQuestionReview}
-              className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4 text-left transition-colors hover:bg-surface-hover"
-            >
-              <ClipboardCheck className="h-5 w-5 text-primary shrink-0" />
-              <div>
-                <div className="text-sm font-semibold text-foreground">
-                  {t('questionBank.actions.reviewQueue')}
-                </div>
-                <div className="text-xs text-foreground-muted numeric-tabular">
-                  {analytics.pendingReviewCount} pending
-                </div>
-              </div>
-            </Link>
+
 
             <Link
               to={ROUTES.adminQuestionTaxonomy}

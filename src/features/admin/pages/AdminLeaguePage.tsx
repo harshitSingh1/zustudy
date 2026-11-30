@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
-  Bot,
   CalendarClock,
   Lock,
   PlusCircle,
@@ -44,7 +43,6 @@ export function AdminLeaguePage() {
   const seasons = useLeagueStore((s) => s.seasons);
   const seasonAvailability = useLeagueStore((s) => s.seasonAvailability);
   const participations = useLeagueStore((s) => s.participations);
-  const virtualOpponents = useLeagueStore((s) => s.virtualOpponents);
 
   const refreshSeasonsAndRotation = useLeagueStore(
     (s) => s.refreshSeasonsAndRotation,
@@ -54,10 +52,8 @@ export function AdminLeaguePage() {
   const adminRegenerateSeasonQuestions = useLeagueStore(
     (s) => s.adminRegenerateSeasonQuestions,
   );
-  const adminToggleVirtualOpponent = useLeagueStore(
-    (s) => s.adminToggleVirtualOpponent,
-  );
 
+  const [workspace,setWorkspace]=useState<'seasons'|'content'|'knockout'>('seasons');
   const [newCompType, setNewCompType] = useState<ZustudyLeagueType>('weekly');
   const [newTitle, setNewTitle] = useState('');
   const [newStartsAt, setNewStartsAt] = useState(() =>
@@ -209,7 +205,7 @@ export function AdminLeaguePage() {
       )}
 
       {/* Top Summary Metrics */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="p-4 border border-border bg-surface">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase text-text-muted">
@@ -259,24 +255,11 @@ export function AdminLeaguePage() {
           </p>
         </Card>
 
-        <Card className="p-4 border border-border bg-surface">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase text-text-muted">
-              1v1 Virtual Opponents
-            </span>
-            <Bot className="h-4 w-4 text-indigo-500" />
-          </div>
-          <p className="mt-2 font-mono text-2xl font-black text-text-primary">
-            {virtualOpponents.filter((v) => v.isActive).length} /{' '}
-            {virtualOpponents.length}
-          </p>
-          <p className="text-[11px] text-text-secondary">
-            Calibrated across 10 League Tiers
-          </p>
-        </Card>
       </div>
 
-      {/* Independent League Question Management (3 Isolated Banks) */}
+      <nav aria-label="Competition workspace" className="flex flex-wrap gap-2">{(['seasons','content','knockout'] as const).map(tab=><Button key={tab} variant={workspace===tab?'primary':'outline'} onClick={()=>setWorkspace(tab)}>{tab==='seasons'?'Seasons & results':tab==='content'?'Question banks & scheduling':'Knockout configuration'}</Button>)}</nav>
+      {workspace==='content'&&<>
+      {/* Weekly and biweekly question management */}
       <AdminLeagueQuestionBankSection
         adminId={adminId}
         adminEmail={adminEmail}
@@ -387,6 +370,8 @@ export function AdminLeaguePage() {
         )}
       </Card>
 
+      </>}
+      {workspace==='seasons'&&<>
       {/* Create / Schedule New League Season */}
       <Card
         className="border border-border bg-surface p-5 space-y-4"
@@ -743,87 +728,8 @@ export function AdminLeaguePage() {
         </Card>
       </div>
 
-      {/* 10-Tier Opponent Performance Calibration */}
-      <AdminDynamicKnockoutSection />
-      <AdminTierCalibrationSection adminId={adminId} adminEmail={adminEmail} />
-
-      {/* Virtual Opponent Calibration Settings */}
-      <Card
-        className="border border-border bg-surface p-5 space-y-4"
-        data-testid="admin-virtual-opponents-card"
-      >
-        <div>
-          <h3 className="text-base font-black text-text-primary">
-            1v1 Knockout Virtual Opponent Calibration Pool
-          </h3>
-          <p className="text-xs text-text-secondary">
-            Configure realistic accuracy and response speeds for tier-calibrated
-            virtual opponents used when no human match is found within 15–20s.
-          </p>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border bg-surface-muted/60 text-[11px] font-bold uppercase text-text-muted">
-              <tr>
-                <th className="px-4 py-2.5">Student ID</th>
-                <th className="px-4 py-2.5">Tier</th>
-                <th className="px-4 py-2.5">Rating</th>
-                <th className="px-4 py-2.5">Target Accuracy</th>
-                <th className="px-4 py-2.5">Avg Response Speed</th>
-                <th className="px-4 py-2.5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {virtualOpponents.slice(0, 12).map((bot) => {
-                const avgMs =
-                  (bot.skillProfile.minResponseTimeMs +
-                    bot.skillProfile.maxResponseTimeMs) /
-                  2;
-                return (
-                  <tr
-                    key={bot.id}
-                    data-testid={`admin-bot-row-${bot.studentId}`}
-                  >
-                    <td className="px-4 py-2.5 font-mono font-bold text-text-primary">
-                      {bot.studentId}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Badge variant="default">{bot.tier}</Badge>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">{bot.rating}</td>
-                    <td className="px-4 py-2.5 font-mono">
-                      {Math.round(bot.skillProfile.baseAccuracy * 100)}%
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">
-                      {(avgMs / 1000).toFixed(1)}s
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() =>
-                          void adminToggleVirtualOpponent(
-                            bot.id,
-                            !bot.isActive,
-                            {
-                              adminId,
-                              adminEmail,
-                            },
-                          )
-                        }
-                        data-testid={`admin-bot-toggle-${bot.studentId}`}
-                      >
-                        {bot.isActive ? 'Active' : 'Disabled'}
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      </>}
+      {workspace==='knockout'&&<><AdminDynamicKnockoutSection/><AdminTierCalibrationSection adminId={adminId} adminEmail={adminEmail}/></>}
     </div>
   );
 }

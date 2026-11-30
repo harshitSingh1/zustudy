@@ -31,6 +31,7 @@ import { PracticeSubjectDiscoveryPage } from '@/features/practice/pages/Practice
 import { QuizResultsPage } from '@/features/practice/pages/QuizResultsPage';
 import { QuizSessionPage } from '@/features/practice/pages/QuizSessionPage';
 import { ProgressDashboardPage } from '@/features/progress/pages/ProgressDashboardPage';
+import { AdminWorkspaceLayout } from '@/features/admin/components/AdminWorkspaceLayout';
 import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { AdminOverviewPage } from '@/features/admin/pages/AdminOverviewPage';
 import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage';
@@ -46,7 +47,6 @@ import { QuestionBankDashboardPage } from '@/features/question-bank/pages/Questi
 
 import { QuestionEditorPage } from '@/features/question-bank/pages/QuestionEditorPage';
 import { QuestionImportPage } from '@/features/question-bank/pages/QuestionImportPage';
-import { QuestionReviewQueuePage } from '@/features/question-bank/pages/QuestionReviewQueuePage';
 import { QuestionTaxonomyPage } from '@/features/question-bank/pages/QuestionTaxonomyPage';
 import { RevisionCalendarPage } from '@/features/revision/pages/RevisionCalendarPage';
 import { RevisionCentrePage } from '@/features/revision/pages/RevisionCentrePage';
@@ -124,9 +124,8 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.consistency, element: <Navigate to={ROUTES.progress} replace /> },
   {
     element: <RequireAdmin />,
-    children: [
+    children: [{ element: <AdminWorkspaceLayout />, children: [
       { path: ROUTES.admin, element: <AdminOverviewPage /> },
-      { path: ROUTES.adminOverview, element: <AdminOverviewPage /> },
       { path: ROUTES.adminUsers, element: <AdminUsersPage /> },
       { path: ROUTES.adminUserDetail, element: <AdminUserDetailPage /> },
       { path: ROUTES.adminAuditLogs, element: <AdminAuditLogsPage /> },
@@ -134,13 +133,13 @@ const applicationRoutes: RouteObject[] = [
       { path: ROUTES.adminQuestionNew, element: <QuestionEditorPage /> },
       { path: ROUTES.adminQuestionEdit, element: <QuestionEditorPage /> },
       { path: ROUTES.adminQuestionImport, element: <QuestionImportPage /> },
-      { path: ROUTES.adminQuestionReview, element: <QuestionReviewQueuePage /> },
+      { path: ROUTES.adminQuestionReview, element: <Navigate to={ROUTES.adminQuestionBank} replace /> },
       { path: ROUTES.adminQuestionTaxonomy, element: <QuestionTaxonomyPage /> },
       { path: ROUTES.adminNotifications, element: <AdminNotificationsPage /> },
       { path: ROUTES.adminLeague, element: <AdminLeaguePage /> },
       { path: ROUTES.adminCommerce, element: <AdminCommercePage /> },
       { path: ROUTES.adminSupport, element: <AdminSupportPage /> },
-    ],
+    ] }],
 
   },
   { path: ROUTES.practice, element: <PracticeArenaPage /> },

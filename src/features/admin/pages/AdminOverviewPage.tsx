@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import {
-  ClipboardCheck,
+  LifeBuoy,
   Clock,
   Database,
   FileUp,
@@ -50,14 +50,7 @@ export function AdminOverviewPage() {
       color: 'text-violet-500 bg-violet-500/10 border-violet-500/20',
       link: ROUTES.adminQuestionBank,
     },
-    {
-      title: t('admin.metrics.pendingReview') || 'Pending Review',
-      value: metrics.pendingReviewQuestions,
-      subtitle: t('admin.metrics.pendingDesc') || 'Awaiting admin approval',
-      icon: ClipboardCheck,
-      color: 'text-amber-500 bg-amber-500/10 border-amber-500/20',
-      link: ROUTES.adminQuestionReview,
-    },
+
   ];
 
   return (
@@ -127,18 +120,7 @@ export function AdminOverviewPage() {
             </div>
           </Link>
 
-          <Link
-            to={ROUTES.adminQuestionReview}
-            className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/50 p-3 transition-colors hover:border-primary/40 hover:bg-surface-hover"
-          >
-            <div className="flex size-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-500">
-              <ClipboardCheck className="size-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-foreground">Review Questions</p>
-              <p className="text-[11px] text-foreground-muted truncate">Approve or request revisions</p>
-            </div>
-          </Link>
+          <Link to={ROUTES.adminSupport} className="flex items-center gap-3 rounded-lg border border-border p-3"><LifeBuoy className="size-5 text-indigo-500"/><div><p className="text-xs font-bold">Support inbox</p><p className="text-xs text-foreground-muted">Resolve student requests</p></div></Link>
 
           <Link
             to={ROUTES.adminUsers}

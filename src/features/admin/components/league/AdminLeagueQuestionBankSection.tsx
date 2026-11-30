@@ -35,7 +35,6 @@ interface AdminLeagueQuestionBankSectionProps {
 }
 
 const BANK_IDS: readonly LeagueQuestionBankId[] = [
-  'knockout_1v1',
   'weekly_league',
   'biweekly_league',
 ];
@@ -66,7 +65,7 @@ export function AdminLeagueQuestionBankSection({
   onBankMutated,
 }: AdminLeagueQuestionBankSectionProps) {
   const [selectedBank, setSelectedBank] =
-    useState<LeagueQuestionBankId>('knockout_1v1');
+    useState<LeagueQuestionBankId>('weekly_league');
   const [search, setSearch] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState<
     QuestionDifficulty | 'all'
