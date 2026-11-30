@@ -27,9 +27,10 @@ export function SelectContent({ className, children, position = 'popper', ...res
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         position={position}
+        collisionPadding={12}
         sideOffset={6}
         className={cn(
-          'z-50 max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-border-strong bg-surface-elevated p-1 text-foreground shadow-floating',
+          'z-50 max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-border-strong bg-surface p-1.5 text-foreground shadow-floating',
           'data-[state=open]:animate-menu-in',
           className,
         )}
@@ -45,7 +46,7 @@ export function SelectItem({ className, children, ...rest }: ComponentProps<type
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex cursor-default select-none items-center gap-2 rounded-sm py-2 pl-8 pr-3 text-sm text-foreground-soft outline-none',
+        'relative flex cursor-default select-none items-center gap-2 min-h-10 rounded-lg py-2 pl-8 pr-3 text-sm text-foreground-soft outline-none',
         'data-[highlighted]:bg-surface-hover data-[highlighted]:text-foreground',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         className,

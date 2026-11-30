@@ -11,6 +11,7 @@ export function DropdownMenuContent({
   className,
   sideOffset = 8,
   align = 'end',
+  collisionPadding = 12,
   ...rest
 }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -18,8 +19,9 @@ export function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
         align={align}
+        collisionPadding={collisionPadding}
         className={cn(
-          'z-50 min-w-48 overflow-hidden rounded-lg border border-border-strong bg-surface-elevated p-1.5 text-foreground shadow-floating animate-menu-in',
+          'z-50 min-w-40 max-w-[calc(100vw-24px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border border-border-strong bg-surface p-1.5 text-foreground shadow-floating animate-menu-in',
           className,
         )}
         {...rest}
@@ -29,7 +31,7 @@ export function DropdownMenuContent({
 }
 
 const itemBase =
-  'relative flex min-h-11 cursor-default select-none items-center gap-2.5 rounded-md px-3 py-2 text-sm outline-none transition-colors duration-micro ease-standard data-[highlighted]:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';
+  'relative flex min-h-11 cursor-default select-none items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none transition-colors duration-micro ease-standard data-[highlighted]:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0';
 
 export function DropdownMenuItem({
   className,

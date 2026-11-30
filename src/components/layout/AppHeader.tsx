@@ -18,6 +18,7 @@ import { useTourStore } from '@/store/useTourStore';
 export function AppHeader() {
   const location = useLocation();
   const navigate = useNavigate();
+  const isAdminWorkspace = location.pathname === ROUTES.admin || location.pathname.startsWith(ROUTES.admin + '/');
   const authUser = useAuthStore((s) => s.user);
   const isAdmin = useAdminStore((s) => s.isAdmin);
   const startModuleTour = useTourStore((s) => s.startModuleTour);
@@ -43,17 +44,14 @@ export function AppHeader() {
           showSubtitle={false}
           hideWordmarkOnMobile
           size="sm"
-          className="shrink-0 lg:hidden"
+          className={isAdminWorkspace ? "shrink-0" : "shrink-0 lg:hidden"}
         />
         <HeaderBreadcrumbs pathname={location.pathname} />
       </div>
 
       {/* Right: actions */}
       <div className="app-header-actions flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
-        <ZustudyRewardsMenu
-          onOpenTour={handleOpenPageTour}
-          className="hidden lg:block"
-        />
+        {!isAdminWorkspace && <ZustudyRewardsMenu onOpenTour={handleOpenPageTour} className="hidden lg:block" />}
         <PWAInstallButton
           variant="compact"
           alwaysShowOnMobile
@@ -63,7 +61,7 @@ export function AppHeader() {
         <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
         <ThemeToggle />
         <LanguageSelector />
-        <MobileMoreMenu />
+        {!isAdminWorkspace && <MobileMoreMenu />}
         <ProfileMenu />
       </div>
     </header>

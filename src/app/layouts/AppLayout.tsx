@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { MobileBottomNavigation } from '@/components/layout/MobileBottomNavigation';
@@ -19,6 +19,8 @@ import { useCommerceStore } from '@/store/useCommerceStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 
 export function AppLayout() {
+  const { pathname } = useLocation();
+  const isAdminWorkspace = pathname === '/app/admin' || pathname.startsWith('/app/admin/');
   useStudyEngagementTracker();
   useDocumentHeadSeo();
 
@@ -128,26 +130,26 @@ export function AppLayout() {
   }, [authUser?.id]);
 
   return (
-    <div className="mobile-app-shell flex min-h-svh min-w-0 max-w-full overflow-x-clip bg-background">
+    <div className={`mobile-app-shell flex min-h-svh min-w-0 max-w-full overflow-x-clip bg-background ${isAdminWorkspace ? "admin-app-shell" : ""}`}>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
       >
         Skip to main content
       </a>
-      <AppSidebar />
+      {!isAdminWorkspace && <AppSidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader />
-        <ActiveFocusSessionBanner />
+        {!isAdminWorkspace && <ActiveFocusSessionBanner />}
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 overflow-x-clip pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] focus:outline-none lg:pb-0"
+          className={`min-w-0 flex-1 overflow-x-clip focus:outline-none ${isAdminWorkspace ? "pb-[env(safe-area-inset-bottom,0px)]" : "pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-0"}`}
         >
           <Outlet />
         </main>
       </div>
-      <MobileBottomNavigation />
+      {!isAdminWorkspace && <MobileBottomNavigation />}
       <LevelUpCelebrationDialog />
       <ProFeatureDialog />
       <ProductTourOverlay />
