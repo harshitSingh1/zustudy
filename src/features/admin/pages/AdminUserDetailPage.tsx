@@ -1,3 +1,8 @@
+import { AdminStudentWorkspace } from '@/features/admin/components/AdminStudentWorkspace';
+import { AdminAccountModeration } from '@/features/admin/components/AdminAccountModeration';
+import { StudentAvatarRenderer } from '@/features/gamification/components/StudentAvatarRenderer';
+import { studentAvatarConfigSchema } from '@/lib/validation/gamification';
+import { readStudentWorkspace,type WorkspaceResult } from '@/services/admin/adminStudentWorkspace';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -14,7 +19,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AdminLeagueAttemptReset } from '@/features/admin/components/AdminLeagueAttemptReset';
 import { AdminHeaderNav } from '@/features/admin/components/AdminHeaderNav';
 import { Button } from '@/components/ui/button';
@@ -24,13 +29,16 @@ import { useAdminStore } from '@/store/useAdminStore';
 
 export function AdminUserDetailPage() {
   const { userId } = useParams<{ userId: string }>();
+  const navigate=useNavigate();
+  const [identity,setIdentity]=useState<{id:string;data:WorkspaceResult}|null>(null);
+  useEffect(()=>{let live=true;setIdentity(null);if(userId)void readStudentWorkspace(userId,'identity').then(data=>{if(live)setIdentity({id:userId,data})}).catch(()=>{});return()=>{live=false}},[userId]);
   const selectedStudent = useAdminStore((s) => s.selectedStudent);
   const isLoading = useAdminStore((s) => s.isLoading);
   const error = useAdminStore((s) => s.error);
   const loadStudentDetail = useAdminStore((s) => s.loadStudentDetail);
   const saveStudentAcademicProfile = useAdminStore((s) => s.saveStudentAcademicProfile);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'academic' | 'activity' | 'goals'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'academic' | 'activity' | 'goals' | 'competitions' | 'finance' | 'security'>('overview');
 
   // Edit modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -100,7 +108,7 @@ export function AdminUserDetailPage() {
     return `${minutes}m`;
   }
 
-  if (isLoading && !selectedStudent) {
+  if (isLoading && selectedStudent?.student.id !== userId) {
     return (
       <div className="space-y-6 pb-12">
         <AdminHeaderNav />
@@ -111,7 +119,7 @@ export function AdminUserDetailPage() {
     );
   }
 
-  if (error && !selectedStudent) {
+  if (error && selectedStudent?.student.id !== userId) {
     return (
       <div className="space-y-6 pb-12">
         <AdminHeaderNav />
@@ -149,7 +157,7 @@ export function AdminUserDetailPage() {
     );
   }
 
-  if (!selectedStudent) {
+  if (!selectedStudent || selectedStudent.student.id !== userId) {
     return (
       <div className="space-y-6 pb-12">
         <AdminHeaderNav />
@@ -170,6 +178,7 @@ export function AdminUserDetailPage() {
   const { student, academicProfile, activityTimeline, goalsAndProgress, dataStatus, syncWarnings } =
     selectedStudent;
 
+  const avatar=studentAvatarConfigSchema.safeParse(identity?.id===userId?identity.data.avatar:null);
   return (
     <div className="space-y-6 pb-12">
       <AdminHeaderNav />
@@ -211,9 +220,7 @@ export function AdminUserDetailPage() {
 
         <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between shadow-xs">
           <div className="flex items-center gap-3.5">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-lg font-bold text-primary">
-              {student.name.charAt(0).toUpperCase()}
-            </div>
+            {avatar.success ? <StudentAvatarRenderer config={avatar.data} size="lg"/> : <div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-lg font-bold text-primary">{student.name.charAt(0).toUpperCase()}</div>}
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold text-foreground sm:text-lg">
@@ -261,7 +268,7 @@ export function AdminUserDetailPage() {
 
       {/* 4 Detail Tabs */}
       <div className="border-b border-border">
-        <nav className="flex space-x-6 text-xs font-medium" aria-label="Student detail tabs">
+        <nav className="flex flex-wrap gap-x-5 text-xs font-medium" aria-label="Student detail tabs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -306,9 +313,14 @@ export function AdminUserDetailPage() {
           >
             Goals & Progress
           </button>
+          {(['competitions','finance','security'] as const).map(tab=><button key={tab} type="button" onClick={()=>setActiveTab(tab)} className={`border-b-2 py-2.5 font-semibold capitalize ${activeTab===tab?'border-primary text-primary':'border-transparent text-foreground-soft'}`}>{tab}</button>)}
         </nav>
       </div>
 
+      {userId&&activeTab==='activity'&&<AdminStudentWorkspace key={userId+'activity'} userId={userId} sections={[{id:'study',label:'Daily study activity'},{id:'practice',label:'Subject attempts'}]}/>}
+      {userId&&activeTab==='competitions'&&<><div className="grid gap-3 sm:grid-cols-3">{Object.entries(identity?.id===userId?identity.data.rating??{}:{}).map(([k,v])=><div key={k} className="rounded-xl border border-border bg-surface p-3"><p className="text-xs capitalize">{k.replace(/_/g,' ')}</p><p className="font-black">{String(v)}</p></div>)}</div><AdminStudentWorkspace key={userId+'competitions'} userId={userId} sections={[{id:'matches',label:'Knockout history'},{id:'rating',label:'Rating history'},{id:'leagues',label:'League participation'}]}/><AdminLeagueAttemptReset key={userId} userId={userId}/></>}
+      {userId&&activeTab==='finance'&&<AdminStudentWorkspace key={userId+'finance'} userId={userId} sections={[{id:'membership',label:'Membership'},{id:'orders',label:'Orders'},{id:'payments',label:'Payments'},{id:'coins',label:'ZCoin ledger'}]}/>}
+      {userId&&activeTab==='security'&&<><AdminStudentWorkspace key={userId+'security'} userId={userId} sections={[{id:'security',label:'Verified account metadata'}]}/>{!student.isAdmin&&<AdminAccountModeration userId={userId} name={student.name} onChanged={deleted=>{if(deleted)navigate(ROUTES.adminUsers);else void loadStudentDetail(userId)}}/>}</>}
       {/* Tab 1: Overview */}
       {activeTab === 'overview' && (
         <div className="space-y-4">
@@ -521,7 +533,7 @@ export function AdminUserDetailPage() {
       {/* Tab 3: Study Activity */}
       {activeTab === 'activity' && (
         <div className="space-y-4">
-        {userId && student.id === userId && <AdminLeagueAttemptReset key={userId} userId={userId}/>}
+        
         <div className="rounded-xl border border-border bg-surface p-4">
           <h2 className="text-sm font-bold text-foreground mb-4">
             Chronological Study Activity Timeline

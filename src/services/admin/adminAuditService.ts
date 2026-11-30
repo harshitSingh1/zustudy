@@ -16,6 +16,7 @@ export interface AdminAuditLogRecord {
     | 'student_account_ban'
     | 'student_account_unban'
     | 'student_account_delete'
+    | 'student_workspace_read'
     | 'student_profile_update'
     | 'admin_support_note'
     | 'notification_broadcast'
@@ -66,6 +67,7 @@ const adminAuditLogRecordSchema = z.object({
     'student_account_ban',
     'student_account_unban',
     'student_account_delete',
+    'student_workspace_read',
     'student_profile_update',
     'admin_support_note',
     'notification_broadcast',
