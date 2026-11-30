@@ -130,6 +130,7 @@ export function formatCorrectAnswerText(
       if (opt) {
         return isHi && opt.textHi ? opt.textHi : opt.text;
       }
+      if (ans.correctOptionId === '__server_only__') return isHi ? 'उत्तर अभी उपलब्ध नहीं है' : 'Answer temporarily unavailable';
       return ans.correctOptionId;
     }
     case 'multiple_select': {

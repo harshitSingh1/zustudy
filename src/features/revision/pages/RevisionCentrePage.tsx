@@ -1,3 +1,4 @@
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { hasUsableAnswer } from '@/services/league/knockoutReview';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -185,6 +186,8 @@ export function RevisionCentrePage() {
   const schedules = useRevisionStore((s) => s.schedules);
   const preferences = useRevisionStore((s) => s.preferences);
   const hydrateRevision = useRevisionStore((s) => s.hydrate);
+  const revisionHydrated = useRevisionStore(s=>s.isHydrated);
+  const repairKnockoutSnapshots = useRevisionStore(s=>s.repairKnockoutSnapshots);
 
   const toggleSaveQuestion = useRevisionStore((s) => s.toggleSaveQuestion);
   const updateSavedQuestionTagsAndNote = useRevisionStore(
@@ -266,6 +269,19 @@ export function RevisionCentrePage() {
         .slice(0, MAX_KNOCKOUT_HISTORY_COUNT),
     [recentMatches],
   );
+
+  useEffect(() => {
+    if (!revisionHydrated) return;
+    const userId = resolveEffectiveStudentUserId();
+    const snapshots = new Map<string,QuizQuestionSnapshot>();
+    for (const match of latestKnockoutMatches) {
+      if (match.participantOneId !== userId) continue;
+      for (const snapshot of match.questionSnapshots) {
+        if (hasUsableAnswer(snapshot)) snapshots.set(snapshot.questionId,snapshot);
+      }
+    }
+    void repairKnockoutSnapshots(userId,snapshots).catch(err=>console.warn('[revision] Answer repair unavailable:',err));
+  }, [latestKnockoutMatches,revisionHydrated,repairKnockoutSnapshots]);
 
   // Extract wrong or unanswered questions per match across the latest 7 matches
   const knockoutMistakesByMatch = useMemo(() => {

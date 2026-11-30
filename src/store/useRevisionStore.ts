@@ -1,3 +1,5 @@
+import { hasUsableAnswer } from '@/services/league/knockoutReview';
+import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { create } from 'zustand';
 import {
   questionTaxonomyRepository,
@@ -48,6 +50,7 @@ interface RevisionState {
 
   hydrate: () => Promise<void>;
   refresh: () => Promise<void>;
+  repairKnockoutSnapshots: (userId: string, snapshots: ReadonlyMap<string, QuizQuestionSnapshot>) => Promise<void>;
   processFinalizedAttempt: (
     attempt: QuizAttemptRecord,
     todayDateKey?: string,
@@ -230,6 +233,39 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
             : 'Failed to load revision centre data',
       });
     }
+  },
+
+  repairKnockoutSnapshots: async (userId, snapshots) => {
+    if (resolveEffectiveStudentUserId() !== userId || !snapshots.size) return;
+    const [entries,saved] = await Promise.all([revisionRepository.getNotebookEntries(),revisionRepository.getSavedQuestions()]);
+    if (resolveEffectiveStudentUserId() !== userId) return;
+    const changedEntries: MistakeNotebookEntry[] = [];
+    const changedSaved: SavedQuestionEntry[] = [];
+    const repair = <T extends MistakeNotebookEntry | SavedQuestionEntry>(item: T): T => {
+      if (hasUsableAnswer(item.questionSnapshot)) return item;
+      const snapshot = snapshots.get(item.sourceQuestionId);
+      if (!snapshot || !hasUsableAnswer(snapshot) || snapshot.questionId !== item.questionSnapshot.questionId) return item;
+      return {...item,questionSnapshot:snapshot,updatedAt:new Date().toISOString()};
+    };
+    const nextEntries=entries.map(e=>{const next=repair(e);if(next!==e)changedEntries.push(next);return next;});
+    const nextSaved=saved.map(e=>{const next=repair(e);if(next!==e)changedSaved.push(next);return next;});
+    if (!changedEntries.length && !changedSaved.length) return;
+    await Promise.all([
+      changedEntries.length ? revisionRepository.saveNotebookEntries(nextEntries) : Promise.resolve(),
+      changedSaved.length ? revisionRepository.saveSavedQuestions(nextSaved) : Promise.resolve(),
+    ]);
+    if (resolveEffectiveStudentUserId() !== userId) return;
+    set({notebookEntries:nextEntries,savedQuestions:nextSaved});
+    try {
+      for (const item of changedEntries) {
+        if (resolveEffectiveStudentUserId() !== userId) return;
+        await syncEngine.trackMutation('mistake',item.id,'UPDATE',item as unknown as Record<string,unknown>);
+      }
+      for (const item of changedSaved) {
+        if (resolveEffectiveStudentUserId() !== userId) return;
+        await syncEngine.trackMutation('saved_question',item.id,'UPDATE',item as unknown as Record<string,unknown>);
+      }
+    } catch { /* preserve local repair */ }
   },
 
   refresh: async () => {
@@ -564,6 +600,7 @@ export const useRevisionStore = create<RevisionState>((set, get) => ({
   },
 
   toggleSaveQuestion: async (params) => {
+    if (!hasUsableAnswer(params.snapshot)) return false;
     const [
       existingSaved,
       existingEntries,
