@@ -1,3 +1,5 @@
+import { collectMistakeCounts, fetchCompetitionMistakeCounts, summarizeMistakeCounts, type MistakeCountRow } from '@/services/revision/combinedMistakeInsights';
+import { useAuthStore } from '@/store/useAuthStore';
 import { resolveEffectiveStudentUserId } from '@/services/student/localUserOwnership';
 import { hasUsableAnswer } from '@/services/league/knockoutReview';
 import { useEffect, useMemo, useState } from 'react';
@@ -21,7 +23,6 @@ import {
   Sparkles,
   Swords,
   Tag,
-  Target,
   Trash2,
   Trophy,
 } from 'lucide-react';
@@ -202,6 +203,14 @@ export function RevisionCentrePage() {
   const loadPracticeArena = usePracticeStore((s) => s.loadPracticeArena);
 
   const recentMatches = useLeagueStore((s) => s.recentMatches);
+  const participations = useLeagueStore(s=>s.participations);
+  const leagueSeasons = useLeagueStore(s=>s.seasons);
+  const accountId = useAuthStore(s=>s.user?.id) ?? resolveEffectiveStudentUserId();
+  const [competitionCounts,setCompetitionCounts]=useState<{userId:string;rows:MistakeCountRow[]}|null>(null);
+  const [competitionError,setCompetitionError]=useState(false);
+  const [countsRetry,setCountsRetry]=useState(0);
+  const localCounts=useMemo(()=>collectMistakeCounts(accountId,attempts,recentMatches,participations),[accountId,attempts,recentMatches,participations]);
+  const combinedCounts=useMemo(()=>summarizeMistakeCounts(competitionCounts?.userId===accountId?[...localCounts.filter(r=>r.source==='subjects'),...competitionCounts.rows]:localCounts),[accountId,localCounts,competitionCounts]);
   const hydrateLeagueHub = useLeagueStore((s) => s.hydrateLeagueHub);
 
   useEffect(() => {
@@ -373,6 +382,18 @@ export function RevisionCentrePage() {
     rawTabParam === 'notebook'
       ? rawTabParam
       : (pathFallbackTab ?? smartDefaultTab);
+
+  useEffect(()=>{
+    if(activeTab!=='insights')return;
+    let cancelled=false;
+    setCompetitionError(false);
+    setCompetitionCounts(null);
+    const seasonTypes=new Map(leagueSeasons.map(s=>[s.id,s.type] as const));
+    void fetchCompetitionMistakeCounts(accountId,seasonTypes).then(rows=>{
+      if(!cancelled)setCompetitionCounts({userId:accountId,rows});
+    }).catch(()=>{if(!cancelled)setCompetitionError(true);});
+    return ()=>{cancelled=true;};
+  },[activeTab,accountId,leagueSeasons,countsRetry]);
 
   const scrollToTabContent = () => {
     setTimeout(() => {
@@ -1762,13 +1783,6 @@ export function RevisionCentrePage() {
         {/* ------------------------------------------------------------- */}
         {activeTab === 'insights' && (
           <div className="space-y-6">
-            {sessionActive && sessionItems.length > 0 ? (
-              <RevisionRecallSessionView
-                items={sessionItems}
-                sessionTitle={sessionTitle}
-                onFinishSession={handleFinishSession}
-              />
-            ) : (
               <>
                 {/* Basic vs Pro Mistake Overview Strip */}
                 <div
@@ -1790,11 +1804,11 @@ export function RevisionCentrePage() {
                         data-testid="insights-total-mistakes"
                         className="text-2xl font-black tabular-nums text-foreground"
                       >
-                        {summary.totalUniqueMistakes}
+                        {combinedCounts.total}
                       </span>
                     </div>
                     <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      {t('revision.insights.totalMistakesSub')}
+                      {language==='hi'?'सभी पूर्ण प्रयासों में गलत उत्तर':language==='hinglish'?'Sabhi completed attempts ke wrong answers':'Incorrect answers across completed attempts'}
                     </p>
                   </div>
 
@@ -1812,7 +1826,7 @@ export function RevisionCentrePage() {
                           data-testid="insights-monthly-mistakes"
                           className="text-2xl font-black tabular-nums text-foreground"
                         >
-                          {summary.monthlyMistakesCount}
+                          {combinedCounts.monthly}
                         </span>
                       </div>
                       <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1835,7 +1849,7 @@ export function RevisionCentrePage() {
                           data-testid="insights-weekly-mistakes"
                           className="text-2xl font-black tabular-nums text-foreground"
                         >
-                          {summary.weeklyMistakesCount}
+                          {combinedCounts.weekly}
                         </span>
                       </div>
                       <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1848,7 +1862,7 @@ export function RevisionCentrePage() {
                   <div className="relative overflow-hidden rounded-2xl border border-emerald-200/80 bg-linear-to-br from-emerald-500/10 via-cyan-500/5 to-transparent p-4 dark:border-emerald-900/50 dark:from-emerald-950/40">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                        {t('revision.insights.solvedVsLeft')}
+                        {language==='hi'?'नोटबुक में हल / शेष':'Notebook · solved vs left'}
                       </span>
                       <Trophy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     </div>
@@ -1881,6 +1895,15 @@ export function RevisionCentrePage() {
                   </div>
                 </div>
 
+                <section className="rounded-3xl border border-border bg-surface p-5">
+                  <h2 className="text-lg font-black">{language==='hi'?'स्रोत के अनुसार गलतियाँ':language==='hinglish'?'Section-wise mistakes':'Mistakes by source'}</h2>
+                  <div className="mt-4 grid gap-3 grid-cols-2 lg:grid-cols-4">
+                    {([{key:'subjects',label:language==='hi'?'विषय अभ्यास':'Subject practice',value:combinedCounts.sources.subjects,icon:BookOpen},{key:'knockout',label:'1v1 Knockout',value:combinedCounts.sources.knockout,icon:Swords},{key:'weekly',label:language==='hi'?'साप्ताहिक लीग':'Weekly League',value:combinedCounts.sources.weekly,icon:Trophy},{key:'biweekly',label:language==='hi'?'द्विसाप्ताहिक लीग':'Biweekly League',value:combinedCounts.sources.biweekly,icon:CalendarDays}] as const).map(({key,label,value,icon:Icon})=><div key={key} className="rounded-2xl border border-border bg-surface-elevated p-3"><Icon className="size-5 text-primary"/><p className="mt-2 text-xs font-semibold text-text-secondary">{label}</p><p data-testid={`insights-source-${key}`} className="text-2xl font-black tabular-nums">{value}</p></div>)}
+                  </div>
+                  {combinedCounts.sources.league>0 && <p className="mt-3 text-sm">{language==='hi'?'अन्य लीग':'Other League'}: {combinedCounts.sources.league}</p>}
+                  <p className="mt-3 text-xs text-text-secondary">{language==='hi'?'अनुत्तरित प्रश्न (अलग गणना)':'Unanswered questions (counted separately)'}: <strong>{combinedCounts.unanswered}</strong></p>
+                  {competitionCounts?.userId!==accountId && <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">{competitionError?(language==='hi'?'केवल उपलब्ध स्थानीय इतिहास दिख रहा है।':'Showing available local history only.'):(language==='hi'?'पूरा प्रतियोगिता इतिहास लोड हो रहा है…':'Loading full competition history…')}{competitionError&&<Button size="sm" variant="outline" onClick={()=>setCountsRetry(n=>n+1)}>{language==='hi'?'पुनः प्रयास':'Retry'}</Button>}</div>}
+                </section>
                 {/* Mistakes by Difficulty Breakdown (Easy / Medium / Hard) - Pro Diagnostic Section */}
                 {isProInsightsAllowed && (
                   <div className="rounded-3xl border border-border bg-surface p-5 shadow-xs  sm:p-6">
@@ -1892,7 +1915,7 @@ export function RevisionCentrePage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <h2 className="text-base font-black text-foreground sm:text-lg">
-                              {t('revision.insights.difficultyTitle')}
+                              {language==='hi'?'नोटबुक · कठिनाई के अनुसार':'Notebook · difficulty breakdown'}
                             </h2>
                             <ProBadge variant="active" size="xs" />
                           </div>
@@ -1945,9 +1968,6 @@ export function RevisionCentrePage() {
                           diffItem.total > 0
                             ? Math.round((diffItem.left / diffItem.total) * 100)
                             : 0;
-                        const diffPool = activeUnsolvedItems.filter(
-                          (i) => i.entry.difficulty === diffItem.key,
-                        );
                         return (
                           <div
                             key={diffItem.key}
@@ -1995,32 +2015,6 @@ export function RevisionCentrePage() {
                               </div>
                             </div>
 
-                            <div className="mt-3.5 pt-1">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={diffPool.length === 0}
-                                onClick={() =>
-                                  startSessionWithPool(
-                                    diffPool.slice(
-                                      0,
-                                      preferences.preferredSessionQuestionCount ||
-                                        10,
-                                    ),
-                                    t('revision.insights.reviseDifficulty', {
-                                      difficulty: diffItem.label,
-                                    }),
-                                  )
-                                }
-                                className="h-8 w-full text-xs font-bold"
-                              >
-                                <Play className="mr-1.5 h-3 w-3" />
-                                {t('revision.insights.reviseDifficulty', {
-                                  difficulty: diffItem.label,
-                                })}
-                              </Button>
-                            </div>
                           </div>
                         );
                       })}
@@ -2038,7 +2032,7 @@ export function RevisionCentrePage() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-black text-foreground sm:text-lg">
-                            {t('revision.insights.priorityWeakTopics')}
+                            {language==='hi'?'नोटबुक · कमजोर विषय':'Notebook · priority weak topics'}
                           </h2>
                           <span
                             data-testid="weak-topics-limit-badge"
@@ -2130,7 +2124,7 @@ export function RevisionCentrePage() {
                                         : 'bg-emerald-500',
                                   )}
                                   style={{
-                                    width: `${Math.max(12, Math.min(100, acc))}%`,
+                                    width: `${Math.max(0, Math.min(100, acc))}%`,
                                   }}
                                 />
                               </div>
@@ -2158,49 +2152,6 @@ export function RevisionCentrePage() {
                               </div>
                             </div>
 
-                            <div className="mt-3.5 flex items-center gap-2 pt-2">
-                              <Button
-                                type="button"
-                                variant="primary"
-                                size="sm"
-                                onClick={() => {
-                                  const pool = activeUnsolvedItems.filter(
-                                    (i) => i.entry.topicId === topic.topicId,
-                                  );
-                                  if (pool.length > 0) {
-                                    startSessionWithPool(
-                                      pool,
-                                      getLocalizedTopicName(topic, language),
-                                    );
-                                  } else {
-                                    handleSelectTab('notebook');
-                                    setNotebookFilters((f) => ({
-                                      ...f,
-                                      topicId: topic.topicId,
-                                    }));
-                                  }
-                                }}
-                                className="flex-1 bg-cyan-600 text-xs font-bold text-white hover:bg-cyan-700"
-                              >
-                                <Play className="mr-1 h-3 w-3 fill-white" />
-                                {t('revision.action.revise')}
-                              </Button>
-
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  navigate(
-                                    `/app/subjects/${encodeURIComponent(topic.globalSubjectId)}/practice/topic/${encodeURIComponent(topic.topicId)}`,
-                                  )
-                                }
-                                className="flex-1 text-xs font-semibold"
-                              >
-                                <Target className="mr-1 h-3 w-3" />
-                                {t('revision.action.practice')}
-                              </Button>
-                            </div>
                           </div>
                         );
                       })}
@@ -2217,7 +2168,7 @@ export function RevisionCentrePage() {
                       <div className="flex items-center gap-2">
                         <BarChart3 className="h-4 w-4 text-indigo-500" />
                         <h3 className="text-sm font-extrabold text-foreground">
-                          {t('revision.insights.subjectLoadTitle')}
+                          {language==='hi'?'नोटबुक · विषयवार गलतियाँ':'Notebook · subject mistake load'}
                         </h3>
                       </div>
 
@@ -2253,33 +2204,12 @@ export function RevisionCentrePage() {
                                   <div
                                     className="h-full rounded-full bg-indigo-500"
                                     style={{
-                                      width: `${Math.max(8, resolvedPct)}%`,
+                                      width: `${resolvedPct}%`,
                                     }}
                                   />
                                 </div>
                               </div>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={subj.uniqueMistakeCount === 0}
-                                onClick={() => {
-                                  const pool = activeUnsolvedItems.filter(
-                                    (i) =>
-                                      i.entry.globalSubjectId ===
-                                      subj.globalSubjectId,
-                                  );
-                                  if (pool.length > 0) {
-                                    startSessionWithPool(
-                                      pool.slice(0, 10),
-                                      getLocalizedSubjectName(subj, language),
-                                    );
-                                  }
-                                }}
-                                className="h-7 px-2.5 text-xs"
-                              >
-                                {t('revision.action.revise')}
-                              </Button>
+
                             </div>
                           );
                         })}
@@ -2300,53 +2230,9 @@ export function RevisionCentrePage() {
                         </span>
                       </div>
 
-                      {summary.repeatedMistakeItems.length === 0 ? (
-                        <p className="mt-4 text-xs text-slate-500">
-                          {t('revision.insights.repeatTrapsEmpty')}
-                        </p>
-                      ) : (
-                        <div className="mt-3.5 space-y-2">
-                          {summary.repeatedMistakeItems
-                            .slice(0, 4)
-                            .map((item) => {
-                              const snap = item.entry.questionSnapshot;
-                              return (
-                                <div
-                                  key={item.entry.id}
-                                  className="flex items-center justify-between gap-3 rounded-xl border border-orange-200/60 bg-orange-50/20 p-3 text-xs dark:border-orange-900/40 dark:bg-orange-950/15"
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="rounded-sm bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-orange-800 dark:text-orange-300">
-                                        {item.entry.mistakeCount}x
-                                      </span>
-                                      <span className="truncate font-semibold text-slate-600 dark:text-slate-400">
-                                        {getLocalizedTopicName(snap, language)}
-                                      </span>
-                                    </div>
-                                    <p className="mt-1 truncate font-medium text-foreground">
-                                      {getLocalizedStatement(snap, language)}
-                                    </p>
-                                  </div>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                      startSessionWithPool(
-                                        [item],
-                                        t('revision.session.defaultTitle'),
-                                      )
-                                    }
-                                    className="h-7 shrink-0 px-2.5 text-xs"
-                                  >
-                                    {t('revision.action.drill')}
-                                  </Button>
-                                </div>
-                              );
-                            })}
-                        </div>
-                      )}
+                      <p className="mt-4 text-3xl font-black tabular-nums">{summary.repeatedMistakeItems.length}</p>
+                      <p className="mt-1 text-xs text-text-secondary">{language==='hi'?'नोटबुक में बार-बार गलत हुए प्रश्न':'Repeated mistakes in your notebook'}</p>
+                      <Button variant="outline" size="sm" className="mt-3" onClick={()=>handleSelectTab('notebook')}>{language==='hi'?'नोटबुक खोलें':'Open Mistake Notebook'}</Button>
                     </div>
                   </div>
                 ) : null}
@@ -2367,7 +2253,6 @@ export function RevisionCentrePage() {
                   </div>
                 )}
               </>
-            )}
           </div>
         )}
       </div>
