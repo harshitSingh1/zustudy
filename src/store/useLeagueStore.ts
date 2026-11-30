@@ -1,3 +1,4 @@
+import { hasUsableAnswer } from '@/services/league/knockoutReview';
 import { create } from 'zustand';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import {
@@ -505,7 +506,9 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
       // rather than displaying empty or stale local history after refresh.
       const userMatches = await Promise.all(
         allMatches.filter((m) => m.participantOneId === userId && !m.isFriendly).map(async (m) => {
-          if (!isServerMatch(m) || m.status !== 'completed' || m.finalSummary) return m;
+          if (!isServerMatch(m) || m.status !== 'completed') return m;
+          const ready = m.finalSummary && m.questionSnapshots.length === m.questionIds.length && m.questionSnapshots.length > 0 && m.questionSnapshots.every(q=>hasUsableAnswer(q) && (!q.questionId.startsWith('kv2_') || Boolean(q.explanation)));
+          if (ready) return m;
           try {
             return await leagueRepository.syncRemoteKnockoutMatch(m);
           } catch (err) {
@@ -570,6 +573,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
         nextLifecycleState = 'matchmaking';
       }
 
+      if (resolveCurrentUserIdentity().userId !== userId) return latestProfile;
       const defaultWeeklySeason =
         seasons.find((s) => s.type === 'weekly' && s.status === 'active') ??
         seasons[0] ??

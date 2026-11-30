@@ -1,3 +1,4 @@
+import { hasUsableAnswer } from '@/services/league/knockoutReview';
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
@@ -244,12 +245,13 @@ export function RevisionRecallSessionView({
     (s) => s.sourceQuestionId === snap.questionId && !s.archivedAt,
   );
   const hasAttempted = isQuestionResponseAttempted(trialResponse);
-  const trialEval = trialResponse
+  const answerReady = hasUsableAnswer(snap);
+  const trialEval = trialResponse && answerReady
     ? evaluateQuestionResponse(snap, trialResponse)
     : null;
 
   const evaluateAndRecord = async (revealOnly: boolean) => {
-    if (isSubmitting || answerEvaluated) return;
+    if (isSubmitting || answerEvaluated || !answerReady) return;
     setIsSubmitting(true);
     try {
       const attempted = !revealOnly && isQuestionResponseAttempted(trialResponse);
@@ -301,6 +303,7 @@ export function RevisionRecallSessionView({
     }
   };
 
+  if (!answerReady) return <div className="rounded-xl border border-border bg-surface p-5 space-y-3"><p role="status">{language==='hi'?'इस प्रश्न का सही उत्तर अभी उपलब्ध नहीं है।':'The verified answer is not available yet. Reopen Knockout history to reload it.'}</p><Button onClick={handleAdvanceNext}>{language==='hi'?'आगे बढ़ें':'Skip question'}</Button><Button variant="outline" onClick={onFinishSession}>{t('revision.due.exitSession')}</Button></div>;
   const solutionStepsText = getLocalizedSolutionSteps(snap, language);
   const difficultyLabel =
     snap.difficulty === 'easy'

@@ -1,3 +1,4 @@
+import { applyKnockoutReview, fetchCompletedKnockoutReview, hasUsableAnswer } from '@/services/league/knockoutReview';
 import { z } from 'zod';
 import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
@@ -1366,6 +1367,7 @@ export const leagueRepository = {
     // Only a fully hydrated snapshot from the *same* server match is reusable.
     // A local demo question with a matching length is not sufficient.
     let questionSnapshots = match.questionSnapshots;
+    const isCompleted = row.status === 'completed';
     const snapshotsMatchServer = questionSnapshots.length === serverQuestionIds.length
       && serverQuestionIds.length === 15
       && questionSnapshots.every((q, i) => q.questionId === serverQuestionIds[i] && q.options.length === 4);
@@ -1373,7 +1375,7 @@ export const leagueRepository = {
     // The server RPC intentionally returns zero rows during countdown.
     // In-flight matchmaking and live-answer polling can overlap; zero rows
     // during countdown is not evidence that the server question bank is empty.
-    if (!snapshotsMatchServer) {
+    if (!snapshotsMatchServer || (isCompleted && !serverQuestionIds.some(id=>id.startsWith('kv2_')) && questionSnapshots.some(q=>!hasUsableAnswer(q)))) {
       const serverReadyAt = Date.parse(String(row.countdown_ends_at ?? row.started_at));
       if (Number.isFinite(serverReadyAt) && Date.now() < serverReadyAt) {
         questionSnapshots = [];
@@ -1382,7 +1384,7 @@ export const leagueRepository = {
         if (questionError) throw new Error(questionError.message);
         const sorted = (safeQuestions ?? []) as unknown as Array<{
         question_index: number; question_id: string; category: string; difficulty: string;
-        statement_en: string; statement_hi: string; options_json: Array<{
+        statement_en: string; statement_hi: string; correct_option?: string | null; options_json: Array<{
           letter: string; text_en: string; text_hi: string;
         }>;
       }>;
@@ -1408,11 +1410,22 @@ export const leagueRepository = {
           id: 'opt_' + o.letter.toLowerCase(), text: o.text_en, textHi: o.text_hi,
         })),
         optionOrderIds: (q.options_json ?? []).map(o => 'opt_' + o.letter.toLowerCase()),
-        answerSnapshot: { kind: 'single_choice' as const, correctOptionId: '__server_only__' },
+        answerSnapshot: { kind: 'single_choice' as const, correctOptionId: isCompleted && q.correct_option && /^[ABCD]$/.test(q.correct_option) ? 'opt_' + q.correct_option.toLowerCase() : '__server_only__' },
         explanation: '', explanationHi: '', examCategoryIds: [], examNames: [],
         estimatedSeconds: 8, tags: [q.category], marks: 100, negativeMarks: 25,
           }));
         }
+      }
+    }
+    if (isCompleted && serverQuestionIds.some(id => id.startsWith('kv2_'))) {
+      try {
+        const review = await fetchCompletedKnockoutReview(match.id, serverQuestionIds);
+        const byId = new Map(review.map(e => [e.question_id,e]));
+        questionSnapshots = questionSnapshots.map(q=>applyKnockoutReview(q,byId.get(q.questionId)!));
+      } catch (err) {
+        // Preserve protected snapshots on failure; Revision must never grade them.
+        console.warn('[league] Completed answer review unavailable:',err);
+        questionSnapshots = questionSnapshots.map(q=>hasUsableAnswer(q) && q.explanation ? q : {...q,answerSnapshot:{kind:'single_choice' as const,correctOptionId:'__server_only__'}});
       }
     }
     const start = String(row.started_at ?? match.startedAt);
@@ -1457,6 +1470,8 @@ export const leagueRepository = {
       next.ratingApplied = !next.isFriendly;
       next.lifecycleState = 'result_displayed';
     }
+    const {data: session} = await supabase.auth.getSession();
+    if (session.session?.user.id !== match.participantOneId) throw new Error('Knockout account changed during synchronization');
     await this.saveKnockoutMatch(next);
     return next;
   },

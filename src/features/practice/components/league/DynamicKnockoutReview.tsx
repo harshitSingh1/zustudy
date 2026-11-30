@@ -1,19 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Calculator, Sigma, Brain, BookOpen } from 'lucide-react';
-import { getSupabaseClient } from '@/lib/supabase/client';
+import { fetchCompletedKnockoutReview, type KnockoutReviewEntry as ReviewEntry } from '@/services/league/knockoutReview';
 import type { KnockoutMatchRecord } from '@/types/league';
-
-type ReviewEntry = {
-  question_id: string;
-  correct_option: string;
-  explanation_en: string;
-  explanation_hi: string;
-  subject: 'SM' | 'QA' | 'VR';
-  topic: string;
-  statement_en: string;
-  statement_hi: string;
-  options_json: Array<{letter: string; text_en: string; text_hi: string}>;
-};
 
 const subjects = [
   { code: 'SM', en: 'Speed Maths', hi: 'स्पीड मैथ्स' },
@@ -32,25 +20,16 @@ export function DynamicKnockoutReview({ match, hindi }: { match: KnockoutMatchRe
     setFailure(null);
     setReview(null);
     if (!completed) return;
-    const client = getSupabaseClient();
-    if (!client) { setFailure(matchId); return; }
-    const rpc = client.rpc.bind(client) as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
     void (async () => {
       try {
-        const { data, error } = await rpc('get_knockout_v2_review', { p_match_id: matchId });
-        if (error) throw new Error(error.message);
-        if (!Array.isArray(data) || data.length !== 15) throw new Error('Incomplete review');
-        const entries = data as ReviewEntry[];
-        if (entries.some(e => !e.question_id || !/^[ABCD]$/.test(e.correct_option) || !e.explanation_en || !e.explanation_hi || !e.statement_en || !e.statement_hi || !Array.isArray(e.options_json) || e.options_json.length !== 4)) {
-          throw new Error('Invalid review');
-        }
+        const entries = await fetchCompletedKnockoutReview(matchId, match.questionIds);
         if (!cancelled) setReview({ matchId, entries });
       } catch {
         if (!cancelled) setFailure(matchId);
       }
     })();
     return () => { cancelled = true; };
-  }, [matchId, completed, retry]);
+  }, [matchId, completed, retry, match.questionIds]);
 
   if (!completed) return null;
   if (!review || review.matchId !== matchId) {

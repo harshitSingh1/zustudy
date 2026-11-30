@@ -1,3 +1,4 @@
+import { hasUsableAnswer } from '@/services/league/knockoutReview';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -107,7 +108,7 @@ function buildEnrichedItemFromKnockoutWrong(
   existingEnrichedMap: Map<string, EnrichedNotebookItem>,
 ): EnrichedNotebookItem {
   const existing = existingEnrichedMap.get(wrong.snapshot.questionId);
-  if (existing) return existing;
+  if (existing) return {...existing, entry:{...existing.entry,questionSnapshot:wrong.snapshot}};
 
   const todayIso = new Date().toISOString();
   const todayDate = todayIso.slice(0, 10);
@@ -275,6 +276,7 @@ export function RevisionCentrePage() {
       );
       const wrongList: KnockoutWrongQuestionItem[] = [];
       match.questionSnapshots.forEach((snap, idx) => {
+        if (!hasUsableAnswer(snap)) return;
         const ans = answerByIdx.get(idx);
         const isCorrect = Boolean(ans?.isCorrect);
         if (!isCorrect) {
@@ -386,8 +388,9 @@ export function RevisionCentrePage() {
     pool: EnrichedNotebookItem[],
     title?: string,
   ) => {
-    if (pool.length === 0) return;
-    setSessionItems(pool);
+    const ready = pool.filter(item=>hasUsableAnswer(item.entry.questionSnapshot));
+    if (ready.length === 0) return;
+    setSessionItems(ready);
     setSessionTitle(title || t('revision.session.defaultTitle'));
     setSessionActive(true);
     scrollToTabContent();
@@ -1113,6 +1116,7 @@ export function RevisionCentrePage() {
                       const outcome = match.outcomeForPlayerOne ?? 'draw';
                       const wrongItems =
                         knockoutMistakesByMatch.get(match.id) ?? [];
+                      const reviewUnavailable = match.questionSnapshots.length !== match.questionIds.length || !match.questionSnapshots.length || match.questionSnapshots.some(q=>!hasUsableAnswer(q));
                       // Expand first match by default if it has wrong questions
                       const isExpanded =
                         expandedMatchIds[match.id] !== undefined
@@ -1194,9 +1198,7 @@ export function RevisionCentrePage() {
                                   </span>
                                   <span>•</span>
                                   <span className="font-semibold text-rose-600 dark:text-rose-400">
-                                    {t('revision.knockout.wrongMissed', {
-                                      count: wrongItems.length,
-                                    })}
+                                    {reviewUnavailable ? (language==='hi'?'उत्तर अभी उपलब्ध नहीं हैं':'Answers temporarily unavailable') : t('revision.knockout.wrongMissed', {count:wrongItems.length})}
                                   </span>
                                   <span>•</span>
                                   <span>{playedDate}</span>
@@ -1205,7 +1207,7 @@ export function RevisionCentrePage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                              {wrongItems.length > 0 ? (
+                              {reviewUnavailable ? <Button variant="outline" size="sm" onClick={()=>void hydrateLeagueHub()}>{language==='hi'?'उत्तर लोड करें':'Retry loading answers'}</Button> : wrongItems.length > 0 ? (
                                 <Button
                                   type="button"
                                   variant="primary"
