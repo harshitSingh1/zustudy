@@ -234,7 +234,7 @@ describe('ZUSTUDY LEAGUE, 1v1 Knockout, Weekly/Biweekly Leagues & Immediate 50-M
       for (const rating of [0, 200, 400, 600, 1250, 2100, 5000]) {
         const generated = Array.from({length: 40}, (_, i) => selectCalibratedVirtualOpponent({playerRating:rating,playerTier:getLeagueTierName(rating),pool,seed:`generated-${rating}-${i}`}));
         expect(new Set(generated.map(b=>b.studentId)).size).toBeGreaterThan(35);
-        expect(generated.every(b=>Math.abs(b.rating-rating)<=150 && b.rating>=0 && b.tier===getLeagueTierName(b.rating) && /[a-z]\\d{4}$/.test(b.studentId))).toBe(true);
+        expect(generated.every(b=>Math.abs(b.rating-rating)<=150 && b.rating>=0 && b.tier===getLeagueTierName(b.rating) && /[a-z]\d{4}$/.test(b.studentId))).toBe(true);
       }
     });
     it('maintains 100 unique first names and 100 unique surnames and reveals virtual opponent scores strictly as answers are submitted', async () => {

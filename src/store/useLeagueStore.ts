@@ -13,6 +13,7 @@ import {
 import { loadSpeedMathsQuestionsForKnockout } from '@/services/league/leagueQuestionPool';
 import {
   getLeagueTierProgress,
+  getLeagueTierName,
   INITIAL_LEAGUE_RATING,
   INITIAL_LEAGUE_TIER,
 } from '@/services/league/leagueRatingEngine';
@@ -72,6 +73,17 @@ function resolveCurrentUserIdentity(): {
     userId: authUser?.id || DEMO_USER_ID,
     displayName: authUser?.fullName || onboardingName || 'Student',
   };
+}
+
+function serverPracticeOpponent(row: Record<string, unknown>, player: LeagueProfileRecord): VirtualOpponentRecord {
+  const id = String(row.virtual_opponent_id ?? '');
+  const studentId = String(row.participant_two_student_id ?? '');
+  if (!id || !studentId) throw new Error('Server practice opponent identity missing');
+  // Live state supplies the authoritative rating and answers immediately after
+  // construction. Never select a different local identity for a server match.
+  const rating = player.rating;
+  const tier = getLeagueTierName(rating);
+  return { id, studentId, displayIdentity: studentId, rating, tier, skillProfile: {...TIER_SKILL_PROFILES[tier]}, isActive: true, createdAt: String(row.created_at ?? new Date().toISOString()) };
 }
 
 function buildHistoricalSignal(
@@ -738,14 +750,7 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
                   countdownDurationMs,
                 });
               } else {
-                const pool = await leagueRepository.getVirtualOpponents();
-                const selectedVirtual = selectCalibratedVirtualOpponent({
-                  playerRating: profile.rating,
-                  playerTier: profile.tier,
-                  pool,
-                  ratingSpreadTolerance: vConfig.ratingSpreadTolerance,
-                  seed: `${matchId}_${nowMs}`,
-                });
+                const selectedVirtual = serverPracticeOpponent(rawMatch, profile);
                 match = createKnockoutMatchRecord({
                   matchId,
                   playerOne: profile,
@@ -978,21 +983,8 @@ export const useLeagueStore = create<LeagueStoreState>((set, get) => ({
                 countdownDurationMs,
               });
             } else {
-              const pool = await leagueRepository.getVirtualOpponents();
-              const recentOpponentIds = new Set(
-                get()
-                  .recentMatches.slice(0, 3)
-                  .map((m) => m.participantTwoId),
-              );
-              const selectedVirtual = selectCalibratedVirtualOpponent({
-                playerRating: profile.rating,
-                playerTier: profile.tier,
-                pool,
-                ratingSpreadTolerance: vConfig.ratingSpreadTolerance,
-                excludeOpponentIds: recentOpponentIds,
-                seed: `${activeQueueEntry.id}_${matchId}`,
-              });
-              match = createKnockoutMatchRecord({
+              const selectedVirtual = serverPracticeOpponent(rawMatch, profile);
+                match = createKnockoutMatchRecord({
                 matchId,
                 playerOne: profile,
                 opponent: { kind: 'virtual', record: selectedVirtual },

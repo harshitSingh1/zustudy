@@ -202,19 +202,32 @@ export const hydrateServerKnockoutAnswers = (matchId: string, list: Array<Record
 export const leagueRepository = {
   async getVirtualOpponentConfig(): Promise<VirtualOpponentAdminConfig> {
     const stored = virtualOpponentConfigStore.read();
+    const tierProfiles = { ...TIER_SKILL_PROFILES, ...(stored?.tierProfiles ?? {}) };
+    const server = getSupabaseClient();
+    if (server) {
+      try {
+        const table = server.from('virtual_opponents') as unknown as { select: (columns: string) => { like: (field: string, value: string) => { order: (field: string) => Promise<{ data: Array<{ tier: LeagueTierName; skill_profile: Partial<VirtualOpponentSkillProfile>; is_active: boolean }> | null; error: unknown }> } } };
+        const {data, error} = await table.select('tier,skill_profile,is_active').like('id','vopp_%').order('id');
+        if (!error && data) {
+          const loaded = new Set<LeagueTierName>();
+          for (const row of data) {
+            if (!row.is_active || loaded.has(row.tier) || !TIER_SKILL_PROFILES[row.tier]) continue;
+            tierProfiles[row.tier] = {...TIER_SKILL_PROFILES[row.tier], ...row.skill_profile};
+            loaded.add(row.tier);
+          }
+        }
+      } catch { /* local/demo configuration remains available */ }
+    }
     if (!stored) {
       return {
         ...DEFAULT_VIRTUAL_OPPONENT_CONFIG,
-        tierProfiles: { ...TIER_SKILL_PROFILES },
+        tierProfiles,
       };
     }
     return {
       ...DEFAULT_VIRTUAL_OPPONENT_CONFIG,
       ...stored,
-      tierProfiles: {
-        ...TIER_SKILL_PROFILES,
-        ...(stored.tierProfiles ?? {}),
-      },
+      tierProfiles,
     };
   },
 
