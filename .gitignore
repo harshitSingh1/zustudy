@@ -36,3 +36,7 @@ __pycache__/
 # Generated test reports and TypeScript build caches
 .vitest/
 *.tsbuildinfo
+
+# npm is the canonical package manager; prevent conflicting Bun lockfiles
+bun.lock
+bun.lockb
