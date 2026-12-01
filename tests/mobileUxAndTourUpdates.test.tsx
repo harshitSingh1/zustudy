@@ -207,6 +207,8 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
 
   describe('IQ Arena Answer Format radios & sequential numeric keypad', () => {
     it('renders Numeric Input and Multiple Choice radio buttons directly below both Speed Math start buttons and syncs selection without launching', () => {
+      useIqArenaStore.getState().setActiveActivity('hub');
+      useIqArenaStore.getState().setSelectedAnswerFormat('numeric');
       render(
         <MemoryRouter>
           <ProgressDashboardPage />
@@ -246,13 +248,13 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
     });
 
     it('displays digits sequentially (1, 2, 3, ..., 9, 0) on both mobile and desktop numeric keypads', () => {
+      useIqArenaStore.getState().resetMainTopics();
+      useIqArenaStore.getState().setSelectedSpeedMathMode('time_attack');
       useIqArenaStore.getState().setSelectedAnswerFormat('numeric');
       render(
         <MemoryRouter>
           <SpeedMathSprintView
             language="en"
-            copy={getIqArenaCopy('en')}
-            autoStart
             onBackToArena={vi.fn()}
           />
         </MemoryRouter>,
