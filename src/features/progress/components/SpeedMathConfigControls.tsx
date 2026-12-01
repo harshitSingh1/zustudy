@@ -10,6 +10,101 @@ import type { Language } from '@/types/common';
 import type { SpeedMathAnswerFormat, SpeedMathMainTopicId } from '@/types/iqArena';
 import type { IqArenaLocalizedCopy } from './iqArenaCopy';
 
+export interface AnswerFormatRadioGroupProps {
+  name: string;
+  label: string;
+  numericLabel: string;
+  mcqLabel: string;
+  value: SpeedMathAnswerFormat;
+  onChange: (format: SpeedMathAnswerFormat) => void;
+  accent?: 'cyan' | 'violet';
+  testIdPrefix?: string;
+  className?: string;
+}
+
+export const AnswerFormatRadioGroup: React.FC<AnswerFormatRadioGroupProps> = ({
+  name,
+  label,
+  numericLabel,
+  mcqLabel,
+  value,
+  onChange,
+  accent = 'cyan',
+  testIdPrefix = 'format-toggle',
+  className,
+}) => {
+  const options: { id: SpeedMathAnswerFormat; text: string }[] = [
+    { id: 'numeric', text: numericLabel },
+    { id: 'mcq', text: mcqLabel },
+  ];
+
+  const activeStyles =
+    accent === 'violet'
+      ? {
+          box: 'border-violet-500/80 bg-violet-500/10 text-violet-950 dark:border-violet-400/75 dark:bg-violet-500/15 dark:text-violet-100',
+          ring: 'border-violet-600 dark:border-violet-400',
+          dot: 'bg-violet-600 dark:bg-violet-400',
+          focus: 'focus-within:ring-violet-500/40',
+        }
+      : {
+          box: 'border-cyan-500/80 bg-cyan-500/10 text-cyan-950 dark:border-cyan-400/75 dark:bg-cyan-500/15 dark:text-cyan-100',
+          ring: 'border-cyan-600 dark:border-cyan-400',
+          dot: 'bg-cyan-600 dark:bg-cyan-400',
+          focus: 'focus-within:ring-cyan-500/40',
+        };
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={cn('grid w-full grid-cols-2 gap-2', className)}
+    >
+      {options.map((opt) => {
+        const checked = value === opt.id;
+        return (
+          <label
+            key={opt.id}
+            data-testid={`${testIdPrefix}-${opt.id}`}
+            className={cn(
+              'flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors select-none sm:px-3 sm:text-[13px]',
+              'focus-within:ring-2',
+              activeStyles.focus,
+              checked
+                ? activeStyles.box
+                : 'border-slate-200/90 bg-white/85 text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900/75 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:text-white',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={opt.id}
+              checked={checked}
+              onChange={() => onChange(opt.id)}
+              className="sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={cn(
+                'flex size-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+                checked
+                  ? activeStyles.ring
+                  : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-950',
+              )}
+            >
+              {checked && (
+                <span className={cn('size-2 rounded-full', activeStyles.dot)} />
+              )}
+            </span>
+            <span className="truncate whitespace-nowrap">{opt.text}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+};
+
 interface SpeedMathConfigControlsProps {
   language: Language;
   copy: IqArenaLocalizedCopy;
@@ -19,6 +114,7 @@ interface SpeedMathConfigControlsProps {
   onToggleMainTopic: (topicId: SpeedMathMainTopicId) => void;
   onResetMainTopics: () => void;
   onClearTopics?: () => void;
+  hideAnswerFormat?: boolean;
   className?: string;
 }
 
@@ -31,6 +127,7 @@ export const SpeedMathConfigControls: React.FC<SpeedMathConfigControlsProps> = (
   onToggleMainTopic,
   onResetMainTopics,
   onClearTopics,
+  hideAnswerFormat = false,
   className,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -96,53 +193,36 @@ export const SpeedMathConfigControls: React.FC<SpeedMathConfigControlsProps> = (
         className,
       )}
     >
-      {/* 1. Answer Format Segmented Control (Placed ABOVE Topics) */}
-      <div
-        data-testid="speed-math-answer-format-section"
-        className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <span className="text-sm font-bold text-slate-800 sm:text-[15px] dark:text-slate-200">
-          {copy.answerFormatLabel}
-        </span>
-
+      {/* 1. Answer Format Radio Options (Placed ABOVE Topics when shown) */}
+      {!hideAnswerFormat && (
         <div
-          role="group"
-          aria-label={copy.answerFormatLabel}
-          className="grid w-full grid-cols-2 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900 sm:inline-flex sm:w-auto"
+          data-testid="speed-math-answer-format-section"
+          className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
         >
-          <button
-            type="button"
-            data-testid="format-toggle-numeric"
-            onClick={() => onChangeAnswerFormat('numeric')}
-            className={cn(
-              'min-h-[40px] rounded-lg px-2.5 py-2 text-xs font-bold whitespace-nowrap transition-all sm:px-4 sm:text-[14px]',
-              selectedAnswerFormat === 'numeric'
-                ? 'bg-cyan-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300',
-            )}
-          >
-            {copy.numericInputLabel}
-          </button>
-          <button
-            type="button"
-            data-testid="format-toggle-mcq"
-            onClick={() => onChangeAnswerFormat('mcq')}
-            className={cn(
-              'min-h-[40px] rounded-lg px-2.5 py-2 text-xs font-bold whitespace-nowrap transition-all sm:px-4 sm:text-[14px]',
-              selectedAnswerFormat === 'mcq'
-                ? 'bg-cyan-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300',
-            )}
-          >
-            {copy.mcqInputLabel}
-          </button>
+          <span className="text-sm font-bold text-slate-800 sm:text-[15px] dark:text-slate-200">
+            {copy.answerFormatLabel}
+          </span>
+
+          <AnswerFormatRadioGroup
+            name={`speed-math-answer-format-${listboxId}`}
+            label={copy.answerFormatLabel}
+            numericLabel={copy.numericInputLabel}
+            mcqLabel={copy.mcqInputLabel}
+            value={selectedAnswerFormat}
+            onChange={onChangeAnswerFormat}
+            className="sm:w-auto sm:min-w-[300px]"
+          />
         </div>
-      </div>
+      )}
 
       {/* 2. Topics Section (Mobile: Multiselect Dropdown | Desktop: Grid) */}
       <div
         data-testid="speed-math-topics-section"
-        className="space-y-3 border-t border-slate-200/80 pt-4 dark:border-slate-800"
+        className={cn(
+          'space-y-3',
+          !hideAnswerFormat &&
+            'border-t border-slate-200/80 pt-4 dark:border-slate-800',
+        )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-baseline gap-2">

@@ -17,7 +17,10 @@ import { GridRecallView } from '../components/GridRecallView';
 import { IqArenaArtwork3D } from '../components/IqArenaArtwork3D';
 import { getIqArenaCopy } from '../components/iqArenaCopy';
 import { PatternForgeView } from '../components/PatternForgeView';
-import { SpeedMathConfigControls } from '../components/SpeedMathConfigControls';
+import {
+  AnswerFormatRadioGroup,
+  SpeedMathConfigControls,
+} from '../components/SpeedMathConfigControls';
 import { SpeedMathSprintView } from '../components/SpeedMathSprintView';
 import { WordHuntView } from '../components/WordHuntView';
 
@@ -214,6 +217,7 @@ export const ProgressDashboardPage: React.FC = () => {
 
               <Button
                 type="button"
+                data-testid="start-time-attack-btn"
                 disabled={selectedMainTopics.length === 0}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -224,6 +228,17 @@ export const ProgressDashboardPage: React.FC = () => {
                 <Play className="h-4 w-4 fill-current" />
                 {copy.startTimeAttackBtn}
               </Button>
+
+              <AnswerFormatRadioGroup
+                name="iq-arena-time-attack-format"
+                label={copy.answerFormatLabel}
+                numericLabel={copy.numericInputLabel}
+                mcqLabel={copy.mcqInputLabel}
+                value={selectedAnswerFormat}
+                onChange={setSelectedAnswerFormat}
+                accent="cyan"
+                testIdPrefix="time-attack-format"
+              />
             </div>
           </div>
 
@@ -317,11 +332,22 @@ export const ProgressDashboardPage: React.FC = () => {
                   </>
                 )}
               </Button>
+
+              <AnswerFormatRadioGroup
+                name="iq-arena-endless-survival-format"
+                label={copy.answerFormatLabel}
+                numericLabel={copy.numericInputLabel}
+                mcqLabel={copy.mcqInputLabel}
+                value={selectedAnswerFormat}
+                onChange={setSelectedAnswerFormat}
+                accent="violet"
+                testIdPrefix="endless-survival-format"
+              />
             </div>
           </div>
         </div>
 
-        {/* Answer Format (above) + Topics (below; multiselect dropdown on mobile) */}
+        {/* Topics (multiselect dropdown on mobile; desktop grid) */}
         <SpeedMathConfigControls
           language={language}
           copy={copy}
@@ -331,6 +357,7 @@ export const ProgressDashboardPage: React.FC = () => {
           onToggleMainTopic={toggleMainTopic}
           onResetMainTopics={resetMainTopics}
           onClearTopics={clearTopics}
+          hideAnswerFormat
         />
       </section>
 

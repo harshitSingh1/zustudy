@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { ZustudyLeagueView } from '@/features/practice/components/league/ZustudyLeagueView';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { SpeedMathConfigControls } from '@/features/progress/components/SpeedMathConfigControls';
+import { SpeedMathSprintView } from '@/features/progress/components/SpeedMathSprintView';
+import { ProgressDashboardPage } from '@/features/progress/pages/ProgressDashboardPage';
 import { getIqArenaCopy } from '@/features/progress/components/iqArenaCopy';
 import {
   getAvailableTourModules,
@@ -11,6 +13,7 @@ import {
   resolveRouteTourKey,
 } from '@/features/tour/tourSteps';
 import { ALL_MAIN_SPEED_MATH_TOPIC_IDS } from '@/services/iq-arena/engine/topicRegistry';
+import { useIqArenaStore } from '@/store/useIqArenaStore';
 import { useLeagueStore } from '@/store/useLeagueStore';
 import { useTourStore } from '@/store/useTourStore';
 import type { SpeedMathMainTopicId } from '@/types/iqArena';
@@ -199,6 +202,73 @@ describe('Mobile UX, Achievement Tour Removal & IQ Arena Speed Math Controls', (
       } finally {
         useLeagueStore.setState({ seasons: prevSeasons });
       }
+    });
+  });
+
+  describe('IQ Arena Answer Format radios & sequential numeric keypad', () => {
+    it('renders Numeric Input and Multiple Choice radio buttons directly below both Speed Math start buttons and syncs selection without launching', () => {
+      render(
+        <MemoryRouter>
+          <ProgressDashboardPage />
+        </MemoryRouter>,
+      );
+
+      const timeAttackBtn = screen.getByTestId('start-time-attack-btn');
+      const timeAttackMcq = screen.getByTestId('time-attack-format-mcq');
+      const timeAttackNumeric = screen.getByTestId('time-attack-format-numeric');
+      const endlessBtn = screen.getByTestId('start-endless-survival-btn');
+      const endlessMcq = screen.getByTestId('endless-survival-format-mcq');
+      const endlessNumeric = screen.getByTestId('endless-survival-format-numeric');
+
+      // Radio groups sit directly below each start button
+      expect(
+        timeAttackBtn.compareDocumentPosition(timeAttackNumeric) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        endlessBtn.compareDocumentPosition(endlessNumeric) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+
+      // Config panel below does not duplicate Answer Format
+      expect(screen.queryByTestId('speed-math-answer-format-section')).not.toBeInTheDocument();
+
+      // Clicking Multiple Choice radio syncs both cards without starting the game
+      const timeAttackMcqRadio = timeAttackMcq.querySelector('input[type="radio"]') as HTMLInputElement;
+      const endlessMcqRadio = endlessMcq.querySelector('input[type="radio"]') as HTMLInputElement;
+      expect(timeAttackMcqRadio.checked).toBe(false);
+
+      fireEvent.click(timeAttackMcqRadio);
+      expect(timeAttackMcqRadio.checked).toBe(true);
+      expect(endlessMcqRadio.checked).toBe(true);
+      // Still on hub page (did not accidentally trigger panel click)
+      expect(screen.getByTestId('start-time-attack-btn')).toBeInTheDocument();
+    });
+
+    it('displays digits sequentially (1, 2, 3, ..., 9, 0) on both mobile and desktop numeric keypads', () => {
+      useIqArenaStore.getState().setSelectedAnswerFormat('numeric');
+      render(
+        <MemoryRouter>
+          <SpeedMathSprintView
+            language="en"
+            copy={getIqArenaCopy('en')}
+            autoStart
+            onBackToArena={vi.fn()}
+          />
+        </MemoryRouter>,
+      );
+
+      const mobileKeypad = screen.getByTestId('speed-math-mobile-keypad');
+      const mobileDigits = Array.from(mobileKeypad.querySelectorAll('button'))
+        .map((btn) => btn.textContent?.trim() ?? '')
+        .filter((txt) => /^[0-9]$/.test(txt));
+      expect(mobileDigits).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
+
+      const desktopKeypad = screen.getByTestId('speed-math-desktop-keypad');
+      const desktopDigits = Array.from(desktopKeypad.querySelectorAll('button'))
+        .map((btn) => btn.textContent?.trim() ?? '')
+        .filter((txt) => /^[0-9]$/.test(txt));
+      expect(desktopDigits).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
     });
   });
 

@@ -852,9 +852,12 @@ export const SpeedMathSprintView: React.FC<SpeedMathSprintViewProps> = ({
               </Button>
             </form>
 
-            {/* Mobile Ergonomic 4-Column Calculator Keypad (< sm) */}
-            <div className="grid grid-cols-4 gap-2 sm:hidden">
-              {['7', '8', '9'].map((keyChar) => (
+            {/* Mobile Sequential 4-Column Numeric Keypad (< sm) */}
+            <div
+              data-testid="speed-math-mobile-keypad"
+              className="grid grid-cols-4 gap-2 sm:hidden"
+            >
+              {['1', '2', '3'].map((keyChar) => (
                 <button
                   key={`m-${keyChar}`}
                   type="button"
@@ -884,7 +887,7 @@ export const SpeedMathSprintView: React.FC<SpeedMathSprintViewProps> = ({
                 </button>
               ))}
 
-              {['1', '2', '3', '/'].map((keyChar) => (
+              {['7', '8', '9', '/'].map((keyChar) => (
                 <button
                   key={`m-${keyChar}`}
                   type="button"
@@ -919,9 +922,12 @@ export const SpeedMathSprintView: React.FC<SpeedMathSprintViewProps> = ({
               </button>
             </div>
 
-            {/* Desktop / Tablet Numeric Keypad (>= sm) */}
-            <div className="hidden grid-cols-7 gap-2 sm:grid">
-              {['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '/', '-'].map(
+            {/* Desktop / Tablet Sequential Numeric Keypad (>= sm) */}
+            <div
+              data-testid="speed-math-desktop-keypad"
+              className="hidden grid-cols-7 gap-2 sm:grid"
+            >
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.', '/', '-'].map(
                 (keyChar) => (
                   <button
                     key={keyChar}
