@@ -86,7 +86,7 @@ export function OnboardingProgressHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2 sm:px-5 lg:px-6">
         {/* Top Row: Brand, Signup Account Pill, Theme Toggle, Language Switch, Save & Exit */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -170,7 +170,7 @@ export function OnboardingProgressHeader() {
                     onClick={() => void setStepIndex(index)}
                     aria-current={isCurrent ? 'step' : undefined}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors',
+                      'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs font-semibold transition-colors',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isCurrent &&
                         'border-primary bg-primary/15 text-foreground shadow-card',

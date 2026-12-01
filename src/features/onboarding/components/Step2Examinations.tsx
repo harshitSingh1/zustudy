@@ -231,7 +231,7 @@ export function Step2Examinations() {
 
   return (
     <div
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-3"
       data-testid="onboarding-step-examinations"
     >
       {/* Step Header */}
@@ -239,10 +239,10 @@ export function Step2Examinations() {
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
           <span>Step 2 · {t('onboarding.step2.navTitle')}</span>
         </div>
-        <h1 className="heading-page text-balance">
+        <h1 className="font-heading text-xl font-extrabold tracking-tight text-balance sm:text-2xl">
           {t('onboarding.step2.heading')}
         </h1>
-        <p className="text-base text-foreground-soft">
+        <p className="text-sm text-foreground-soft">
           {t('onboarding.step2.subheading')}
         </p>
       </div>
@@ -337,7 +337,7 @@ export function Step2Examinations() {
       </div>
 
       {/* Selectable Exam Cards by Category */}
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
         {visibleCategories.map((category) => {
           const examsInCategory = EXAM_CATALOG.filter((item) => {
             if (item.examKey === 'custom_exam_option') return false;
@@ -361,7 +361,7 @@ export function Step2Examinations() {
               <h2 className="font-heading text-sm font-bold text-foreground">
                 {t(category.labelKey)}
               </h2>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {examsInCategory.map((item) => {
                   const selected = isExamSelected(item.examKey);
                   const examName = t(item.nameKey) || item.defaultName;
@@ -373,7 +373,7 @@ export function Step2Examinations() {
                       onClick={() => void toggleCatalogExam(item)}
                       aria-pressed={selected}
                       className={cn(
-                        'flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-all',
+                        'flex items-start justify-between gap-2 rounded-xl border p-2.5 text-left transition-all',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         selected
                           ? 'border-primary bg-primary/15 text-foreground shadow-card'
@@ -421,7 +421,7 @@ export function Step2Examinations() {
         onClick={() => void toggleExploringOptions()}
         aria-pressed={isExploring}
         className={cn(
-          'flex w-full items-start justify-between gap-4 rounded-xl border p-4 text-left transition-colors',
+          'flex w-full items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isExploring
             ? 'border-primary bg-primary/15 text-foreground shadow-card'
@@ -469,7 +469,7 @@ export function Step2Examinations() {
           data-testid="step2-suggested-subjects"
           className="border-primary/30"
         >
-          <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
+          <CardContent className="flex flex-col gap-3 p-3 sm:p-4">
             {/* Central Catalogue Subjects Header */}
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -600,7 +600,7 @@ export function Step2Examinations() {
       {/* Selected Exams Target Year Quick Selector */}
       {selectedExams.length > 0 && (
         <Card>
-          <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
+          <CardContent className="flex flex-col gap-3 p-3 sm:p-4">
             <h2 className="font-heading text-sm font-bold text-foreground">
               {t('onboarding.step2.examDetailsHeading')}
             </h2>
@@ -651,7 +651,7 @@ export function Step2Examinations() {
 
       {/* Optional Exam Catalogue Request Note (does NOT create fake custom subjects) */}
       <Card data-testid="step2-catalog-request-card">
-        <CardContent className="flex flex-col gap-2.5 p-4 sm:p-5">
+        <CardContent className="flex flex-col gap-2.5 p-3 sm:p-4">
           <div className="flex items-center gap-2">
             <MessageSquarePlus
               aria-hidden="true"
@@ -691,7 +691,7 @@ export function Step2Examinations() {
       </Card>
 
       {/* Step Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <Button
           type="button"
           variant="outline"
@@ -703,7 +703,7 @@ export function Step2Examinations() {
 
         <Button
           type="button"
-          size="lg"
+          size="default"
           trailingIcon={<ArrowRight className="size-4" />}
           onClick={() => void advanceStep(undefined, 'examinations')}
         >

@@ -68,10 +68,10 @@ export function OnboardingPage() {
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
+        className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-6"
       >
         {showCompletedGuardBanner && (
-          <Card variant="highlighted" className="mb-6">
+          <Card variant="highlighted" className="mb-3">
             <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">

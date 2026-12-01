@@ -99,7 +99,7 @@ export function Step8Review() {
           <span className="flex size-16 items-center justify-center rounded-2xl bg-achievement/20 text-achievement shadow-glow-achievement">
             <CheckCircle2 aria-hidden="true" className="size-9" />
           </span>
-          <h1 className="heading-page text-balance">
+          <h1 className="font-heading text-xl font-extrabold tracking-tight text-balance sm:text-2xl">
             {t('onboarding.step8.celebrationTitle')}
           </h1>
           <p className="max-w-lg text-sm text-foreground-soft sm:text-base">
@@ -107,7 +107,7 @@ export function Step8Review() {
           </p>
           <Button
             type="button"
-            size="lg"
+            size="default"
             onClick={() => navigate(ROUTES.dashboard)}
           >
             {t('onboarding.step8.goToDashboardNow')}
@@ -118,14 +118,14 @@ export function Step8Review() {
   }
 
   return (
-    <div className="flex flex-col gap-6" data-testid="onboarding-step-review">
+    <div className="flex flex-col gap-3" data-testid="onboarding-step-review">
       {/* Step Header */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
           <span>Step 4 · {t('onboarding.step8.navTitle')}</span>
         </div>
-        <h1 className="heading-page text-balance">{t('onboarding.step8.heading')}</h1>
-        <p className="text-base text-foreground-soft">
+        <h1 className="font-heading text-xl font-extrabold tracking-tight text-balance sm:text-2xl">{t('onboarding.step8.heading')}</h1>
+        <p className="text-sm text-foreground-soft">
           {t('onboarding.step8.subheading')}
         </p>
       </div>
@@ -133,7 +133,7 @@ export function Step8Review() {
       {/* Key Metrics Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Card>
-          <CardContent className="flex flex-col gap-1 p-4">
+          <CardContent className="flex flex-col gap-1 p-3">
             <span className="text-xs text-foreground-soft">
               {t('onboarding.step8.stat.targetExams')}
             </span>
@@ -145,7 +145,7 @@ export function Step8Review() {
         </Card>
 
         <Card>
-          <CardContent className="flex flex-col gap-1 p-4">
+          <CardContent className="flex flex-col gap-1 p-3">
             <span className="text-xs text-foreground-soft">
               {t('onboarding.step8.stat.subjects')}
             </span>
@@ -156,7 +156,7 @@ export function Step8Review() {
         </Card>
 
         <Card className="col-span-2 sm:col-span-1">
-          <CardContent className="flex flex-col gap-1 p-4">
+          <CardContent className="flex flex-col gap-1 p-3">
             <span className="text-xs text-foreground-soft">
               {t('onboarding.step8.stat.dailyTarget')}
             </span>
@@ -171,10 +171,10 @@ export function Step8Review() {
       </div>
 
       {/* Summary Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {/* 1. Signup Account Identity (Name & Email) */}
         <Card data-testid="review-card-identity">
-          <CardContent className="flex flex-col gap-3 p-5">
+          <CardContent className="flex flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <User aria-hidden="true" className="size-4 text-primary" />
@@ -222,7 +222,7 @@ export function Step8Review() {
 
         {/* 2. Education (Step 1) */}
         <Card data-testid="review-card-education">
-          <CardContent className="flex flex-col gap-3 p-5">
+          <CardContent className="flex flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <GraduationCap aria-hidden="true" className="size-4 text-primary" />
@@ -256,7 +256,7 @@ export function Step8Review() {
 
         {/* 3. Target Examination & Main Academic Goal (Step 2) */}
         <Card data-testid="review-card-exam-goal">
-          <CardContent className="flex flex-col gap-3 p-5">
+          <CardContent className="flex flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Target aria-hidden="true" className="size-4 text-primary" />
@@ -302,7 +302,7 @@ export function Step8Review() {
 
         {/* 4. Daily Study Target (Step 3) */}
         <Card data-testid="review-card-daily-hours">
-          <CardContent className="flex flex-col gap-3 p-5">
+          <CardContent className="flex flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Clock aria-hidden="true" className="size-4 text-primary" />
@@ -335,7 +335,7 @@ export function Step8Review() {
 
         {/* 5. Selected / Suggested Subjects (Full Width) */}
         <Card className="md:col-span-2" data-testid="review-card-subjects">
-          <CardContent className="flex flex-col gap-3 p-5">
+          <CardContent className="flex flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BookOpen aria-hidden="true" className="size-4 text-primary" />
@@ -385,7 +385,7 @@ export function Step8Review() {
       {error && <FormMessage>{t(error as never)}</FormMessage>}
 
       {/* Final Confirmation Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <Button
           type="button"
           variant="outline"
@@ -397,7 +397,7 @@ export function Step8Review() {
 
         <Button
           type="button"
-          size="lg"
+          size="default"
           loading={status === 'saving'}
           leadingIcon={<Play className="size-4 fill-current" />}
           onClick={() => void handleConfirmAndComplete()}

@@ -131,14 +131,14 @@ export function Step3Education() {
   }
 
   return (
-    <div className="flex flex-col gap-6" data-testid="onboarding-step-education">
+    <div className="flex flex-col gap-3" data-testid="onboarding-step-education">
       {/* Step Header */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
           <span>Step 1 · {t('onboarding.step3.navTitle')}</span>
         </div>
-        <h1 className="heading-page text-balance">{t('onboarding.step3.heading')}</h1>
-        <p className="text-base text-foreground-soft">
+        <h1 className="font-heading text-xl font-extrabold tracking-tight text-balance sm:text-2xl">{t('onboarding.step3.heading')}</h1>
+        <p className="text-sm text-foreground-soft">
           {t('onboarding.step3.subheading')}
         </p>
       </div>
@@ -147,7 +147,7 @@ export function Step3Education() {
       <div
         role="radiogroup"
         aria-label={t('onboarding.step3.heading')}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
       >
         {EDUCATION_STAGE_OPTIONS.map((option) => {
           const isSelected = activeStage === option.stage;
@@ -160,17 +160,17 @@ export function Step3Education() {
               data-testid={`education-stage-${option.stage}`}
               onClick={() => void handleSelectStage(option)}
               className={cn(
-                'flex items-start justify-between gap-3 rounded-xl border p-4 text-left transition-all',
+                'flex items-start justify-between gap-2 rounded-xl border p-3 text-left transition-all',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 isSelected
                   ? 'border-primary bg-primary/15 text-foreground shadow-card'
                   : 'border-border bg-surface hover:bg-surface-hover text-foreground',
               )}
             >
-              <div className="flex items-start gap-3.5">
+              <div className="flex items-start gap-2.5">
                 <span
                   className={cn(
-                    'mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-xl border transition-colors',
+                    'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors',
                     isSelected
                       ? 'border-primary bg-primary text-background'
                       : 'border-border bg-surface-elevated text-primary',
@@ -207,7 +207,7 @@ export function Step3Education() {
       {/* Minimal Conditional Field: School Student -> Current class only */}
       {activeStage === 'school' && (
         <Card data-testid="school-minimal-details">
-          <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <CardContent className="flex flex-col gap-3 p-3 sm:p-4">
             <div className="flex flex-col gap-2.5">
               <Label htmlFor="school-class">
                 {t('onboarding.step3.school.currentClassLabel')}
@@ -269,7 +269,7 @@ export function Step3Education() {
       {/* Minimal Conditional Field: College Student -> Current year or course only */}
       {activeStage === 'college' && (
         <Card data-testid="college-minimal-details">
-          <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
+          <CardContent className="flex flex-col gap-3 p-3 sm:p-4">
             <div className="flex flex-col gap-2.5">
               <Label htmlFor="college-course">
                 {t('onboarding.step3.college.yearOrCourseLabel')}
@@ -325,7 +325,7 @@ export function Step3Education() {
         activeStage === 'working_professional' ||
         activeStage === 'other') && (
         <Card variant="highlighted" data-testid="education-ready-notice">
-          <CardContent className="flex items-center gap-3 p-4 sm:p-5">
+          <CardContent className="flex items-center gap-3 p-3 sm:p-4">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
               <CheckCircle2 aria-hidden="true" className="size-5" />
             </span>
@@ -337,10 +337,10 @@ export function Step3Education() {
       )}
 
       {/* Step Footer */}
-      <div className="flex items-center justify-end gap-3 pt-2">
+      <div className="flex items-center justify-end gap-2 pt-1">
         <Button
           type="button"
-          size="lg"
+          size="default"
           trailingIcon={<ArrowRight className="size-4" />}
           onClick={() => void handleContinue()}
         >
