@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { loadPublishedTopicBank } from '@/services/questionBank/topicBankLoader';
+import { getActiveStorageUserNamespace } from '@/services/storage/versionedStore';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { fetchPublishedQuestionsFromSupabase, mergeRemotePublishedQuestions } from '@/services/repositories/supabase/supabaseQuestionRepository';
 import { publishedQuestionSummaries, filterQuestionSummaries, type PublishedBankIndex } from '@/services/questionBank/publishedBankIndex';
@@ -469,6 +471,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     }
 
     const attempt = createQuizAttemptRecord({
+      userId: getActiveStorageUserNamespace() ?? undefined,
       config: cfg,
       questions,
       taxonomy,
@@ -536,134 +539,35 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     );
 
     const effectiveTier = useMembershipStore.getState().getEffectiveTier();
-    const entitledLimit = useMembershipStore.getState().getPolicy().maxQuestionsPerTopic;
 
-    // 1. Check if there is an existing in_progress / paused attempt for this topic matching current tier limit
-    const existingActive = attempts.find(
-      (a) =>
-        (a.status === 'in_progress' || a.status === 'paused') &&
-        a.config.mode === 'topic_practice' &&
-        a.config.topicId === resolvedTopicId &&
-        a.questionSnapshots.length === entitledLimit,
+    // Prefer the authoritative published topic bank; never manufacture questions.
+    const topicName = taxTopic?.name ?? 'Topic Practice';
+    const isRealQuestion = (q: QuestionRecord) =>
+      q.topicId === resolvedTopicId &&
+      q.status === 'published' && q.type === 'single_choice' &&
+      q.options.length === 4 && !q.source.isSampleData &&
+      !/Practice Question #|for this concept/i.test(q.statement);
+    const canonical = await loadPublishedTopicBank(resolvedTopicId, taxonomy).catch(() => []);
+    const fetched = canonical.length ? canonical : await questionRepository
+      .getPublishedForPractice(taxonomy, { topicId: resolvedTopicId });
+    const topicQuestions = [...new Map(fetched.filter(isRealQuestion).map(q => [q.id, q])).values()];
+    if (!topicQuestions.length) {
+      throw new Error('No published questions are available for this topic. Please retry.');
+    }
+    const entitledTopicQuestions = selectEntitledTopicQuestions(topicQuestions, effectiveTier);
+    const allowedIds = new Set(entitledTopicQuestions.map(q => q.id));
+    const existingActive = attempts.find(a =>
+      (a.status === 'in_progress' || a.status === 'paused') &&
+      a.config.mode === 'topic_practice' && a.config.topicId === resolvedTopicId &&
+      a.config.subtopicId === (subtopicId ?? 'all') &&
+      a.questionSnapshots.length === entitledTopicQuestions.length &&
+      a.questionSnapshots.every(q => allowedIds.has(q.questionId))
     );
     if (existingActive) {
-      set({
-        taxonomy,
-        attempts,
-        activeAttempt: existingActive,
-      });
+      set({ taxonomy, attempts, activeAttempt: existingActive });
       return existingActive;
     }
 
-    // 2. Load published questions for this topic
-    const fetchedTopicQuestions = await questionRepository
-      .getPublishedForPractice(taxonomy, { topicId: resolvedTopicId })
-      .catch(() => []);
-
-    const collectedById = new Map<string, QuestionRecord>();
-    for (const q of fetchedTopicQuestions) {
-      if (
-        q.status === 'published' &&
-        q.type === 'single_choice' &&
-        q.options.length === 4
-      ) {
-        collectedById.set(q.id, q);
-      }
-    }
-    for (const q of storedQuestions) {
-      if (
-        q.topicId === resolvedTopicId &&
-        q.status === 'published' &&
-        q.type === 'single_choice' &&
-        q.options.length === 4 &&
-        !collectedById.has(q.id)
-      ) {
-        collectedById.set(q.id, q);
-      }
-    }
-
-    // 3. Ensure 50 published questions are available even in offline/test environments without static HTTP server
-    const topicCode = taxTopic?.topicCode ?? 'QA-TOP-001';
-    const topicName = taxTopic?.name ?? 'Topic Practice';
-    const topicNameHi = taxTopic?.nameHi ?? topicName;
-    let idxCounter = 1;
-    while (collectedById.size < 50) {
-      const qNum = String(idxCounter).padStart(3, '0');
-      const fallbackId = `${topicCode}-${qNum}`;
-      idxCounter += 1;
-      if (collectedById.has(fallbackId)) continue;
-
-      const countSoFar = collectedById.size;
-      const difficulty =
-        countSoFar < 15 ? 'easy' : countSoFar < 40 ? 'medium' : 'hard';
-      const baseVal = (countSoFar + 2) * 6;
-      const ansVal = baseVal + 12;
-
-      collectedById.set(fallbackId, {
-        id: fallbackId,
-        topicCode,
-        type: 'single_choice',
-        status: 'published',
-        subjectId: resolvedSubjectId,
-        topicId: resolvedTopicId,
-        subtopicId: subtopicId && subtopicId !== 'all' ? subtopicId : null,
-        examCategoryIds: taxTopic?.applicableExamIds?.length
-          ? taxTopic.applicableExamIds
-          : ['tax_exam_ssc', 'tax_exam_banking', 'tax_exam_railway'],
-        difficulty,
-        language: 'en',
-        statement: `${topicName}: Practice Question #${countSoFar + 1}: Evaluate ${baseVal} + 12 for this concept.`,
-        statementHi: `${topicNameHi}: अभ्यास प्रश्न #${countSoFar + 1}: इस अवधारणा के लिए ${baseVal} + 12 का मान ज्ञात कीजिए।`,
-        options: [
-          { id: 'opt_a', text: String(ansVal), textHi: String(ansVal) },
-          { id: 'opt_b', text: String(ansVal + 4), textHi: String(ansVal + 4) },
-          { id: 'opt_c', text: String(ansVal - 4), textHi: String(ansVal - 4) },
-          { id: 'opt_d', text: String(ansVal + 8), textHi: String(ansVal + 8) },
-        ],
-        answer: {
-          kind: 'single_choice',
-          correctOptionId: 'opt_a',
-        },
-        explanation: `Using standard ${topicName} rules, ${baseVal} + 12 = ${ansVal}.`,
-        explanationHi: `मानक ${topicNameHi} नियम के अनुसार, ${baseVal} + 12 = ${ansVal}।`,
-        solutionSteps: '',
-        tags: ['mcq-bank', 'bilingual'],
-        marks: 2,
-        negativeMarks: 0.5,
-        estimatedSeconds: 45,
-        source: {
-          sourceType: 'original',
-          sourceName: 'ZUSTUDY Academic Board',
-          licenseType: 'original_zustudy',
-          isSampleData: false,
-          redistributable: true,
-        },
-        review: {
-          reviewedBy: 'ZUSTUDY Editorial',
-          reviewedAt: '2026-01-15T08:00:00.000Z',
-          publishedAt: '2026-01-15T08:00:00.000Z',
-        },
-        version: 1,
-        versionHistory: [
-          {
-            version: 1,
-            timestamp: '2026-01-15T08:00:00.000Z',
-            actor: 'ZUSTUDY Editorial',
-            summary: 'Published canonical practice question',
-            status: 'published',
-          },
-        ],
-        authorName: 'ZUSTUDY Academic Board',
-        createdAt: '2026-01-15T08:00:00.000Z',
-        updatedAt: '2026-01-15T08:00:00.000Z',
-      });
-    }
-
-    const topicQuestionsFull50 = [...collectedById.values()].slice(0, 50);
-    const entitledTopicQuestions = selectEntitledTopicQuestions(
-      topicQuestionsFull50,
-      effectiveTier,
-    );
     const mergedQuestions = [
       ...new Map(
         [...storedQuestions, ...entitledTopicQuestions].map((q) => [q.id, q]),
@@ -687,6 +591,7 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
     });
 
     const attempt = createQuizAttemptRecord({
+      userId: getActiveStorageUserNamespace() ?? undefined,
       config: cfg,
       questions: entitledTopicQuestions,
       taxonomy,

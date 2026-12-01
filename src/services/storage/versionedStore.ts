@@ -21,10 +21,10 @@ interface StoredEnvelope {
   data: unknown;
 }
 
-// Only the large Knockout history store uses the compact format. Other
-// stores retain their original JSON representation.
+// Losslessly compact large histories and question caches.
 const COMPACT_PREFIX = 'lz16:';
 const KNOCKOUT_HISTORY_KEY = 'league.knockout_matches';
+const COMPACT_KEYS = [KNOCKOUT_HISTORY_KEY, 'practice.attempts', 'questionBank.questions'];
 
 function isQuotaError(error: unknown): boolean {
   return error instanceof Error &&
@@ -39,14 +39,14 @@ function compactEnvelope(raw: string): string {
 
 // Reclaim space losslessly, including history from previous signed-in
 // accounts on this origin. Never remove keys or touch drafts/outbox/auth data.
-function compactExistingKnockoutHistory(): void {
+function compactExistingLargeStores(): void {
   const storage = window.localStorage;
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
     if (key && key.startsWith(STORAGE_PREFIX) &&
-        (key === STORAGE_PREFIX + KNOCKOUT_HISTORY_KEY ||
-         (key.startsWith(STORAGE_PREFIX + 'u.') && key.endsWith('.' + KNOCKOUT_HISTORY_KEY)))) {
+        COMPACT_KEYS.some((name) => key === STORAGE_PREFIX + name ||
+         (key.startsWith(STORAGE_PREFIX + 'u.') && key.endsWith('.' + name)))) {
       keys.push(key);
     }
   }
@@ -174,13 +174,13 @@ export function createVersionedStore<T>(
       const storageKey = resolveStorageKey();
       const envelope: StoredEnvelope = { schemaVersion, data: value };
       const raw = JSON.stringify(envelope);
-      const encoded = key === KNOCKOUT_HISTORY_KEY ? compactEnvelope(raw) : raw;
+      const encoded = COMPACT_KEYS.includes(key) ? compactEnvelope(raw) : raw;
       try {
         window.localStorage.setItem(storageKey, encoded);
       } catch (error) {
         if (isQuotaError(error)) {
           try {
-            compactExistingKnockoutHistory();
+            compactExistingLargeStores();
             window.localStorage.setItem(storageKey, encoded);
             return;
           } catch (retryError) {

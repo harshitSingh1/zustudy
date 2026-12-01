@@ -319,10 +319,7 @@ export function PracticeSubjectDiscoveryPage() {
     SUBJECT_COLORS.find((c) => c.key === currentSubject.colorKey) ??
     SUBJECT_COLORS[0];
 
-  const canonicalSubjectQuestionCount =
-    currentSubject.publishedQuestionCount > 0
-      ? currentSubject.publishedQuestionCount
-      : currentSubject.topics.length * 50;
+  const canonicalSubjectQuestionCount = currentSubject.publishedQuestionCount;
 
   return (
     <PageContainer
@@ -419,18 +416,15 @@ export function PracticeSubjectDiscoveryPage() {
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                 <Badge variant="outline">
                   Easy:{' '}
-                  {currentSubject.byDifficulty.easy ||
-                    currentSubject.topics.length * 15}
+                  {currentSubject.byDifficulty.easy}
                 </Badge>
                 <Badge variant="outline">
                   Medium:{' '}
-                  {currentSubject.byDifficulty.medium ||
-                    currentSubject.topics.length * 25}
+                  {currentSubject.byDifficulty.medium}
                 </Badge>
                 <Badge variant="outline">
                   Hard:{' '}
-                  {currentSubject.byDifficulty.hard ||
-                    currentSubject.topics.length * 10}
+                  {currentSubject.byDifficulty.hard}
                 </Badge>
                 <Badge variant="outline">
                   {t('practice.discovery.attemptedLabel').replace(
@@ -466,7 +460,7 @@ export function PracticeSubjectDiscoveryPage() {
       <section className="flex flex-col gap-4">
         <SectionHeading
           title={t('practice.mode.topic_practice.title')}
-          description="Select any topic below to immediately start or resume its full 50-question quiz."
+          description="Select a topic to start or resume its available practice questions."
         />
 
         {currentSubject.topics.length === 0 ? (
@@ -487,20 +481,11 @@ export function PracticeSubjectDiscoveryPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {currentSubject.topics.map((top) => {
-              const topicQuestionCount =
-                top.publishedQuestionCount > 0
-                  ? top.publishedQuestionCount
-                  : top.topicId.startsWith('tax_topic_') ||
-                      top.topicId.startsWith('tax_top_')
-                    ? 50
-                    : 0;
+              const topicQuestionCount = top.publishedQuestionCount;
               const hasTopQuestions = topicQuestionCount > 0;
-              const easyCount =
-                top.byDifficulty.easy || (hasTopQuestions ? 15 : 0);
-              const medCount =
-                top.byDifficulty.medium || (hasTopQuestions ? 25 : 0);
-              const hardCount =
-                top.byDifficulty.hard || (hasTopQuestions ? 10 : 0);
+              const easyCount = top.byDifficulty.easy;
+              const medCount = top.byDifficulty.medium;
+              const hardCount = top.byDifficulty.hard;
 
               return (
                 <Card
@@ -599,7 +584,7 @@ export function PracticeSubjectDiscoveryPage() {
                     <div className="flex items-center justify-between border-t border-border pt-3">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
                         <Sparkles className="size-3.5" />
-                        50-Question Full Topic Quiz
+                        {topicQuestionCount}-Question Topic Bank
                       </span>
                       <Button
                         type="button"
