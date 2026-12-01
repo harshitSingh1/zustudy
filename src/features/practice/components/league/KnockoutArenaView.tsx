@@ -271,7 +271,7 @@ export function KnockoutArenaView() {
     const early = completedMatchForResult.endedReason==='early_knockout';
     const resultPlayers = [
       {key:'player1',label:resultCopy.you,id:completedMatchForResult.participantOneStudentId,tier:resultTierAfter,summary:p1Summary,winner:isWin,own:true},
-      {key:'opponent',label:completedMatchForResult.isVirtualOpponent ? (interfaceLanguage==='hi'?'अभ्यास प्रतिद्वंद्वी':'Practice opponent') : resultCopy.opponent,id:completedMatchForResult.participantTwoStudentId,tier:completedMatchForResult.participantTwoTier,summary:p2Summary,winner:!isWin&&!isDraw,own:false}
+      {key:'opponent',label:resultCopy.opponent,id:completedMatchForResult.participantTwoStudentId,tier:completedMatchForResult.participantTwoTier,summary:p2Summary,winner:!isWin&&!isDraw,own:false}
     ];
     return (
       <Card className="ko-lobby ko-result-compact overflow-hidden border border-border bg-surface p-2.5 shadow-lg sm:p-3" data-testid="knockout-match-results">
@@ -373,7 +373,7 @@ export function KnockoutArenaView() {
                 <LeagueTierCrest3D tier={activeMatch.participantTwoTier} size={44} />
               </div>
               <p className="mt-2 font-mono text-sm font-black text-text-primary">
-                {activeMatch.participantTwoStudentId}{activeMatch.isVirtualOpponent && <span className="ml-1 inline-block rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">{interfaceLanguage === 'hi' ? 'अभ्यास प्रतिद्वंद्वी' : 'Practice opponent'}</span>}
+                {activeMatch.participantTwoStudentId}
               </p>
               <p className="text-xs text-text-secondary">
                 {activeMatch.participantTwoTier} • {activeMatch.participantTwoRating}
@@ -508,7 +508,7 @@ export function KnockoutArenaView() {
                   className="truncate font-mono text-xs sm:text-sm font-bold text-white"
                   data-testid="knockout-live-opponent-id"
                 >
-                  {activeMatch.participantTwoStudentId}{activeMatch.isVirtualOpponent && <span className="ml-1 inline-block rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">{interfaceLanguage === 'hi' ? 'अभ्यास प्रतिद्वंद्वी' : 'Practice opponent'}</span>}
+                  {activeMatch.participantTwoStudentId}
                 </p>
                 <div className="mt-0.5 flex items-baseline justify-end gap-2">
                   <span className="text-[11px] text-slate-300">
