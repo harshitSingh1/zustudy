@@ -34,8 +34,8 @@ export const AnswerFormatRadioGroup: React.FC<AnswerFormatRadioGroupProps> = ({
   className,
 }) => {
   const options: { id: SpeedMathAnswerFormat; text: string }[] = [
-    { id: 'numeric', text: numericLabel },
     { id: 'mcq', text: mcqLabel },
+    { id: 'numeric', text: numericLabel },
   ];
 
   const activeStyles =

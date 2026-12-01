@@ -78,7 +78,7 @@ export const useIqArenaStore = create<IqArenaStoreState>()((set, get) => ({
   personalBests: [],
 
   selectedSpeedMathMode: 'time_attack',
-  selectedAnswerFormat: 'numeric',
+  selectedAnswerFormat: 'mcq',
   selectedMainTopics: [...ALL_MAIN_SPEED_MATH_TOPIC_IDS],
   selectedTopics: resolveInternalTopicsFromMainTopics(
     ALL_MAIN_SPEED_MATH_TOPIC_IDS,
