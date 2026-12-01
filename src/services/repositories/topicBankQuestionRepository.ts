@@ -11,32 +11,26 @@ export function withTopicBank(repository: QuestionRepository): QuestionRepositor
     ...repository,
     getPublishedIndex: loadPublishedBankIndex,
     async getPublishedForPractice(taxonomy, filters) {
-      let remoteError: unknown;
-      const stored = await repository.getPublishedForPractice(taxonomy, filters).catch((error: unknown) => {
-        remoteError = error;
-        return [];
-      });
       if (!filters?.topicId || filters.topicId === 'all') {
-        if (remoteError) throw remoteError;
-        return stored;
+        return repository.getPublishedForPractice(taxonomy, filters);
       }
       const effectiveTier = useMembershipStore.getState().getEffectiveTier();
+      let bankError: unknown;
       try {
         const bank = await loadPublishedTopicBank(filters.topicId, taxonomy);
-        if (!bank.length && remoteError) throw remoteError;
-        const combined = new Map(bank.map((q) => [q.id, q]));
-        // Local reviewed edits and remote records take precedence over shipped content.
-        for (const q of stored) if (!bank.length || combined.has(q.id)) combined.set(q.id, q);
-        const local = await repository.getAll();
-        for (const q of local) if (q.status !== 'published') combined.delete(q.id);
-        const published = getPublishedQuestionsForPractice([...combined.values()], taxonomy, filters);
-        return selectEntitledTopicQuestions(published, effectiveTier);
-      } catch (error) {
-        if (stored.length) {
-          return selectEntitledTopicQuestions(stored, effectiveTier); // Existing offline cache remains usable.
+        if (bank.length) {
+          const published = getPublishedQuestionsForPractice(bank, taxonomy, filters);
+          return selectEntitledTopicQuestions(published, effectiveTier);
         }
-        throw error;
+      } catch (error) {
+        bankError = error;
       }
+      // Legacy/custom topics can still use the existing repository.
+      const stored = await repository.getPublishedForPractice(taxonomy, filters);
+      if (!stored.length && bankError) throw bankError;
+      return selectEntitledTopicQuestions(stored.filter(q =>
+        !q.source.isSampleData && !/Practice Question #|for this concept/i.test(q.statement)
+      ), effectiveTier);
     },
   };
 }

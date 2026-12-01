@@ -25,11 +25,11 @@ export function publishedQuestionSummaries(questions: QuestionRecord[], taxonomy
   }
   const indexedTopics = new Set(index.filter((e) => e.questions.length).map((e) => e.topic_id));
   for (const q of getPublishedQuestionsForPractice(questions, taxonomy)) {
-    if (index.length && (q.source.isSampleData || indexedTopics.has(q.topicId) && !map.has(q.id))) continue;
+    if (q.source.isSampleData || /Practice Question #|for this concept/i.test(q.statement) || indexedTopics.has(q.topicId)) continue;
     map.set(q.id, { id: q.id, topicId: q.topicId,
       subjectId: q.subjectId, difficulty: q.difficulty, examIds: q.examCategoryIds, bilingual: Boolean(q.statementHi), type: q.type, tags: q.tags });
   }
-  for (const q of questions) if (q.status !== 'published') map.delete(q.id);
+  for (const q of questions) if (q.status !== 'published' && !indexedTopics.has(q.topicId)) map.delete(q.id);
   return [...map.values()];
 }
 

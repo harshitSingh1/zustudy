@@ -255,46 +255,33 @@ export const usePracticeStore = create<PracticeStoreState>((set, get) => ({
         quizAttemptRepository.getAll(),
       ]);
 
-      // The public static MCQ index can legitimately be empty while Supabase
-      // contains published general-practice questions. Hydrate those records
-      // before computing the arena overview and subject counts.
+      // The shipped catalogue is authoritative for core practice. Fetch only
+      // its lightweight index here; full question files load on topic selection.
       let questions = cachedQuestions;
-      let remoteLoadError: string | null = null;
-      if (getSupabaseClient()) {
-        try {
-          const remoteQuestions: QuestionRecord[] = [];
-          for (let page = 1; page <= 20; page += 1) {
-            const result = await fetchPublishedQuestionsFromSupabase({
-              page,
-              pageSize: 100,
-            });
-            remoteQuestions.push(...result.items);
-            if (!result.hasMore) break;
-            if (page === 20) {
-              throw new Error('Published question page limit reached; extend pagination before release.');
-            }
-          }
-          if (remoteQuestions.length > 0) {
-            questions = mergeRemotePublishedQuestions(cachedQuestions, remoteQuestions);
-            await questionRepository.replaceAll(questions);
-          }
-        } catch (error) {
-          remoteLoadError = error instanceof Error
-            ? error.message
-            : 'Unable to load published questions from Supabase.';
-        }
-      }
-
       let publishedIndex: PublishedBankIndex = [];
       let indexError: string | null = null;
+      let remoteLoadError: string | null = null;
       try {
         publishedIndex = (await questionRepository.getPublishedIndex?.()) ?? [];
       } catch (error) {
-        if (!questions.length) {
-          indexError =
-            error instanceof Error
-              ? error.message
-              : 'Unable to load Practice Arena data.';
+        indexError = error instanceof Error ? error.message : 'Unable to load the practice catalogue.';
+      }
+
+      // Keep compatibility with legacy installations with no static release.
+      // Do not download or persist the whole remote bank when static assets exist.
+      if (!publishedIndex.length && getSupabaseClient()) {
+        try {
+          const remoteQuestions: QuestionRecord[] = [];
+          for (let page = 1; ; page += 1) {
+            const result = await fetchPublishedQuestionsFromSupabase({ page, pageSize: 100 });
+            remoteQuestions.push(...result.items);
+            if (!result.hasMore) break;
+            if (!result.items.length) throw new Error('Published question pagination made no progress.');
+          }
+          questions = mergeRemotePublishedQuestions(cachedQuestions, remoteQuestions);
+          // This is a read path: a full browser cache must not block practice.
+        } catch (error) {
+          remoteLoadError = error instanceof Error ? error.message : 'Unable to load published questions.';
         }
       }
       const derived = recomputeDerivedState(

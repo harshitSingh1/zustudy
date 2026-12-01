@@ -27,10 +27,19 @@ describe('Real repository MCQ files and shared practice counts', () => {
     for (const topic of mcqTopics) {
       const matching = files.filter((f) => f.topic_id === topic.id && f.topic_code === topic.topicCode && f.subject_id === topic.subjectId);
       expect(matching).toHaveLength(1);
-      expect(matching[0].question_count).toBe(matching[0].questions.length);
+      expect(matching[0].question_count).toBe(50);
+      expect(matching[0].questions).toHaveLength(50);
+      expect(matching[0].questions.every(q => q.status === 'published')).toBe(true);
+      expect(new Set(matching[0].questions.map(q => q.question_id)).size).toBe(50);
+      for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+        expect(matching[0].questions.filter(q => q.difficulty === difficulty)).toHaveLength(
+          { easy: 15, medium: 25, hard: 10 }[difficulty]
+        );
+      }
+      expect(matching[0].questions.every(q => !/Practice Question #|for this concept/i.test(q.question_en))).toBe(true);
     }
   });
-  for (const code of ['QA-ARI-001', 'QA-ARI-002']) it(`loads the actual 50 bilingual ${code} records`, async () => {
+  for (const code of manifest.topics.map(t => t.topic_code)) it(`loads the actual 50 bilingual ${code} records`, async () => {
     const file = files.find((f) => f.topic_code === code)!;
     const questions = await loadPublishedTopicBank(file.topic_id, taxonomy, serveFile);
     expect(questions).toHaveLength(50);

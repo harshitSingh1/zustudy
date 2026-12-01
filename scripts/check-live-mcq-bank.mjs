@@ -6,6 +6,11 @@ const manifest = JSON.parse(readFileSync('content/mcqs/manifest.json', 'utf8'));
 const response = await fetch(`${origin}/mcq-bank/index.json`, { signal: AbortSignal.timeout(15000) });
 if (!response.ok) throw new Error(`Catalogue HTTP ${response.status}`);
 const index = await response.json();
+if (!Array.isArray(index.topics) || index.topics.length !== manifest.topics.length ||
+    new Set(index.topics.map(t => t.topic_code)).size !== manifest.topics.length ||
+    manifest.topics.some(t => !index.topics.some(e => e.topic_code === t.topic_code))) {
+  throw new Error(`Incomplete live catalogue: ${index.topics?.length ?? 0}/${manifest.topics.length} topics. Check the public MCQ build approval setting.`);
+}
 let count = 0;
 for (const entry of index.topics) {
   const source = manifest.topics.find((t) => t.topic_code === entry.topic_code);
@@ -24,4 +29,5 @@ for (const entry of index.topics) {
   count += bank.questions.length;
   console.log(`${entry.topic_code}: ${bank.questions.length} published, source-identical bilingual questions`);
 }
+if (count !== manifest.expected_question_count) throw new Error(`Incomplete live question bank: ${count}/${manifest.expected_question_count}`);
 console.log(`Live HTTP checks passed: ${index.topics.length} topics, ${count} questions. This is not browser UI verification.`);
