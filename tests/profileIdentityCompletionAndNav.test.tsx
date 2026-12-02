@@ -24,7 +24,6 @@ import {
 import { createDefaultAvatarConfig } from '@/services/gamification/rewardEngine';
 import {
   calculateAcademicProfileCompletion,
-  hasCelebratedProfileCompletion,
   resetProfileCompletionCelebrationForTesting,
   resolveStudentDisplayName,
 } from '@/services/profile/profileCompletion';
@@ -362,7 +361,7 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       );
     });
 
-    it('renders AcademicProfileCompletionCard with custom illustration, clean progress bar without duplicate percentage text, and non-repeating 100% celebration', () => {
+    it('renders AcademicProfileCompletionCard for incomplete profiles and hides it completely when profile is completed', () => {
       const baseProfile = {
         ...createDefaultOnboardingProfile(DEMO_USER_ID),
         fullName: 'Ritik Kumar',
@@ -397,7 +396,7 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       );
       unmount();
 
-      // Now test 100% completion celebration triggering once and not repeating
+      // Completed profile with hideWhenComplete must never render the 100% completion box
       const completedProfile = {
         ...baseProfile,
         examinations: [
@@ -425,23 +424,6 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
         onboardingCompleted: true,
       };
 
-      const { unmount: unmountFirst100 } = render(
-        <MemoryRouter>
-          <AcademicProfileCompletionCard
-            profile={completedProfile}
-            userId="student-test-1"
-            hideWhenComplete
-          />
-        </MemoryRouter>,
-      );
-
-      expect(
-        screen.getByTestId('profile-completion-celebration-badge'),
-      ).toBeInTheDocument();
-      expect(hasCelebratedProfileCompletion('student-test-1')).toBe(true);
-      unmountFirst100();
-
-      // Second mount with hideWhenComplete should not repeat celebration
       render(
         <MemoryRouter>
           <AcademicProfileCompletionCard
@@ -451,8 +433,12 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
           />
         </MemoryRouter>,
       );
+
       expect(
         screen.queryByTestId('academic-profile-completion-card'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('profile-completion-celebration-badge'),
       ).not.toBeInTheDocument();
     });
   });

@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import {
   ArrowRight,
-  Award,
   CheckCircle2,
   Compass,
   GraduationCap,
@@ -14,11 +13,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
 import { cn } from '@/lib/utils/cn';
-import {
-  calculateAcademicProfileCompletion,
-  hasCelebratedProfileCompletion,
-  markProfileCompletionCelebrated,
-} from '@/services/profile/profileCompletion';
+import { calculateAcademicProfileCompletion } from '@/services/profile/profileCompletion';
 import type { OnboardingStepId, StudentOnboardingProfile } from '@/types/onboarding';
 
 export interface AcademicProfileCompletionCardProps {
@@ -32,7 +27,6 @@ export interface AcademicProfileCompletionCardProps {
 export function AcademicProfileCompletionCard({
   profile,
   completedSteps = [],
-  userId,
   hideWhenComplete = false,
   className,
 }: AcademicProfileCompletionCardProps) {
@@ -42,19 +36,10 @@ export function AcademicProfileCompletionCard({
   const illustrationGradId = useId();
 
   const summary = calculateAcademicProfileCompletion(profile, completedSteps);
-  const effectiveUserId = userId || profile.userId || 'demo-student';
-  const [showFirstTimeCelebration, setShowFirstTimeCelebration] = useState(false);
+  const isProfileComplete =
+    summary.isComplete || Boolean(profile.onboardingCompleted);
 
-  useEffect(() => {
-    if (summary.isComplete) {
-      if (!hasCelebratedProfileCompletion(effectiveUserId)) {
-        markProfileCompletionCelebrated(effectiveUserId);
-        setShowFirstTimeCelebration(true);
-      }
-    }
-  }, [effectiveUserId, summary.isComplete]);
-
-  if (summary.isComplete && hideWhenComplete && !showFirstTimeCelebration) {
+  if (isProfileComplete && hideWhenComplete) {
     return null;
   }
 
@@ -197,16 +182,6 @@ export function AcademicProfileCompletionCard({
                         })}
                   </span>
                 </Badge>
-                {showFirstTimeCelebration && (
-                  <Badge
-                    variant="success"
-                    data-testid="profile-completion-celebration-badge"
-                    className="gap-1"
-                  >
-                    <Award aria-hidden="true" className="size-3.5" />
-                    <span>{t('dashboard.profileCompletion.celebrationBadge')}</span>
-                  </Badge>
-                )}
               </div>
 
               <h3 className="font-heading text-lg font-bold tracking-tight text-foreground sm:text-xl">

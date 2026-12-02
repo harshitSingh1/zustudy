@@ -13,7 +13,6 @@ import { DashboardTimetablePreview } from '@/features/dashboard/components/Dashb
 import { DashboardWelcomeBanner } from '@/features/dashboard/components/DashboardWelcomeBanner';
 import { LeagueProgressionCard } from '@/features/practice/components/league/LeagueProgressionCard';
 import { DashboardRevisionOverview } from '@/features/revision/components/DashboardRevisionOverview';
-import { TourWelcomeBanner } from '@/features/tour/components/TourWelcomeBanner';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useConsistencyStore } from '@/store/useConsistencyStore';
 import { useDashboardStore } from '@/store/useDashboardStore';
@@ -55,9 +54,6 @@ export function DashboardPage() {
   return (
     <PageContainer className="flex flex-col gap-6">
       <h1 className="sr-only">{t('nav.dashboard')}</h1>
-
-      {/* Inline First-Run Welcome Banner */}
-      <TourWelcomeBanner />
 
       {status === 'loading' && !snapshot ? (
         <div className="flex flex-col gap-4" aria-label={t('ui.loading')}>
