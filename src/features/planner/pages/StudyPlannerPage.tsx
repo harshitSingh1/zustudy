@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, UserCheck } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
@@ -235,6 +235,9 @@ export function StudyPlannerPage() {
   const dailyTargetMinutes = authoritativeTargets.dailyTargetMinutes;
   const weeklyTargetMinutes = authoritativeTargets.weeklyTargetMinutes;
 
+  const [previewScrollRequest, setPreviewScrollRequest] = useState(0);
+  const lastHandledPreviewScrollRef = useRef(0);
+
   function scrollToMainTabSection() {
     setTimeout(() => {
       const el = document.getElementById('planner-main-tab-section');
@@ -244,12 +247,49 @@ export function StudyPlannerPage() {
     }, 60);
   }
 
+  function scrollToPreviewPanel(): boolean {
+    const el = document.getElementById('planner-preview-panel');
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return true;
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    if (
+      previewScrollRequest === 0 ||
+      previewScrollRequest === lastHandledPreviewScrollRef.current
+    ) {
+      return;
+    }
+    if (activeTab !== 'generate') return;
+
+    if (scrollToPreviewPanel()) {
+      lastHandledPreviewScrollRef.current = previewScrollRequest;
+      return;
+    }
+
+    if (activeSubjects.length === 0) {
+      lastHandledPreviewScrollRef.current = previewScrollRequest;
+      scrollToMainTabSection();
+    }
+  }, [
+    previewScrollRequest,
+    proposedPlan?.batchId,
+    activeTab,
+    activeSubjects.length,
+  ]);
+
   function handlePrimaryGenerateAction() {
     setActiveTab('generate');
     generatePreviewPlan();
-    setTimeout(() => {
-      handleScrollToPreview();
-    }, 60);
+    setPreviewScrollRequest((count) => count + 1);
+  }
+
+  function handleGeneratePreviewAction() {
+    generatePreviewPlan();
+    setPreviewScrollRequest((count) => count + 1);
   }
 
   function handlePrimaryOptimizeAction() {
@@ -259,9 +299,10 @@ export function StudyPlannerPage() {
   }
 
   function handleScrollToPreview() {
-    const el = document.getElementById('planner-preview-panel');
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth' });
+    if (scrollToPreviewPanel()) return;
+    if (proposedPlan) {
+      setActiveTab('generate');
+      setPreviewScrollRequest((count) => count + 1);
     }
   }
 
@@ -370,7 +411,7 @@ export function StudyPlannerPage() {
                   proposedPlan={proposedPlan}
                   onUpdateDraft={updateRequestDraft}
                   onSelectHorizonPreset={(preset) => setHorizonPreset(preset)}
-                  onGeneratePreview={() => generatePreviewPlan()}
+                  onGeneratePreview={handleGeneratePreviewAction}
                   onToggleSessionSelection={toggleProposedSessionSelection}
                   onRemoveSession={removeProposedSession}
                   onToggleSessionLock={toggleProposedSessionLock}

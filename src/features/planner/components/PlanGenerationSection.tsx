@@ -915,7 +915,7 @@ export function PlanGenerationSection({
           id="planner-preview-panel"
           data-testid="planner-proposed-preview"
           data-tour-target="planner.schedule-preview"
-          className="flex flex-col gap-5 rounded-3xl border-2 border-primary/50 bg-surface p-5 shadow-card sm:p-6"
+          className="scroll-mt-20 sm:scroll-mt-24 flex flex-col gap-5 rounded-3xl border-2 border-primary/50 bg-surface p-5 shadow-card sm:p-6"
         >
           {/* 1. Plan Summary Header */}
           <div className="flex flex-col justify-between gap-4 border-b border-border pb-4 lg:flex-row lg:items-center">
