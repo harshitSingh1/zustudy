@@ -1,6 +1,7 @@
 import { loadBalancedLeagueQuestionSet } from '@/services/league/leagueQuestionPool';
 import type {
   LeagueProfileRecord,
+  LeagueScheduledBatchRecord,
   ZustudyLeagueLeaderboardEntry,
   ZustudyLeagueParticipationRecord,
   ZustudyLeagueResponseItem,
@@ -63,6 +64,139 @@ export function resolveSeasonStatusByTime(
   if (nowMs < startMs) return 'upcoming';
   if (nowMs >= endMs) return 'completed';
   return 'active';
+}
+
+export function toLocalDateTimeInputValue(
+  value: Date | string | number,
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+export interface LeagueScheduleOverlapConflict {
+  conflictId?: string;
+  conflictTitle: string;
+  conflictStartAt: string;
+  conflictEndAt: string;
+  conflictKind: 'season' | 'scheduled_batch';
+}
+
+export function findOverlappingLeagueSchedule(params: {
+  type: ZustudyLeagueType;
+  startAt: string | number;
+  endAt: string | number;
+  seasons?: readonly ZustudyLeagueSeasonRecord[];
+  scheduledBatches?: readonly LeagueScheduledBatchRecord[];
+  excludeSeasonId?: string;
+  excludeBatchId?: string;
+  nowMs?: number;
+}): LeagueScheduleOverlapConflict | null {
+  const startMs =
+    typeof params.startAt === 'number'
+      ? params.startAt
+      : Date.parse(params.startAt);
+  const endMs =
+    typeof params.endAt === 'number' ? params.endAt : Date.parse(params.endAt);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return null;
+  }
+
+  for (const season of params.seasons ?? []) {
+    if (season.type !== params.type || season.status === 'archived') continue;
+    if (params.excludeSeasonId && season.id === params.excludeSeasonId) continue;
+    const sStart = Date.parse(season.startAt);
+    const sEnd = Date.parse(season.endAt);
+    if (!Number.isFinite(sStart) || !Number.isFinite(sEnd)) continue;
+    if (startMs < sEnd && endMs > sStart) {
+      return {
+        conflictId: season.id,
+        conflictTitle: season.title,
+        conflictStartAt: season.startAt,
+        conflictEndAt: season.endAt,
+        conflictKind: 'season',
+      };
+    }
+  }
+
+  for (const batch of params.scheduledBatches ?? []) {
+    if (batch.seasonType !== params.type || batch.status !== 'scheduled') {
+      continue;
+    }
+    if (params.excludeBatchId && batch.id === params.excludeBatchId) continue;
+    const bStart = Date.parse(batch.seasonStartAt);
+    const bEnd = Date.parse(batch.seasonEndAt);
+    if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) continue;
+    if (params.nowMs !== undefined && bEnd <= params.nowMs) continue;
+    if (startMs < bEnd && endMs > bStart) {
+      return {
+        conflictId: batch.id,
+        conflictTitle: batch.title,
+        conflictStartAt: batch.seasonStartAt,
+        conflictEndAt: batch.seasonEndAt,
+        conflictKind: 'scheduled_batch',
+      };
+    }
+  }
+
+  return null;
+}
+
+export function getEarliestAllowedStartMs(params: {
+  type: ZustudyLeagueType;
+  seasons?: readonly ZustudyLeagueSeasonRecord[];
+  scheduledBatches?: readonly LeagueScheduledBatchRecord[];
+  nowMs?: number;
+}): number | null {
+  const nowMs = params.nowMs ?? Date.now();
+  let maxEndMs: number | null = null;
+
+  for (const season of params.seasons ?? []) {
+    if (season.type !== params.type || season.status === 'archived') continue;
+    const endMs = Date.parse(season.endAt);
+    if (!Number.isFinite(endMs)) continue;
+    if (maxEndMs === null || endMs > maxEndMs) {
+      maxEndMs = endMs;
+    }
+  }
+
+  for (const batch of params.scheduledBatches ?? []) {
+    if (batch.seasonType !== params.type || batch.status !== 'scheduled') {
+      continue;
+    }
+    const endMs = Date.parse(batch.seasonEndAt);
+    if (!Number.isFinite(endMs) || endMs <= nowMs) continue;
+    if (maxEndMs === null || endMs > maxEndMs) {
+      maxEndMs = endMs;
+    }
+  }
+
+  return maxEndMs;
+}
+
+export function computeNextLeagueSeasonNumber(params: {
+  type: ZustudyLeagueType;
+  seasons?: readonly ZustudyLeagueSeasonRecord[];
+  scheduledBatches?: readonly LeagueScheduledBatchRecord[];
+}): number {
+  let maxNum = 0;
+  for (const season of params.seasons ?? []) {
+    if (season.type === params.type) {
+      maxNum = Math.max(maxNum, season.seasonNumber);
+    }
+  }
+  for (const batch of params.scheduledBatches ?? []) {
+    if (batch.seasonType === params.type && batch.status !== 'cancelled') {
+      maxNum = Math.max(maxNum, batch.seasonNumber);
+    }
+  }
+  return maxNum + 1;
 }
 
 export async function createDefaultLeagueSeason(params: {

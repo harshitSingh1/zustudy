@@ -1,6 +1,10 @@
 import * as XLSX from 'xlsx';
 import { z } from 'zod';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { logAdminAction } from '@/services/admin/adminAuditService';
+import {
+  findOverlappingLeagueSchedule,
+} from '@/services/league/zustudyLeagueEngine';
 import { parseCsvGrid } from '@/services/questionBank/importParser';
 import { isDisallowedImageReasoningText } from '@/services/questionBank/approvedCurriculum';
 import { buildKnockoutSpeedMaths100Seed } from '@/services/league/seeds/knockoutSpeedMaths100';
@@ -20,6 +24,7 @@ import type {
   LeagueQuestionPublicationStatus,
   LeagueScheduledBatchRecord,
   LeagueUploadBatchRecord,
+  ZustudyLeagueSeasonRecord,
   ZustudyLeagueType,
 } from '@/types/league';
 
@@ -100,6 +105,85 @@ function ensureSeededBankQuestions(): LeagueBankQuestionRecord[] {
   ];
   leagueBankQuestionsStore.write(initialSeed);
   return initialSeed;
+}
+
+export function serializeLeagueQuestionForRpc(q: LeagueBankQuestionRecord) {
+  return {
+    bank_id: q.bankId,
+    external_question_id: q.questionId,
+    category: q.category,
+    difficulty: q.difficulty,
+    correct_option: q.correctOption,
+    status: q.status,
+    scheduled_at: q.scheduledAt ?? null,
+    question_en: q.question.en,
+    question_hi: q.question.hi,
+    explanation_en: q.explanation.en,
+    explanation_hi: q.explanation.hi,
+    options: q.options,
+  };
+}
+
+function mapRemoteScheduledBatch(row: {
+  id: string;
+  bank_id: 'weekly_league' | 'biweekly_league';
+  season_type: 'weekly' | 'biweekly';
+  season_number: number;
+  title: string;
+  question_ids: unknown;
+  scheduled_at: string;
+  season_start_at: string;
+  season_end_at: string;
+  status: 'scheduled' | 'activated' | 'cancelled';
+  activated_season_id?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}): LeagueScheduledBatchRecord {
+  const questionIds = Array.isArray(row.question_ids)
+    ? row.question_ids.filter((id): id is string => typeof id === 'string')
+    : [];
+  return {
+    id: row.id,
+    bankId: row.bank_id,
+    seasonType: row.season_type,
+    seasonNumber: Number(row.season_number),
+    title: row.title,
+    questionIds,
+    scheduledAt: row.scheduled_at,
+    seasonStartAt: row.season_start_at,
+    seasonEndAt: row.season_end_at,
+    status: row.status,
+    activatedSeasonId: row.activated_season_id ?? null,
+    createdBy: row.created_by ?? 'admin',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function syncBankQuestionsBestEffort(
+  questions: readonly LeagueBankQuestionRecord[],
+): Promise<void> {
+  if (
+    !isSupabaseConfigured() ||
+    import.meta.env.MODE === 'test' ||
+    questions.length === 0
+  ) {
+    return;
+  }
+  const client = getSupabaseClient();
+  if (!client || typeof client.rpc !== 'function') return;
+  try {
+    const rpc = client.rpc.bind(client) as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ error: { message?: string } | null }>;
+    await rpc('admin_upsert_league_questions', {
+      p_questions: questions.map(serializeLeagueQuestionForRpc),
+    });
+  } catch {
+    // Non-fatal fallback; scheduling/season save RPCs also upsert referenced questions.
+  }
 }
 
 export function leagueQuestionToSnapshot(
@@ -862,8 +946,8 @@ export const leagueQuestionBankService = {
       createdAt: nowIso,
     };
 
-    const existingBatches = leagueUploadBatchesStore.read() ?? [];
     leagueUploadBatchesStore.write([batchRecord, ...existingBatches]);
+    await syncBankQuestionsBestEffort(toInsert);
 
     await logAdminAction({
       adminId,
@@ -942,6 +1026,7 @@ export const leagueQuestionBankService = {
     const created = preview.validQuestions[0]!;
     const current = ensureSeededBankQuestions();
     leagueBankQuestionsStore.write([created, ...current]);
+    await syncBankQuestionsBestEffort([created]);
 
     await logAdminAction({
       adminId: params.adminId,
@@ -988,6 +1073,7 @@ export const leagueQuestionBankService = {
     leagueBankQuestionsStore.write(
       all.map((q) => (q.id === updated.id ? updated : q)),
     );
+    await syncBankQuestionsBestEffort([updated]);
 
     await logAdminAction({
       adminId: params.adminId,
@@ -1007,6 +1093,38 @@ export const leagueQuestionBankService = {
     return updated;
   },
 
+  async fetchRemoteScheduledBatches(): Promise<LeagueScheduledBatchRecord[]> {
+    const localBatches = leagueScheduledBatchesStore.read() ?? [];
+    if (!isSupabaseConfigured() || import.meta.env.MODE === 'test') {
+      return localBatches;
+    }
+    const client = getSupabaseClient();
+    if (!client || typeof client.rpc !== 'function') {
+      return localBatches;
+    }
+    try {
+      const rpc = client.rpc.bind(client) as unknown as (
+        fn: string,
+      ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      const { data, error } = await rpc('admin_list_league_scheduled_batches');
+      if (error || !Array.isArray(data)) {
+        return localBatches;
+      }
+      const remoteBatches = data.map((row) =>
+        mapRemoteScheduledBatch(
+          row as Parameters<typeof mapRemoteScheduledBatch>[0],
+        ),
+      );
+      const remoteIds = new Set(remoteBatches.map((b) => b.id));
+      const localOnly = localBatches.filter((b) => !remoteIds.has(b.id));
+      const merged = [...remoteBatches, ...localOnly];
+      leagueScheduledBatchesStore.write(merged);
+      return merged;
+    } catch {
+      return localBatches;
+    }
+  },
+
   async createScheduledLeagueBatch(params: {
     seasonType: ZustudyLeagueType;
     seasonNumber: number;
@@ -1015,6 +1133,8 @@ export const leagueQuestionBankService = {
     seasonStartAt: string;
     seasonEndAt: string;
     questionIds?: string[];
+    existingSeasons?: readonly ZustudyLeagueSeasonRecord[];
+    nowMs?: number;
     adminId: string;
     adminEmail: string;
   }): Promise<LeagueScheduledBatchRecord> {
@@ -1048,14 +1168,32 @@ export const leagueQuestionBankService = {
       );
     }
 
-    if (
-      new Date(params.seasonEndAt).getTime() <=
-      new Date(params.seasonStartAt).getTime()
-    ) {
+    const startMs = new Date(params.seasonStartAt).getTime();
+    const endMs = new Date(params.seasonEndAt).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
       throw new Error('Season end date must be after start date.');
     }
+    if (params.nowMs !== undefined && endMs <= params.nowMs) {
+      throw new Error(
+        'Season end date/deadline has already passed. Choose a future end date.',
+      );
+    }
 
-    const nowIso = new Date().toISOString();
+    const overlap = findOverlappingLeagueSchedule({
+      type: params.seasonType,
+      startAt: params.seasonStartAt,
+      endAt: params.seasonEndAt,
+      seasons: params.existingSeasons,
+      scheduledBatches: this.getScheduledBatches(bankId),
+      nowMs: params.nowMs,
+    });
+    if (overlap) {
+      throw new Error(
+        `Schedule overlaps existing ${params.seasonType} ${overlap.conflictKind === 'season' ? 'season' : 'scheduled batch'} "${overlap.conflictTitle}" (ends ${new Date(overlap.conflictEndAt).toLocaleString()}). Choose a start time on or after ${new Date(overlap.conflictEndAt).toLocaleString()}.`,
+      );
+    }
+
+    const nowIso = new Date(params.nowMs ?? Date.now()).toISOString();
     const batchId = `sched_${bankId}_s${params.seasonNumber}_${Date.now().toString(36)}`;
     const record: LeagueScheduledBatchRecord = {
       id: batchId,
@@ -1073,6 +1211,54 @@ export const leagueQuestionBankService = {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
+
+    if (isSupabaseConfigured() && import.meta.env.MODE !== 'test') {
+      const client = getSupabaseClient();
+      if (client && typeof client.rpc === 'function') {
+        const rpc = client.rpc.bind(client) as unknown as (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{
+          data: unknown;
+          error: { code?: string; message?: string } | null;
+        }>;
+        const { data, error } = await rpc('admin_schedule_league_batch', {
+          p_batch_id: record.id,
+          p_season_type: record.seasonType,
+          p_season_number: record.seasonNumber,
+          p_title: record.title,
+          p_scheduled_at: record.scheduledAt,
+          p_season_start_at: record.seasonStartAt,
+          p_season_end_at: record.seasonEndAt,
+          p_question_ids: record.questionIds,
+          p_questions: resolvedQuestions.map(serializeLeagueQuestionForRpc),
+        });
+        if (error) {
+          const msg = error.message ?? 'Unable to schedule batch on server.';
+          if (
+            error.code === '42883' ||
+            error.code === 'PGRST202' ||
+            /Could not find the function/i.test(msg)
+          ) {
+            throw new Error(
+              'Server scheduling RPC is missing. Apply the latest Supabase migration (20261203000001_league_schedule_activation_and_overlap_guard.sql) first.',
+            );
+          }
+          throw new Error(msg);
+        }
+        if (data && typeof data === 'object') {
+          const remoteRecord = mapRemoteScheduledBatch(
+            data as Parameters<typeof mapRemoteScheduledBatch>[0],
+          );
+          const existingBatches = leagueScheduledBatchesStore.read() ?? [];
+          leagueScheduledBatchesStore.write([
+            remoteRecord,
+            ...existingBatches.filter((b) => b.id !== remoteRecord.id),
+          ]);
+          return remoteRecord;
+        }
+      }
+    }
 
     const allQuestions = ensureSeededBankQuestions();
     const chosenSet = new Set(record.questionIds);
@@ -1108,6 +1294,66 @@ export const leagueQuestionBankService = {
     });
 
     return record;
+  },
+
+  async cancelScheduledBatch(params: {
+    batchId: string;
+    adminId: string;
+    adminEmail: string;
+  }): Promise<void> {
+    const batches = leagueScheduledBatchesStore.read() ?? [];
+    const target = batches.find((b) => b.id === params.batchId);
+
+    if (isSupabaseConfigured() && import.meta.env.MODE !== 'test') {
+      const client = getSupabaseClient();
+      if (client && typeof client.rpc === 'function') {
+        const rpc = client.rpc.bind(client) as unknown as (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ error: { message?: string } | null }>;
+        const { error } = await rpc('admin_cancel_league_scheduled_batch', {
+          p_batch_id: params.batchId,
+        });
+        if (error && !/not found/i.test(error.message ?? '')) {
+          throw new Error(error.message ?? 'Unable to cancel scheduled batch.');
+        }
+      }
+    }
+
+    if (target) {
+      const nowIso = new Date().toISOString();
+      leagueScheduledBatchesStore.write(
+        batches.map((b) =>
+          b.id === params.batchId
+            ? { ...b, status: 'cancelled' as const, updatedAt: nowIso }
+            : b,
+        ),
+      );
+      await logAdminAction({
+        adminId: params.adminId,
+        adminEmail: params.adminEmail,
+        actionType: 'league_season_manage',
+        targetType: 'league_season',
+        targetId: params.batchId,
+        details: { status: 'cancelled' },
+        reason: `Cancelled scheduled batch ${target.title}`,
+      });
+    }
+  },
+
+  markScheduledBatchCancelled(batchId: string) {
+    const batches = leagueScheduledBatchesStore.read() ?? [];
+    if (!batches.some((b) => b.id === batchId && b.status === 'scheduled')) {
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    leagueScheduledBatchesStore.write(
+      batches.map((b) =>
+        b.id === batchId
+          ? { ...b, status: 'cancelled' as const, updatedAt: nowIso }
+          : b,
+      ),
+    );
   },
 
   markScheduledBatchActivated(batchId: string, seasonId: string) {
