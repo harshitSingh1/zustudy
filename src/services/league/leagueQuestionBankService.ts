@@ -946,6 +946,7 @@ export const leagueQuestionBankService = {
       createdAt: nowIso,
     };
 
+    const existingBatches = leagueUploadBatchesStore.read() ?? [];
     leagueUploadBatchesStore.write([batchRecord, ...existingBatches]);
     await syncBankQuestionsBestEffort(toInsert);
 

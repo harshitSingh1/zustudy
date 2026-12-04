@@ -34,10 +34,10 @@ BEGIN
   INTO v_conflict_title, v_conflict_start, v_conflict_end
   FROM public.league_seasons s
   WHERE s.type = p_season_type
-    AND s.status <> 'archived'
+    AND s.status NOT IN ('archived', 'completed')
+    AND s.end_at > p_now
     AND (p_exclude_season_id IS NULL OR s.id <> p_exclude_season_id)
-    AND s.start_at < p_end_at
-    AND s.end_at > p_start_at
+    AND p_start_at < s.end_at
   ORDER BY s.end_at DESC
   LIMIT 1;
 
@@ -58,8 +58,7 @@ BEGIN
     AND b.status = 'scheduled'
     AND b.season_end_at > p_now
     AND (p_exclude_batch_id IS NULL OR b.id <> p_exclude_batch_id)
-    AND b.season_start_at < p_end_at
-    AND b.season_end_at > p_start_at
+    AND p_start_at < b.season_end_at
   ORDER BY b.season_end_at DESC
   LIMIT 1;
 

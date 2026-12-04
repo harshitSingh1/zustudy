@@ -4,7 +4,10 @@ import { DEMO_USER_ID } from '@/lib/constants/app';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { saveResumableLeagueProgress, finalizeDueLeagueExams, isSecureLeagueAvailable } from '@/services/league/leagueExamSecurity';
 import { finalizeKnockoutMatch } from '@/services/league/knockoutMatchEngine';
-import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
+import {
+  leagueQuestionBankService,
+  serializeLeagueQuestionForRpc,
+} from '@/services/league/leagueQuestionBankService';
 import { logAdminAction } from '@/services/admin/adminAuditService';
 import {
   getLeagueTierName,
@@ -18,6 +21,7 @@ import {
 } from '@/services/league/virtualOpponentEngine';
 import {
   createDefaultLeagueSeason,
+  findOverlappingLeagueSchedule,
   LEAGUE_EXAM_QUESTION_COUNT,
   resolveSeasonStatusByTime,
 } from '@/services/league/zustudyLeagueEngine';
@@ -1695,33 +1699,191 @@ export const leagueRepository = {
       if (client) {
         const { data: auth } = await client.auth.getSession();
         if (auth.session) {
-          const { data, error } = await client.from('league_seasons').select('*').order('start_at', { ascending: false });
-          if (error) return stored.map(s => ({ ...s, status: s.status === 'active' ? 'upcoming' as const : s.status }));
+          // Activate any due scheduled batches or due upcoming seasons on the server first
+          if (typeof client.rpc === 'function') {
+            try {
+              const rpc = client.rpc.bind(client) as unknown as (
+                fn: string,
+              ) => Promise<{ error?: unknown }>;
+              await rpc('activate_due_scheduled_league_content');
+            } catch {
+              // Best-effort RPC invocation; falls back to client-side evaluation if RPC is unavailable
+            }
+          }
+
+          const { data, error } = await client
+            .from('league_seasons')
+            .select('*')
+            .order('start_at', { ascending: false });
+          if (error) {
+            return stored.map((s) => ({
+              ...s,
+              status: s.status === 'active' ? ('upcoming' as const) : s.status,
+            }));
+          }
           const canonical: ZustudyLeagueSeasonRecord[] = [];
           // The hand-maintained Supabase schema does not describe every League table.
           // Narrow the remote payload at this boundary instead of letting select('*')
           // infer never[] or weakening the rest of the repository to any.
           type RemoteSeasonRow = {
-            id: string; type: 'weekly' | 'biweekly'; season_number: number;
-            title: string; start_at: string; end_at: string; timezone: string | null;
-            status: ZustudyLeagueSeasonRecord['status']; question_ids: unknown;
-            is_locked: boolean; created_by: string | null; created_at: string; updated_at: string;
+            id: string;
+            type: 'weekly' | 'biweekly';
+            season_number: number;
+            title: string;
+            start_at: string;
+            end_at: string;
+            timezone: string | null;
+            status: ZustudyLeagueSeasonRecord['status'];
+            question_ids: unknown;
+            is_locked: boolean;
+            created_by: string | null;
+            created_at: string;
+            updated_at: string;
           };
           const remoteRows = (data ?? []) as unknown as RemoteSeasonRow[];
           for (const row of remoteRows) {
-            const old = stored.find(s => s.id === row.id);
+            const old = stored.find((s) => s.id === row.id);
             const type = row.type as 'weekly' | 'biweekly';
-            const bankId = type === 'weekly' ? 'weekly_league' : 'biweekly_league';
-            const ids = Array.isArray(row.question_ids) ? row.question_ids.filter((id): id is string => typeof id === 'string') : [];
-            const snapshots: ZustudyLeagueSeasonRecord['questionSnapshots'] = [];
-            const inWindow = Date.parse(row.start_at) <= nowMs && nowMs < Date.parse(row.end_at);
-            const status = row.status === 'archived' ? 'archived' : nowMs >= Date.parse(row.end_at) ? 'completed'
-              : row.status === 'active' && inWindow && ids.length === 40 && new Set(ids).size === 40 ? 'active' : 'upcoming';
-            canonical.push({ ...old, id:row.id,type,seasonNumber:row.season_number,title:row.title,startAt:row.start_at,endAt:row.end_at,
-              timezone:row.timezone || 'Asia/Kolkata',status,bankId,questionIds:ids,questionSnapshots:snapshots,
-              difficultyDistribution: old?.difficultyDistribution ?? {easy:12,medium:20,hard:8},
-              isLocked:row.is_locked,createdBy:row.created_by ?? 'system',createdAt:row.created_at,updatedAt:row.updated_at });
+            const bankId =
+              type === 'weekly' ? 'weekly_league' : 'biweekly_league';
+            const ids = Array.isArray(row.question_ids)
+              ? row.question_ids.filter(
+                  (id): id is string => typeof id === 'string',
+                )
+              : [];
+            const snapshots: ZustudyLeagueSeasonRecord['questionSnapshots'] =
+              old?.questionSnapshots ?? [];
+            const inWindow =
+              Date.parse(row.start_at) <= nowMs &&
+              nowMs < Date.parse(row.end_at);
+            const hasValidQuestions =
+              ids.length === 40 && new Set(ids).size === 40;
+            const status =
+              row.status === 'archived'
+                ? 'archived'
+                : nowMs >= Date.parse(row.end_at)
+                  ? 'completed'
+                  : (row.status === 'active' || row.status === 'upcoming') &&
+                      inWindow &&
+                      hasValidQuestions
+                    ? 'active'
+                    : 'upcoming';
+            canonical.push({
+              ...old,
+              id: row.id,
+              type,
+              seasonNumber: row.season_number,
+              title: row.title,
+              startAt: row.start_at,
+              endAt: row.end_at,
+              timezone: row.timezone || 'Asia/Kolkata',
+              status,
+              bankId,
+              questionIds: ids,
+              questionSnapshots: snapshots,
+              difficultyDistribution: old?.difficultyDistribution ?? {
+                easy: 12,
+                medium: 20,
+                hard: 8,
+              },
+              isLocked: row.is_locked,
+              createdBy: row.created_by ?? 'system',
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+            });
           }
+
+          // Also activate any locally scheduled batches whose scheduledAt <= nowMs < seasonEndAt
+          // if no active season of that type exists yet (and sync to server if admin).
+          const localBatches = leagueQuestionBankService
+            .getScheduledBatches()
+            .filter((b) => b.status === 'scheduled')
+            .sort(
+              (a, b) =>
+                new Date(a.scheduledAt).getTime() -
+                new Date(b.scheduledAt).getTime(),
+            );
+          for (const batch of localBatches) {
+            const dueMs = new Date(batch.scheduledAt).getTime();
+            const endMs = new Date(batch.seasonEndAt).getTime();
+            if (endMs <= nowMs) {
+              leagueQuestionBankService.markScheduledBatchCancelled(batch.id);
+              continue;
+            }
+            if (dueMs > nowMs) continue;
+            const activeOfType = canonical.find(
+              (s) =>
+                s.type === batch.seasonType &&
+                s.status === 'active' &&
+                new Date(s.endAt).getTime() > nowMs,
+            );
+            const alreadyCreated = canonical.some(
+              (s) =>
+                s.scheduledBatchId === batch.id ||
+                (s.type === batch.seasonType &&
+                  s.seasonNumber === batch.seasonNumber &&
+                  s.status === 'active' &&
+                  s.startAt === batch.seasonStartAt),
+            );
+            if (alreadyCreated) {
+              const matched = canonical.find(
+                (s) =>
+                  s.scheduledBatchId === batch.id ||
+                  (s.type === batch.seasonType &&
+                    s.seasonNumber === batch.seasonNumber &&
+                    s.startAt === batch.seasonStartAt),
+              );
+              if (matched) {
+                leagueQuestionBankService.markScheduledBatchActivated(
+                  batch.id,
+                  matched.id,
+                );
+              }
+              continue;
+            }
+            if (activeOfType) {
+              if (dueMs < new Date(activeOfType.endAt).getTime()) {
+                leagueQuestionBankService.markScheduledBatchCancelled(batch.id);
+              }
+              continue;
+            }
+            try {
+              const maxSeasonNum = canonical
+                .filter((s) => s.type === batch.seasonType)
+                .reduce((m, s) => Math.max(m, s.seasonNumber), 0);
+              const targetNum = canonical.some(
+                (s) =>
+                  s.type === batch.seasonType &&
+                  s.seasonNumber === batch.seasonNumber,
+              )
+                ? maxSeasonNum + 1
+                : batch.seasonNumber;
+              const created = await createDefaultLeagueSeason({
+                type: batch.seasonType,
+                seasonNumber: targetNum,
+                title: batch.title,
+                startAt: batch.seasonStartAt,
+                endAt: batch.seasonEndAt,
+                questionIds: batch.questionIds,
+                scheduledBatchId: batch.id,
+                createdBy: batch.createdBy,
+                nowMs,
+              });
+              canonical.unshift(created);
+              leagueQuestionBankService.markScheduledBatchActivated(
+                batch.id,
+                created.id,
+              );
+              try {
+                await this.saveSeason(created);
+              } catch {
+                // Non-admin clients cannot write seasons remotely; local activation still reflects for the admin session
+              }
+            } catch {
+              // Ignore invalid batch
+            }
+          }
+
           leagueSeasonsStore.write(canonical);
           return canonical;
         }
@@ -1742,23 +1904,68 @@ export const leagueRepository = {
       return s;
     });
 
-    // 1. Activate any scheduled batches whose activation timestamp is due
-    const scheduledBatches = leagueQuestionBankService.getScheduledBatches();
+    // 1. Activate any scheduled batches whose activation timestamp is due (scheduledAt <= nowMs < seasonEndAt)
+    //    in chronological order, only when no active season of that type is currently running.
+    const scheduledBatches = [...leagueQuestionBankService.getScheduledBatches()].sort(
+      (a, b) =>
+        new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
+    );
     for (const batch of scheduledBatches) {
       if (batch.status !== 'scheduled') continue;
       const dueMs = new Date(batch.scheduledAt).getTime();
-      if (dueMs > nowMs) continue;
+      const endMs = new Date(batch.seasonEndAt).getTime();
+      if (endMs <= nowMs) {
+        leagueQuestionBankService.markScheduledBatchCancelled(batch.id);
+        modified = true;
+        continue;
+      }
 
       const alreadyCreated = refreshed.some(
         (s) => s.scheduledBatchId === batch.id,
       );
       if (alreadyCreated) continue;
 
+      const activeOfType = refreshed.find(
+        (s) =>
+          s.type === batch.seasonType &&
+          s.status === 'active' &&
+          new Date(s.endAt).getTime() > nowMs,
+      );
+      if (activeOfType) {
+        if (dueMs < new Date(activeOfType.endAt).getTime()) {
+          leagueQuestionBankService.markScheduledBatchCancelled(batch.id);
+          modified = true;
+        }
+        continue;
+      }
+      if (dueMs > nowMs) continue;
+
+      const existingOfType = refreshed.filter(
+        (s) => s.type === batch.seasonType,
+      );
+      const maxSeasonNum = existingOfType.reduce(
+        (m, s) => Math.max(m, s.seasonNumber),
+        0,
+      );
+      const hasDuplicateSeasonNum = existingOfType.some(
+        (s) => s.seasonNumber === batch.seasonNumber,
+      );
+      const targetSeasonNumber = hasDuplicateSeasonNum
+        ? maxSeasonNum + 1
+        : batch.seasonNumber;
+      const targetTitle =
+        hasDuplicateSeasonNum &&
+        /^(Weekly|Biweekly) League(?:\s*[-—]\s*Season\s+\d+)?$/i.test(
+          batch.title.trim(),
+        )
+          ? `${batch.seasonType === 'weekly' ? 'Weekly' : 'Biweekly'} League - Season ${targetSeasonNumber}`
+          : batch.title;
+
       try {
         const created = await createDefaultLeagueSeason({
           type: batch.seasonType,
-          seasonNumber: batch.seasonNumber,
-          title: batch.title,
+          seasonNumber: targetSeasonNumber,
+          title: targetTitle,
           startAt: batch.seasonStartAt,
           endAt: batch.seasonEndAt,
           questionIds: batch.questionIds,
@@ -1893,6 +2100,102 @@ export const leagueRepository = {
       throw new Error(
         'Cannot modify question set of a locked league season after student participation has started.',
       );
+    }
+
+    if (adminMeta && season.status !== 'archived') {
+      const bankId: 'weekly_league' | 'biweekly_league' =
+        season.type === 'weekly' ? 'weekly_league' : 'biweekly_league';
+      const overlap = findOverlappingLeagueSchedule({
+        type: season.type,
+        startAt: season.startAt,
+        endAt: season.endAt,
+        seasons: all,
+        scheduledBatches: leagueQuestionBankService.getScheduledBatches(bankId),
+        excludeSeasonId: season.id,
+      });
+      if (overlap) {
+        throw new Error(
+          `Schedule overlaps existing ${season.type} ${overlap.conflictKind === 'season' ? 'season' : 'scheduled batch'} "${overlap.conflictTitle}" (ends ${new Date(overlap.conflictEndAt).toLocaleString()}). Choose a start time on or after ${new Date(overlap.conflictEndAt).toLocaleString()}.`,
+        );
+      }
+    }
+
+    if (isSupabaseConfigured() && import.meta.env.MODE !== 'test') {
+      const client = getSupabaseClient();
+      if (client && typeof client.rpc === 'function') {
+        const bankId: 'weekly_league' | 'biweekly_league' =
+          season.type === 'weekly' ? 'weekly_league' : 'biweekly_league';
+        const bankQuestions = leagueQuestionBankService.getBankQuestions({
+          bankId,
+        });
+        const qMap = new Map(bankQuestions.map((q) => [q.questionId, q]));
+        const resolvedQuestions = season.questionIds
+          .map((id) => qMap.get(id))
+          .filter((q): q is NonNullable<typeof q> => Boolean(q));
+
+        const rpc = client.rpc.bind(client) as unknown as (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{
+          data: unknown;
+          error: { code?: string; message?: string } | null;
+        }>;
+        const { error } = await rpc('admin_save_league_season', {
+          p_id: season.id,
+          p_type: season.type,
+          p_season_number: season.seasonNumber,
+          p_title: season.title,
+          p_start_at: season.startAt,
+          p_end_at: season.endAt,
+          p_status: season.status,
+          p_question_ids: season.questionIds,
+          p_difficulty_distribution: season.difficultyDistribution,
+          p_questions: resolvedQuestions.map(serializeLeagueQuestionForRpc),
+          p_reason:
+            adminMeta?.reason ??
+            `Saved ${season.type} league season ${season.id}`,
+        });
+        if (error) {
+          const msg = error.message ?? 'Unable to save league season on server.';
+          if (
+            error.code !== '42883' &&
+            error.code !== 'PGRST202' &&
+            !/Could not find the function/i.test(msg)
+          ) {
+            throw new Error(msg);
+          }
+          // Fallback to direct table upsert if admin_save_league_season RPC is not yet applied
+          const { error: upsertErr } = await (
+            client.from('league_seasons') as unknown as {
+              upsert: (
+                row: Record<string, unknown>,
+                opts: { onConflict: string },
+              ) => Promise<{ error?: { message?: string } | null }>;
+            }
+          ).upsert(
+            {
+              id: season.id,
+              type: season.type,
+              season_number: season.seasonNumber,
+              title: season.title,
+              start_at: season.startAt,
+              end_at: season.endAt,
+              timezone: season.timezone || 'Asia/Kolkata',
+              status: season.status,
+              question_ids: season.questionIds,
+              difficulty_distribution: season.difficultyDistribution,
+              is_locked: season.isLocked,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'id' },
+          );
+          if (upsertErr && adminMeta) {
+            throw new Error(
+              upsertErr.message ?? 'Unable to save league season to database.',
+            );
+          }
+        }
+      }
     }
 
     const next = [season, ...all.filter((s) => s.id !== season.id)];

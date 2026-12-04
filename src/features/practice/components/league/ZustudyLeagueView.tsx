@@ -131,6 +131,9 @@ export function ZustudyLeagueView() {
   const refreshSharedLeaderboards = useLeagueStore(
     (s) => s.refreshSharedLeaderboards,
   );
+  const refreshSeasonsAndRotation = useLeagueStore(
+    (s) => s.refreshSeasonsAndRotation,
+  );
 
   const [selectedLeaderboardTab, setSelectedLeaderboardTab] = useState<
     ZustudyLeagueType
@@ -210,25 +213,41 @@ export function ZustudyLeagueView() {
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      setNowMs(Date.now());
+      const tickNow = Date.now();
+      setNowMs(tickNow);
+      void refreshSeasonsAndRotation(tickNow);
     }, 10_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [refreshSeasonsAndRotation]);
 
   const weeklySeason = useMemo(
     () =>
       seasons.find((s) => s.type === 'weekly' && s.status === 'active') ??
+      seasons.find(
+        (s) =>
+          s.type === 'weekly' &&
+          s.status !== 'archived' &&
+          Date.parse(s.startAt) <= nowMs &&
+          Date.parse(s.endAt) > nowMs,
+      ) ??
       seasons.find((s) => s.type === 'weekly' && s.status !== 'archived') ??
       null,
-    [seasons],
+    [seasons, nowMs],
   );
 
   const biweeklySeason = useMemo(
     () =>
       seasons.find((s) => s.type === 'biweekly' && s.status === 'active') ??
+      seasons.find(
+        (s) =>
+          s.type === 'biweekly' &&
+          s.status !== 'archived' &&
+          Date.parse(s.startAt) <= nowMs &&
+          Date.parse(s.endAt) > nowMs,
+      ) ??
       seasons.find((s) => s.type === 'biweekly' && s.status !== 'archived') ??
       null,
-    [seasons],
+    [seasons, nowMs],
   );
 
   const weeklyParticipation = useMemo(() => {

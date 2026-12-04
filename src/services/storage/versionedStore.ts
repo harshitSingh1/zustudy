@@ -178,16 +178,17 @@ export function createVersionedStore<T>(
       try {
         window.localStorage.setItem(storageKey, encoded);
       } catch (error) {
+        let finalError: unknown = error;
         if (isQuotaError(error)) {
           try {
             compactExistingLargeStores();
             window.localStorage.setItem(storageKey, encoded);
             return;
           } catch (retryError) {
-            error = retryError;
+            finalError = retryError;
           }
         }
-        const reason = error instanceof Error ? error.name : 'UnknownError';
+        const reason = finalError instanceof Error ? finalError.name : 'UnknownError';
         throw new RepositoryError('storage', `Could not write ${key} (${reason})`);
       }
     },

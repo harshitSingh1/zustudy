@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Trophy,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { ZCoinIcon } from '@/components/commerce/ZCoinIcon';
 import { Badge } from '@/components/ui/badge';
@@ -26,7 +27,12 @@ import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { commerceRepository } from '@/services/commerce/commerceRepository';
 import { mergeLeagueLeaderboardWithCompetitors } from '@/services/league/leaguePracticeCompetitors';
 import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
-import { buildLeagueSeasonLeaderboard } from '@/services/league/zustudyLeagueEngine';
+import {
+  buildLeagueSeasonLeaderboard,
+  computeNextLeagueSeasonNumber,
+  getEarliestAllowedStartMs,
+  toLocalDateTimeInputValue,
+} from '@/services/league/zustudyLeagueEngine';
 import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
@@ -57,27 +63,32 @@ export function AdminLeaguePage() {
   const [newCompType, setNewCompType] = useState<ZustudyLeagueType>('weekly');
   const [newTitle, setNewTitle] = useState('');
   const [newStartsAt, setNewStartsAt] = useState(() =>
-    new Date().toISOString().slice(0, 16),
+    toLocalDateTimeInputValue(new Date()),
   );
-  const [newEndsAt, setNewEndsAt] = useState(() => {
-    const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    return d.toISOString().slice(0, 16);
-  });
+  const [newEndsAt, setNewEndsAt] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
+  );
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
 
   // Scheduled rotation form
   const [schedType, setSchedType] = useState<ZustudyLeagueType>('weekly');
   const [schedTitle, setSchedTitle] = useState('');
   const [schedAt, setSchedAt] = useState(() =>
-    new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+    toLocalDateTimeInputValue(new Date()),
   );
   const [schedRevision, setSchedRevision] = useState(0);
 
   useEffect(() => {
     if (!isHydrated) {
       void hydrateLeagueHub();
+    } else {
+      void refreshSeasonsAndRotation();
     }
-  }, [isHydrated, hydrateLeagueHub]);
+    void leagueQuestionBankService.fetchRemoteScheduledBatches().then(() => {
+      setSchedRevision((r) => r + 1);
+      void refreshSeasonsAndRotation();
+    });
+  }, [isHydrated, hydrateLeagueHub, refreshSeasonsAndRotation]);
 
   useEffect(() => {
     if (!selectedSeasonId && seasons.length > 0) {
@@ -85,30 +96,100 @@ export function AdminLeaguePage() {
     }
   }, [seasons, selectedSeasonId]);
 
+  const scheduledBatches = leagueQuestionBankService.getScheduledBatches();
+
+  const schedEarliestStartMs = getEarliestAllowedStartMs({
+    type: schedType,
+    seasons,
+    scheduledBatches,
+  });
+  const schedMinInput = schedEarliestStartMs
+    ? toLocalDateTimeInputValue(schedEarliestStartMs)
+    : undefined;
+
+  const createEarliestStartMs = getEarliestAllowedStartMs({
+    type: newCompType,
+    seasons,
+    scheduledBatches,
+  });
+  const createMinInput = createEarliestStartMs
+    ? toLocalDateTimeInputValue(createEarliestStartMs)
+    : undefined;
+
+  useEffect(() => {
+    if (!schedEarliestStartMs) return;
+    const currentMs = Date.parse(schedAt);
+    if (!Number.isFinite(currentMs) || currentMs < schedEarliestStartMs) {
+      setSchedAt(toLocalDateTimeInputValue(schedEarliestStartMs));
+    }
+  }, [schedEarliestStartMs, schedType, schedAt]);
+
+  useEffect(() => {
+    if (!createEarliestStartMs) return;
+    const currentStartMs = Date.parse(newStartsAt);
+    if (!Number.isFinite(currentStartMs) || currentStartMs < createEarliestStartMs) {
+      const durationDays = newCompType === 'weekly' ? 7 : 14;
+      setNewStartsAt(toLocalDateTimeInputValue(createEarliestStartMs));
+      setNewEndsAt(
+        toLocalDateTimeInputValue(
+          createEarliestStartMs + durationDays * 24 * 60 * 60 * 1000,
+        ),
+      );
+    }
+  }, [createEarliestStartMs, newCompType, newStartsAt]);
+
   const handleCreateSeason = async (e: React.FormEvent) => {
     e.preventDefault();
-    const existingOfType = seasons.filter((s) => s.type === newCompType);
-    const nextSeasonNumber =
-      existingOfType.reduce((max, s) => Math.max(max, s.seasonNumber), 0) + 1;
+    try {
+      const startDate = new Date(newStartsAt);
+      const endDate = new Date(newEndsAt);
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime())
+      ) {
+        throw new Error('Please choose valid season start and end timestamps.');
+      }
+      if (endDate.getTime() <= startDate.getTime()) {
+        throw new Error('Season end time must be after start time.');
+      }
+      if (endDate.getTime() <= Date.now()) {
+        throw new Error(
+          'Season deadline has already passed. Choose an end time in the future.',
+        );
+      }
 
-    const created = await adminCreateSeason({
-      type: newCompType,
-      seasonNumber: nextSeasonNumber,
-      title:
-        newTitle.trim() ||
-        (newCompType === 'weekly'
-          ? `Weekly League - Season ${nextSeasonNumber}`
-          : `Biweekly League - Season ${nextSeasonNumber}`),
-      startAt: new Date(newStartsAt).toISOString(),
-      endAt: new Date(newEndsAt).toISOString(),
-      adminId,
-      adminEmail,
-    });
-    setSelectedSeasonId(created.id);
-    setNewTitle('');
-    notify.success(
-      `Created ${created.title} (Season #${created.seasonNumber}) with 40 verified published MCQs.`,
-    );
+      const nextSeasonNumber = computeNextLeagueSeasonNumber({
+        type: newCompType,
+        seasons,
+        scheduledBatches,
+      });
+
+      const created = await adminCreateSeason({
+        type: newCompType,
+        seasonNumber: nextSeasonNumber,
+        title:
+          newTitle.trim() ||
+          (newCompType === 'weekly'
+            ? `Weekly League - Season ${nextSeasonNumber}`
+            : `Biweekly League - Season ${nextSeasonNumber}`),
+        startAt: startDate.toISOString(),
+        endAt: endDate.toISOString(),
+        adminId,
+        adminEmail,
+      });
+      await refreshSeasonsAndRotation();
+      setSelectedSeasonId(created.id);
+      setNewTitle('');
+      notify.success(
+        created.status === 'active'
+          ? `Published and activated ${created.title} (Season #${created.seasonNumber}) with 40 verified published MCQs.`
+          : `Scheduled ${created.title} (Season #${created.seasonNumber}) for ${startDate.toLocaleString()}.`,
+      );
+    } catch (err) {
+      notify.error(
+        err instanceof Error ? err.message : 'Unable to create league season.',
+      );
+    }
   };
 
   const selectedSeason =
@@ -136,25 +217,22 @@ export function AdminLeaguePage() {
         Date.now() >= Date.parse(selectedSeason.endAt)),
   );
 
-  const scheduledBatches = leagueQuestionBankService.getScheduledBatches();
-
   const handleScheduleBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const existingOfType = seasons.filter((s) => s.type === schedType);
-      const existingBatches = scheduledBatches.filter(
-        (b) => b.seasonType === schedType,
-      );
-      const nextNum =
-        Math.max(
-          existingOfType.reduce((m, s) => Math.max(m, s.seasonNumber), 0),
-          existingBatches.reduce((m, b) => Math.max(m, b.seasonNumber), 0),
-        ) + 1;
       const startDate = new Date(schedAt);
+      if (Number.isNaN(startDate.getTime())) {
+        throw new Error('Please choose a valid activation date and time.');
+      }
       const durationDays = schedType === 'weekly' ? 7 : 14;
       const endDate = new Date(
         startDate.getTime() + durationDays * 24 * 60 * 60 * 1000,
       );
+      const nextNum = computeNextLeagueSeasonNumber({
+        type: schedType,
+        seasons,
+        scheduledBatches,
+      });
       const batch = await leagueQuestionBankService.createScheduledLeagueBatch({
         seasonType: schedType,
         seasonNumber: nextNum,
@@ -164,16 +242,36 @@ export function AdminLeaguePage() {
         scheduledAt: startDate.toISOString(),
         seasonStartAt: startDate.toISOString(),
         seasonEndAt: endDate.toISOString(),
+        existingSeasons: seasons,
         adminId,
         adminEmail,
       });
       setSchedTitle('');
-      setSchedRevision((r) => r + 1);
       await refreshSeasonsAndRotation();
-      notify.success(`Scheduled ${batch.title} with 40 verified bank MCQs.`);
+      setSchedRevision((r) => r + 1);
+      const activatedImmediately =
+        startDate.getTime() <= Date.now() && endDate.getTime() > Date.now();
+      notify.success(
+        activatedImmediately
+          ? `Published and activated ${batch.title} immediately with 40 verified bank MCQs.`
+          : `Scheduled ${batch.title} for ${startDate.toLocaleString()} with 40 verified bank MCQs.`,
+      );
     } catch (err) {
       notify.error(
         err instanceof Error ? err.message : 'Unable to schedule batch.',
+      );
+    }
+  };
+
+  const handleCancelScheduledBatch = async (batchId: string, title: string) => {
+    try {
+      await leagueQuestionBankService.cancelScheduledBatch(batchId);
+      setSchedRevision((r) => r + 1);
+      await refreshSeasonsAndRotation();
+      notify.info(`Cancelled scheduled batch "${title}".`);
+    } catch (err) {
+      notify.error(
+        err instanceof Error ? err.message : 'Unable to cancel scheduled batch.',
       );
     }
   };
@@ -291,9 +389,13 @@ export function AdminLeaguePage() {
             variant="outline"
             size="xs"
             onClick={() => {
-              void refreshSeasonsAndRotation();
-              setSchedRevision((r) => r + 1);
-              notify.info('Checked scheduled season rotation queue.');
+              void leagueQuestionBankService
+                .fetchRemoteScheduledBatches()
+                .then(() => {
+                  void refreshSeasonsAndRotation();
+                  setSchedRevision((r) => r + 1);
+                  notify.info('Checked scheduled season rotation queue.');
+                });
             }}
             data-testid="admin-run-rotation-check-btn"
           >
@@ -301,6 +403,17 @@ export function AdminLeaguePage() {
             Check Due Batches
           </Button>
         </div>
+
+        {schedEarliestStartMs && (
+          <p
+            className="text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+            data-testid="admin-schedule-earliest-hint"
+          >
+            Earliest non-overlapping start for{' '}
+            {schedType === 'weekly' ? 'Weekly' : 'Biweekly'} League:{' '}
+            {new Date(schedEarliestStartMs).toLocaleString()}
+          </p>
+        )}
 
         <form
           onSubmit={(e) => void handleScheduleBatch(e)}
@@ -338,8 +451,10 @@ export function AdminLeaguePage() {
             <Input
               type="datetime-local"
               value={schedAt}
+              min={schedMinInput}
               onChange={(e) => setSchedAt(e.target.value)}
               className="text-xs"
+              data-testid="admin-schedule-datetime-input"
             />
           </div>
           <Button type="submit" size="sm" data-testid="admin-schedule-batch-btn">
@@ -349,7 +464,7 @@ export function AdminLeaguePage() {
 
         {scheduledBatches.length > 0 && (
           <div className="divide-y divide-border rounded-xl border border-border text-xs">
-            {scheduledBatches.slice(0, 6).map((b) => (
+            {scheduledBatches.slice(0, 8).map((b) => (
               <div
                 key={`${b.id}-${schedRevision}`}
                 className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
@@ -358,12 +473,37 @@ export function AdminLeaguePage() {
                   <span className="font-bold text-text-primary">{b.title}</span>
                   <span className="ml-2 font-mono text-[11px] text-text-muted">
                     ({b.questionIds.length} MCQs •{' '}
-                    {new Date(b.scheduledAt).toLocaleString()})
+                    {new Date(b.seasonStartAt).toLocaleString()} –{' '}
+                    {new Date(b.seasonEndAt).toLocaleString()})
                   </span>
                 </div>
-                <Badge variant={b.status === 'activated' ? 'success' : 'warning'}>
-                  {b.status}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge
+                    variant={
+                      b.status === 'activated'
+                        ? 'success'
+                        : b.status === 'cancelled'
+                          ? 'default'
+                          : 'warning'
+                    }
+                  >
+                    {b.status}
+                  </Badge>
+                  {b.status === 'scheduled' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() =>
+                        void handleCancelScheduledBatch(b.id, b.title)
+                      }
+                      data-testid={`admin-cancel-scheduled-batch-${b.id}`}
+                    >
+                      <XCircle className="h-3.5 w-3.5 mr-1" />
+                      Cancel
+                    </Button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -389,6 +529,17 @@ export function AdminLeaguePage() {
           </div>
         </div>
 
+        {createEarliestStartMs && (
+          <p
+            className="text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+            data-testid="admin-create-earliest-hint"
+          >
+            Earliest non-overlapping start for{' '}
+            {newCompType === 'weekly' ? 'Weekly' : 'Biweekly'} League:{' '}
+            {new Date(createEarliestStartMs).toLocaleString()}
+          </p>
+        )}
+
         <form
           onSubmit={handleCreateSeason}
           className="grid grid-cols-1 gap-4 sm:grid-cols-5 sm:items-end"
@@ -403,10 +554,17 @@ export function AdminLeaguePage() {
                 const nextType = e.target.value as ZustudyLeagueType;
                 setNewCompType(nextType);
                 const days = nextType === 'weekly' ? 7 : 14;
+                const baseStartMs =
+                  getEarliestAllowedStartMs({
+                    type: nextType,
+                    seasons,
+                    scheduledBatches,
+                  }) ?? Date.now();
+                setNewStartsAt(toLocalDateTimeInputValue(baseStartMs));
                 setNewEndsAt(
-                  new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-                    .toISOString()
-                    .slice(0, 16),
+                  toLocalDateTimeInputValue(
+                    baseStartMs + days * 24 * 60 * 60 * 1000,
+                  ),
                 );
               }}
               className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-text-primary"
@@ -441,8 +599,22 @@ export function AdminLeaguePage() {
             <Input
               type="datetime-local"
               value={newStartsAt}
-              onChange={(e) => setNewStartsAt(e.target.value)}
+              min={createMinInput}
+              onChange={(e) => {
+                const nextStart = e.target.value;
+                setNewStartsAt(nextStart);
+                const parsedStart = Date.parse(nextStart);
+                if (Number.isFinite(parsedStart)) {
+                  const days = newCompType === 'weekly' ? 7 : 14;
+                  setNewEndsAt(
+                    toLocalDateTimeInputValue(
+                      parsedStart + days * 24 * 60 * 60 * 1000,
+                    ),
+                  );
+                }
+              }}
               className="text-xs"
+              data-testid="admin-season-start-input"
             />
           </div>
 
@@ -453,8 +625,10 @@ export function AdminLeaguePage() {
             <Input
               type="datetime-local"
               value={newEndsAt}
+              min={newStartsAt}
               onChange={(e) => setNewEndsAt(e.target.value)}
               className="text-xs"
+              data-testid="admin-season-end-input"
             />
           </div>
 

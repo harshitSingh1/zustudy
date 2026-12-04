@@ -98,6 +98,7 @@ export function findOverlappingLeagueSchedule(params: {
   excludeBatchId?: string;
   nowMs?: number;
 }): LeagueScheduleOverlapConflict | null {
+  const nowMs = params.nowMs ?? Date.now();
   const startMs =
     typeof params.startAt === 'number'
       ? params.startAt
@@ -109,12 +110,19 @@ export function findOverlappingLeagueSchedule(params: {
   }
 
   for (const season of params.seasons ?? []) {
-    if (season.type !== params.type || season.status === 'archived') continue;
+    if (
+      season.type !== params.type ||
+      season.status === 'archived' ||
+      season.status === 'completed'
+    ) {
+      continue;
+    }
     if (params.excludeSeasonId && season.id === params.excludeSeasonId) continue;
     const sStart = Date.parse(season.startAt);
     const sEnd = Date.parse(season.endAt);
     if (!Number.isFinite(sStart) || !Number.isFinite(sEnd)) continue;
-    if (startMs < sEnd && endMs > sStart) {
+    if (sEnd <= nowMs) continue;
+    if (startMs < sEnd) {
       return {
         conflictId: season.id,
         conflictTitle: season.title,
@@ -133,8 +141,8 @@ export function findOverlappingLeagueSchedule(params: {
     const bStart = Date.parse(batch.seasonStartAt);
     const bEnd = Date.parse(batch.seasonEndAt);
     if (!Number.isFinite(bStart) || !Number.isFinite(bEnd)) continue;
-    if (params.nowMs !== undefined && bEnd <= params.nowMs) continue;
-    if (startMs < bEnd && endMs > bStart) {
+    if (bEnd <= nowMs) continue;
+    if (startMs < bEnd) {
       return {
         conflictId: batch.id,
         conflictTitle: batch.title,
@@ -158,9 +166,15 @@ export function getEarliestAllowedStartMs(params: {
   let maxEndMs: number | null = null;
 
   for (const season of params.seasons ?? []) {
-    if (season.type !== params.type || season.status === 'archived') continue;
+    if (
+      season.type !== params.type ||
+      season.status === 'archived' ||
+      season.status === 'completed'
+    ) {
+      continue;
+    }
     const endMs = Date.parse(season.endAt);
-    if (!Number.isFinite(endMs)) continue;
+    if (!Number.isFinite(endMs) || endMs <= nowMs) continue;
     if (maxEndMs === null || endMs > maxEndMs) {
       maxEndMs = endMs;
     }

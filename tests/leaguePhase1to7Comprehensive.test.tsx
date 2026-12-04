@@ -787,6 +787,107 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       expect(s2!.questionSnapshots[0]!.questionId).toBe('WL-SCHED-Q001');
     });
 
+    it('Scenario 27b: Past-start scheduled league with future deadline publishes immediately and rejects overlapping / lower-date schedules for the same league type', async () => {
+      // Import 80 fresh questions so we can schedule Season 48 and Season 49
+      const fresh80 = Array.from({ length: 80 }, (_, i) => ({
+        question_id: `WL-S48-Q${String(i + 1).padStart(3, '0')}`,
+        category: 'Overlap Guard',
+        difficulty: i % 3 === 0 ? 'easy' : i % 3 === 1 ? 'medium' : 'hard',
+        question: { en: `Overlap Q${i + 1}: 20 + ${i}?`, hi: `ओवरलैप Q${i + 1}: 20 + ${i}?` },
+        options: {
+          A: { en: String(20 + i), hi: String(20 + i) },
+          B: { en: String(21 + i), hi: String(21 + i) },
+          C: { en: String(22 + i), hi: String(22 + i) },
+          D: { en: String(23 + i), hi: String(23 + i) },
+        },
+        correct_option: 'A',
+        explanation: { en: `Answer is ${20 + i}.`, hi: `उत्तर ${20 + i} है।` },
+        status: 'published',
+      }));
+      const p = leagueQuestionBankService.previewBulkImport({
+        bankId: 'weekly_league',
+        format: 'json',
+        fileName: 'weekly_s48_49.json',
+        content: JSON.stringify(fresh80),
+      });
+      await leagueQuestionBankService.commitBulkImport({
+        preview: p,
+        adminId: 'admin-1',
+        adminEmail: 'admin@zustudy.com',
+      });
+
+      const now = Date.parse('2026-12-06T10:15:00.000Z');
+      // Previous Season 47 ended yesterday
+      const endedS47 = await createDefaultLeagueSeason({
+        type: 'weekly',
+        seasonNumber: 47,
+        startAt: '2026-11-28T10:00:00.000Z',
+        endAt: '2026-12-05T10:00:00.000Z',
+        nowMs: now - 8 * 24 * 60 * 60 * 1000,
+      });
+      endedS47.status = 'completed';
+      await leagueRepository.saveSeason(endedS47);
+
+      // Admin schedules Season 48 with a start time 15 minutes in the past (Dec 6 10:00) and end date Dec 13 10:00
+      const s48Start = '2026-12-06T10:00:00.000Z';
+      const s48End = '2026-12-13T10:00:00.000Z';
+      await leagueQuestionBankService.createScheduledLeagueBatch({
+        seasonType: 'weekly',
+        seasonNumber: 48,
+        title: 'Weekly League - Season 48',
+        scheduledAt: s48Start,
+        seasonStartAt: s48Start,
+        seasonEndAt: s48End,
+        questionIds: fresh80.slice(0, 40).map((q) => q.question_id),
+        existingSeasons: [endedS47],
+        nowMs: now,
+        adminId: 'admin-1',
+        adminEmail: 'admin@zustudy.com',
+      });
+
+      // Because scheduled time (10:00) has passed (now is 10:15) while deadline (Dec 13) is still active, it immediately publishes!
+      const seasonsAfterS48 = await leagueRepository.ensureActiveLeagueSeasons(now);
+      const activeS48 = seasonsAfterS48.find(
+        (s) => s.type === 'weekly' && s.seasonNumber === 48,
+      );
+      expect(activeS48).toBeDefined();
+      expect(activeS48!.status).toBe('active');
+
+      // Attempting to schedule another Weekly League with a start date lower than Dec 13 (e.g. Dec 10) must be rejected!
+      await expect(
+        leagueQuestionBankService.createScheduledLeagueBatch({
+          seasonType: 'weekly',
+          seasonNumber: 49,
+          title: 'Weekly League - Overlapping',
+          scheduledAt: '2026-12-10T10:00:00.000Z',
+          seasonStartAt: '2026-12-10T10:00:00.000Z',
+          seasonEndAt: '2026-12-17T10:00:00.000Z',
+          questionIds: fresh80.slice(40, 80).map((q) => q.question_id),
+          existingSeasons: seasonsAfterS48,
+          nowMs: now,
+          adminId: 'admin-1',
+          adminEmail: 'admin@zustudy.com',
+        }),
+      ).rejects.toThrow(/overlaps existing weekly/i);
+
+      // Scheduling on or after Dec 13 succeeds cleanly
+      const validNextBatch = await leagueQuestionBankService.createScheduledLeagueBatch({
+        seasonType: 'weekly',
+        seasonNumber: 49,
+        title: 'Weekly League - Season 49',
+        scheduledAt: '2026-12-13T10:00:00.000Z',
+        seasonStartAt: '2026-12-13T10:00:00.000Z',
+        seasonEndAt: '2026-12-20T10:00:00.000Z',
+        questionIds: fresh80.slice(40, 80).map((q) => q.question_id),
+        existingSeasons: seasonsAfterS48,
+        nowMs: now,
+        adminId: 'admin-1',
+        adminEmail: 'admin@zustudy.com',
+      });
+      expect(validNextBatch.seasonNumber).toBe(49);
+      expect(validNextBatch.status).toBe('scheduled');
+    });
+
     it('Scenario 28 & 29: Season locks immediately on first attempt & breaks equal-score ties by earliest timestamp', async () => {
       const season = await createDefaultLeagueSeason({ type: 'biweekly', nowMs: 1000 });
       expect(season.isLocked).toBe(false);
