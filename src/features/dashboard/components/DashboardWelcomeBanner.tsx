@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, Edit3, Target, UserRound } from 'lucide-react';
+import { Calendar, Edit3, Sparkles, Target, UserRound } from 'lucide-react';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
 import { ContextualHelpButton } from '@/components/common/ContextualHelpButton';
 import { Badge } from '@/components/ui/badge';
@@ -127,7 +127,38 @@ export function DashboardWelcomeBanner({
           aria-hidden="true"
         />
 
-        <div className="flex w-full flex-col md:flex-row md:items-stretch">
+        {/* Decorative ambient glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-12 -left-12 size-44 rounded-full bg-primary/10 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -bottom-12 size-44 rounded-full bg-secondary/10 blur-3xl"
+        />
+
+        <div className="relative flex w-full flex-col md:flex-row md:items-stretch">
+          {/* LEFT DECORATIVE CYBER / ACADEMY GRAPHIC */}
+          <div
+            aria-hidden="true"
+            className="hidden w-28 shrink-0 flex-col items-center justify-center border-r border-border/60 bg-gradient-to-br from-primary/10 via-surface-subtle/50 to-secondary/10 p-4 lg:flex xl:w-32"
+          >
+            <div className="relative flex size-16 items-center justify-center">
+              {/* Outer rotating ring */}
+              <div className="absolute inset-0 animate-[spin_12s_linear_infinite] rounded-full border-2 border-dashed border-primary/40" />
+              {/* Inner counter-rotating ring */}
+              <div className="absolute inset-2 animate-[spin_18s_linear_infinite_reverse] rounded-full border border-secondary/40" />
+              {/* Central glowing core */}
+              <div className="relative flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary/20 to-secondary/20 shadow-inner backdrop-blur-sm">
+                <Sparkles className="size-6 animate-pulse text-primary" />
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-foreground-soft uppercase">
+              <span className="size-1.5 animate-ping rounded-full bg-success" />
+              <span>ACTIVE</span>
+            </div>
+          </div>
+
           {/* LEFT ZONE - Welcome & Daily Study Context */}
           <div
             data-tour-target="dashboard.welcome"

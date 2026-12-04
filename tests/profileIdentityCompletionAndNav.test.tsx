@@ -456,6 +456,10 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       expect(allSidebarAndMobileMoreRoutes).not.toContain(ROUTES.profile);
       expect(allSidebarAndMobileMoreRoutes).not.toContain(ROUTES.settings);
       expect(primaryNavItems[0]?.route).toBe(ROUTES.subjects);
+      const revisionIdx = secondaryNavItems.findIndex((i) => i.route === ROUTES.revision);
+      const missionsIdx = secondaryNavItems.findIndex((i) => i.route === ROUTES.missions);
+      expect(revisionIdx).toBeGreaterThanOrEqual(0);
+      expect(missionsIdx).toBe(revisionIdx + 1);
       expect(footerNavItems.map((i) => i.route)).toContain(ROUTES.appHelp);
 
       // Verify right DP dropdown contains strictly My Profile, Dashboard, Settings, Help & Support, and Sign Out

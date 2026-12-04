@@ -39,9 +39,9 @@ export const primaryNavItems: NavItem[] = [
 
 export const secondaryNavItems: NavItem[] = [
   { route: ROUTES.planner, labelKey: 'nav.planner', icon: CalendarCheck, matchPrefix: '/app/planner' },
-  { route: ROUTES.missions, labelKey: 'nav.missions', icon: ListChecks, matchPrefix: '/app/missions' },
   { route: ROUTES.community, labelKey: 'nav.community', icon: Users, matchPrefix: '/app/community' },
   { route: ROUTES.revision, labelKey: 'nav.revision', icon: Repeat, matchPrefix: '/app/revision' },
+  { route: ROUTES.missions, labelKey: 'nav.missions', icon: ListChecks, matchPrefix: '/app/missions' },
   { route: ROUTES.gamification, labelKey: 'nav.achievements', icon: Trophy, matchPrefix: '/app/gamification' },
 ];
 

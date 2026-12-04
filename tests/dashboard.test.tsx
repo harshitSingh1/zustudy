@@ -56,10 +56,10 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
       }),
     ).toBeInTheDocument();
 
-    // Empty timetable and empty subjects states
+    // Empty subjects state (Today's Study Plan and Study Planner & Routine removed from Dashboard)
     expect(
-      screen.getByText('No study sessions scheduled for today yet'),
-    ).toBeInTheDocument();
+      screen.queryByText('No study sessions scheduled for today yet'),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByText('No subjects added to your profile yet'),
     ).toBeInTheDocument();
@@ -289,11 +289,15 @@ describe('ZUSTUDY Brand Identity & Personalized Student Dashboard', () => {
     // Real streak of 1 day
     expect(screen.getByText('1 day streak')).toBeInTheDocument();
 
-    // Verify chronological ordering of timetable blocks (07:00 – 08:30 before 18:00 – 19:00)
-    const morningTime = screen.getByText('07:00 – 08:30');
-    const eveningTime = screen.getByText('18:00 – 19:00');
+    // Verify Your Subjects section appears before Weekly Progress section
+    const yourSubjectsHeading = screen.getByRole('heading', {
+      name: 'Your Subjects',
+    });
+    const weeklyProgressHeading = screen.getByRole('heading', {
+      name: 'Weekly Progress',
+    });
     expect(
-      morningTime.compareDocumentPosition(eveningTime) &
+      yourSubjectsHeading.compareDocumentPosition(weeklyProgressHeading) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });

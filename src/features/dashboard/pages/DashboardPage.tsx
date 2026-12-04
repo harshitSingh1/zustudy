@@ -6,10 +6,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DashboardGoalsConsistency } from '@/features/dashboard/components/DashboardGoalsConsistency';
-import { DashboardPlannerOverview } from '@/features/dashboard/components/DashboardPlannerOverview';
 import { DashboardPracticeOverview } from '@/features/dashboard/components/DashboardPracticeOverview';
 import { DashboardSubjectProgress } from '@/features/dashboard/components/DashboardSubjectProgress';
-import { DashboardTimetablePreview } from '@/features/dashboard/components/DashboardTimetablePreview';
 import { DashboardWelcomeBanner } from '@/features/dashboard/components/DashboardWelcomeBanner';
 import { LeagueProgressionCard } from '@/features/practice/components/league/LeagueProgressionCard';
 import { DashboardRevisionOverview } from '@/features/revision/components/DashboardRevisionOverview';
@@ -28,10 +26,7 @@ export function DashboardPage() {
   const snapshot = useDashboardStore((s) => s.snapshot);
   const loadDashboard = useDashboardStore((s) => s.loadDashboard);
 
-  const subjectsWithMetrics = useSubjectStore((s) => s.subjectsWithMetrics);
   const loadSubjects = useSubjectStore((s) => s.loadSubjects);
-
-  const masterBlocks = useTimetableStore((s) => s.masterBlocks);
   const loadTimetable = useTimetableStore((s) => s.loadTimetable);
 
   const loadConsistencyModule = useConsistencyStore(
@@ -95,42 +90,23 @@ export function DashboardPage() {
             />
           </div>
 
-          {/* ZONE 2: Today's Schedule & Adaptive Study Plan (Balanced 2-Column Layout) */}
-          <div
-            data-tour="dashboard-today-plan"
-            data-tour-target="dashboard.timetable"
-            className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
-          >
-            <div className="lg:col-span-7">
-              <DashboardTimetablePreview
-                blocks={snapshot.todayTimetableBlocks}
-              />
-            </div>
-            <div className="lg:col-span-5">
-              <DashboardPlannerOverview
-                snapshot={snapshot}
-                masterBlocks={masterBlocks}
-                subjectsWithMetrics={subjectsWithMetrics}
-              />
-            </div>
-          </div>
-
-          {/* ZONE 3: Weekly Consistency & Today's Active Subject Progress */}
-          <div
-            data-tour="dashboard-streak-xp"
-            data-tour-target="dashboard.streak-xp"
-          >
-            <DashboardGoalsConsistency
-              goalsSummary={snapshot.goalsAndConsistency}
-            />
-          </div>
-
+          {/* ZONE 2: Your Subjects */}
           <div
             data-tour="dashboard-subjects-progress"
             data-tour-target="dashboard.subjects"
           >
             <DashboardSubjectProgress
               subjectProgress={snapshot.subjectProgress}
+            />
+          </div>
+
+          {/* ZONE 3: Weekly Progress & Consistency */}
+          <div
+            data-tour="dashboard-streak-xp"
+            data-tour-target="dashboard.streak-xp"
+          >
+            <DashboardGoalsConsistency
+              goalsSummary={snapshot.goalsAndConsistency}
             />
           </div>
 
