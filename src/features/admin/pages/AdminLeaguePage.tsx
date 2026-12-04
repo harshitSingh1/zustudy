@@ -1,14 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
   CalendarClock,
+  CheckCircle2,
+  Download,
   Lock,
   PlusCircle,
   RefreshCw,
   ShieldCheck,
   Trophy,
+  Upload,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -26,7 +29,10 @@ import { ROUTES } from '@/lib/constants/routes';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { commerceRepository } from '@/services/commerce/commerceRepository';
 import { mergeLeagueLeaderboardWithCompetitors } from '@/services/league/leaguePracticeCompetitors';
-import { leagueQuestionBankService } from '@/services/league/leagueQuestionBankService';
+import {
+  getLeagueBankDisplayName,
+  leagueQuestionBankService,
+} from '@/services/league/leagueQuestionBankService';
 import {
   buildLeagueSeasonLeaderboard,
   computeNextLeagueSeasonNumber,
@@ -37,7 +43,11 @@ import { useAdminStore } from '@/store/useAdminStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCommerceStore } from '@/store/useCommerceStore';
 import { useLeagueStore } from '@/store/useLeagueStore';
-import type { ZustudyLeagueType } from '@/types/league';
+import type {
+  LeagueImportFormat,
+  LeagueImportPreview,
+  ZustudyLeagueType,
+} from '@/types/league';
 
 export function AdminLeaguePage() {
   const adminEmail =
@@ -77,6 +87,9 @@ export function AdminLeaguePage() {
     toLocalDateTimeInputValue(new Date()),
   );
   const [schedRevision, setSchedRevision] = useState(0);
+  const [schedUploadPreview, setSchedUploadPreview] =
+    useState<LeagueImportPreview | null>(null);
+  const schedFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isHydrated) {
@@ -97,6 +110,12 @@ export function AdminLeaguePage() {
   }, [seasons, selectedSeasonId]);
 
   const scheduledBatches = leagueQuestionBankService.getScheduledBatches();
+
+  const schedBankId =
+    schedType === 'weekly' ? 'weekly_league' : 'biweekly_league';
+  const schedBankValidCount = leagueQuestionBankService
+    .getBankQuestions({ bankId: schedBankId })
+    .filter((q) => q.status !== 'archived' && q.status !== 'draft').length;
 
   const schedEarliestStartMs = getEarliestAllowedStartMs({
     type: schedType,
@@ -217,6 +236,63 @@ export function AdminLeaguePage() {
         Date.now() >= Date.parse(selectedSeason.endAt)),
   );
 
+  const handleScheduleQuestionFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const lower = file.name.toLowerCase();
+    const format: LeagueImportFormat = lower.endsWith('.xlsx')
+      ? 'xlsx'
+      : lower.endsWith('.csv')
+        ? 'csv'
+        : 'json';
+
+    const content =
+      format === 'xlsx' ? await file.arrayBuffer() : await file.text();
+
+    const preview = leagueQuestionBankService.previewBulkImport({
+      bankId: schedBankId,
+      format,
+      fileName: file.name,
+      content,
+      actorId: adminId,
+      allowExistingBankQuestions: true,
+    });
+    setSchedUploadPreview(preview);
+
+    if (preview.fatalErrors.length > 0 || preview.validRecords === 0) {
+      notify.error(
+        `Uploaded "${file.name}" has ${preview.validRecords} valid questions and ${preview.invalidRecords + preview.fatalErrors.length} error(s). Review the error list below.`,
+      );
+    } else if (preview.validRecords >= 40) {
+      notify.success(
+        `Validated "${file.name}": ${preview.validRecords} valid questions ready (40 will be used for this scheduled batch${preview.invalidRecords > 0 ? `, ${preview.invalidRecords} invalid skipped` : ''}).`,
+      );
+    } else {
+      notify.info(
+        `Validated "${file.name}": ${preview.validRecords} valid questions from file + ${40 - preview.validRecords} remaining will be taken from ${getLeagueBankDisplayName(schedBankId)}.`,
+      );
+    }
+  };
+
+  const handleDownloadScheduleErrorReport = () => {
+    if (!schedUploadPreview) return;
+    const csv =
+      leagueQuestionBankService.generateErrorReportCsv(schedUploadPreview);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${schedBankId}_schedule_upload_errors.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
   const handleScheduleBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -233,6 +309,13 @@ export function AdminLeaguePage() {
         seasons,
         scheduledBatches,
       });
+      const { questionIds, uploadedUsedCount, bankFillCount } =
+        await leagueQuestionBankService.resolveScheduleBatchQuestionIds({
+          seasonType: schedType,
+          uploadPreview: schedUploadPreview,
+          adminId,
+          adminEmail,
+        });
       const batch = await leagueQuestionBankService.createScheduledLeagueBatch({
         seasonType: schedType,
         seasonNumber: nextNum,
@@ -242,19 +325,27 @@ export function AdminLeaguePage() {
         scheduledAt: startDate.toISOString(),
         seasonStartAt: startDate.toISOString(),
         seasonEndAt: endDate.toISOString(),
+        questionIds,
         existingSeasons: seasons,
         adminId,
         adminEmail,
       });
       setSchedTitle('');
+      setSchedUploadPreview(null);
       await refreshSeasonsAndRotation();
       setSchedRevision((r) => r + 1);
+      const sourceSummary =
+        uploadedUsedCount === 40
+          ? '40 MCQs from uploaded file'
+          : uploadedUsedCount > 0
+            ? `${uploadedUsedCount} uploaded MCQs + ${bankFillCount} from Question Bank`
+            : '40 MCQs from Question Bank';
       const activatedImmediately =
         startDate.getTime() <= Date.now() && endDate.getTime() > Date.now();
       notify.success(
         activatedImmediately
-          ? `Published and activated ${batch.title} immediately with 40 verified bank MCQs.`
-          : `Scheduled ${batch.title} for ${startDate.toLocaleString()} with 40 verified bank MCQs.`,
+          ? `Published and activated ${batch.title} immediately (${sourceSummary}).`
+          : `Scheduled ${batch.title} for ${startDate.toLocaleString()} (${sourceSummary}).`,
       );
     } catch (err) {
       notify.error(
@@ -265,7 +356,11 @@ export function AdminLeaguePage() {
 
   const handleCancelScheduledBatch = async (batchId: string, title: string) => {
     try {
-      await leagueQuestionBankService.cancelScheduledBatch(batchId);
+      await leagueQuestionBankService.cancelScheduledBatch({
+        batchId,
+        adminId,
+        adminEmail,
+      });
       setSchedRevision((r) => r + 1);
       await refreshSeasonsAndRotation();
       notify.info(`Cancelled scheduled batch "${title}".`);
@@ -380,8 +475,9 @@ export function AdminLeaguePage() {
                 Scheduled Season Content Rotation
               </h2>
               <p className="text-xs text-text-secondary">
-                Pre-schedule upcoming 40-MCQ Weekly (7d) or Biweekly (14d) batches
-                for automatic activation when due.
+                Upload questions to inspect errors and control the batch set
+                (takes 40 if ≥40 valid uploaded, or tops up remaining from the
+                Question Bank if &lt;40).
               </p>
             </div>
           </div>
@@ -417,49 +513,229 @@ export function AdminLeaguePage() {
 
         <form
           onSubmit={(e) => void handleScheduleBatch(e)}
-          className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end"
+          className="space-y-3"
         >
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1">
-              Season Bank
-            </label>
-            <select
-              value={schedType}
-              onChange={(e) => setSchedType(e.target.value as ZustudyLeagueType)}
-              className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold"
-              data-testid="admin-schedule-type-select"
-            >
-              <option value="weekly">Weekly League (7 Days)</option>
-              <option value="biweekly">Biweekly League (14 Days)</option>
-            </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1">
+                Season Bank
+              </label>
+              <select
+                value={schedType}
+                onChange={(e) => {
+                  setSchedType(e.target.value as ZustudyLeagueType);
+                  setSchedUploadPreview(null);
+                }}
+                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold"
+                data-testid="admin-schedule-type-select"
+              >
+                <option value="weekly">Weekly League (7 Days)</option>
+                <option value="biweekly">Biweekly League (14 Days)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1">
+                Batch Title
+              </label>
+              <Input
+                value={schedTitle}
+                onChange={(e) => setSchedTitle(e.target.value)}
+                placeholder="e.g. Weekly League - Season 2"
+                className="text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-text-secondary mb-1">
+                Activation Date & Time
+              </label>
+              <Input
+                type="datetime-local"
+                value={schedAt}
+                min={schedMinInput}
+                onChange={(e) => setSchedAt(e.target.value)}
+                className="text-xs"
+                data-testid="admin-schedule-datetime-input"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1">
-              Batch Title
-            </label>
-            <Input
-              value={schedTitle}
-              onChange={(e) => setSchedTitle(e.target.value)}
-              placeholder="e.g. Weekly League - Season 2"
-              className="text-xs"
-            />
+
+          <div
+            className="rounded-xl border border-border bg-surface-muted/30 p-3.5 space-y-3"
+            data-testid="admin-schedule-question-source-panel"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs space-y-0.5">
+                <p className="font-bold text-text-primary">
+                  Question Source Control ({getLeagueBankDisplayName(schedBankId)})
+                </p>
+                {!schedUploadPreview ? (
+                  <p className="text-text-secondary">
+                    No file uploaded — all <strong>40 MCQs</strong> will be
+                    selected from {getLeagueBankDisplayName(schedBankId)} (
+                    {schedBankValidCount} valid questions available). Upload a
+                    JSON, CSV, or XLSX file to inspect errors and use your own
+                    questions first.
+                  </p>
+                ) : schedUploadPreview.validRecords >= 40 ? (
+                  <p className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                    Uploaded file has{' '}
+                    <strong>{schedUploadPreview.validRecords}</strong> valid
+                    questions (≥40): <strong>40 MCQs</strong> will be selected
+                    directly from your uploaded file (0 needed from Question
+                    Bank).
+                  </p>
+                ) : schedUploadPreview.validRecords > 0 ? (
+                  <p className="text-amber-700 dark:text-amber-300 font-semibold">
+                    Uploaded file has{' '}
+                    <strong>{schedUploadPreview.validRecords}</strong> valid
+                    questions (&lt;40): all{' '}
+                    <strong>{schedUploadPreview.validRecords}</strong> uploaded
+                    MCQs will be used +{' '}
+                    <strong>{40 - schedUploadPreview.validRecords}</strong>{' '}
+                    remaining MCQs will be taken from{' '}
+                    {getLeagueBankDisplayName(schedBankId)}.
+                  </p>
+                ) : (
+                  <p className="text-rose-600 dark:text-rose-400 font-semibold">
+                    Uploaded file has <strong>0 valid questions</strong>. Fix
+                    the errors below or clear the upload to pull 40 MCQs from
+                    the Question Bank.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={schedFileInputRef}
+                  type="file"
+                  accept=".json,.csv,.xlsx"
+                  onChange={(e) => void handleScheduleQuestionFileUpload(e)}
+                  className="hidden"
+                  data-testid="admin-schedule-upload-input"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => schedFileInputRef.current?.click()}
+                  data-testid="admin-schedule-upload-questions-btn"
+                >
+                  <Upload className="h-3.5 w-3.5 mr-1.5" />
+                  Upload Questions
+                </Button>
+                {schedUploadPreview && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => setSchedUploadPreview(null)}
+                    data-testid="admin-schedule-clear-upload-btn"
+                  >
+                    <XCircle className="h-3.5 w-3.5 mr-1" />
+                    Clear Upload
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={
+                    Boolean(schedUploadPreview) &&
+                    schedUploadPreview!.validRecords === 0
+                  }
+                  data-testid="admin-schedule-batch-btn"
+                >
+                  Schedule 40-MCQ Batch
+                </Button>
+              </div>
+            </div>
+
+            {schedUploadPreview && (
+              <div
+                className="rounded-xl border border-border bg-surface p-3 space-y-2.5 text-xs"
+                data-testid="admin-schedule-upload-preview"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-text-primary">
+                      {schedUploadPreview.fileName}
+                    </span>
+                    <Badge variant="default">
+                      {schedUploadPreview.totalRecords} Total Rows
+                    </Badge>
+                    <Badge
+                      variant={
+                        schedUploadPreview.validRecords > 0
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      <CheckCircle2 className="h-3 w-3 mr-1 inline" />
+                      {schedUploadPreview.validRecords} Correct / Valid
+                    </Badge>
+                    <Badge
+                      variant={
+                        schedUploadPreview.invalidRecords > 0 ||
+                        schedUploadPreview.fatalErrors.length > 0
+                          ? 'warning'
+                          : 'success'
+                      }
+                    >
+                      {schedUploadPreview.invalidRecords +
+                        schedUploadPreview.fatalErrors.length}{' '}
+                      Errors
+                    </Badge>
+                  </div>
+                  {(schedUploadPreview.errors.length > 0 ||
+                    schedUploadPreview.fatalErrors.length > 0) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={handleDownloadScheduleErrorReport}
+                      data-testid="admin-schedule-download-error-csv-btn"
+                    >
+                      <Download className="h-3.5 w-3.5 mr-1" />
+                      Download Error CSV
+                    </Button>
+                  )}
+                </div>
+
+                {schedUploadPreview.fatalErrors.length > 0 && (
+                  <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-rose-700 dark:text-rose-300 space-y-1">
+                    {schedUploadPreview.fatalErrors.map((err, idx) => (
+                      <p key={idx} className="font-semibold">
+                        {err}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {schedUploadPreview.errors.length > 0 && (
+                  <div
+                    className="max-h-44 overflow-y-auto divide-y divide-border rounded-lg border border-amber-500/40 bg-amber-500/5"
+                    data-testid="admin-schedule-upload-errors-list"
+                  >
+                    {schedUploadPreview.errors.slice(0, 40).map((err, idx) => (
+                      <div
+                        key={`${err.rowNumber}-${err.questionId}-${idx}`}
+                        className="flex flex-wrap items-start justify-between gap-2 px-3 py-1.5 text-[11px]"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-amber-800 dark:text-amber-300">
+                            Row #{err.rowNumber} ({err.questionId})
+                          </span>
+                          <span className="ml-2 text-text-secondary">
+                            {err.message}
+                          </span>
+                        </div>
+                        <Badge variant="warning">{err.errorType}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-bold text-text-secondary mb-1">
-              Activation Date & Time
-            </label>
-            <Input
-              type="datetime-local"
-              value={schedAt}
-              min={schedMinInput}
-              onChange={(e) => setSchedAt(e.target.value)}
-              className="text-xs"
-              data-testid="admin-schedule-datetime-input"
-            />
-          </div>
-          <Button type="submit" size="sm" data-testid="admin-schedule-batch-btn">
-            Schedule 40-MCQ Batch
-          </Button>
         </form>
 
         {scheduledBatches.length > 0 && (

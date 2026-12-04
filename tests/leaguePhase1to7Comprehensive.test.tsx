@@ -886,6 +886,121 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       });
       expect(validNextBatch.seasonNumber).toBe(49);
       expect(validNextBatch.status).toBe('scheduled');
+
+      // Cancelling the scheduled batch (with string or object parameter) frees the Dec 13–20 window
+      await leagueQuestionBankService.cancelScheduledBatch(validNextBatch.id);
+      const afterCancel = leagueQuestionBankService
+        .getScheduledBatches('weekly_league')
+        .find((b) => b.id === validNextBatch.id);
+      expect(afterCancel?.status).toBe('cancelled');
+    });
+
+    it('Scenario 27c: Schedule question upload validates errors, takes 40 when >=40 valid questions are uploaded, and tops up remaining from Question Bank when <40 valid questions are uploaded', async () => {
+      // 1. Upload 12 valid questions + 2 invalid questions (total 14 rows, <40 valid)
+      const partialRows = [
+        ...Array.from({ length: 12 }, (_, i) => ({
+          question_id: `WL-UP12-Q${String(i + 1).padStart(3, '0')}`,
+          category: 'Uploaded Partial',
+          difficulty: i % 2 === 0 ? 'easy' : 'medium',
+          question: {
+            en: `Partial Upload Q${i + 1}: 50 + ${i}?`,
+            hi: `आंशिक अपलोड Q${i + 1}: 50 + ${i}?`,
+          },
+          options: {
+            A: { en: String(50 + i), hi: String(50 + i) },
+            B: { en: String(51 + i), hi: String(51 + i) },
+            C: { en: String(52 + i), hi: String(52 + i) },
+            D: { en: String(53 + i), hi: String(53 + i) },
+          },
+          correct_option: 'A',
+          explanation: { en: `50+${i}=${50 + i}`, hi: `50+${i}=${50 + i}` },
+          status: 'published',
+        })),
+        {
+          question_id: 'WL-UP12-BAD1',
+          category: 'Uploaded Partial',
+          difficulty: 'easy',
+          question: { en: 'Missing Hindi question', hi: '' },
+          options: {
+            A: { en: '1', hi: '1' },
+            B: { en: '2', hi: '2' },
+            C: { en: '3', hi: '3' },
+            D: { en: '4', hi: '4' },
+          },
+          correct_option: 'Z',
+          explanation: { en: 'Exp', hi: '' },
+          status: 'published',
+        },
+      ];
+
+      const previewPartial = leagueQuestionBankService.previewBulkImport({
+        bankId: 'weekly_league',
+        format: 'json',
+        fileName: 'partial_12_valid.json',
+        content: JSON.stringify(partialRows),
+        allowExistingBankQuestions: true,
+      });
+      expect(previewPartial.validRecords).toBe(12);
+      expect(previewPartial.invalidRecords).toBe(1);
+      expect(previewPartial.errors.length).toBeGreaterThan(0);
+
+      const resolvedPartial =
+        await leagueQuestionBankService.resolveScheduleBatchQuestionIds({
+          seasonType: 'weekly',
+          uploadPreview: previewPartial,
+          adminId: 'admin-1',
+          adminEmail: 'admin@zustudy.com',
+        });
+      expect(resolvedPartial.questionIds).toHaveLength(40);
+      expect(resolvedPartial.uploadedUsedCount).toBe(12);
+      expect(resolvedPartial.bankFillCount).toBe(28);
+      expect(resolvedPartial.questionIds.slice(0, 12)).toEqual(
+        partialRows.slice(0, 12).map((r) => r.question_id),
+      );
+
+      // 2. Upload 45 valid questions (>= 40 valid) -> takes 40 directly from uploaded file and 0 from bank
+      const full45Rows = Array.from({ length: 45 }, (_, i) => ({
+        question_id: `WL-UP45-Q${String(i + 1).padStart(3, '0')}`,
+        category: 'Uploaded Full 45',
+        difficulty: i % 3 === 0 ? 'easy' : i % 3 === 1 ? 'medium' : 'hard',
+        question: {
+          en: `Full Upload Q${i + 1}: 100 + ${i}?`,
+          hi: `पूर्ण अपलोड Q${i + 1}: 100 + ${i}?`,
+        },
+        options: {
+          A: { en: String(100 + i), hi: String(100 + i) },
+          B: { en: String(101 + i), hi: String(101 + i) },
+          C: { en: String(102 + i), hi: String(102 + i) },
+          D: { en: String(103 + i), hi: String(103 + i) },
+        },
+        correct_option: 'A',
+        explanation: { en: `100+${i}=${100 + i}`, hi: `100+${i}=${100 + i}` },
+        status: 'published',
+      }));
+
+      const previewFull = leagueQuestionBankService.previewBulkImport({
+        bankId: 'weekly_league',
+        format: 'json',
+        fileName: 'full_45_valid.json',
+        content: JSON.stringify(full45Rows),
+        allowExistingBankQuestions: true,
+      });
+      expect(previewFull.validRecords).toBe(45);
+      expect(previewFull.invalidRecords).toBe(0);
+
+      const resolvedFull =
+        await leagueQuestionBankService.resolveScheduleBatchQuestionIds({
+          seasonType: 'weekly',
+          uploadPreview: previewFull,
+          adminId: 'admin-1',
+          adminEmail: 'admin@zustudy.com',
+        });
+      expect(resolvedFull.questionIds).toHaveLength(40);
+      expect(resolvedFull.uploadedUsedCount).toBe(40);
+      expect(resolvedFull.bankFillCount).toBe(0);
+      expect(
+        resolvedFull.questionIds.every((id) => id.startsWith('WL-UP45-Q')),
+      ).toBe(true);
     });
 
     it('Scenario 28 & 29: Season locks immediately on first attempt & breaks equal-score ties by earliest timestamp', async () => {

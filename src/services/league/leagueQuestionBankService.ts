@@ -474,18 +474,29 @@ function validateParsedRowsForBank(params: {
   parsedRows: RawParsedRow[];
   fatalErrors: string[];
   actorId?: string;
+  allowExistingBankQuestions?: boolean;
 }): LeagueImportPreview {
-  const { bankId, format, fileName, fileChecksum, parsedRows, fatalErrors } = params;
+  const {
+    bankId,
+    format,
+    fileName,
+    fileChecksum,
+    parsedRows,
+    fatalErrors,
+    allowExistingBankQuestions = false,
+  } = params;
   const existingBankQuestions = ensureSeededBankQuestions().filter(
     (q) => q.bankId === bankId,
   );
   const batches = leagueUploadBatchesStore.read() ?? [];
-  const isDuplicateBatch = batches.some(
-    (b) =>
-      b.bankId === bankId &&
-      b.fileChecksum === fileChecksum &&
-      b.importedCount > 0,
-  );
+  const isDuplicateBatch =
+    !allowExistingBankQuestions &&
+    batches.some(
+      (b) =>
+        b.bankId === bankId &&
+        b.fileChecksum === fileChecksum &&
+        b.importedCount > 0,
+    );
 
   const existingIds = new Set(
     existingBankQuestions.map((q) => q.questionId.trim().toLowerCase()),
@@ -520,7 +531,10 @@ function validateParsedRowsForBank(params: {
         errorType: 'invalid_field',
         message: 'question_id is required.',
       });
-    } else if (existingIds.has(qIdNorm) || batchSeenIds.has(qIdNorm)) {
+    } else if (
+      batchSeenIds.has(qIdNorm) ||
+      (!allowExistingBankQuestions && existingIds.has(qIdNorm))
+    ) {
       duplicateRecords += 1;
       rowErrors.push({
         rowNumber: row.rowNumber,
@@ -528,7 +542,11 @@ function validateParsedRowsForBank(params: {
         errorType: 'duplicate',
         message: `Duplicate question_id "${qId}" in ${getLeagueBankDisplayName(bankId)}.`,
       });
-    } else if (stemNorm && (existingStems.has(stemNorm) || batchSeenStems.has(stemNorm))) {
+    } else if (
+      stemNorm &&
+      (batchSeenStems.has(stemNorm) ||
+        (!allowExistingBankQuestions && existingStems.has(stemNorm)))
+    ) {
       duplicateRecords += 1;
       rowErrors.push({
         rowNumber: row.rowNumber,
@@ -779,8 +797,15 @@ export const leagueQuestionBankService = {
     fileName: string;
     content: string | ArrayBuffer | Uint8Array;
     actorId?: string;
+    allowExistingBankQuestions?: boolean;
   }): LeagueImportPreview {
-    const { bankId, format, fileName, content } = params;
+    const {
+      bankId,
+      format,
+      fileName,
+      content,
+      allowExistingBankQuestions = false,
+    } = params;
 
     if (format === 'xlsx') {
       const bytes =
@@ -802,6 +827,7 @@ export const leagueQuestionBankService = {
             parsedRows: [],
             fatalErrors: ['Excel workbook contains no worksheets.'],
             actorId: params.actorId,
+            allowExistingBankQuestions,
           });
         }
         const sheet = workbook.Sheets[firstSheetName]!;
@@ -818,6 +844,7 @@ export const leagueQuestionBankService = {
           parsedRows,
           fatalErrors,
           actorId: params.actorId,
+          allowExistingBankQuestions,
         });
       } catch (err) {
         return validateParsedRowsForBank({
@@ -830,6 +857,7 @@ export const leagueQuestionBankService = {
             `Failed to parse XLSX workbook: ${err instanceof Error ? err.message : 'Corrupt Excel file.'}`,
           ],
           actorId: params.actorId,
+          allowExistingBankQuestions,
         });
       }
     }
@@ -848,6 +876,7 @@ export const leagueQuestionBankService = {
           parsedRows: [],
           fatalErrors: [fatalError],
           actorId: params.actorId,
+          allowExistingBankQuestions,
         });
       }
       const { parsedRows, fatalErrors } = parseTableRowsFromGrid(rows);
@@ -859,6 +888,7 @@ export const leagueQuestionBankService = {
         parsedRows,
         fatalErrors,
         actorId: params.actorId,
+        allowExistingBankQuestions,
       });
     }
 
@@ -871,6 +901,7 @@ export const leagueQuestionBankService = {
       parsedRows,
       fatalErrors,
       actorId: params.actorId,
+      allowExistingBankQuestions,
     });
   },
 
@@ -1126,6 +1157,148 @@ export const leagueQuestionBankService = {
     }
   },
 
+  async resolveScheduleBatchQuestionIds(params: {
+    seasonType: ZustudyLeagueType;
+    uploadPreview?: LeagueImportPreview | null;
+    adminId: string;
+    adminEmail: string;
+  }): Promise<{
+    questionIds: string[];
+    uploadedUsedCount: number;
+    bankFillCount: number;
+  }> {
+    const bankId: 'weekly_league' | 'biweekly_league' =
+      params.seasonType === 'weekly' ? 'weekly_league' : 'biweekly_league';
+    const nowIso = new Date().toISOString();
+
+    let uploadedIds: string[] = [];
+
+    if (params.uploadPreview) {
+      if (params.uploadPreview.fatalErrors.length > 0) {
+        throw new Error(params.uploadPreview.fatalErrors.join(' '));
+      }
+      if (params.uploadPreview.validQuestions.length === 0) {
+        throw new Error(
+          'Uploaded file has 0 valid questions. Fix the reported errors or clear the uploaded file to select questions from the Question Bank.',
+        );
+      }
+
+      const batchId = `lbatch_${bankId}_${Date.now().toString(36)}`;
+      const currentBank = ensureSeededBankQuestions();
+      const uploadedByNormId = new Map<string, LeagueBankQuestionRecord>();
+      for (const q of params.uploadPreview.validQuestions) {
+        uploadedByNormId.set(q.questionId.trim().toLowerCase(), {
+          ...q,
+          bankId,
+          status:
+            q.status === 'archived' || q.status === 'draft'
+              ? 'published'
+              : q.status,
+          uploadBatchId: batchId,
+          createdBy: params.adminId,
+          updatedAt: nowIso,
+        });
+      }
+
+      const existingIds = new Set(
+        currentBank
+          .filter((q) => q.bankId === bankId)
+          .map((q) => q.questionId.trim().toLowerCase()),
+      );
+
+      const updatedExisting = currentBank.map((q) => {
+        if (q.bankId !== bankId) return q;
+        const replacement = uploadedByNormId.get(
+          q.questionId.trim().toLowerCase(),
+        );
+        return replacement ? { ...replacement, id: q.id } : q;
+      });
+
+      const newToInsert = Array.from(uploadedByNormId.values()).filter(
+        (q) => !existingIds.has(q.questionId.trim().toLowerCase()),
+      );
+
+      const nextBank = [...newToInsert, ...updatedExisting];
+      leagueBankQuestionsStore.write(nextBank);
+
+      if (newToInsert.length > 0) {
+        const batchRecord: LeagueUploadBatchRecord = {
+          id: batchId,
+          bankId,
+          format: params.uploadPreview.format,
+          fileName: params.uploadPreview.fileName,
+          fileChecksum: params.uploadPreview.fileChecksum,
+          totalRecords: params.uploadPreview.totalRecords,
+          importedCount: newToInsert.length,
+          rejectedCount: params.uploadPreview.invalidRecords,
+          validationStatus:
+            params.uploadPreview.invalidRecords > 0
+              ? 'partial_warnings'
+              : 'verified',
+          uploadedBy: params.adminId,
+          uploadedByEmail: params.adminEmail,
+          createdAt: nowIso,
+        };
+        const existingUploadBatches = leagueUploadBatchesStore.read() ?? [];
+        leagueUploadBatchesStore.write([batchRecord, ...existingUploadBatches]);
+      }
+
+      await syncBankQuestionsBestEffort(Array.from(uploadedByNormId.values()));
+
+      uploadedIds = Array.from(uploadedByNormId.values()).map(
+        (q) => q.questionId,
+      );
+    }
+
+    if (uploadedIds.length >= 40) {
+      return {
+        questionIds: uploadedIds.slice(0, 40),
+        uploadedUsedCount: 40,
+        bankFillCount: 0,
+      };
+    }
+
+    const remainingNeeded = 40 - uploadedIds.length;
+    const uploadedIdSet = new Set(
+      uploadedIds.map((id) => id.trim().toLowerCase()),
+    );
+    const bankQuestions = this.getBankQuestions({ bankId }).filter(
+      (q) =>
+        q.status !== 'archived' &&
+        q.status !== 'draft' &&
+        !uploadedIdSet.has(q.questionId.trim().toLowerCase()),
+    );
+
+    const usedInBatches = new Set(
+      this.getScheduledBatches(bankId)
+        .filter((b) => b.status !== 'cancelled')
+        .flatMap((b) => b.questionIds.map((id) => id.trim().toLowerCase())),
+    );
+    const unusedInBank = bankQuestions.filter(
+      (q) => !usedInBatches.has(q.questionId.trim().toLowerCase()),
+    );
+    const usedInBank = bankQuestions.filter((q) =>
+      usedInBatches.has(q.questionId.trim().toLowerCase()),
+    );
+    const orderedBankCandidates = [...unusedInBank, ...usedInBank];
+    const bankFillIds = orderedBankCandidates
+      .slice(0, remainingNeeded)
+      .map((q) => q.questionId);
+
+    const combinedIds = [...uploadedIds, ...bankFillIds];
+    if (combinedIds.length < 40) {
+      throw new Error(
+        `A scheduled ${params.seasonType} season requires 40 valid bilingual questions (${uploadedIds.length} from upload + ${bankFillIds.length} available in ${getLeagueBankDisplayName(bankId)} = ${combinedIds.length}). Upload more valid questions first.`,
+      );
+    }
+
+    return {
+      questionIds: combinedIds,
+      uploadedUsedCount: uploadedIds.length,
+      bankFillCount: bankFillIds.length,
+    };
+  },
+
   async createScheduledLeagueBatch(params: {
     seasonType: ZustudyLeagueType;
     seasonNumber: number;
@@ -1237,17 +1410,40 @@ export const leagueQuestionBankService = {
         if (error) {
           const msg = error.message ?? 'Unable to schedule batch on server.';
           if (
-            error.code === '42883' ||
-            error.code === 'PGRST202' ||
-            /Could not find the function/i.test(msg)
+            error.code !== '42883' &&
+            error.code !== 'PGRST202' &&
+            !/Could not find the function|schema cache/i.test(msg)
           ) {
-            throw new Error(
-              'Server scheduling RPC is missing. Apply the latest Supabase migration (20261203000001_league_schedule_activation_and_overlap_guard.sql) first.',
+            throw new Error(msg);
+          }
+          // Fallback if RPC is not yet in remote schema cache: sync questions and upsert directly
+          await syncBankQuestionsBestEffort(resolvedQuestions);
+          if (typeof client.from === 'function') {
+            await (
+              client.from('league_scheduled_batches') as unknown as {
+                upsert: (
+                  row: Record<string, unknown>,
+                  opts: { onConflict: string },
+                ) => Promise<{ error?: unknown }>;
+              }
+            ).upsert(
+              {
+                id: record.id,
+                bank_id: record.bankId,
+                season_type: record.seasonType,
+                season_number: record.seasonNumber,
+                title: record.title,
+                question_ids: record.questionIds,
+                scheduled_at: record.scheduledAt,
+                season_start_at: record.seasonStartAt,
+                season_end_at: record.seasonEndAt,
+                status: 'scheduled',
+                updated_at: nowIso,
+              },
+              { onConflict: 'id' },
             );
           }
-          throw new Error(msg);
-        }
-        if (data && typeof data === 'object') {
+        } else if (data && typeof data === 'object') {
           const remoteRecord = mapRemoteScheduledBatch(
             data as Parameters<typeof mapRemoteScheduledBatch>[0],
           );
@@ -1297,13 +1493,35 @@ export const leagueQuestionBankService = {
     return record;
   },
 
-  async cancelScheduledBatch(params: {
-    batchId: string;
-    adminId: string;
-    adminEmail: string;
-  }): Promise<void> {
+  async cancelScheduledBatch(
+    paramsOrBatchId:
+      | string
+      | {
+          batchId: string;
+          adminId?: string;
+          adminEmail?: string;
+        },
+  ): Promise<void> {
+    const batchId =
+      typeof paramsOrBatchId === 'string'
+        ? paramsOrBatchId.trim()
+        : (paramsOrBatchId?.batchId ?? '').trim();
+    const adminId =
+      typeof paramsOrBatchId === 'string'
+        ? 'admin_default'
+        : paramsOrBatchId?.adminId || 'admin_default';
+    const adminEmail =
+      typeof paramsOrBatchId === 'string'
+        ? 'admin@zustudy.com'
+        : paramsOrBatchId?.adminEmail || 'admin@zustudy.com';
+
+    if (!batchId) {
+      throw new Error('Batch ID is required to cancel a scheduled league.');
+    }
+
     const batches = leagueScheduledBatchesStore.read() ?? [];
-    const target = batches.find((b) => b.id === params.batchId);
+    const target = batches.find((b) => b.id === batchId);
+    const nowIso = new Date().toISOString();
 
     if (isSupabaseConfigured() && import.meta.env.MODE !== 'test') {
       const client = getSupabaseClient();
@@ -1311,31 +1529,74 @@ export const leagueQuestionBankService = {
         const rpc = client.rpc.bind(client) as unknown as (
           fn: string,
           args: Record<string, unknown>,
-        ) => Promise<{ error: { message?: string } | null }>;
+        ) => Promise<{
+          error: { code?: string; message?: string } | null;
+        }>;
         const { error } = await rpc('admin_cancel_league_scheduled_batch', {
-          p_batch_id: params.batchId,
+          p_batch_id: batchId,
         });
-        if (error && !/not found/i.test(error.message ?? '')) {
-          throw new Error(error.message ?? 'Unable to cancel scheduled batch.');
+        if (error) {
+          const msg = error.message ?? '';
+          const isMissingRpc =
+            error.code === '42883' ||
+            error.code === 'PGRST202' ||
+            /Could not find the function|schema cache/i.test(msg);
+          if (isMissingRpc) {
+            if (typeof client.from === 'function') {
+              await (
+                client.from('league_scheduled_batches') as unknown as {
+                  update: (patch: Record<string, unknown>) => {
+                    eq: (
+                      col: string,
+                      val: string,
+                    ) => Promise<{ error?: unknown }>;
+                  };
+                }
+              )
+                .update({
+                  status: 'cancelled',
+                  updated_at: nowIso,
+                })
+                .eq('id', batchId);
+            }
+          } else if (!/not found/i.test(msg)) {
+            throw new Error(msg || 'Unable to cancel scheduled batch.');
+          }
         }
       }
     }
 
+    const allQuestions = ensureSeededBankQuestions();
+    if (allQuestions.some((q) => q.scheduledBatchId === batchId)) {
+      leagueBankQuestionsStore.write(
+        allQuestions.map((q) =>
+          q.scheduledBatchId === batchId
+            ? {
+                ...q,
+                scheduledBatchId: null,
+                scheduledAt: null,
+                status: q.status === 'scheduled' ? 'published' : q.status,
+                updatedAt: nowIso,
+              }
+            : q,
+        ),
+      );
+    }
+
     if (target) {
-      const nowIso = new Date().toISOString();
       leagueScheduledBatchesStore.write(
         batches.map((b) =>
-          b.id === params.batchId
+          b.id === batchId
             ? { ...b, status: 'cancelled' as const, updatedAt: nowIso }
             : b,
         ),
       );
       await logAdminAction({
-        adminId: params.adminId,
-        adminEmail: params.adminEmail,
+        adminId,
+        adminEmail,
         actionType: 'league_season_manage',
         targetType: 'league_season',
-        targetId: params.batchId,
+        targetId: batchId,
         details: { status: 'cancelled' },
         reason: `Cancelled scheduled batch ${target.title}`,
       });
