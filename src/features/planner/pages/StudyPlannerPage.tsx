@@ -9,7 +9,6 @@ import { PlanGenerationSection } from '@/features/planner/components/PlanGenerat
 import { PlannerOverviewHeader } from '@/features/planner/components/PlannerOverviewHeader';
 import { PlannerSettingsSection } from '@/features/planner/components/PlannerSettingsSection';
 import { ScheduleOptimizationSection } from '@/features/planner/components/ScheduleOptimizationSection';
-import { PlannerRevisionSection } from '@/features/revision/components/PlannerRevisionSection';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { calculateRangeAvailability } from '@/services/planner/availabilityCalculator';
@@ -367,9 +366,6 @@ export function StudyPlannerPage() {
               </Button>
             </div>
           )}
-
-          {/* Smart Revision & Spaced-Repetition Planner Recommendations (Only shown when due/overdue items exist) */}
-          <PlannerRevisionSection />
 
           {/* Main Tab Content */}
           <div id="planner-main-tab-section" className="scroll-mt-20">

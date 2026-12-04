@@ -808,7 +808,7 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
       });
     });
 
-    it('integrates Study Planner insights into DashboardPage (/app/dashboard) and SubjectWorkspacePage (/app/subjects/:subjectId)', async () => {
+    it('integrates Subject progress into DashboardPage (/app/dashboard) and Study Planner insights into SubjectWorkspacePage (/app/subjects/:subjectId)', async () => {
       await preferenceRepository.save({
         userId: DEMO_USER_ID,
         interfaceLanguage: 'en',
@@ -825,13 +825,13 @@ describe('Prompt 11: Intelligent Study Planner & Automated Schedule Optimization
 
       await waitFor(() => {
         expect(
-          screen.getByTestId('dashboard-planner-overview'),
+          screen.getByRole('heading', { name: 'Your Subjects' }),
         ).toBeInTheDocument();
       });
 
       expect(
-        screen.getByTestId('dashboard-generate-plan-cta'),
-      ).toBeInTheDocument();
+        screen.queryByTestId('dashboard-planner-overview'),
+      ).not.toBeInTheDocument();
 
       unmount();
 
