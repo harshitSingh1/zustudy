@@ -101,7 +101,7 @@ export function OnboardingPage() {
                   type="button"
                   size="sm"
                   leadingIcon={<LayoutDashboard className="size-4" />}
-                  onClick={() => navigate(ROUTES.dashboard)}
+                  onClick={() => navigate(ROUTES.subjects)}
                 >
                   {t('onboarding.completedBanner.goToDashboard')}
                 </Button>

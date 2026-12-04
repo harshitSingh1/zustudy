@@ -38,7 +38,7 @@ export function GuestRoute({
     const rawFrom = (location.state as { from?: unknown } | null)?.from;
     const safeDestination = validateInternalRedirectPath(
       rawFrom,
-      ROUTES.dashboard,
+      ROUTES.subjects,
     );
     return <Navigate to={safeDestination} replace />;
   }

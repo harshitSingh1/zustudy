@@ -39,7 +39,7 @@ export function OAuthCallbackPage() {
 
         const safeDestination = consumeOAuthIntendedRedirectPath(
           search,
-          ROUTES.dashboard,
+          ROUTES.subjects,
         );
         notify.success(translateRef.current('auth.login.success'));
         navigate(safeDestination, { replace: true });

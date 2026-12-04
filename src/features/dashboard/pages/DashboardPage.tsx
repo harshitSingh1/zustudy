@@ -52,7 +52,7 @@ export function DashboardPage() {
   ]);
 
   return (
-    <PageContainer className="flex flex-col gap-6">
+    <PageContainer className="flex flex-col gap-6 pb-10">
       <h1 className="sr-only">{t('nav.dashboard')}</h1>
 
       {status === 'loading' && !snapshot ? (
@@ -67,7 +67,9 @@ export function DashboardPage() {
       ) : status === 'error' && !snapshot ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
-            <p className="text-sm text-foreground-soft">{t('errors.storage')}</p>
+            <p className="text-sm text-foreground-soft">
+              {t('errors.storage')}
+            </p>
             <Button
               type="button"
               variant="outline"
@@ -80,8 +82,8 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       ) : snapshot ? (
-        <div className="flex flex-col gap-8">
-          {/* SECTION A & B: Welcome + Exam Identity & Daily Study Hero Card */}
+        <div className="flex flex-col gap-7">
+          {/* ZONE 1: Daily Study Command Center */}
           <div
             data-tour="dashboard-command-center"
             data-tour-target="dashboard.command-center"
@@ -93,37 +95,46 @@ export function DashboardPage() {
             />
           </div>
 
-          {/* SECTION C: Your Subjects (Multi-colour subject grid) */}
-          <div
-            data-tour="dashboard-subjects-progress"
-            data-tour-target="dashboard.subjects"
-          >
-            <DashboardSubjectProgress subjectProgress={snapshot.subjectProgress} />
-          </div>
-
-          {/* SECTION D: Today's Study Plan & Adaptive Schedule */}
+          {/* ZONE 2: Today's Schedule & Adaptive Study Plan (Balanced 2-Column Layout) */}
           <div
             data-tour="dashboard-today-plan"
             data-tour-target="dashboard.timetable"
-            className="flex flex-col gap-4"
+            className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
           >
-            <DashboardTimetablePreview blocks={snapshot.todayTimetableBlocks} />
-            <DashboardPlannerOverview
-              snapshot={snapshot}
-              masterBlocks={masterBlocks}
-              subjectsWithMetrics={subjectsWithMetrics}
-            />
+            <div className="lg:col-span-7">
+              <DashboardTimetablePreview
+                blocks={snapshot.todayTimetableBlocks}
+              />
+            </div>
+            <div className="lg:col-span-5">
+              <DashboardPlannerOverview
+                snapshot={snapshot}
+                masterBlocks={masterBlocks}
+                subjectsWithMetrics={subjectsWithMetrics}
+              />
+            </div>
           </div>
 
-          {/* SECTION E: Weekly Progress */}
+          {/* ZONE 3: Weekly Consistency & Today's Active Subject Progress */}
           <div
             data-tour="dashboard-streak-xp"
             data-tour-target="dashboard.streak-xp"
           >
-            <DashboardGoalsConsistency goalsSummary={snapshot.goalsAndConsistency} />
+            <DashboardGoalsConsistency
+              goalsSummary={snapshot.goalsAndConsistency}
+            />
           </div>
 
-          {/* SECTION F: Quick Practice, League Standing & Revision */}
+          <div
+            data-tour="dashboard-subjects-progress"
+            data-tour-target="dashboard.subjects"
+          >
+            <DashboardSubjectProgress
+              subjectProgress={snapshot.subjectProgress}
+            />
+          </div>
+
+          {/* ZONE 4: Competitive League Progression & Quick Practice / Revision */}
           <section
             data-testid="dashboard-practice-revision-section"
             data-tour="dashboard-quick-actions"

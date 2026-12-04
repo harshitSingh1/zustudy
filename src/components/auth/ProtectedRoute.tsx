@@ -37,7 +37,7 @@ export function ProtectedRoute({
   if (!isAllowed) {
     const intendedPath = validateInternalRedirectPath(
       `${location.pathname}${location.search}`,
-      ROUTES.dashboard,
+      ROUTES.subjects,
     );
     return (
       <Navigate

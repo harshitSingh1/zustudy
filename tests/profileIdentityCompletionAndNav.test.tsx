@@ -443,8 +443,8 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
     });
   });
 
-  describe('4. Navigation Refinement (Settings in Profile) & Full-Sidebar Scrolling', () => {
-    it('removes Settings from sidebar footerNavItems and mobileMoreNavItems while keeping it in ProfileMenu and StudentProfilePage', async () => {
+  describe('4. Navigation Refinement (Left Sidebar & DP ProfileMenu) & Full-Sidebar Scrolling', () => {
+    it('removes Dashboard, Profile, and Settings from left sidebar and renders My Profile, Dashboard, Settings, Help & Support, and Sign Out in ProfileMenu', async () => {
       const allSidebarAndMobileMoreRoutes = [
         ...primaryNavItems,
         ...secondaryNavItems,
@@ -452,10 +452,13 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
         ...mobileMoreNavItems,
       ].map((item) => item.route);
 
+      expect(allSidebarAndMobileMoreRoutes).not.toContain(ROUTES.dashboard);
+      expect(allSidebarAndMobileMoreRoutes).not.toContain(ROUTES.profile);
       expect(allSidebarAndMobileMoreRoutes).not.toContain(ROUTES.settings);
+      expect(primaryNavItems[0]?.route).toBe(ROUTES.subjects);
       expect(footerNavItems.map((i) => i.route)).toContain(ROUTES.appHelp);
 
-      // Verify Settings is accessible inside ProfileMenu
+      // Verify right DP dropdown contains strictly My Profile, Dashboard, Settings, Help & Support, and Sign Out
       render(
         <MemoryRouter>
           <ProfileMenu />
@@ -465,11 +468,26 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
         key: 'Enter',
       });
       expect(
-        await screen.findByTestId('profile-menu-settings-item'),
+        await screen.findByTestId('profile-menu-my-profile-item'),
       ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('profile-menu-dashboard-item'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('profile-menu-settings-item'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('profile-menu-help-item'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('profile-menu-signout-item'),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Academy Profile/i),
+      ).not.toBeInTheDocument();
     });
 
-    it('renders AppSidebar with a single coherent scrollable navigation container containing primary, secondary, and bottom items', () => {
+    it('renders AppSidebar with a single coherent scrollable navigation container starting with Subjects', () => {
       render(
         <MemoryRouter>
           <TooltipProvider>
@@ -485,11 +503,12 @@ describe('ZUSTUDY Profile Identity, Academic Profile Completion, Navigation & Ic
       expect(scrollContainer.className).toContain('overflow-y-auto');
       expect(scrollContainer.className).toContain('sidebar-scrollbar');
 
-      // Primary, secondary, and bottom Help links all reside inside the same scroll container
-      expect(scrollContainer).toHaveTextContent('Dashboard');
+      // Primary, secondary, and bottom Help links reside inside the same scroll container without Dashboard or Profile
+      expect(scrollContainer).toHaveTextContent('Subjects');
       expect(scrollContainer).toHaveTextContent('Study Planner');
-      expect(scrollContainer).toHaveTextContent('Profile');
       expect(scrollContainer).toHaveTextContent('Help');
+      expect(scrollContainer).not.toHaveTextContent('Dashboard');
+      expect(scrollContainer).not.toHaveTextContent('Profile');
       expect(scrollContainer).not.toHaveTextContent('Settings');
     });
   });

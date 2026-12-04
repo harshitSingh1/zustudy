@@ -1,12 +1,9 @@
 import {
   ChevronDown,
-  GraduationCap,
   HelpCircle,
-  LogIn,
+  LayoutDashboard,
   LogOut,
   Settings,
-  ShieldCheck,
-  Trophy,
   UserRound,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -26,7 +23,6 @@ import {
   resolveStudentDisplayName,
 } from '@/services/profile/profileCompletion';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useAdminStore } from '@/store/useAdminStore';
 import { useGamificationStore } from '@/store/useGamificationStore';
 import { useMembershipStore } from '@/store/useMembershipStore';
 import { useOnboardingStore } from '@/store/useOnboardingStore';
@@ -35,7 +31,6 @@ export function ProfileMenu() {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  const isAdmin = useAdminStore((s) => s.isAdmin);
   const onboardingProfile = useOnboardingStore((s) => s.profile);
   const completedSteps = useOnboardingStore((s) => s.completedSteps);
   const personalization = useGamificationStore((s) => s.profile);
@@ -131,7 +126,7 @@ export function ProfileMenu() {
               onClick={() =>
                 navigate(
                   completionSummary.isComplete
-                    ? `${ROUTES.onboarding}?mode=edit`
+                    ? ROUTES.profile
                     : completionSummary.nextIncompleteStepId
                       ? `${ROUTES.onboarding}?step=${completionSummary.nextIncompleteStepId}`
                       : ROUTES.onboarding,
@@ -162,33 +157,21 @@ export function ProfileMenu() {
 
         <DropdownMenuSeparator />
 
-        {/* 4. View / Edit Profile & Academic Profile */}
-        <DropdownMenuItem onSelect={() => navigate(ROUTES.profile)}>
+        {/* 4. My Profile, Dashboard, Settings, Help & Support */}
+        <DropdownMenuItem
+          data-testid="profile-menu-my-profile-item"
+          onSelect={() => navigate(ROUTES.profile)}
+        >
           <UserRound aria-hidden="true" />
           {t('shell.profile.viewProfile')}
         </DropdownMenuItem>
         <DropdownMenuItem
-          onSelect={() => navigate(`${ROUTES.onboarding}?mode=edit`)}
+          data-testid="profile-menu-dashboard-item"
+          onSelect={() => navigate(ROUTES.dashboard)}
         >
-          <GraduationCap aria-hidden="true" />
-          {t('shell.profile.editAcademicProfile')}
+          <LayoutDashboard aria-hidden="true" />
+          {t('nav.dashboard')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate(ROUTES.gamification)}>
-          <Trophy aria-hidden="true" />
-          {t('nav.achievements')}
-        </DropdownMenuItem>
-        {isAdmin && (
-          <DropdownMenuItem
-            data-testid="profile-menu-admin-item"
-            onSelect={() => navigate(ROUTES.admin)}
-            className="font-medium text-primary hover:text-primary"
-          >
-            <ShieldCheck aria-hidden="true" className="text-primary" />
-            {t('admin.title') || 'Admin Center'}
-          </DropdownMenuItem>
-        )}
-
-        {/* 5. Settings (moved into Profile section) */}
         <DropdownMenuItem
           data-testid="profile-menu-settings-item"
           onSelect={() => navigate(ROUTES.settings)}
@@ -196,21 +179,17 @@ export function ProfileMenu() {
           <Settings aria-hidden="true" />
           {t('shell.profile.settings')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate(ROUTES.appHelp)}>
+        <DropdownMenuItem
+          data-testid="profile-menu-help-item"
+          onSelect={() => navigate(ROUTES.appHelp)}
+        >
           <HelpCircle aria-hidden="true" />
           {t('shell.profile.help')}
         </DropdownMenuItem>
 
-        {!isAuthenticated && (
-          <DropdownMenuItem onSelect={() => navigate(ROUTES.login)}>
-            <LogIn aria-hidden="true" />
-            {t('auth.login.signIn')}
-          </DropdownMenuItem>
-        )}
-
         <DropdownMenuSeparator />
 
-        {/* 6. Sign Out */}
+        {/* 5. Sign Out */}
         <DropdownMenuItem
           variant="destructive"
           data-testid="profile-menu-signout-item"

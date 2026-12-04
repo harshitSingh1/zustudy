@@ -88,7 +88,7 @@ export function Step8Review() {
     }
     setCelebrating(true);
     setTimeout(() => {
-      navigate(ROUTES.dashboard);
+      navigate(ROUTES.subjects);
     }, 900);
   }
 
@@ -108,7 +108,7 @@ export function Step8Review() {
           <Button
             type="button"
             size="default"
-            onClick={() => navigate(ROUTES.dashboard)}
+            onClick={() => navigate(ROUTES.subjects)}
           >
             {t('onboarding.step8.goToDashboardNow')}
           </Button>

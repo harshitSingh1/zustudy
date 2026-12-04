@@ -1127,7 +1127,7 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       expect(screen.getByTestId('admin-scheduled-rotation-card')).toBeInTheDocument();
     });
 
-    it('renders only Weekly and Biweekly graph (no 1v1 Rating History graph) on Dashboard and Profile', async () => {
+    it('renders only Weekly and Biweekly graph (no 1v1 Rating History graph) on Dashboard', async () => {
       // Reset the preceding synthetic admin identity and isolate League
       // profile hydration from any configured remote backend.
       vi.spyOn(supabaseClientModule, 'isSupabaseConfigured').mockReturnValue(false);
@@ -1140,9 +1140,9 @@ describe('ZUSTUDY LEAGUE Phases 1–7 Comprehensive Audit & Regression Suite (30
       });
       await useLeagueStore.getState().hydrateLeagueHub({ userId: 'u-graph-ui' });
 
-      const { router: profileRouter } = renderRoute('/app/profile');
+      const { router: dashRouter } = renderRoute('/app/dashboard');
       await vi.waitFor(() => {
-        expect(profileRouter.state.location.pathname).toBe('/app/profile');
+        expect(dashRouter.state.location.pathname).toBe('/app/dashboard');
       });
       expect(await screen.findByTestId('league-progression-graph')).toBeInTheDocument();
       expect(screen.getByTestId('league-graph-filter-all')).toBeInTheDocument();

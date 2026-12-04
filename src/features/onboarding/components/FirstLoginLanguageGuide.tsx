@@ -45,17 +45,16 @@ export function FirstLoginLanguageGuide({ children }: { children: ReactNode }) {
       // Existing completed profiles must not be interrupted on another device.
       const local = await onboardingRepository.getProfile(id).catch(() => null);
       if (local?.userId === id && local.onboardingCompleted) return false;
-      if (client) {
-        try {
-          const { data, error } = await client.auth.getUser();
-          if (error || data.user?.id !== id) return false;
-          const chosen = data.user.user_metadata?.zustudy_first_language;
-          if (options.some(o => o.value === chosen)) return false;
-          const result = await client.from('academic_profiles').select('onboarding_completed')
-            .eq('user_id', id).maybeSingle();
-          if (result.error || result.data?.onboarding_completed) return false;
-        } catch { return false; }
-      }
+      if (!client) return false;
+      try {
+        const { data, error } = await client.auth.getUser();
+        if (error || data.user?.id !== id) return false;
+        const chosen = data.user.user_metadata?.zustudy_first_language;
+        if (options.some(o => o.value === chosen)) return false;
+        const result = await client.from('academic_profiles').select('onboarding_completed')
+          .eq('user_id', id).maybeSingle();
+        if (result.error || result.data?.onboarding_completed) return false;
+      } catch { return false; }
       return true;
     }
     void check(userId).then(show => {

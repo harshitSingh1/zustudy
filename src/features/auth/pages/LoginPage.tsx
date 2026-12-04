@@ -53,7 +53,7 @@ export function LoginPage() {
 
   const intendedDestination = validateInternalRedirectPath(
     locationState?.from,
-    ROUTES.dashboard,
+    ROUTES.subjects,
   );
 
   const passwordForm = useForm<LoginPasswordSchema>({

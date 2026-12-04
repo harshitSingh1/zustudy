@@ -103,7 +103,7 @@ const publicRoutes: RouteObject[] = [
 ];
 
 const applicationRoutes: RouteObject[] = [
-  { index: true, element: <Navigate to={ROUTES.dashboard} replace /> },
+  { index: true, element: <Navigate to={ROUTES.subjects} replace /> },
   { path: ROUTES.dashboard, element: <DashboardPage /> },
   { path: ROUTES.timetable, element: <TimetablePage /> },
   { path: ROUTES.timetableDay, element: <TimetablePage /> },

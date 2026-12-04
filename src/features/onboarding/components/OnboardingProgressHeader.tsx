@@ -90,7 +90,7 @@ export function OnboardingProgressHeader() {
         {/* Top Row: Brand, Signup Account Pill, Theme Toggle, Language Switch, Save & Exit */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <BrandLogo to={ROUTES.dashboard} />
+            <BrandLogo to={ROUTES.subjects} />
             {resolvedAccountName && resolvedAccountName !== 'Student' && (
               <div
                 data-testid="onboarding-signup-identity-pill"
@@ -127,7 +127,7 @@ export function OnboardingProgressHeader() {
               variant="ghost"
               size="sm"
               leadingIcon={<LogOut className="size-4" />}
-              onClick={() => navigate(ROUTES.dashboard)}
+              onClick={() => navigate(ROUTES.subjects)}
             >
               <span className="hidden sm:inline">{t('onboarding.header.exit')}</span>
             </Button>
