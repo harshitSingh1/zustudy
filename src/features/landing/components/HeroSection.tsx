@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent } from 'react';
+import type { CSSProperties } from 'react';
 import { ArrowRight, CalendarDays, Timer, BookOpen, Zap, Activity, Trophy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { buttonVariants } from '@/components/ui/button';
@@ -7,7 +7,6 @@ import { HeroLearningUniverse } from '@/features/landing/components/HeroLearning
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROUTES } from '@/lib/constants/routes';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useOnboardingStore } from '@/store/useOnboardingStore';
 
 function splitIntoGraphemes(word: string): string[] {
   const IntlWithSegmenter = Intl as typeof Intl & {
@@ -46,24 +45,9 @@ export function HeroSection() {
   const isAuthenticated = useAuthStore(
     (state) => state.status === 'authenticated' && Boolean(state.user),
   );
-  const onboardingCompleted = useOnboardingStore(
-    (state) => state.profile.onboardingCompleted,
-  );
 
-  const primaryDestination = isAuthenticated
-    ? onboardingCompleted
-      ? ROUTES.dashboard
-      : ROUTES.onboarding
-    : ROUTES.signup;
-
-  const handleExploreHowItWorks = (event: MouseEvent<HTMLAnchorElement>) => {
-    const target = document.getElementById('how-it-works');
-    if (target) {
-      event.preventDefault();
-      target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-      window.history.replaceState(null, '', '#how-it-works');
-    }
-  };
+  const primaryDestination = isAuthenticated ? ROUTES.subjects : ROUTES.signup;
+  const secondaryDestination = isAuthenticated ? ROUTES.planner : ROUTES.signup;
 
   return (
     <section className="hero-journey-section relative overflow-hidden">
@@ -117,13 +101,12 @@ export function HeroSection() {
               {t('landing.hero.primaryCta')}
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
-            <a
-              href="#how-it-works"
-              onClick={handleExploreHowItWorks}
+            <Link
+              to={secondaryDestination}
               className={buttonVariants({ variant: 'outline', size: 'lg' }) + ' max-sm:w-full max-sm:whitespace-normal text-center'}
             >
               {t('landing.hero.secondaryCta')}
-            </a>
+            </Link>
           </div>
 
           <div className="hero-journey-benefits grid max-w-lg grid-cols-3 gap-3 pt-5 sm:grid-cols-6">

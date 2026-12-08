@@ -1,14 +1,21 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useAuthStore } from '@/store/useAuthStore';
 import { usePreferenceStore } from '@/store/usePreferenceStore';
 import { renderRoute } from './renderRoute';
 
 describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
   beforeEach(async () => {
     await usePreferenceStore.getState().setInterfaceLanguage('en');
+    useAuthStore.setState({
+      status: 'unauthenticated',
+      workspaceMode: 'local_only',
+      isInitialized: true,
+      user: null,
+    });
   });
 
-  it('renders the hero section with the Connected Study Workspace and two-line headline', async () => {
+  it('renders the hero section with the Connected Study Workspace and routes Practice Questions and Build Study Plan based on auth state', async () => {
     renderRoute('/');
 
     expect(
@@ -20,6 +27,40 @@ describe('ZUSTUDY public homepage, mobile navigation, and legal pages', () => {
 
     expect(screen.getByTestId('hero-learning-universe')).toBeInTheDocument();
     expect(screen.queryByText(/Good morning, Aarav/i)).not.toBeInTheDocument();
+
+    // Logged out: both hero CTAs link to /signup
+    const practiceLink = screen.getByRole('link', { name: /Practice Questions/i });
+    const buildPlanLink = screen.getByRole('link', { name: /Build Study Plan/i });
+    expect(practiceLink).toHaveAttribute('href', '/signup');
+    expect(buildPlanLink).toHaveAttribute('href', '/signup');
+
+    // Logged in: Practice Questions -> /app/subjects, Build Study Plan -> /app/planner
+    act(() => {
+      useAuthStore.setState({
+        status: 'authenticated',
+        workspaceMode: 'cloud_authenticated',
+        isInitialized: true,
+        user: {
+          id: 'usr-hero-cta-1',
+          email: 'student@zustudy.com',
+          fullName: 'Harshit Singh',
+          avatarUrl: null,
+          emailVerified: true,
+          provider: 'email',
+          createdAt: new Date().toISOString(),
+          lastSignInAt: new Date().toISOString(),
+        },
+      });
+    });
+
+    expect(screen.getByRole('link', { name: /Practice Questions/i })).toHaveAttribute(
+      'href',
+      '/app/subjects',
+    );
+    expect(screen.getByRole('link', { name: /Build Study Plan/i })).toHaveAttribute(
+      'href',
+      '/app/planner',
+    );
   });
 
   it('renders functional navigation links and target section IDs (#features, #how-it-works, #faq)', async () => {
