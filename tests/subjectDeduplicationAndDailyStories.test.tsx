@@ -887,10 +887,10 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
       expect(screen.queryByText('100%')).not.toBeInTheDocument();
 
       const story = Object.values(useDailyStoryStore.getState().storiesBySubjectKey)[0]!;
-      const rpc = vi.fn().mockResolvedValue({
+      const rpc = vi.fn(() => ({ overrideTypes: async () => ({
         data: [{ option_id: 'opt_a', response_count: 1 }, { option_id: 'opt_b', response_count: 3 }],
         error: null,
-      });
+      }) }));
       setSupabaseClientForTesting({ rpc } as unknown as TypedSupabaseClient);
       try {
         const distribution = await getDailyQuestionAnswerDistribution(story, ['opt_a', 'opt_b', 'opt_c', 'opt_d']);

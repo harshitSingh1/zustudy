@@ -1,4 +1,3 @@
-import { getSupabaseClient } from '@/lib/supabase/client';
 import {
   CURATED_ADDITIONAL_SUBJECTS,
   resolveCanonicalSubjectIdentity,
@@ -769,11 +768,11 @@ export async function getDailyQuestionAnswerDistribution(
   const client = getSupabaseClient();
   if (!client || !story.answeredAt) return null;
 
-  const { data, error } = await client.rpc('get_daily_story_answer_counts', {
+  const { data, error } = await client.rpc('get_daily_story_answer_counts' as never, {
     p_date_key: story.dateKey,
     p_subject_key: story.canonicalSubjectKey,
     p_question_id: story.questionId,
-  });
+  } as never).overrideTypes<{ option_id: string; response_count: number }[], { merge: false }>();
   if (error || !data) return null;
 
   const counts: Record<string, number> = Object.create(null);
