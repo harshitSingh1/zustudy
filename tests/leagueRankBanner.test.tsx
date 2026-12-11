@@ -27,11 +27,14 @@ describe('League rank shortcut', () => {
     };
   });
 
-  it('pins the actual rank above competition cards and changes with the selected season', () => {
+  it('pins the actual rank inside the leaderboard above the standings and changes with the selected season', () => {
     render(<MemoryRouter><ZustudyLeagueView /></MemoryRouter>);
     const banner = screen.getByTestId('leaderboard-current-user-banner');
     expect(banner).toHaveTextContent('#27');
-    expect(screen.getByTestId('zustudy-league-view').firstElementChild).toBe(banner);
+    const leaderboard = screen.getByTestId('zustudy-league-leaderboard-card');
+    expect(leaderboard).toContainElement(banner);
+    expect(screen.getByTestId('zustudy-league-view').firstElementChild).not.toBe(banner);
+    expect(banner.compareDocumentPosition(screen.getByTestId('leaderboard-row-my-student-id')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByTestId('leaderboard-tab-biweekly'));
     expect(banner).toHaveTextContent('#6');
     expect(banner).toHaveTextContent('Your Biweekly League Rank');

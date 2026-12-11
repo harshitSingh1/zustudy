@@ -1,14 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Calendar,
-  Edit3,
-  Target,
-} from 'lucide-react';
+import { Calendar, Edit3, Target, UserRound } from 'lucide-react';
 import { AcademicProfileCompletionCard } from '@/components/profile/AcademicProfileCompletionCard';
 import { ContextualHelpButton } from '@/components/common/ContextualHelpButton';
 import { Badge } from '@/components/ui/badge';
-
 import { Button } from '@/components/ui/button';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { FocusModeButton } from '@/components/ui/FocusModeButton';
@@ -82,10 +77,16 @@ export function DashboardWelcomeBanner({
 
   const formattedDate = formatDate(new Date(), 'EEEE, d MMM yyyy');
 
-  const dailyTargetFormatted = formatDuration(overview.dailyTargetMinutes * 60_000);
+  const dailyTargetFormatted = formatDuration(
+    overview.dailyTargetMinutes * 60_000,
+  );
   const actualFormatted = formatDuration(overview.actualStudyMinutes * 60_000);
-  const remainingFormatted = formatDuration(overview.remainingTargetMinutes * 60_000);
-  const plannedFormatted = formatDuration(overview.plannedStudyMinutes * 60_000);
+  const remainingFormatted = formatDuration(
+    overview.remainingTargetMinutes * 60_000,
+  );
+  const plannedFormatted = formatDuration(
+    overview.plannedStudyMinutes * 60_000,
+  );
   const timerFormatted = formatDuration(overview.timerStudyMinutes * 60_000);
   const manualFormatted = formatDuration(overview.manualStudyMinutes * 60_000);
 
@@ -115,135 +116,154 @@ export function DashboardWelcomeBanner({
         hideWhenComplete
       />
 
-      {/* Welcome and daily progress */}
+      {/* DAILY COMMAND CENTER BANNER */}
       <div
         data-testid="dashboard-welcome-section"
-        className="relative overflow-hidden rounded-3xl border border-primary/20 bg-surface shadow-lg shadow-primary/5 dark:bg-[#0F172A]"
+        className="relative overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
       >
-        {/* Hidden data-testid marker for legacy test suites */}
-        <div data-testid="dashboard-daily-hero-card" className="hidden" aria-hidden="true" />
+        <div
+          data-testid="dashboard-daily-hero-card"
+          className="hidden"
+          aria-hidden="true"
+        />
 
-        <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-32 size-80 rounded-full bg-primary/10 blur-3xl" />
-        <div className="relative grid lg:grid-cols-[1.1fr_1fr]">
-          {/* Welcome message */}
+        <div className="flex w-full flex-col md:flex-row md:items-stretch">
+          {/* LEFT ZONE - Welcome & Daily Study Context */}
           <div
             data-tour-target="dashboard.welcome"
-            className="flex flex-1 flex-col justify-center gap-4 p-6 sm:p-8 lg:p-9 min-w-0"
+            className="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4 sm:p-5 lg:p-6"
           >
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground-soft">
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar aria-hidden="true" className="size-3.5 text-primary" />
-                {formattedDate}
-              </span>
-              <ContextualHelpButton
-                titleKey="contextHelp.dashboard.title"
-                contentKey="contextHelp.dashboard.content"
-                relatedTourStepId="dashboard_overview"
-              />
-            </div>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-foreground-soft">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar
+                      aria-hidden="true"
+                      className="size-3.5 text-primary"
+                    />
+                    {formattedDate}
+                  </span>
+                  <ContextualHelpButton
+                    titleKey="contextHelp.dashboard.title"
+                    contentKey="contextHelp.dashboard.content"
+                    relatedTourStepId="dashboard_overview"
+                  />
+                </div>
 
+                <button
+                  type="button"
+                  onClick={() => navigate(ROUTES.profile)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  <UserRound className="size-3.5" />
+                  <span>My Profile & Goals</span>
+                </button>
+              </div>
 
-            <Button type="button" variant="ghost" size="sm" className="w-fit -ml-2 text-primary" leadingIcon={<Edit3 className="size-4" />} onClick={() => navigate(ROUTES.profile)}>
-              My Profile &amp; Goals
-            </Button>
-            <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-              <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl lg:text-4xl lg:leading-tight">
-                {greetingText}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl lg:text-3xl">
+                  {greetingText}
+                </h2>
 
-              {profile.examinations.length > 0 ? (
-                profile.examinations.map((exam) => (
+                {profile.examinations.length > 0 ? (
+                  profile.examinations.map((exam) => (
+                    <Badge
+                      key={exam.id}
+                      variant="primary"
+                      icon={<Target className="size-3" />}
+                      className="px-2.5 py-0.5 text-xs font-bold tracking-wider uppercase"
+                    >
+                      {exam.name}
+                      {exam.targetYear ? ` · ${exam.targetYear}` : ''}
+                    </Badge>
+                  ))
+                ) : profile.exploringExaminations ? (
                   <Badge
-                    key={exam.id}
-                    variant="primary"
+                    variant="secondary"
                     icon={<Target className="size-3" />}
-                    className="text-xs py-0.5 px-2.5 font-bold uppercase tracking-wider"
                   >
-                    {exam.name}
-                    {exam.targetYear ? ` · ${exam.targetYear}` : ''}
+                    {t('dashboard.welcome.exploringExams')}
                   </Badge>
-                ))
-              ) : profile.exploringExaminations ? (
-                <Badge variant="secondary" icon={<Target className="size-3" />}>
-                  {t('dashboard.welcome.exploringExams')}
-                </Badge>
-              ) : (
-                <Badge variant="outline" icon={<Target className="size-3" />}>
-                  {t('dashboard.welcome.generalFocus')}
-                </Badge>
+                ) : (
+                  <Badge variant="outline" icon={<Target className="size-3" />}>
+                    {t('dashboard.welcome.generalFocus')}
+                  </Badge>
+                )}
+              </div>
+
+              <p className="text-sm font-medium text-foreground-soft">
+                {t('dashboard.greeting.subtitle')}
+              </p>
+
+              {profile.goals?.customGoalNote && (
+                <p className="text-sm text-foreground-soft">{profile.goals.customGoalNote}</p>
               )}
             </div>
-
-            <p className="text-sm font-medium text-foreground-soft">
-              {t('dashboard.greeting.subtitle')}
-            </p>
-
-            {profile.goals?.customGoalNote && (
-              <p className="text-sm text-foreground-soft">{profile.goals.customGoalNote}</p>
-            )}
           </div>
 
-          {/* Daily study goal */}
+          {/* RIGHT ZONE - Today's Study Goal Progress & Focus Mode CTA */}
           <div
             data-tour-target="dashboard.daily-goal"
-            className="flex flex-col sm:flex-row items-center gap-5 border-t lg:border-t-0 lg:border-l border-primary/10 bg-gradient-to-br from-primary/5 via-surface to-cyan-500/5 p-6 sm:p-8"
+            className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 border-t border-border/60 bg-surface-subtle/50 p-4 sm:gap-x-4 sm:gap-y-2 sm:p-5 md:w-[50%] md:border-t-0 md:border-l lg:w-[46%] lg:p-6"
           >
-            <div className="flex shrink-0 items-center justify-center">
+            <div className="flex shrink-0 items-center justify-center sm:row-span-2">
               <CircularProgress
                 value={overview.completionPercentage}
                 max={100}
-                size={112}
-                strokeWidth={8}
-                tone={overview.completionPercentage >= 100 ? 'success' : 'primary'}
+                size={80}
+                strokeWidth={7}
+                tone={
+                  overview.completionPercentage >= 100 ? 'success' : 'primary'
+                }
                 label={t('dashboard.welcome.dailyProgressAria')}
               />
             </div>
 
-            <div className="flex flex-1 flex-col gap-2 w-full min-w-0 text-center sm:text-left">
-              <span className="text-[11px] font-extrabold uppercase tracking-widest text-primary">
+            <div className="flex min-w-0 flex-col gap-1 text-left sm:gap-1.5">
+              <span className="text-[11px] font-extrabold tracking-widest text-primary uppercase">
                 TODAY'S STUDY GOAL
               </span>
 
-              <div className="flex items-baseline justify-center sm:justify-start gap-1.5">
-                <span className="font-heading text-base font-extrabold tracking-tight text-foreground sm:text-lg numeric-tabular">
+              <div className="flex items-baseline justify-start gap-1.5">
+                <span className="font-heading text-sm font-extrabold leading-snug tracking-tight text-foreground numeric-tabular sm:text-lg">
                   {actualFormatted} / {dailyTargetFormatted} completed
                 </span>
               </div>
 
-              {/* Remaining time stays visible alongside actual progress. */}
               <span className="text-xs text-foreground-soft">
                 {overview.remainingTargetMinutes > 0
                   ? `${remainingFormatted} left to reach your daily target`
                   : t('dashboard.overview.goalReached')}
               </span>
 
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
-                <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-surface px-2 py-0.5 text-xs font-semibold text-foreground-soft numeric-tabular dark:border-slate-700/80">
+              <div className="flex flex-wrap items-center justify-start gap-2 pt-0.5">
+                <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground-soft numeric-tabular sm:text-xs">
                   <span>Planned Duration: </span>
-                  <strong className="font-bold text-foreground">{plannedFormatted}</strong>
+                  <strong className="font-bold text-foreground">
+                    {plannedFormatted}
+                  </strong>
                 </span>
                 <span className="text-xs text-foreground-soft">{actualSplitText}</span>
               </div>
+            </div>
 
-              {/* Goal review and focus actions */}
-              <div
-                data-tour-target="dashboard.focus-mode"
-                className="pt-2 flex flex-wrap gap-2 items-center justify-center sm:justify-start w-full"
+            <div
+              data-tour-target="dashboard.focus-mode"
+              className="col-span-2 flex w-full flex-wrap gap-2 items-center justify-start pt-0.5 sm:col-span-1 sm:col-start-2 sm:pt-1"
+            >
+              <button
+                type="button"
+                onClick={() => setGoalsDialogOpen(true)}
+                className="rounded-lg border border-primary/25 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
               >
-                <button
-                  type="button"
-                  onClick={() => setGoalsDialogOpen(true)}
-                  className="rounded-lg border border-primary/25 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                >
-                  Review Today's Goals
-                </button>
+                Review Today's Goals
+              </button>
 
-                <FocusModeButton
-                  size="md"
-                  dataTestId="dashboard-hero-start-studying-btn"
-                  className="w-full sm:w-auto h-10 px-5 text-sm"
-                />
-              </div>
+              <FocusModeButton
+                size="md"
+                dataTestId="dashboard-hero-start-studying-btn"
+                className="h-10 w-full px-5 text-sm sm:w-auto"
+              />
             </div>
           </div>
         </div>
@@ -265,7 +285,9 @@ export function DashboardWelcomeBanner({
                 {t('dashboard.goals.primaryGoalLabel')}
               </span>
               <span className="font-semibold text-foreground">
-                {primaryGoalOption ? t(primaryGoalOption.labelKey) : primaryGoalKey}
+                {primaryGoalOption
+                  ? t(primaryGoalOption.labelKey)
+                  : primaryGoalKey}
               </span>
             </div>
 
@@ -309,7 +331,7 @@ export function DashboardWelcomeBanner({
               leadingIcon={<Edit3 className="size-4" />}
               onClick={() => {
                 setGoalsDialogOpen(false);
-                navigate(`${ROUTES.onboarding}?mode=edit`);
+                navigate(ROUTES.profile);
               }}
             >
               {t('dashboard.goals.editGoalsCta')}
