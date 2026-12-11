@@ -831,6 +831,8 @@ export function ZustudyLeagueView() {
     currentUserName: authenticatedUser?.fullName ?? null,
   });
   const rows = selectedLeaderboardTab === 'weekly' ? weeklyStandings : biweeklyStandings;
+  // Use the displayed standings so the shortcut agrees with the table's rank.
+  const myRankEntry = rows.find((entry) => entry.isCurrentUser && !entry.isGenerated);
 
   const handleSelectLeaderboardTab = (tab: ZustudyLeagueType) => {
     setSelectedLeaderboardTab(tab);
@@ -839,6 +841,28 @@ export function ZustudyLeagueView() {
 
   return (
     <div className="space-y-6" data-testid="zustudy-league-view">
+      {myRankEntry && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-primary/40 bg-primary/10 px-5 py-4"
+          data-testid="leaderboard-current-user-banner"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="shrink-0 rounded-xl bg-primary px-3 py-2 font-mono text-xl font-black text-white">
+              #{myRankEntry.rank}
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                {interfaceLanguage === 'hi'
+                  ? selectedLeaderboardTab === 'weekly' ? 'आपकी साप्ताहिक लीग रैंक' : 'आपकी पाक्षिक लीग रैंक'
+                  : selectedLeaderboardTab === 'weekly' ? 'Your Weekly League Rank' : 'Your Biweekly League Rank'}
+              </p>
+              <p className="break-words text-sm font-semibold text-text-primary">{myRankEntry.name}</p>
+              <p className="break-all font-mono text-xs text-text-secondary">{myRankEntry.studentId}</p>
+            </div>
+          </div>
+          <p className="font-mono text-xl font-black text-primary">{myRankEntry.score} pts</p>
+        </div>
+      )}
       {examError && <div role="alert" data-testid="league-exam-error" className="rounded-xl border border-red-500/50 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{examError}</div>}
       {/* Two Competition Cards: Weekly League & Biweekly League */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
