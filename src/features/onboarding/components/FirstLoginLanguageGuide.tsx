@@ -52,7 +52,7 @@ export function FirstLoginLanguageGuide({ children }: { children: ReactNode }) {
         const chosen = data.user.user_metadata?.zustudy_first_language;
         if (options.some(o => o.value === chosen)) return false;
         const result = await client.from('academic_profiles').select('onboarding_completed')
-          .eq('user_id', id).maybeSingle();
+          .eq('user_id', id).maybeSingle<{ onboarding_completed: boolean }>();
         if (result.error || result.data?.onboarding_completed) return false;
       } catch { return false; }
       return true;
