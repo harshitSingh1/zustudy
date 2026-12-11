@@ -15,14 +15,16 @@ vi.mock('@/store/usePreferenceStore', () => ({ usePreferenceStore: (select: (s: 
 const overview = { dailyTargetMinutes: 420, actualStudyMinutes: 90, remainingTargetMinutes: 330, plannedStudyMinutes: 120, timerStudyMinutes: 60, manualStudyMinutes: 30, completionPercentage: 21 } as DailyStudyOverview;
 
 describe('Dashboard welcome card', () => {
-  it('shows real progress and time breakdown, and opens goal review from a visible button', () => {
+  it('matches the three-panel reference and opens goal review from the progress ring', () => {
     const profile = createDefaultOnboardingProfile('me');
     profile.displayName = 'Harshit';
     render(<MemoryRouter><DashboardWelcomeBanner profile={profile} overview={overview} /></MemoryRouter>);
     expect(screen.getByText(/1h 30m \/ 7h completed/)).toBeVisible();
-    expect(screen.getByText('5h 30m left to reach your daily target')).toBeVisible();
-    expect(screen.getByText('Timed: 1h · Manual: 30m')).toBeVisible();
-    expect(screen.getByRole('button', { name: /My Profile & Goals/ })).toBeVisible();
+    expect(screen.getByText('5h 30m left to reach your daily target')).toHaveClass('sr-only');
+    expect(screen.getByText('Timed: 1h · Manual: 30m')).toHaveClass('sr-only');
+    expect(screen.getByTestId('dashboard-welcome-artwork')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-hero-start-studying-btn')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /My Profile & Goals/ })).not.toBeInTheDocument();
     const review = screen.getByRole('button', { name: "Review Today's Goals" });
     expect(review).toBeVisible();
     fireEvent.click(review);
