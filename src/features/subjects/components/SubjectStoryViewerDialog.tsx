@@ -25,6 +25,7 @@ import {
   getDailyQuestionAnswerDistribution,
   getLocalTodayDateKey,
   getStoryStatus,
+  type DailyAnswerDistribution,
 } from '@/services/subjects/dailySubjectStoryService';
 import { useDailyStoryStore } from '@/store/useDailyStoryStore';
 import type { SubjectWithMetrics } from '@/types/domain';
@@ -119,11 +120,39 @@ export function SubjectStoryViewerDialog({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, stories.length, safeIndex, onSelectIndex]);
 
-  const answerDistribution = useMemo(() => {
-    if (!questionRecord) return null;
-    const optIds = questionRecord.options.map((o) => o.id);
-    return getDailyQuestionAnswerDistribution(questionRecord.id, optIds);
-  }, [questionRecord, storyRecord?.answeredAt]);
+  const [distribution, setDistribution] = useState<{
+    story: typeof storyRecord;
+    result: DailyAnswerDistribution | null;
+  } | null>(null);
+  const answerDistribution = distribution?.story === storyRecord ? distribution?.result : null;
+
+  useEffect(() => {
+    if (!open || !questionRecord || !storyRecord?.answeredAt) return;
+    let cancelled = false;
+    let loading = false;
+    const optionIds = questionRecord.options.map((option) => option.id);
+
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await getDailyQuestionAnswerDistribution(storyRecord!, optionIds);
+        if (!cancelled) setDistribution({ story: storyRecord, result });
+      } catch {
+        // Keep the last confirmed counts if the connection drops.
+      } finally {
+        loading = false;
+      }
+    }
+
+    void refresh();
+    // The story answer is queued for cloud sync, and other students can vote later.
+    const interval = window.setInterval(() => void refresh(), 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [open, questionRecord, storyRecord]);
 
   const dateTag = useMemo(() => {
     const rawKey = storyRecord?.dateKey || getLocalTodayDateKey();
@@ -334,7 +363,7 @@ export function SubjectStoryViewerDialog({
                     storyRecord?.selectedOptionId === opt.id &&
                     !storyRecord?.isCorrect;
                   const percentage =
-                    isAnswered && answerDistribution?.percentages
+                    isAnswered && answerDistribution?.hasResponses
                       ? answerDistribution.percentages[opt.id] ?? 0
                       : null;
 

@@ -1,3 +1,4 @@
+import { setSupabaseClientForTesting, type TypedSupabaseClient } from '@/lib/supabase/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -31,6 +32,7 @@ import { SubjectStoryViewerDialog } from '@/features/subjects/components/Subject
 import {
   clearDailyStoryTopicCacheForTests,
   computeHamiltonPercentages,
+  getDailyQuestionAnswerDistribution,
   ensureDailyStoryAssignment,
   getStoryStatus,
   submitDailyStoryAnswer,
@@ -881,8 +883,27 @@ describe('Subject Deduplication, Catalogue Selector & Daily MCQ Subject Stories'
       // Explanation is displayed
       expect(screen.getByText(/20% of 150 = 30/i)).toBeInTheDocument();
 
-      // Distribution is displayed
-      expect(screen.getByText(/Answer distribution/i)).toBeInTheDocument();
+      expect(screen.getByText(/Waiting for responses/i)).toBeInTheDocument();
+      expect(screen.queryByText('100%')).not.toBeInTheDocument();
+
+      const story = Object.values(useDailyStoryStore.getState().storiesBySubjectKey)[0]!;
+      const rpc = vi.fn().mockResolvedValue({
+        data: [{ option_id: 'opt_a', response_count: 1 }, { option_id: 'opt_b', response_count: 3 }],
+        error: null,
+      });
+      setSupabaseClientForTesting({ rpc } as unknown as TypedSupabaseClient);
+      try {
+        const distribution = await getDailyQuestionAnswerDistribution(story, ['opt_a', 'opt_b', 'opt_c', 'opt_d']);
+        expect(distribution?.totalResponses).toBe(4);
+        expect(distribution?.percentages).toEqual({ opt_a: 25, opt_b: 75, opt_c: 0, opt_d: 0 });
+        expect(rpc).toHaveBeenCalledWith('get_daily_story_answer_counts', {
+          p_date_key: story.dateKey,
+          p_subject_key: story.canonicalSubjectKey,
+          p_question_id: story.questionId,
+        });
+      } finally {
+        setSupabaseClientForTesting(null);
+      }
     }, 25000);
   });
 });

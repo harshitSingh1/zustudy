@@ -1,3 +1,4 @@
+import { getSupabaseClient } from '@/lib/supabase/client';
 import {
   CURATED_ADDITIONAL_SUBJECTS,
   resolveCanonicalSubjectIdentity,
@@ -17,7 +18,6 @@ import {
   questionRepository,
   questionTaxonomyRepository,
   quizAttemptRepository,
-  quizAttemptsStore,
 } from '@/services/repositories';
 import { recordBelongsToLocalUser } from '@/services/student/localUserOwnership';
 import { resolveTaxonomySubjectForStudentSubject } from '@/services/subjects/topicProgressCalculator';
@@ -414,12 +414,13 @@ export async function ensureDailyStoryAssignment(params: {
       ? candidateTopics.filter((t) => (indexedCountByTopic.get(t.id) ?? 0) > 0)
       : candidateTopics;
 
-  const searchPoolTopics =
-    topicsWithPotential.length > 0 ? topicsWithPotential : candidateTopics;
+  const searchPoolTopics = [...(
+    topicsWithPotential.length > 0 ? topicsWithPotential : candidateTopics
+  )].sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
 
   // Deterministic start topic so we only fetch one topic file in typical 62-topic bank usage
   const topicStartIdx =
-    deterministicHash(`${userId}:${dateKey}:${canonicalSubjectKey}:topic`) %
+    deterministicHash(`${dateKey}:${canonicalSubjectKey}:topic`) %
     searchPoolTopics.length;
 
   let chosenTopic: TaxonomyTopicRecord | null = null;
@@ -447,31 +448,11 @@ export async function ensureDailyStoryAssignment(params: {
   const workingPool =
     bilingualPool.length > 0 ? bilingualPool : chosenQuestions;
 
-  // Exclude yesterday's / most recent assigned question for this subject to avoid consecutive repeats
-  const prevDateKey = getPreviousCalendarDateKey(dateKey);
-  const priorStoriesForSubject = existingStories
-    .filter(
-      (s) =>
-        s.canonicalSubjectKey === canonicalSubjectKey &&
-        s.dateKey < dateKey &&
-        recordBelongsToLocalUser(s.userId, userId),
-    )
-    .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-  const lastQuestionId =
-    priorStoriesForSubject.find((s) => s.dateKey === prevDateKey)?.questionId ??
-    priorStoriesForSubject[0]?.questionId ??
-    null;
-
-  const filteredPool =
-    lastQuestionId && workingPool.length > 1
-      ? workingPool.filter((q) => q.id !== lastQuestionId)
-      : workingPool;
-
-  const finalPool = filteredPool.length > 0 ? filteredPool : workingPool;
+  // Keep the daily choice independent of the student's account and history.
+  const sharedPool = [...workingPool].sort((a, b) => a.id.localeCompare(b.id));
   const pickIdx =
-    deterministicHash(`${userId}:${dateKey}:${canonicalSubjectKey}:question`) %
-    finalPool.length;
-  const pickedQuestion = finalPool[pickIdx]!;
+    deterministicHash(`${dateKey}:${canonicalSubjectKey}:question`) % sharedPool.length;
+  const pickedQuestion = sharedPool[pickIdx]!;
 
   const nowIso = new Date().toISOString();
   const newStory: DailySubjectStoryRecord = {
@@ -781,64 +762,30 @@ export function computeHamiltonPercentages(
   return result;
 }
 
-export function getDailyQuestionAnswerDistribution(
-  questionId: string,
+export async function getDailyQuestionAnswerDistribution(
+  story: DailySubjectStoryRecord,
   optionIds: readonly string[],
-): DailyAnswerDistribution {
-  const counts: Record<string, number> = {};
+): Promise<DailyAnswerDistribution | null> {
+  const client = getSupabaseClient();
+  if (!client || !story.answeredAt) return null;
+
+  const { data, error } = await client.rpc('get_daily_story_answer_counts', {
+    p_date_key: story.dateKey,
+    p_subject_key: story.canonicalSubjectKey,
+    p_question_id: story.questionId,
+  });
+  if (error || !data) return null;
+
+  const counts: Record<string, number> = Object.create(null);
   for (const id of optionIds) counts[id] = 0;
-
-  const stories = dailySubjectStoriesStore.read() ?? [];
-  const recordedStoryAttemptIds = new Set<string>();
-
-  for (const story of stories) {
-    if (
-      story.questionId === questionId &&
-      story.selectedOptionId &&
-      counts[story.selectedOptionId] !== undefined
-    ) {
-      counts[story.selectedOptionId]++;
-      if (story.quizAttemptId) {
-        recordedStoryAttemptIds.add(story.quizAttemptId);
-      }
-    }
+  for (const row of data) {
+    if (Object.hasOwn(counts, row.option_id)) counts[row.option_id] = row.response_count;
   }
-
-  const attempts = quizAttemptsStore.read() ?? [];
-  for (const attempt of attempts) {
-    if (recordedStoryAttemptIds.has(attempt.id)) continue;
-    const itemState = attempt.itemStates?.[questionId];
-    if (
-      itemState?.response?.kind === 'single_choice' &&
-      itemState.response.selectedOptionId &&
-      counts[itemState.response.selectedOptionId] !== undefined
-    ) {
-      counts[itemState.response.selectedOptionId]++;
-      continue;
-    }
-    const legacyAnswers = (
-      attempt as { userAnswers?: Array<{ questionId: string; selectedOptionId?: string }> }
-    ).userAnswers;
-    if (!legacyAnswers) continue;
-    for (const ans of legacyAnswers) {
-      if (
-        ans.questionId === questionId &&
-        ans.selectedOptionId &&
-        counts[ans.selectedOptionId] !== undefined
-      ) {
-        counts[ans.selectedOptionId]++;
-      }
-    }
-  }
-
   const totalResponses = optionIds.reduce((sum, id) => sum + (counts[id] ?? 0), 0);
-  const percentages = computeHamiltonPercentages(counts, optionIds);
-
   return {
     totalResponses,
-    percentages,
+    percentages: computeHamiltonPercentages(counts, optionIds),
     counts,
     hasResponses: totalResponses > 0,
   };
 }
-

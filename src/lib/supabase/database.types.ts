@@ -1428,6 +1428,10 @@ export interface Database {
       };
     };
     Functions: {
+      get_daily_story_answer_counts: {
+        Args: { p_date_key: string; p_subject_key: string; p_question_id: string };
+        Returns: { option_id: string; response_count: number }[];
+      };
       submit_support_request: { Args: { p_name: string; p_email: string; p_category: string; p_subject: string; p_message: string }; Returns: string };
       cancel_study_room_invitation: {
         Args: { p_invitation_id: string };
