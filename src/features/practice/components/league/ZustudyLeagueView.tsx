@@ -932,29 +932,6 @@ export function ZustudyLeagueView() {
         )}
 
         {stateError && <p role="alert" className="text-xs text-amber-600">{stateError}</p>}
-        {myRankEntry && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-primary/40 bg-primary/10 px-5 py-4"
-            data-testid="leaderboard-current-user-banner"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="shrink-0 rounded-xl bg-primary px-3 py-2 font-mono text-xl font-black text-white">
-                #{myRankEntry.rank}
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wider text-primary">
-                  {interfaceLanguage === 'hi'
-                    ? selectedLeaderboardTab === 'weekly' ? 'आपकी साप्ताहिक लीग रैंक' : 'आपकी पाक्षिक लीग रैंक'
-                    : selectedLeaderboardTab === 'weekly' ? 'Your Weekly League Rank' : 'Your Biweekly League Rank'}
-                </p>
-                <p className="break-words text-sm font-semibold text-text-primary">{myRankEntry.name}</p>
-                <p className="break-all font-mono text-xs text-text-secondary">{myRankEntry.studentId}</p>
-              </div>
-            </div>
-            <p className="font-mono text-xl font-black text-primary">{myRankEntry.score} pts</p>
-          </div>
-        )}
-
         {rows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm" data-testid="leaderboard-empty-state">
             Season standings will appear here.
@@ -977,6 +954,22 @@ export function ZustudyLeagueView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
+                  {myRankEntry && (
+                    <tr data-testid="leaderboard-current-user-banner" className="bg-primary/10">
+                      <td className="px-2.5 py-3 font-black tabular-nums text-primary sm:px-4">#{myRankEntry.rank}</td>
+                      <td className="min-w-0 px-2 py-3 sm:px-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-primary sm:text-xs">
+                          {interfaceLanguage === 'hi'
+                            ? selectedLeaderboardTab === 'weekly' ? 'आपकी साप्ताहिक लीग रैंक' : 'आपकी पाक्षिक लीग रैंक'
+                            : selectedLeaderboardTab === 'weekly' ? 'Your Weekly League Rank' : 'Your Biweekly League Rank'}
+                        </p>
+                        <p className="break-words text-xs font-semibold text-text-primary sm:text-sm">{myRankEntry.name}</p>
+                        <p className="break-all font-mono text-[10px] text-text-secondary sm:hidden">{myRankEntry.studentId}</p>
+                      </td>
+                      <td className="hidden px-4 py-3 font-mono text-xs text-text-secondary sm:table-cell">{myRankEntry.studentId}</td>
+                      <td className="px-2.5 py-3 text-right font-black tabular-nums text-primary sm:px-4">{myRankEntry.score}</td>
+                    </tr>
+                  )}
                   {rows.map((entry, i) => {
                     const isTopThree = entry.rank === 1 || entry.rank === 2 || entry.rank === 3;
                     const rowPrize = isTopThree ? topThreeRewards[entry.rank as 1 | 2 | 3] : null;

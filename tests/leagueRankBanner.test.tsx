@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZustudyLeagueView } from '@/features/practice/components/league/ZustudyLeagueView';
 
@@ -27,12 +27,15 @@ describe('League rank shortcut', () => {
     };
   });
 
-  it('pins the actual rank inside the leaderboard above the standings and changes with the selected season', () => {
+  it('pins the actual rank immediately below the table header and changes with the selected season', () => {
     render(<MemoryRouter><ZustudyLeagueView /></MemoryRouter>);
     const banner = screen.getByTestId('leaderboard-current-user-banner');
     expect(banner).toHaveTextContent('#27');
     const leaderboard = screen.getByTestId('zustudy-league-leaderboard-card');
     expect(leaderboard).toContainElement(banner);
+    const table = within(leaderboard).getByRole('table');
+    expect(within(table).getAllByRole('row')[1]).toBe(banner);
+    expect(banner.parentElement?.tagName).toBe('TBODY');
     expect(screen.getByTestId('zustudy-league-view').firstElementChild).not.toBe(banner);
     expect(banner.compareDocumentPosition(screen.getByTestId('leaderboard-row-my-student-id')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByTestId('leaderboard-tab-biweekly'));
