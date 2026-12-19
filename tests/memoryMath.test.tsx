@@ -59,6 +59,31 @@ describe('Memory Math facts', () => {
     expect(makeRound(practicePool('tables', getBases('1', '10'), 'custom', []))).toEqual([]);
   });
 
+  it('supports requested lengths and every eligible pair without repeating prompts', () => {
+    const range = getBases('0', '999');
+    expect(makeRound(practicePool('tables', range))).toHaveLength(10);
+    expect(makeRound(practicePool('tables', range, 'easy', undefined, 73))).toHaveLength(73);
+    const deck = makeRound(practicePool('tables', range, 'custom', undefined, 'all'));
+    expect(deck).toHaveLength(10000);
+    expect(new Set(deck.map(q => q.prompt)).size).toBe(10000);
+    expect(deck).toContainEqual({ prompt: '0 × 10', answer: 0 });
+    expect(deck).toContainEqual({ prompt: '999 × 10', answer: 9990 });
+    for (const topic of topics) {
+      const pool = practicePool(topic, range, 'custom', [0, 8], 'all');
+      const full = makeRound(pool);
+      expect(full.length).toBe(topic === 'tables' ? 2000 : 200);
+      expect(new Set(full.map(q => q.prompt)).size).toBe(full.length);
+    }
+  });
+
+  it('rejects invalid counts and caps requests at the filtered pool size', () => {
+    for (const n of [0, -1, 1.5, Infinity, NaN]) {
+      expect(makeRound(practicePool('tables', [17], 'medium', undefined, n))).toEqual([]);
+    }
+    expect(makeRound(practicePool('tables', [17], 'medium', undefined, 150))).toHaveLength(5);
+    expect(makeRound(practicePool('tables', [17], 'custom', [], 'all'))).toEqual([]);
+  });
+
   it('always includes the answer among four distinct non-negative options', () => {
     for (const n of [0, 1, 7, 999, 999 ** 3]) {
       const options = makeChoices(n);
@@ -129,6 +154,62 @@ describe('Memory Math controls', () => {
       expect(screen.getByText(prompt + ' =')).toBeInTheDocument();
       expect(screen.getByText('Mental maths tricks')).toBeInTheDocument();
     }
+  });
+
+  it('edits the default count and recalculates All as filters change', () => {
+    setup();
+    const field = screen.getByLabelText('Questions');
+    const edit = (value: string) => fireEvent.change(field, { target: { value } });
+    expect(field).toHaveValue('10');
+    for (const bad of ['', '0', '2.5', '-3', '2e2']) {
+      edit(bad);
+      expect(screen.getByRole('button', { name: /Start practice/ })).toBeDisabled();
+    }
+    edit('२५');
+    expect(field).toHaveValue('25');
+    click('All (200)');
+    expect(field).toHaveValue('200');
+    click(/Hard/);
+    expect(field).toHaveValue('80');
+    range('17', '19');
+    expect(field).toHaveValue('12');
+    expect(screen.getByRole('button', { name: 'All (12)' })).toHaveAttribute('aria-pressed', 'true');
+    click('All (12)');
+    expect(field).toHaveValue('12');
+    range('1', '20');
+    expect(field).toHaveValue('25');
+    click(/Start practice/);
+    expect(screen.getByText('Question 1/25')).toBeVisible();
+    click('Settings');
+    const restored = screen.getByLabelText('Questions');
+    expect(restored).toHaveValue('25');
+    fireEvent.change(restored, { target: { value: '99999' } });
+    expect(restored).toHaveValue('80');
+  });
+
+  it('runs All without duplicates, pages the review and preserves the selection on replay', () => {
+    setup();
+    click('Squares');
+    range('1', '21');
+    click('All (21)');
+    click(/Start practice/);
+    const prompts = new Set<string>();
+    for (let n = 1; n <= 21; n++) {
+      const prompt = screen.getByRole('heading').textContent!;
+      prompts.add(prompt);
+      const answer = Number(prompt.slice(0, -1)) ** 2;
+      click(String(answer));
+      tick(900);
+    }
+    expect(prompts.size).toBe(21);
+    expect(screen.getByText('21 / 21')).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(20);
+    click('Next');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    click('Previous');
+    expect(screen.getByText('1–20 / 21')).toBeVisible();
+    click('Play again');
+    expect(screen.getByText('Question 1/21')).toBeVisible();
   });
 
   it('counts filtered pairs and preserves the chosen multiplier through replay', () => {

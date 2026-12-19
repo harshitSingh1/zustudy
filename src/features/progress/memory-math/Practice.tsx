@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Delete, RotateCcw, Timer, Trophy, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Delete, RotateCcw, Timer, Trophy, X } from 'lucide-react';
 import type { Language } from '@/types/common';
 import { getIqArenaCopy } from '../components/iqArenaCopy';
 import { memoryCopy } from './copy';
@@ -22,6 +22,8 @@ interface Attempt {
   correct: boolean;
 }
 
+const reviewPageSize = 20;
+
 function seconds(time: number) {
   return (time / 100).toFixed(2);
 }
@@ -29,6 +31,7 @@ function seconds(time: number) {
 export function Practice({ language, topic, level, mcq, questions, onReplay, onRetry }: Props) {
   const t = memoryCopy(language);
   const [index, setIndex] = useState(0);
+  const [reviewStart, setReviewStart] = useState(0);
   const [history, setHistory] = useState<Attempt[]>([]);
   const summary = useRef<HTMLHeadingElement>(null);
   const current = questions[index];
@@ -50,12 +53,14 @@ export function Practice({ language, topic, level, mcq, questions, onReplay, onR
 
   function restart(retry: boolean) {
     setHistory([]);
+    setReviewStart(0);
     setIndex(0);
     if (retry) onRetry(missed.map(item => item.fact));
     else onReplay();
   }
 
   if (!current) {
+    const reviewEnd = Math.min(history.length, reviewStart + reviewPageSize);
     return (
       <section className="mm-panel mm-content mm-end">
         <Trophy size={48} className="text-amber-500" />
@@ -67,8 +72,17 @@ export function Practice({ language, topic, level, mcq, questions, onReplay, onR
         )}
         <button className={missed.length ? 'mm-secondary' : 'mm-primary'} onClick={() => restart(false)}>{t.again}</button>
         <h3>{t.review}</h3>
-        <ol className="mm-review">
-          {history.map(({ fact, response, correct, centiseconds }) => (
+        {history.length > reviewPageSize && (
+          <div className="mm-pages">
+            <button aria-label={t.previous} disabled={reviewStart === 0}
+              onClick={() => setReviewStart(reviewStart - reviewPageSize)}><ChevronLeft /></button>
+            <strong aria-live="polite">{reviewStart + 1}–{reviewEnd} / {history.length}</strong>
+            <button aria-label={t.next} disabled={reviewEnd === history.length}
+              onClick={() => setReviewStart(reviewEnd)}><ChevronRight /></button>
+          </div>
+        )}
+        <ol className="mm-review" start={reviewStart + 1}>
+          {history.slice(reviewStart, reviewEnd).map(({ fact, response, correct, centiseconds }) => (
             <li key={fact.prompt}>
               {correct ? <Check aria-label={getIqArenaCopy(language).correctFeedback} className="mm-good" />
                 : <X aria-label={t.wrong} className="mm-error" />}

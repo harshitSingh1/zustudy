@@ -14,6 +14,7 @@ const en = {
   powerHint: 'Choose the numbers to raise to a power.',
   invalid: 'Enter whole numbers from 0 to 999, lowest first.',
   empty: 'No matching last digits. Change the range or difficulty.',
+  quantity: 'Questions', invalidCount: 'Enter a whole number of questions starting at 1.',
   start: 'Start practice', question: 'Question', questions: 'questions',
   wrong: 'Not quite', shown: 'Answer revealed', answer: 'Your answer', next: 'Next', again: 'Play again',
   retry: 'Retry mistakes', done: 'Round complete', perfect: 'Perfect round!',
@@ -38,6 +39,7 @@ const hi: typeof en = {
   powerHint: 'वर्ग या घन के लिए संख्याएँ चुनें।',
   invalid: '0 से 999 तक पूर्ण संख्याएँ डालें, छोटी संख्या पहले।',
   empty: 'अंतिम अंक नहीं मिला। सीमा या कठिनाई बदलें।',
+  quantity: 'सवालों की संख्या', invalidCount: 'सवालों की संख्या 1 या उससे अधिक पूर्ण संख्या होनी चाहिए।',
   start: 'अभ्यास शुरू करें', question: 'सवाल', questions: 'सवाल',
   wrong: 'उत्तर गलत है', shown: 'सही उत्तर', answer: 'आपका उत्तर', next: 'अगला', again: 'फिर खेलें',
   retry: 'गलत सवाल दोहराएँ', done: 'राउंड पूरा हुआ', perfect: 'सभी उत्तर सही!',
@@ -56,6 +58,7 @@ const hinglish = {
   multiplier: 'Multiplier ka last digit', multiplierDigits: 'Digits · 0 matlab ×10',
   noMultiplier: 'Multiplier ka kam se kam ek digit chuno.',
   rootsHint: 'Range aur last digit answer par apply hote hain.',
+  invalidCount: 'Questions ke liye 1 ya usse bada whole number daalo.',
   start: 'Practice shuru karo', retry: 'Galtiyan dobara try karo',
 };
 
