@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ProgressDashboardPage } from '@/features/progress/pages/ProgressDashboardPage';
 import MemoryMath from '@/features/progress/memory-math/MemoryMath';
-import { digits, fact, getBases, makeRound, topics } from '@/features/progress/memory-math/engine';
+import { digits, fact, getBases, makeChoices, makeRound, topics } from '@/features/progress/memory-math/engine';
 import { useIqArenaStore } from '@/store/useIqArenaStore';
 
 describe('Memory Math facts', () => {
@@ -28,7 +28,23 @@ describe('Memory Math facts', () => {
       expect(fact('squares', n).answer).toBe(n * n);
       expect(fact('cubes', n).answer).toBe(n * n * n);
     }
-    expect(fact('tables', 13, 12)).toEqual({ prompt: '13 × 12', answer: 156 });
+    expect(fact('tables', 13, 10)).toEqual({ prompt: '13 × 10', answer: 130 });
+  });
+
+  it('limits each table to its ten distinct multipliers', () => {
+    const deck = makeRound('tables', [46]);
+    expect(deck.map(q => q.answer).sort((a, b) => a - b)).toEqual([46, 92, 138, 184, 230, 276, 322, 368, 414, 460]);
+    expect(getBases('0', '22', 'custom', [0, 8])).toEqual([0, 8, 10, 18, 20]);
+    expect(getBases('1', '10', 'custom', [])).toEqual([]);
+  });
+
+  it('always includes the answer among four distinct non-negative options', () => {
+    for (const n of [0, 1, 7, 999, 999 ** 3]) {
+      const options = makeChoices(n);
+      expect(new Set(options).size).toBe(4);
+      expect(options).toContain(n);
+      expect(Math.min(...options)).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('samples without duplicates, capping the length at available facts', () => {
@@ -47,10 +63,21 @@ const range = (from: string, to: string) => {
 };
 
 describe('Memory Math controls', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  function setup() {
+    vi.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    render(<MemoryMath language="en" onBack={vi.fn()} />);
+  }
+  const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
   it('opens from More Games and returns without changing Speed Math settings', async () => {
     useIqArenaStore.getState().setActiveActivity('hub');
     const before = useIqArenaStore.getState().selectedMainTopics;
     render(<MemoryRouter><ProgressDashboardPage /></MemoryRouter>);
+    const cards = screen.getAllByTestId(/^game-card-/);
+    expect(cards[0]).toHaveAttribute('data-testid', 'game-card-memory-math');
+    expect(cards[1]).toHaveAttribute('data-testid', 'game-card-pattern-forge');
     fireEvent.click(within(screen.getByTestId('game-card-memory-math')).getByRole('button'));
     expect(await screen.findByText('Learn', {}, { timeout: 5000 })).toBeInTheDocument();
     click('Back to IQ Arena');
@@ -58,70 +85,111 @@ describe('Memory Math controls', () => {
     expect(useIqArenaStore.getState().selectedMainTopics).toEqual(before);
   });
 
-  it('pages through unfiltered tables and all four power and root topics', () => {
-    render(<MemoryMath language="en" onBack={vi.fn()} />);
-    range('7', '8');
+  it('shows complete columns, all topics and worked tricks independent of the practice filter', () => {
+    setup();
+    range('7', '9');
+    click(/Easy/);
     expect(screen.getByRole('button', { name: /Start practice/ })).toBeDisabled();
     click('Learn');
-    expect(screen.getByText('7 × 12 =')).toHaveTextContent('84');
+    const tables = screen.getAllByRole('list');
+    expect(tables).toHaveLength(2);
+    for (const [i, table] of tables.entries()) {
+      const rows = within(table).getAllByRole('listitem');
+      expect(rows).toHaveLength(10);
+      rows.forEach((row, j) => expect(row).toHaveTextContent(`${7 + i} × ${j + 1} = ${(7 + i) * (j + 1)}`));
+    }
+    expect(screen.getByText('Multiply by 11')).toBeInTheDocument();
+    expect(screen.getByText('46 × 5 = 460 ÷ 2 = 230')).toBeInTheDocument();
     click('Next');
-    expect(screen.getByText('8 × 12 =')).toHaveTextContent('96');
+    expect(screen.getByText('9 × 10 =').parentElement).toHaveTextContent('90');
+    click('Previous');
     for (const [button, prompt] of [['Squares', '7²'], ['Cubes', '7³'], ['Square roots', '√49'], ['Cube roots', '∛343']]) {
       click(button);
       expect(screen.getByText(prompt + ' =')).toBeInTheDocument();
-      expect(screen.getByText('Memory trick')).toBeInTheDocument();
+      expect(screen.getByText('Mental maths tricks')).toBeInTheDocument();
     }
   });
 
-  it('handles incorrect answers, retries, keyboard digits, and perfect rounds', () => {
-    render(<MemoryMath language="en" onBack={vi.fn()} />);
+  it('defaults to all ten custom digits, allows arbitrary subsets and remembers them', () => {
+    setup();
+    click('Squares');
+    range('10', '19');
+    for (let i = 0; i < 10; i++) expect(screen.getByRole('button', { name: String(i) })).toHaveAttribute('aria-pressed', 'true');
+    click('Clear');
+    expect(screen.getByRole('button', { name: /Start practice/ })).toBeDisabled();
+    click('2');
+    click('8');
+    click(/Hard/);
+    click(/Custom/);
+    expect(screen.getByText('· 2 questions')).toBeInTheDocument();
+    click(/Start practice/);
+    expect(screen.getByRole('heading').textContent).toMatch(/^(12|18)²$/);
+  });
+
+  it('times MCQs, ignores duplicate clicks, advances automatically and excludes feedback from totals', () => {
+    setup();
+    click('Square roots');
+    range('1', '2');
+    click(/Start practice/);
+    const first = screen.getByRole('heading').textContent;
+    const correct = first === '√1' ? '1' : '2';
+    const wrong = screen.getAllByRole('button', { name: /^\d+$/ }).find(b => b.textContent?.slice(1) !== correct);
+    expect(wrong).toBeDefined();
+    tick(1230);
+    fireEvent.click(wrong!);
+    fireEvent.click(wrong!);
+    expect(screen.getByRole('status')).toHaveTextContent('Not quite');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    tick(1600);
+    expect(screen.getByText('Question 2/2')).toBeVisible();
+    tick(2450);
+    click(correct === '1' ? '2' : '1');
+    expect(screen.getByRole('status')).toHaveTextContent('Correct!');
+    tick(900);
+    expect(screen.getByText('1 / 2')).toBeVisible();
+    expect(screen.getByText('1.23 s')).toBeVisible();
+    expect(screen.getByText('2.45 s')).toBeVisible();
+    expect(screen.getByText('Total time · 3.68 s')).toBeVisible();
+    click('Retry mistakes');
+    expect(screen.getByRole('heading').textContent).toBe(first);
+    expect(screen.getByText('Question 1/1')).toBeVisible();
+    expect(screen.getByText('Total time · 0.00 s')).toBeVisible();
+  });
+
+  it('accepts typed native digits and keypad input, resetting the clock on replay', () => {
+    setup();
+    click('Number input');
     click('Squares');
     range('3', '3');
     click(/Start practice/);
     click('2');
     click('Submit');
-    expect(screen.getByRole('status')).toHaveTextContent('Not quite');
-    expect(screen.getByText('3² = 9')).toBeInTheDocument();
-    click('See results');
+    expect(screen.getByRole('status')).toHaveTextContent('3² = 9');
+    tick(1600);
     click('Retry mistakes');
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '९' } });
+    tick(1120);
     click('Submit');
-    expect(screen.getByText('Correct!')).toBeInTheDocument();
-    click('See results');
+    expect(screen.getByRole('status')).toHaveTextContent('Correct!');
+    tick(900);
     expect(screen.getByText('Perfect round!')).toBeInTheDocument();
     click('Play again');
     expect(screen.getByLabelText('Your answer')).toHaveValue('');
+    expect(screen.getByText('Time · 0.00 s')).toBeVisible();
   });
 
-  it('advances between facts and retries only the missed one', () => {
-    render(<MemoryMath language="en" onBack={vi.fn()} />);
-    click('Square roots');
-    range('1', '2');
-    click(/Start practice/);
-    const prompt = screen.getByRole('heading').textContent;
-    click('Show answer');
-    click('Next');
-    expect(screen.getByRole('heading').textContent).not.toBe(prompt);
-    click(prompt === '√1' ? '2' : '1');
-    click('Submit');
-    click('See results');
-    expect(screen.getByText('1 / 2')).toBeInTheDocument();
-    click('Retry mistakes');
-    expect(screen.getByRole('heading').textContent).toBe(prompt);
-    expect(screen.getByText('Question 1/1')).toBeInTheDocument();
-  });
-
-  it('counts revealing zero as missed and submitting zero as correct', () => {
-    render(<MemoryMath language="en" onBack={vi.fn()} />);
+  it('counts revealing zero as missed and entering zero as correct', () => {
+    setup();
+    click('Number input');
     click('Cube roots');
     range('0', '0');
     click(/Start practice/);
     click('Show answer');
     expect(screen.getByRole('status')).toHaveTextContent('Answer revealed');
-    click('See results');
+    tick(1600);
     click('Retry mistakes');
     click('0');
     click('Submit');
-    expect(screen.getByText('Correct!')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Correct!');
   });
 });
