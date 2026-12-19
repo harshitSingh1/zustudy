@@ -258,7 +258,10 @@ describe('Memory Math controls', () => {
     click(/Start practice/);
     const first = screen.getByRole('heading').textContent;
     const correct = first === '√1' ? '1' : '2';
-    const wrong = screen.getAllByRole('button', { name: /^\d+$/ }).find(b => b.textContent?.slice(1) !== correct);
+    const answers = screen.getAllByRole('button', { name: /^\d+$/ });
+    expect(answers).toHaveLength(4);
+    for (const answer of answers) expect(answer.textContent).toMatch(/^\d+$/);
+    const wrong = answers.find(button => button.textContent !== correct);
     expect(wrong).toBeDefined();
     tick(1230);
     fireEvent.click(wrong!);
