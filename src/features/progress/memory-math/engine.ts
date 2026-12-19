@@ -2,7 +2,7 @@ export const topics = ['tables', 'squares', 'cubes', 'squareRoots', 'cubeRoots']
 export type Topic = typeof topics[number];
 export const levels = ['easy', 'medium', 'hard', 'custom'] as const;
 export type Level = typeof levels[number];
-export const endings = { easy: [0, 3], medium: [3, 6], hard: [6, 9] } as const;
+export const endings = { easy: [0, 4], medium: [3, 7], hard: [6, 9] } as const;
 export const allDigits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export const tableSize = 10;
 export const roundSize = 10;
@@ -15,15 +15,25 @@ export function digits(text: string) {
   });
 }
 
-export function getBases(from: string, to: string, level: Level = 'custom', selected: readonly number[] = allDigits) {
+export function getBases(from: string, to: string) {
   if (![from, to].every(value => /^\d{1,3}$/.test(value)) || +from > +to) return [];
+  return Array.from({ length: +to - +from + 1 }, (_, i) => +from + i);
+}
+
+const tableFactors = Array.from({ length: tableSize }, (_, i) => i + 1);
+
+export function practicePool(
+  topic: Topic, range: number[], level: Level = 'custom', selected: readonly number[] = allDigits,
+) {
   const allowed = level === 'custom' ? selected
     : allDigits.filter(d => d >= endings[level][0] && d <= endings[level][1]);
-  const bases: number[] = [];
-  for (let n = +from; n <= +to; n++) {
-    if (allowed.includes(n % 10)) bases.push(n);
-  }
-  return bases;
+  const matches = (n: number) => allowed.includes(n % 10);
+
+  // Tables filter only the right-hand factor. Digit 0 selects ×10.
+  const bases = topic === 'tables' ? range : range.filter(matches);
+  const factors = topic === 'tables' ? tableFactors.filter(matches) : [1];
+  const count = Math.min(roundSize, bases.length * factors.length);
+  return { topic, bases, factors, count };
 }
 
 export function fact(topic: Topic, n: number, factor = 1) {
@@ -39,16 +49,16 @@ export function fact(topic: Topic, n: number, factor = 1) {
 export type Fact = ReturnType<typeof fact>;
 
 // Sample without replacement. Short ranges become short rounds.
-export function makeRound(topic: Topic, bases: number[]) {
-  const width = topic === 'tables' ? tableSize : 1;
+export function makeRound({ topic, bases, factors, count }: ReturnType<typeof practicePool>) {
+  const width = factors.length;
   const pool = Array.from({ length: bases.length * width }, (_, i) => i);
   const result: Fact[] = [];
-  while (pool.length && result.length < roundSize) {
+  while (result.length < count) {
     const index = Math.floor(Math.random() * pool.length);
     const id = pool[index];
     pool[index] = pool[pool.length - 1];
     pool.pop();
-    result.push(fact(topic, bases[Math.floor(id / width)], id % width + 1));
+    result.push(fact(topic, bases[Math.floor(id / width)], factors[id % width]));
   }
   return result;
 }

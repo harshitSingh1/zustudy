@@ -3,21 +3,42 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ProgressDashboardPage } from '@/features/progress/pages/ProgressDashboardPage';
 import MemoryMath from '@/features/progress/memory-math/MemoryMath';
-import { digits, fact, getBases, makeChoices, makeRound, topics } from '@/features/progress/memory-math/engine';
+import { digits, fact, getBases, makeChoices, makeRound, practicePool, topics } from '@/features/progress/memory-math/engine';
 import { useIqArenaStore } from '@/store/useIqArenaStore';
 
 describe('Memory Math facts', () => {
-  it('keeps both shared endpoints and filters the final digit across decades', () => {
-    expect(getBases('9', '19', 'easy')).toEqual([10, 11, 12, 13]);
-    expect(getBases('9', '19', 'medium')).toEqual([13, 14, 15, 16]);
-    expect(getBases('9', '19', 'hard')).toEqual([9, 16, 17, 18, 19]);
-    expect(getBases('0', '0', 'easy')).toEqual([0]);
+  it('keeps every table number and filters only the multiplier, including ×10 for digit zero', () => {
+    const range = getBases('87', '88');
+    for (const [level, expected] of [
+      ['easy', [1, 2, 3, 4, 10]],
+      ['medium', [3, 4, 5, 6, 7]],
+      ['hard', [6, 7, 8, 9]],
+    ] as const) {
+      const pool = practicePool('tables', range, level);
+      expect(pool.bases).toEqual([87, 88]);
+      expect(pool.factors).toEqual(expected);
+      const deck = makeRound(pool);
+      expect(deck).toHaveLength(2 * expected.length);
+      for (const n of range) {
+        for (const m of expected) expect(deck).toContainEqual({ prompt: `${n} × ${m}`, answer: n * m });
+      }
+    }
+  });
+
+  it('keeps the last-digit filter on bases for powers and on answers for roots', () => {
+    const range = getBases('9', '19');
+    for (const topic of ['squares', 'cubes', 'squareRoots', 'cubeRoots'] as const) {
+      expect(practicePool(topic, range, 'easy').bases).toEqual([10, 11, 12, 13, 14]);
+      expect(practicePool(topic, range, 'medium').bases).toEqual([13, 14, 15, 16, 17]);
+      expect(practicePool(topic, range, 'hard').bases).toEqual([9, 16, 17, 18, 19]);
+    }
+    expect(getBases('0', '0')).toEqual([0]);
     expect(digits('०१२۳٤５')).toBe('012345');
   });
 
-  it('rejects blank, fractional, reversed, excessive and incompatible ranges', () => {
-    for (const [from, to] of [['', '2'], ['-2', '2'], ['1.2', '4'], ['3', '1'], ['1', '1000'], ['7', '9']]) {
-      expect(getBases(from, to, 'easy')).toEqual([]);
+  it('rejects blank, fractional, reversed and excessive ranges', () => {
+    for (const [from, to] of [['', '2'], ['-2', '2'], ['1.2', '4'], ['3', '1'], ['1', '1000']]) {
+      expect(getBases(from, to)).toEqual([]);
     }
   });
 
@@ -32,10 +53,10 @@ describe('Memory Math facts', () => {
   });
 
   it('limits each table to its ten distinct multipliers', () => {
-    const deck = makeRound('tables', [46]);
+    const deck = makeRound(practicePool('tables', [46]));
     expect(deck.map(q => q.answer).sort((a, b) => a - b)).toEqual([46, 92, 138, 184, 230, 276, 322, 368, 414, 460]);
-    expect(getBases('0', '22', 'custom', [0, 8])).toEqual([0, 8, 10, 18, 20]);
-    expect(getBases('1', '10', 'custom', [])).toEqual([]);
+    expect(practicePool('squares', getBases('0', '22'), 'custom', [0, 8]).bases).toEqual([0, 8, 10, 18, 20]);
+    expect(makeRound(practicePool('tables', getBases('1', '10'), 'custom', []))).toEqual([]);
   });
 
   it('always includes the answer among four distinct non-negative options', () => {
@@ -49,7 +70,7 @@ describe('Memory Math facts', () => {
 
   it('samples without duplicates, capping the length at available facts', () => {
     for (const topic of topics) {
-      const deck = makeRound(topic, [3, 6]);
+      const deck = makeRound(practicePool(topic, [3, 6]));
       expect(deck.length).toBe(topic === 'tables' ? 10 : 2);
       expect(new Set(deck.map(row => row.prompt)).size).toBe(deck.length);
     }
@@ -89,7 +110,7 @@ describe('Memory Math controls', () => {
     setup();
     range('7', '9');
     click(/Easy/);
-    expect(screen.getByRole('button', { name: /Start practice/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Start practice/ })).toBeEnabled();
     click('Learn');
     const tables = screen.getAllByRole('list');
     expect(tables).toHaveLength(2);
@@ -108,6 +129,29 @@ describe('Memory Math controls', () => {
       expect(screen.getByText(prompt + ' =')).toBeInTheDocument();
       expect(screen.getByText('Mental maths tricks')).toBeInTheDocument();
     }
+  });
+
+  it('counts filtered pairs and preserves the chosen multiplier through replay', () => {
+    setup();
+    range('87', '87');
+    expect(screen.getByText('Multiplier’s last digit')).toBeVisible();
+    click(/Easy.*0–4/);
+    expect(screen.getByText('· 5 questions')).toBeVisible();
+    click(/Medium.*3–7/);
+    expect(screen.getByText('· 5 questions')).toBeVisible();
+    click(/Hard.*6–9/);
+    expect(screen.getByText('· 4 questions')).toBeVisible();
+    click(/Custom/);
+    click('Clear');
+    expect(screen.getByRole('button', { name: /Start practice/ })).toBeDisabled();
+    click('0');
+    expect(screen.getByText('· 1 question')).toBeVisible();
+    click(/Start practice/);
+    expect(screen.getByRole('heading')).toHaveTextContent('87 × 10');
+    click('870');
+    tick(900);
+    click('Play again');
+    expect(screen.getByRole('heading')).toHaveTextContent('87 × 10');
   });
 
   it('defaults to all ten custom digits, allows arbitrary subsets and remembers them', () => {
