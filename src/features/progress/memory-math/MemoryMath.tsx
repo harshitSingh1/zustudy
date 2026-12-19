@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, ChevronLeft, ChevronRight, Gamepad2, Lightbulb, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Gamepad2, Play } from 'lucide-react';
 import type { Language } from '@/types/common';
 import { getIqArenaCopy } from '../components/iqArenaCopy';
 import { MemoryArt } from './MemoryArt';
+import { Learn } from './Learn';
 import { Practice } from './Practice';
 import { memoryCopy } from './copy';
 import {
-  digits, endings, fact, getBases, levels, makeRound, roundSize, tableSize, topics, workedExample,
+  allDigits, digits, endings, getBases, levels, makeRound, roundSize, tableSize, topics,
   type Fact, type Level, type Topic,
 } from './engine';
 import './memoryMath.css';
@@ -22,14 +23,16 @@ export default function MemoryMath({ language, onBack }: Props) {
   const t = memoryCopy(language);
   const arena = getIqArenaCopy(language);
   const [topic, setTopic] = useState<Topic>('tables');
-  const [level, setLevel] = useState<Level>('easy');
+  const [level, setLevel] = useState<Level>('custom');
+  const [selected, setSelected] = useState<readonly number[]>(allDigits);
+  const [mcq, setMcq] = useState(true);
   const [from, setFrom] = useState('1');
   const [to, setTo] = useState('20');
   const [learn, setLearn] = useState(false);
   const [round, setRound] = useState<Fact[] | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const all = getBases(from, to);
-  const eligible = getBases(from, to, level);
+  const eligible = getBases(from, to, level, selected);
   const count = Math.min(roundSize, eligible.length * (topic === 'tables' ? tableSize : 1));
   const error = !all.length ? t.invalid : !learn && !count ? t.empty : '';
   const hint = topic === 'tables' ? t.tablesHint : topic.endsWith('Roots') ? t.rootsHint : t.powerHint;
@@ -39,12 +42,12 @@ export default function MemoryMath({ language, onBack }: Props) {
   }, [round]);
 
   return (
-    <div className="memory-math" ref={top}>
+    <div className={learn ? "memory-math mm-reading" : "memory-math"} ref={top}>
       <button className="mm-back" onClick={round ? () => setRound(null) : onBack}>
         <ArrowLeft size={17} /> {round ? t.setup : arena.backToArenaBtn}
       </button>
       {round ? (
-        <Practice language={language} topic={topic} level={level} questions={round}
+        <Practice language={language} topic={topic} level={level} questions={round} mcq={mcq}
           onRetry={setRound} onReplay={() => setRound(makeRound(topic, eligible))} />
       ) : (
         <section className="mm-panel">
@@ -88,16 +91,41 @@ export default function MemoryMath({ language, onBack }: Props) {
                   <div className="mm-levels">
                     {levels.map(id => (
                       <button key={id} aria-pressed={level === id} onClick={() => setLevel(id)}>
-                        <span><i />{t[id]}</span>{endings[id].join('–')}
+                        <span><i />{t[id]}</span>{id === 'custom' ? (selected.length === 10 ? '0–9' : selected.length + '/10') : endings[id].join('–')}
                       </button>
                     ))}
                   </div>
                 </fieldset>
               )}
             </div>
+            {!learn && level === 'custom' && (
+              <fieldset className="mm-custom">
+                <legend>{t.select}</legend>
+                <button className="mm-toggle" onClick={() => setSelected(selected.length === 10 ? [] : allDigits)}>
+                  {selected.length === 10 ? t.none : t.all}
+                </button>
+                <div className="mm-digits">
+                  {allDigits.map(d => (
+                    <button key={d} aria-pressed={selected.includes(d)}
+                      onClick={() => setSelected(prev => prev.includes(d) ? prev.filter(n => n !== d) : [...prev, d])}>
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {!learn && (
+              <fieldset>
+                <legend>{t.format}</legend>
+                <div className="mm-tabs">
+                  <button aria-pressed={mcq} onClick={() => setMcq(true)}>{t.mcq}</button>
+                  <button aria-pressed={!mcq} onClick={() => setMcq(false)}>{t.input}</button>
+                </div>
+              </fieldset>
+            )}
             {error && <p className="mm-error" role="alert">{error}</p>}
             {learn ? (
-              all.length > 0 && <Learn key={topic + ':' + from + ':' + to} topic={topic} bases={all} t={t} />
+              all.length > 0 && <Learn key={topic + ':' + from + ':' + to} topic={topic} bases={all} language={language} />
             ) : (
               <button className="mm-primary" disabled={!count} onClick={() => setRound(makeRound(topic, eligible))}>
                 <Play size={17} fill="currentColor" />{t.start}
@@ -107,39 +135,6 @@ export default function MemoryMath({ language, onBack }: Props) {
           </div>
         </section>
       )}
-    </div>
-  );
-}
-
-function Learn({ topic, bases, t }: { topic: Topic; bases: number[]; t: ReturnType<typeof memoryCopy> }) {
-  const [page, setPage] = useState(0);
-  const tables = topic === 'tables';
-  const size = tables ? 1 : tableSize;
-  const pages = Math.ceil(bases.length / size);
-  const slice = bases.slice(page * size, (page + 1) * size);
-  const first = slice[0];
-  const rows = tables
-    ? Array.from({ length: tableSize }, (_, i) => fact(topic, first, i + 1))
-    : slice.map(n => fact(topic, n));
-
-  return (
-    <div className="mm-learn">
-      <div className="mm-pages">
-        <button aria-label={t.previous} disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></button>
-        <strong aria-live="polite">
-          {tables ? `${first} × 1–${tableSize}` : `${first} – ${slice[slice.length - 1]}`}
-          <small>{t.all} · {page + 1} / {pages}</small>
-        </strong>
-        <button aria-label={t.next} disabled={page + 1 === pages} onClick={() => setPage(page + 1)}><ChevronRight /></button>
-      </div>
-      <aside>
-        <strong><Lightbulb size={18} />{t.trick}</strong>
-        <p>{t.tips[topic]}</p>
-        <b>{workedExample(topic, slice[slice.length - 1])}</b>
-      </aside>
-      <ul key={page} className="mm-facts">
-        {rows.map(row => <li key={row.prompt}>{row.prompt} = <b>{row.answer}</b></li>)}
-      </ul>
     </div>
   );
 }

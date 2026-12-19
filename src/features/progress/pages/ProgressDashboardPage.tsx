@@ -387,7 +387,36 @@ export const ProgressDashboardPage: React.FC = () => {
         </h2>
 
         <div className="grid grid-cols-1 gap-5 @min-[500px]:grid-cols-2 @min-[1000px]:grid-cols-4">
-          {/* Card 1: Pattern Forge (Teal & Cyan identity) */}
+          <article
+            data-testid="game-card-memory-math"
+            className="group flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="space-y-4">
+              <div className="h-36 overflow-hidden rounded-2xl bg-linear-to-br from-slate-950 via-indigo-950 to-violet-950">
+                <MemoryArt />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
+                  {memory.title}
+                </h3>
+                <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {memory.description}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 pt-2">
+              <Button
+                type="button"
+                onClick={() => setActiveActivity('memory_math')}
+                className="w-full gap-2 rounded-xl bg-indigo-600 py-2.5 text-[15px] font-bold text-white hover:bg-indigo-500"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                {copy.playGameBtn}
+              </Button>
+            </div>
+          </article>
+
+          {/* Card 2: Pattern Forge (Teal & Cyan identity) */}
           <article
             data-testid="game-card-pattern-forge"
             className="group flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
@@ -420,7 +449,7 @@ export const ProgressDashboardPage: React.FC = () => {
             </div>
           </article>
 
-          {/* Card 2: Grid Recall (Amber & Lime identity) */}
+          {/* Card 3: Grid Recall (Amber & Lime identity) */}
           <article
             data-testid="game-card-grid-recall"
             className="group flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
@@ -450,7 +479,7 @@ export const ProgressDashboardPage: React.FC = () => {
             </div>
           </article>
 
-          {/* Card 3: Word Hunt (Coral & Violet identity) */}
+          {/* Card 4: Word Hunt (Coral & Violet identity) */}
           <article
             data-testid="game-card-word-hunt"
             className="group flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
@@ -473,35 +502,6 @@ export const ProgressDashboardPage: React.FC = () => {
                 type="button"
                 onClick={() => setActiveActivity('word_hunt')}
                 className="w-full gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-violet-600 py-2.5 text-[15px] font-bold text-white hover:from-rose-500 hover:to-violet-500"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                {copy.playGameBtn}
-              </Button>
-            </div>
-          </article>
-
-          <article
-            data-testid="game-card-memory-math"
-            className="group flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="space-y-4">
-              <div className="h-36 overflow-hidden rounded-2xl bg-linear-to-br from-slate-950 via-indigo-950 to-violet-950">
-                <MemoryArt />
-              </div>
-              <div className="space-y-1.5">
-                <h3 className="font-heading text-[20px] font-black text-slate-900 dark:text-white sm:text-[22px]">
-                  {memory.title}
-                </h3>
-                <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  {memory.description}
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 pt-2">
-              <Button
-                type="button"
-                onClick={() => setActiveActivity('memory_math')}
-                className="w-full gap-2 rounded-xl bg-indigo-600 py-2.5 text-[15px] font-bold text-white hover:bg-indigo-500"
               >
                 <Play className="h-4 w-4 fill-current" />
                 {copy.playGameBtn}
