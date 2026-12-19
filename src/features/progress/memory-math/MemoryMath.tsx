@@ -7,7 +7,7 @@ import { Learn } from './Learn';
 import { Practice } from './Practice';
 import { memoryCopy } from './copy';
 import {
-  allDigits, digits, endings, getBases, levels, makeRound, practicePool, topics,
+  allDigits, defaultRoundSize, digits, endings, getBases, levels, makeRound, practicePool, topics,
   type Fact, type Level, type Topic,
 } from './engine';
 import './memoryMath.css';
@@ -26,15 +26,21 @@ export default function MemoryMath({ language, onBack }: Props) {
   const [level, setLevel] = useState<Level>('custom');
   const [selected, setSelected] = useState<readonly number[]>(allDigits);
   const [mcq, setMcq] = useState(true);
+  const [quantity, setQuantity] = useState(String(defaultRoundSize));
+  const [useAll, setUseAll] = useState(false);
   const [from, setFrom] = useState('1');
   const [to, setTo] = useState('20');
   const [learn, setLearn] = useState(false);
   const [round, setRound] = useState<Fact[] | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const all = getBases(from, to);
-  const pool = practicePool(topic, all, level, selected);
-  const { count } = pool;
-  const error = !all.length ? t.invalid : !learn && !count ? (topic === 'tables' ? t.noMultiplier : t.empty) : '';
+  const requested = /^\d+$/.test(quantity) ? Number(quantity) : 0;
+  const pool = practicePool(topic, all, level, selected, useAll ? 'all' : requested);
+  const { available, count } = pool;
+  const invalidCount = !learn && available > 0 && !count;
+  const error = !all.length ? t.invalid
+    : !learn && !available ? (topic === 'tables' ? t.noMultiplier : t.empty)
+    : invalidCount ? t.invalidCount : '';
   const hint = topic === 'tables' ? t.tablesHint : topic.endsWith('Roots') ? t.rootsHint : t.powerHint;
 
   useEffect(() => {
@@ -127,10 +133,29 @@ export default function MemoryMath({ language, onBack }: Props) {
             {learn ? (
               all.length > 0 && <Learn key={topic + ':' + from + ':' + to} topic={topic} bases={all} language={language} />
             ) : (
-              <button className="mm-primary" disabled={!count} onClick={() => setRound(makeRound(pool))}>
-                <Play size={17} fill="currentColor" />{t.start}
-                {count > 0 && <span>· {count} {count === 1 ? t.question.toLowerCase() : t.questions}</span>}
-              </button>
+              <div className="mm-start">
+                <div className="mm-count">
+                  <label>
+                    {t.quantity}
+                    <input inputMode="numeric" autoComplete="off" aria-invalid={invalidCount}
+                      value={useAll || (available && requested > available) ? String(count) : quantity}
+                      onFocus={e => e.target.select()}
+                      onChange={e => {
+                        const raw = digits(e.target.value);
+                        setUseAll(false);
+                        setQuantity(available && /^\d+$/.test(raw) && +raw > available ? String(available) : raw);
+                      }} />
+                  </label>
+                  <button type="button" className="mm-all" aria-pressed={useAll} disabled={!available}
+                    onClick={() => setUseAll(!useAll)}>
+                    {t.all} ({available})
+                  </button>
+                </div>
+                <button className="mm-primary" disabled={!count} onClick={() => setRound(makeRound(pool))}>
+                  <Play size={17} fill="currentColor" />{t.start}
+                  {count > 0 && <span>· {count} {count === 1 ? t.question.toLowerCase() : t.questions}</span>}
+                </button>
+              </div>
             )}
           </div>
         </section>

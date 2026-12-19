@@ -5,7 +5,7 @@ export type Level = typeof levels[number];
 export const endings = { easy: [0, 4], medium: [3, 7], hard: [6, 9] } as const;
 export const allDigits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export const tableSize = 10;
-export const roundSize = 10;
+export const defaultRoundSize = 10;
 
 // Accept native keyboard digits as well as ASCII digits.
 export function digits(text: string) {
@@ -24,6 +24,7 @@ const tableFactors = Array.from({ length: tableSize }, (_, i) => i + 1);
 
 export function practicePool(
   topic: Topic, range: number[], level: Level = 'custom', selected: readonly number[] = allDigits,
+  requested: number | 'all' = defaultRoundSize,
 ) {
   const allowed = level === 'custom' ? selected
     : allDigits.filter(d => d >= endings[level][0] && d <= endings[level][1]);
@@ -32,8 +33,10 @@ export function practicePool(
   // Tables filter only the right-hand factor. Digit 0 selects ×10.
   const bases = topic === 'tables' ? range : range.filter(matches);
   const factors = topic === 'tables' ? tableFactors.filter(matches) : [1];
-  const count = Math.min(roundSize, bases.length * factors.length);
-  return { topic, bases, factors, count };
+  const available = bases.length * factors.length;
+  const limit = requested === 'all' ? available : requested;
+  const count = Number.isInteger(limit) && limit > 0 ? Math.min(limit, available) : 0;
+  return { topic, bases, factors, available, count };
 }
 
 export function fact(topic: Topic, n: number, factor = 1) {
