@@ -30,7 +30,7 @@ import type {
   SpeedMathTopicId,
 } from '@/types/iqArena';
 
-export type ActiveIqArenaActivity = 'hub' | IqArenaGameKey;
+export type ActiveIqArenaActivity = 'hub' | 'memory_math' | IqArenaGameKey;
 
 interface IqArenaStoreState {
   status: 'idle' | 'loading' | 'ready';
