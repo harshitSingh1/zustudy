@@ -175,3 +175,24 @@
   .mm-range { gap: 6px; }
   .mm-keys { gap: 7px; margin: 12px 0; }
 }
+
+@media (max-height: 540px) {
+  @container (min-width: 500px) {
+    .mm-play {
+      max-width: 760px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto auto 1fr auto;
+      column-gap: 14px;
+      padding: 12px;
+    }
+    .mm-hud { grid-area: 1 / 1; flex-wrap: wrap; font-size: 13px; gap: 4px; }
+    .mm-track { grid-area: 2 / 1; margin: 8px 0; }
+    .mm-prompt { grid-area: 3 / 1 / 5; display: grid; align-content: center; justify-items: center; }
+    .mm-prompt h2 { font-size: clamp(24px, 4.7cqi, 34px); }
+    .mm-keys { grid-area: 1 / 2 / 4; margin: 0 0 10px; gap: 6px; }
+    .mm-keys small { font-size: 12px; }
+    .mm-play > .mm-primary { grid-area: 4 / 2; min-height: 44px; }
+    .mm-response { grid-area: 1 / 2 / 5; align-content: center; margin: 0; }
+  }
+}
