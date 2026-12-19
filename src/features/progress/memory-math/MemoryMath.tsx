@@ -7,7 +7,7 @@ import { Learn } from './Learn';
 import { Practice } from './Practice';
 import { memoryCopy } from './copy';
 import {
-  allDigits, digits, endings, getBases, levels, makeRound, roundSize, tableSize, topics,
+  allDigits, digits, endings, getBases, levels, makeRound, practicePool, topics,
   type Fact, type Level, type Topic,
 } from './engine';
 import './memoryMath.css';
@@ -32,9 +32,9 @@ export default function MemoryMath({ language, onBack }: Props) {
   const [round, setRound] = useState<Fact[] | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const all = getBases(from, to);
-  const eligible = getBases(from, to, level, selected);
-  const count = Math.min(roundSize, eligible.length * (topic === 'tables' ? tableSize : 1));
-  const error = !all.length ? t.invalid : !learn && !count ? t.empty : '';
+  const pool = practicePool(topic, all, level, selected);
+  const { count } = pool;
+  const error = !all.length ? t.invalid : !learn && !count ? (topic === 'tables' ? t.noMultiplier : t.empty) : '';
   const hint = topic === 'tables' ? t.tablesHint : topic.endsWith('Roots') ? t.rootsHint : t.powerHint;
 
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function MemoryMath({ language, onBack }: Props) {
       </button>
       {round ? (
         <Practice language={language} topic={topic} level={level} questions={round} mcq={mcq}
-          onRetry={setRound} onReplay={() => setRound(makeRound(topic, eligible))} />
+          onRetry={setRound} onReplay={() => setRound(makeRound(pool))} />
       ) : (
         <section className="mm-panel">
           <header className="mm-hero">
@@ -87,7 +87,7 @@ export default function MemoryMath({ language, onBack }: Props) {
               </fieldset>
               {!learn && (
                 <fieldset>
-                  <legend>{t.difficulty}</legend>
+                  <legend>{topic === 'tables' ? t.multiplier : t.difficulty}</legend>
                   <div className="mm-levels">
                     {levels.map(id => (
                       <button key={id} aria-pressed={level === id} onClick={() => setLevel(id)}>
@@ -100,7 +100,7 @@ export default function MemoryMath({ language, onBack }: Props) {
             </div>
             {!learn && level === 'custom' && (
               <fieldset className="mm-custom">
-                <legend>{t.select}</legend>
+                <legend>{topic === 'tables' ? t.multiplierDigits : t.select}</legend>
                 <button className="mm-toggle" onClick={() => setSelected(selected.length === 10 ? [] : allDigits)}>
                   {selected.length === 10 ? t.none : t.all}
                 </button>
@@ -127,7 +127,7 @@ export default function MemoryMath({ language, onBack }: Props) {
             {learn ? (
               all.length > 0 && <Learn key={topic + ':' + from + ':' + to} topic={topic} bases={all} language={language} />
             ) : (
-              <button className="mm-primary" disabled={!count} onClick={() => setRound(makeRound(topic, eligible))}>
+              <button className="mm-primary" disabled={!count} onClick={() => setRound(makeRound(pool))}>
                 <Play size={17} fill="currentColor" />{t.start}
                 {count > 0 && <span>· {count} {count === 1 ? t.question.toLowerCase() : t.questions}</span>}
               </button>
