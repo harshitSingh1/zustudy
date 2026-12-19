@@ -168,10 +168,10 @@ function Question({ language, mcq, fact, score, attempt, total, onSubmit, childr
       </div>
       {mcq ? (
         <div className="mm-options">
-          {options.map((option, i) => (
+          {options.map(option => (
             <button type="button" key={option} disabled={!!attempt} onClick={() => submit(option)}
               className={!attempt ? '' : option === fact.answer ? 'mm-hit' : option === attempt.response ? 'mm-miss' : ''}>
-              <small aria-hidden="true">{'ABCD'[i]}</small>{option}
+              {option}
             </button>
           ))}
         </div>

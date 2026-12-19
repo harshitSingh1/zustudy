@@ -230,17 +230,14 @@
 }
 .mm-options button {
   min-height: 84px;
-  flex-direction: column;
   font: 800 clamp(16px, 5cqi, 22px)/1.1 var(--font-heading);
   border: 1px solid var(--border-strong);
   background: var(--soft);
   box-shadow: 0 3px 0 var(--border-strong);
 }
-.mm-options small { font-size: 13px; color: var(--ink); }
 .mm-options button:enabled:hover { background: var(--surface-selected); border-color: var(--ink); }
 .mm-options button.mm-hit, .mm-options button.mm-miss { color: white; background: #047857; opacity: 1; }
 .mm-options button.mm-miss { background: #be123c; }
-.mm-options :is(.mm-hit, .mm-miss) small { color: inherit; }
 .mm-total { font-weight: 800; color: var(--ink); }
 .mm-end h3 { margin: 8px 0 0; }
 .mm-review { font-variant-numeric: tabular-nums; }
