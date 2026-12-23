@@ -31,7 +31,7 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
   const { t, language } = useTranslation();
   const isHi = language === 'hi';
   const location = useLocation();
-  const questActive = [ROUTES.gamification, ROUTES.gamificationAchievements, ROUTES.gamificationBadges].some(path => path === location.pathname);
+  const questActive = [ROUTES.achievements, ROUTES.gamificationBadges].some(path => path === location.pathname);
   const levelSnapshot = useGamificationStore((s) => s.levelSnapshot);
   const profile = useGamificationStore((s) => s.profile);
   const evaluatedRewards = useGamificationStore((s) => s.evaluatedRewards);
@@ -67,7 +67,7 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
 
   const navItems = [
     {
-      to: ROUTES.gamification,
+      to: ROUTES.achievements,
       end: true,
       label: isHi ? 'क्वेस्ट हब' : 'Quest Hub',
       icon: Trophy,
@@ -171,7 +171,7 @@ export const GamificationHeaderNav: React.FC<GamificationHeaderNavProps> = ({
               className={({ isActive }) =>
                 cn(
                   'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors sm:text-sm',
-                  (isActive || (item.to === ROUTES.gamification && questActive))
+                  (isActive || (item.to === ROUTES.achievements && questActive))
                     ? 'bg-sky-600 text-white shadow-2xs dark:bg-sky-500'
                     : 'text-foreground-soft hover:bg-surface-hover hover:text-foreground',
                 )

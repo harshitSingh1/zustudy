@@ -201,7 +201,7 @@ export function PracticeSubjectDiscoveryPage() {
   const sessionBaseUrl =
     isSubjectsFlow && subjectsScopedParam
       ? `/app/subjects/${encodeURIComponent(subjectsScopedParam)}/practice/session`
-      : '/app/practice/session';
+      : `${ROUTES.league}/session`;
   const historyUrl = '/app/revision?tab=knockout';
 
   const handleStartTopicQuizImmediate = useCallback(

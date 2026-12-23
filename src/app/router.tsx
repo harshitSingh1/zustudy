@@ -64,6 +64,7 @@ import { CommunityHubPage } from '@/features/community/pages/CommunityHubPage';
 import { StudyRoomWorkspacePage } from '@/features/community/pages/StudyRoomWorkspacePage';
 import type { TranslationKey } from '@/i18n';
 import { ROUTES } from '@/lib/constants/routes';
+import { PageRedirect } from './PageRedirect';
 
 function placeholder(path: string, titleKey: TranslationKey): RouteObject {
   return { path, element: <ModulePlaceholder titleKey={titleKey} /> };
@@ -105,7 +106,11 @@ const publicRoutes: RouteObject[] = [
 const applicationRoutes: RouteObject[] = [
   { index: true, element: <Navigate to={ROUTES.subjects} replace /> },
   { path: ROUTES.dashboard, element: <DashboardPage /> },
-  { path: ROUTES.timetable, element: <TimetablePage /> },
+  { path: '/app/timetable/*', element: <PageRedirect to={ROUTES.progress} keepSubpath /> },
+  { path: '/app/practice/*', element: <PageRedirect to={ROUTES.league} keepSubpath /> },
+  { path: '/app/gamification/achievements', element: <PageRedirect to={ROUTES.achievements} /> },
+  { path: '/app/gamification/*', element: <PageRedirect to={ROUTES.achievements} keepSubpath /> },
+  { path: ROUTES.progress, element: <TimetablePage /> },
   { path: ROUTES.timetableDay, element: <TimetablePage /> },
   { path: ROUTES.timetableWeek, element: <TimetablePage /> },
   { path: ROUTES.timetableMonth, element: <TimetablePage /> },
@@ -121,7 +126,7 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.focusHistory, element: <FocusHistoryPage /> },
   { path: '/app/goals', element: <Navigate to={ROUTES.dashboard} replace /> },
   { path: ROUTES.missions, element: <MissionsPage /> },
-  { path: ROUTES.consistency, element: <Navigate to={ROUTES.progress} replace /> },
+  { path: ROUTES.consistency, element: <PageRedirect to={ROUTES.iqArena} /> },
   {
     element: <RequireAdmin />,
     children: [{ element: <AdminWorkspaceLayout />, children: [
@@ -142,8 +147,8 @@ const applicationRoutes: RouteObject[] = [
     ] }],
 
   },
-  { path: ROUTES.practice, element: <PracticeArenaPage /> },
-  { path: ROUTES.practiceSetup, element: <Navigate to={ROUTES.practice} replace /> },
+  { path: ROUTES.league, element: <PracticeArenaPage /> },
+  { path: ROUTES.practiceSetup, element: <PageRedirect to={ROUTES.league} /> },
   { path: ROUTES.practiceHistory, element: <Navigate to="/app/revision?tab=knockout" replace /> },
   { path: ROUTES.practiceSubjectDiscovery, element: <PracticeSubjectDiscoveryPage /> },
   { path: ROUTES.practiceTopicDiscovery, element: <PracticeSubjectDiscoveryPage /> },
@@ -160,19 +165,17 @@ const applicationRoutes: RouteObject[] = [
   { path: ROUTES.revisionCalendar, element: <RevisionCalendarPage /> },
   { path: ROUTES.revisionInsights, element: <RevisionCentrePage /> },
   { path: ROUTES.revisionQuestionDetail, element: <RevisionQuestionDetailPage /> },
-  { path: ROUTES.analytics, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.progress, element: <ProgressDashboardPage /> },
-  { path: ROUTES.progressDaily, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.progressWeekly, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.progressMonthly, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.progressSubjects, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.progressReports, element: <Navigate to={ROUTES.progress} replace /> },
-  { path: ROUTES.gamification, element: <AchievementsCollectionPage /> },
-  { path: ROUTES.gamificationAchievements, element: <AchievementsCollectionPage /> },
+  { path: ROUTES.analytics, element: <PageRedirect to={ROUTES.progress} /> },
+  { path: ROUTES.iqArena, element: <ProgressDashboardPage /> },
+  { path: ROUTES.progressDaily, element: <PageRedirect to={ROUTES.progress} /> },
+  { path: ROUTES.progressWeekly, element: <PageRedirect to={ROUTES.progress} /> },
+  { path: ROUTES.progressMonthly, element: <PageRedirect to={ROUTES.progress} /> },
+  { path: ROUTES.progressSubjects, element: <PageRedirect to={ROUTES.progress} /> },
+  { path: ROUTES.progressReports, element: <PageRedirect to={ROUTES.progress} /> },
   { path: ROUTES.gamificationBadges, element: <BadgesShowcasePage /> },
   { path: ROUTES.gamificationRewards, element: <RewardsVaultPage /> },
   { path: ROUTES.gamificationAvatar, element: <AvatarStudioPage /> },
-  { path: ROUTES.gamificationEnvironments, element: <Navigate to={ROUTES.gamification} replace /> },
+  { path: ROUTES.gamificationEnvironments, element: <PageRedirect to={ROUTES.achievements} /> },
   { path: ROUTES.achievements, element: <AchievementsCollectionPage /> },
   { path: ROUTES.profile, element: <StudentProfilePage /> },
   { path: ROUTES.membership, element: <MembershipPage /> },

@@ -48,7 +48,7 @@ export function QuizResultsPage() {
     location.pathname.startsWith('/app/subjects') && Boolean(subjectId);
   const sessionBaseUrl = isSubjectsFlow
     ? `/app/subjects/${encodeURIComponent(subjectId!)}/practice/session`
-    : '/app/practice/session';
+    : `${ROUTES.league}/session`;
   const historyUrl = '/app/revision?tab=knockout';
   const backUrl = isSubjectsFlow
     ? `/app/subjects/${encodeURIComponent(subjectId!)}/practice`

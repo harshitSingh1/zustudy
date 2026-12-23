@@ -152,9 +152,9 @@ describe('Mobile Sidebar Navigation, Single More Heading & Light/Dark Theme Cons
     expect(revisionOverview.className).not.toContain('bg-slate-950');
   });
 
-  it('8. renders IQ Arena (/app/progress) with semantic light-mode surface tokens', async () => {
+  it('8. renders IQ Arena (/app/iq-arena) with semantic light-mode surface tokens', async () => {
     usePreferenceStore.getState().setTheme('light');
-    renderRoute('/app/progress');
+    renderRoute('/app/iq-arena');
 
     const iqArenaPage = await screen.findByTestId('progress-dashboard-page');
     expect(iqArenaPage).toBeInTheDocument();

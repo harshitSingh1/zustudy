@@ -297,7 +297,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('renders the friendly "My Study Plan" heading, removes the redundant bottom section, and shows "+ Add Subject" in Your Subjects', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     // 1. Heading badge and summary bar
     expect(await screen.findByTestId('timetable-heading-badge')).toBeInTheDocument();
@@ -360,7 +360,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('gives "Add Study Session" an opaque, softly-tinted surface in both Light and Dark mode and creates sessions effortlessly', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     await user.click(await screen.findByTestId('timetable-add-session-button'));
     expect(await screen.findByTestId('timetable-session-dialog')).toBeInTheDocument();
@@ -405,7 +405,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('supports adding, validating, editing, and non-destructively deleting custom subjects via "+ Add Subject"', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     // 1. Open "+ Add Subject" modal
     await user.click(await screen.findByTestId('timetable-add-subject-button'));
@@ -631,7 +631,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('creates a custom-titled study session and displays it on the timetable and summary bar', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     await user.click(await screen.findByTestId('timetable-add-session-button'));
     expect(await screen.findByTestId('timetable-session-dialog')).toBeInTheDocument();
@@ -672,7 +672,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('updates selectedDate when clicking a day tile in the 7-day weekly strip', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     const todayKey = getTodayDateKey();
     const tomorrowKey = addDaysToDateKey(todayKey, 1);
@@ -689,7 +689,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('detects overlapping study sessions and displays a real-time conflict warning', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
 
     // Create first session 09:00 - 10:30 (using 1.5h chip + More Options for custom title)
     await user.click(await screen.findByTestId('timetable-add-session-button'));
@@ -725,7 +725,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
 
   it('shows only simplified essential controls in the Session Details modal and supports Start Studying, Mark Completed, Edit, Reschedule, and Delete', async () => {
     const user = userEvent.setup();
-    renderRoute('/app/timetable/day');
+    renderRoute('/app/progress/day');
 
     // Use the add action belonging to the daily timeline.
     await user.click(await screen.findByTestId('timetable-day-add-session-button'));
@@ -864,7 +864,7 @@ describe('Redesigned TimetablePage UI & Interactive Study Planner Flows', () => 
   }, 25000);
 
   it('renders cleanly in Light and Dark themes and supports English, Hindi, and Hinglish', async () => {
-    renderRoute('/app/timetable');
+    renderRoute('/app/progress');
     expect(await screen.findByTestId('timetable-heading-badge')).toHaveTextContent('Progress');
 
     // Switch to Dark theme and Hindi

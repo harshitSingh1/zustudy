@@ -19,7 +19,7 @@ export interface NavItem {
   route: string;
   labelKey: TranslationKey;
   icon: LucideIcon;
-  /** Pattern prefix used for active-state matching: `/app/timetable` matches `/app/timetable/week`. */
+  /** Pattern prefix used for active-state matching: `/app/progress` matches `/app/progress/week`. */
   matchPrefix: string;
 }
 
@@ -32,9 +32,9 @@ export const adminNavItem: NavItem = {
 
 export const primaryNavItems: NavItem[] = [
   { route: ROUTES.subjects, labelKey: 'nav.subjects', icon: BookOpen, matchPrefix: '/app/subjects' },
-  { route: ROUTES.practice, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: '/app/practice' },
-  { route: ROUTES.progress, labelKey: 'nav.progress', icon: Brain, matchPrefix: '/app/progress' },
-  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
+  { route: ROUTES.league, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: ROUTES.league },
+  { route: ROUTES.iqArena, labelKey: 'nav.progress', icon: Brain, matchPrefix: ROUTES.iqArena },
+  { route: ROUTES.progress, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: ROUTES.progress },
 ];
 
 export const secondaryNavItems: NavItem[] = [
@@ -42,7 +42,7 @@ export const secondaryNavItems: NavItem[] = [
   { route: ROUTES.community, labelKey: 'nav.community', icon: Users, matchPrefix: '/app/community' },
   { route: ROUTES.revision, labelKey: 'nav.revision', icon: Repeat, matchPrefix: '/app/revision' },
   { route: ROUTES.missions, labelKey: 'nav.missions', icon: ListChecks, matchPrefix: '/app/missions' },
-  { route: ROUTES.gamification, labelKey: 'nav.achievements', icon: Trophy, matchPrefix: '/app/gamification' },
+  { route: ROUTES.achievements, labelKey: 'nav.achievements', icon: Trophy, matchPrefix: ROUTES.achievements },
 ];
 
 export const footerNavItems: NavItem[] = [
@@ -51,9 +51,9 @@ export const footerNavItems: NavItem[] = [
 
 export const mobileBottomNavItems: NavItem[] = [
   { route: ROUTES.subjects, labelKey: 'nav.subjects', icon: BookOpen, matchPrefix: '/app/subjects' },
-  { route: ROUTES.practice, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: '/app/practice' },
-  { route: ROUTES.progress, labelKey: 'nav.progress', icon: Brain, matchPrefix: '/app/progress' },
-  { route: ROUTES.timetable, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: '/app/timetable' },
+  { route: ROUTES.league, labelKey: 'nav.practice', icon: CircleCheckBig, matchPrefix: ROUTES.league },
+  { route: ROUTES.iqArena, labelKey: 'nav.progress', icon: Brain, matchPrefix: ROUTES.iqArena },
+  { route: ROUTES.progress, labelKey: 'nav.timetable', icon: BarChart3, matchPrefix: ROUTES.progress },
   { route: ROUTES.revision, labelKey: 'nav.revision', icon: Repeat, matchPrefix: '/app/revision' },
 ];
 
@@ -68,7 +68,7 @@ export function isNavItemActive(pathname: string, item: NavItem): boolean {
     return true;
   }
   if (
-    item.labelKey === 'nav.progress' &&
+    item.route === ROUTES.progress &&
     (pathname === '/app/analytics' || pathname.startsWith('/app/analytics/'))
   ) {
     return true;
@@ -76,12 +76,6 @@ export function isNavItemActive(pathname: string, item: NavItem): boolean {
   if (
     item.labelKey === 'nav.practice' &&
     (pathname.startsWith('/app/quiz/') || pathname.startsWith('/app/results/'))
-  ) {
-    return true;
-  }
-  if (
-    item.labelKey === 'nav.achievements' &&
-    (pathname === '/app/achievements' || pathname.startsWith('/app/gamification'))
   ) {
     return true;
   }

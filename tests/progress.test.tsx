@@ -571,7 +571,7 @@ describe('Progress Analytics & Productivity Dashboard (Prompt 13)', () => {
     expect(snap.kpis.totalActualMinutes).toBe(120);
   });
 
-  it('8. renders unified /app/progress with 12-month activity calendar, day detail drawer, live updates, and Hindi localization', async () => {
+  it('8. keeps progress data available while viewing IQ Arena in English and Hindi', async () => {
     const profile = createMockProfile();
     await onboardingRepository.saveProfile(profile);
     await subjectRepository.saveSubject({
@@ -611,9 +611,9 @@ describe('Progress Analytics & Productivity Dashboard (Prompt 13)', () => {
       localDate: todayKey,
     });
 
-    renderRoute('/app/progress');
+    renderRoute('/app/iq-arena');
 
-    // Progress navigation now leads to the IQ Arena. The analytics engine
+    // IQ Arena has its own URL. The analytics engine
     // still needs to retain recorded time independently of that route.
     expect(await screen.findByTestId('progress-dashboard-page')).toBeInTheDocument();
     expect(screen.getByTestId('featured-speed-math-card')).toBeInTheDocument();

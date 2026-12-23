@@ -16,7 +16,7 @@ describe('ZUSTUDY Unified Progress Page Redesign', () => {
     await usePreferenceStore.getState().setInterfaceLanguage('en');
   });
 
-  it('renders the IQ Arena on the former Progress route without losing study records', async () => {
+  it('renders the IQ Arena on its own route without losing study records', async () => {
     const todayKey = useProgressStore.getState().referenceDateKey;
 
     await onboardingRepository.saveProfile({
@@ -99,9 +99,9 @@ describe('ZUSTUDY Unified Progress Page Redesign', () => {
       localDate: todayKey,
     });
 
-    renderRoute('/app/progress');
+    renderRoute('/app/iq-arena');
 
-    // /app/progress now hosts the IQ Arena; the former analytics dashboard
+    // /app/iq-arena now hosts the IQ Arena; the former analytics dashboard
     // was retired. Preserve the seeded study records and assert that the
     // new destination and its independent game modules mount correctly.
     expect(await screen.findByTestId('progress-dashboard-page')).toBeInTheDocument();

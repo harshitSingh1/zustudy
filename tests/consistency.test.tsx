@@ -615,7 +615,7 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(timetableMissionDone?.progressPercentage).toBe(100);
   });
 
-  it('redirects /app/goals to /app/dashboard and /app/consistency to /app/progress, renders /app/missions, updates live when a study session is logged, and supports Hindi localization', async () => {
+  it('redirects /app/goals to /app/dashboard and /app/consistency to /app/iq-arena, renders /app/missions, updates live when a study session is logged, and supports Hindi localization', async () => {
     const todayKey = formatLocalDateKey(new Date());
 
     // 1. Direct navigation to /app/goals redirects to Dashboard (/app/dashboard)
@@ -649,11 +649,11 @@ describe('ZUSTUDY Prompt 14 — Goals, Daily Missions, Streaks & Consistency Eng
     expect(screen.getByTestId('missions-tab-weekly')).toBeInTheDocument();
     unmountMissions();
 
-    // 4. The historical /app/consistency route now redirects to /app/progress,
+    // 4. The historical /app/consistency route now redirects to /app/iq-arena,
     // which hosts IQ Arena rather than the retired standalone consistency page.
     const { unmount: unmountConsistency, router: consistencyRouter } = renderRoute('/app/consistency');
     await waitFor(() => {
-      expect(consistencyRouter.state.location.pathname).toBe('/app/progress');
+      expect(consistencyRouter.state.location.pathname).toBe('/app/iq-arena');
     });
     expect(await screen.findByTestId('progress-dashboard-page')).toBeInTheDocument();
     expect(screen.getByTestId('featured-speed-math-card')).toBeInTheDocument();

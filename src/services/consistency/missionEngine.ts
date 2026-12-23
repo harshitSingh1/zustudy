@@ -537,7 +537,7 @@ export function generateDailyMissionsForDate(params: {
       actionRoute: ROUTES.focus,
       actionLabelKey: 'consistency.missions.action.startFocus',
       secondaryRoute: ROUTES.progress,
-      secondaryLabelKey: 'nav.progress',
+      secondaryLabelKey: 'nav.timetable',
       createdAt: now,
       updatedAt: now,
     });
@@ -599,7 +599,7 @@ export function generateWeeklyMissionsForWeek(params: {
     actionRoute: ROUTES.focus,
     actionLabelKey: 'consistency.missions.action.startFocus',
     secondaryRoute: ROUTES.progress,
-    secondaryLabelKey: 'nav.progress',
+    secondaryLabelKey: 'nav.timetable',
     createdAt: now,
     updatedAt: now,
   });
@@ -652,7 +652,7 @@ export function generateWeeklyMissionsForWeek(params: {
     unit: 'days',
     status: 'available',
     actionRoute: ROUTES.progress,
-    actionLabelKey: 'nav.progress',
+    actionLabelKey: 'nav.timetable',
     createdAt: now,
     updatedAt: now,
   });
