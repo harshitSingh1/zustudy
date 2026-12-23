@@ -83,7 +83,7 @@ export function QuizSessionPage() {
     location.pathname.startsWith('/app/subjects') && Boolean(params.subjectId);
   const resultsBaseUrl = isSubjectsFlow
     ? `/app/subjects/${encodeURIComponent(params.subjectId!)}/practice/results`
-    : '/app/practice/results';
+    : `${ROUTES.league}/results`;
   const backUrl = isSubjectsFlow
     ? `/app/subjects/${encodeURIComponent(params.subjectId!)}/practice`
     : ROUTES.practice;

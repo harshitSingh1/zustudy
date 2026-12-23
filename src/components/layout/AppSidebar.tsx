@@ -1,3 +1,4 @@
+import { ROUTES } from '@/lib/constants/routes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -61,7 +62,7 @@ export function AppSidebar() {
 
     const isSubjectStudyRoute =
       (pathname.startsWith('/app/subjects/') && pathname !== '/app/subjects') ||
-      pathname.startsWith('/app/practice/subject/');
+      pathname.startsWith(`${ROUTES.league}/subject/`);
 
     if (isSubjectStudyRoute && pathname !== prevPathname) {
       void setSidebarCollapsed(true);
@@ -73,7 +74,7 @@ export function AppSidebar() {
     const pathname = location.pathname;
     const isSubjectStudyRoute =
       (pathname.startsWith('/app/subjects/') && pathname !== '/app/subjects') ||
-      pathname.startsWith('/app/practice/subject/');
+      pathname.startsWith(`${ROUTES.league}/subject/`);
     if (isSubjectStudyRoute) {
       void setSidebarCollapsed(true);
     }

@@ -1,3 +1,4 @@
+import { ROUTES } from '@/lib/constants/routes';
 import { z } from 'zod';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { createVersionedStore, type VersionedStore } from '@/services/storage/versionedStore';
@@ -62,11 +63,12 @@ export const ALLOWED_BROADCAST_ROUTES = [
   { value: '', label: 'None (No destination link)' },
   { value: '/app/dashboard', label: 'Student Dashboard (/app/dashboard)' },
   { value: '/app/subjects', label: 'Subjects Studio (/app/subjects)' },
-  { value: '/app/practice', label: 'Practice Arena (/app/practice)' },
+  { value: ROUTES.league, label: `League (${ROUTES.league})` },
   { value: '/app/revision/due', label: 'Due Revision (/app/revision/due)' },
-  { value: '/app/timetable', label: 'Study Timetable (/app/timetable)' },
+  { value: ROUTES.iqArena, label: `IQ Arena (${ROUTES.iqArena})` },
   { value: '/app/missions', label: 'Daily Missions (/app/missions)' },
-  { value: '/app/progress', label: 'Analytics & Progress (/app/progress)' },
+  { value: ROUTES.progress, label: `Progress (${ROUTES.progress})` },
+  { value: ROUTES.achievements, label: `Achievements (${ROUTES.achievements})` },
   { value: '/app/notifications', label: 'Notification Centre (/app/notifications)' },
 ] as const;
 

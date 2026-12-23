@@ -678,6 +678,8 @@ describe('Phase 5 & 6: Automatic Engagement Tracking, Focus Mode Precedence, Idl
     expect(isEligibleLearningRoute('/app/dashboard')).toBe(false);
     expect(isEligibleLearningRoute('/app/settings')).toBe(false);
     expect(isEligibleLearningRoute('/app/league')).toBe(false);
+    expect(isEligibleLearningRoute('/app/iq-arena')).toBe(false);
+    expect(isEligibleLearningRoute('/app/league/session/123')).toBe(true);
     expect(isEligibleLearningRoute('/app/timetable')).toBe(false);
     expect(isEligibleLearningRoute('/app/planner')).toBe(false);
     expect(isEligibleLearningRoute('/app/focus')).toBe(false);

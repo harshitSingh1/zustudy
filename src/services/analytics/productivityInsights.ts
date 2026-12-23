@@ -263,7 +263,7 @@ export function generateProductivityInsights(params: {
         streak: currentStreakDays,
         milestone: nextStreakMilestoneDays,
       },
-      actionLabelKey: 'nav.progress',
+      actionLabelKey: 'nav.timetable',
       actionRoute: ROUTES.progress,
     });
   }

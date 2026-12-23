@@ -1,3 +1,4 @@
+import { ROUTES } from '@/lib/constants/routes';
 import { generateId } from '@/lib/utils/id';
 import { formatDateKeyInTimezone } from '@/services/studyTracking/studyGoalEngine';
 import type { FocusTimerStateStatus, StudyActivityRecord, StudyActivitySource } from '@/types/domain';
@@ -12,11 +13,11 @@ export const ENGAGEMENT_CHANNEL_NAME = 'zustudy.v1.study.engagement.channel';
 const NON_SUBJECT_ROUTE_PREFIXES = [
   '/app/dashboard',
   '/app/settings',
-  '/app/league',
+  ROUTES.iqArena,
   '/app/timetable',
   '/app/planner',
   '/app/focus',
-  '/app/progress',
+  ROUTES.progress,
   '/app/profile',
   '/app/onboarding',
   '/app/admin',
@@ -34,6 +35,7 @@ export function isEligibleLearningRoute(pathname: string): boolean {
 
   return (
     normalized.startsWith('/app/subjects/') ||
+    normalized.startsWith(`${ROUTES.league}/`) ||
     normalized.startsWith('/app/practice/') ||
     normalized === '/app/revision' ||
     normalized.startsWith('/app/revision/')

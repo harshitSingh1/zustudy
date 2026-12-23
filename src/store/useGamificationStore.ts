@@ -335,7 +335,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
                 },
                 timestamp: nowIso,
                 read: false,
-                route: '/app/gamification/achievements',
+                route: ROUTES.achievements,
               });
             }
           }
@@ -356,7 +356,7 @@ export const useGamificationStore = create<GamificationStoreState>()(
                 },
                 timestamp: nowIso,
                 read: false,
-                route: ROUTES.gamification,
+                route: ROUTES.achievements,
               });
             }
           }

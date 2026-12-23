@@ -1,3 +1,4 @@
+import { ROUTES } from '@/lib/constants/routes';
 import { create } from 'zustand';
 import type {
   DailyStudyDigestRecord,
@@ -278,7 +279,7 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
         titleKey: 'gamification.notifications.achievementUnlockedTitle',
         descriptionKey: 'gamification.notifications.achievementUnlockedDesc',
         params: { name: item.name, xp: item.xp }, createdAt: new Date().toISOString(),
-        readAt: null, isRead: false, priority: 'normal', actionUrl: `/app/gamification/achievements?highlight=${encodeURIComponent(item.id)}`,
+        readAt: null, isRead: false, priority: 'normal', actionUrl: `${ROUTES.achievements}?highlight=${encodeURIComponent(item.id)}`,
         sourceEntityId: item.id, deduplicationKey: id });
     }
     if (!fresh.length) return;

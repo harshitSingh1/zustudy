@@ -835,7 +835,7 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
 
   describe('5. UI Flows & Cross-App Integrations (Practice Arena, Quiz Session, Results, History, Focus Separation)', () => {
     it('renders Practice Arena empty state honestly and allows 1-click starter question bank seeding', async () => {
-      renderRoute('/app/practice');
+      renderRoute('/app/league');
 
       expect(await screen.findByTestId('practice-arena-page')).toBeInTheDocument();
       expect(await screen.findByTestId('practice-empty-no-published')).toBeInTheDocument();
@@ -858,7 +858,7 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
     it('keeps seeded competitive practice separate from recorded focus sessions', async () => {
       await usePracticeStore.getState().seedStarterPracticeQuestions();
 
-      renderRoute('/app/practice');
+      renderRoute('/app/league');
       expect(await screen.findByTestId('practice-arena-page')).toBeInTheDocument();
 
       // Current practice hub exposes the two supported competitive modes.
@@ -886,7 +886,7 @@ describe('Prompt 16 — Practice Arena, Subject Discovery & Interactive Quiz Eng
       await usePracticeStore.getState().seedStarterPracticeQuestions();
       await usePreferenceStore.getState().setInterfaceLanguage('hi');
 
-      renderRoute('/app/practice/subject/tax_subj_mathematics');
+      renderRoute('/app/league/subject/tax_subj_mathematics');
       expect(
         await screen.findByTestId('practice-subject-discovery-page'),
       ).toBeInTheDocument();

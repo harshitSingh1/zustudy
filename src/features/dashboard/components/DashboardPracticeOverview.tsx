@@ -150,7 +150,7 @@ export function DashboardPracticeOverview() {
             {latestCompleted && latestCompleted.scoreSummary ? (
               <div className="flex min-w-0 items-center justify-between gap-1">
                 <Link
-                  to={`/app/practice/results/${latestCompleted.id}`}
+                  to={`${ROUTES.league}/results/${latestCompleted.id}`}
                   className="min-w-0 truncate font-heading font-bold text-primary hover:underline"
                 >
                   {latestCompleted.config.title}
